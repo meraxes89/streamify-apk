@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -51,6 +52,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.ui.VaultUiState
 import com.streamify.vault.ui.model.VaultUiItem
@@ -58,6 +61,7 @@ import com.streamify.vault.ui.model.VaultUiSection
 import com.streamify.vault.ui.model.VaultUiSort
 import com.streamify.vault.ui.theme.VaultDimens
 import com.streamify.vault.ui.theme.vaultCategoryTone
+import com.streamify.vault.ui.thumbnail.VaultThumbnailRequest
 import com.streamify.vault.ui.util.formatVaultUiBytes
 import com.streamify.vault.ui.util.vaultCategoryLabel
 import com.streamify.vault.ui.util.vaultSectionLabel
@@ -94,6 +98,7 @@ fun VaultFilesScreen(
     onSearchTextChange: (String) -> Unit = {},
     onCategorySelected: (MediaCategory?) -> Unit = {},
     onSortSelected: (VaultUiSort) -> Unit = {},
+    imageLoader: ImageLoader? = null,
     modifier: Modifier = Modifier,
 ) {
     var showMoveDialog by remember { mutableStateOf(false) }
@@ -154,6 +159,7 @@ fun VaultFilesScreen(
                         VaultItemCell(
                             item = item,
                             selected = state.selection.isSelected(item),
+                            imageLoader = imageLoader,
                             onToggleStarred = { onToggleStarred(item) },
                             onClick = { handleItemClick(item, state, onToggleSelection, onOpenFolder, onFileClick) },
                             onLongClick = { onToggleSelection(item) },
@@ -171,6 +177,7 @@ fun VaultFilesScreen(
                         VaultListRow(
                             item = item,
                             selected = state.selection.isSelected(item),
+                            imageLoader = imageLoader,
                             onToggleStarred = { onToggleStarred(item) },
                             onClick = { handleItemClick(item, state, onToggleSelection, onOpenFolder, onFileClick) },
                             onLongClick = { onToggleSelection(item) },
@@ -463,6 +470,7 @@ private fun vaultSortLabel(sort: VaultUiSort): String =
 private fun VaultItemCell(
     item: VaultUiItem,
     selected: Boolean,
+    imageLoader: ImageLoader?,
     onToggleStarred: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -510,6 +518,15 @@ private fun VaultItemCell(
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = tone.content,
                 )
+                if (imageLoader != null && item.thumbKey != null) {
+                    AsyncImage(
+                        model = VaultThumbnailRequest(item),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        imageLoader = imageLoader,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
             Spacer(Modifier.height(VaultDimens.sm))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -548,6 +565,7 @@ private fun VaultItemCell(
 private fun VaultListRow(
     item: VaultUiItem,
     selected: Boolean,
+    imageLoader: ImageLoader?,
     onToggleStarred: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -590,6 +608,15 @@ private fun VaultListRow(
                     color = tone.content,
                     maxLines = 1,
                 )
+                if (imageLoader != null && item.thumbKey != null) {
+                    AsyncImage(
+                        model = VaultThumbnailRequest(item),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        imageLoader = imageLoader,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(

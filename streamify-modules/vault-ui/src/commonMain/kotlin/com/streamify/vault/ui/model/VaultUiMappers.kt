@@ -40,6 +40,7 @@ fun VaultItem.toVaultUiItem(): VaultUiItem =
                 createdAtEpochMs = file.createdAtEpochMs,
                 updatedAtEpochMs = file.updatedAtEpochMs,
                 thumbKey = file.fileId,
+                localThumbPath = file.localThumbPath,
             )
         }
     }

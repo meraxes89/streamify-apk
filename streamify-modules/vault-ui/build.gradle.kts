@@ -37,6 +37,8 @@ kotlin {
                 implementation(libs.kotlin.stdlib)
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.koin.core)
+                implementation(libs.coil.compose)
+                implementation(libs.okio)
                 implementation(compose.runtime)
                 implementation(compose.foundation)
                 implementation(compose.material3)

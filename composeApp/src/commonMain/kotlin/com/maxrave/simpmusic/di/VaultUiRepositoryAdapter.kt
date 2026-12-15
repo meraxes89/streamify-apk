@@ -15,7 +15,9 @@ import com.streamify.vault.ui.model.toVaultUiSyncLabel
 import com.streamify.vault.ui.model.toVaultUiTransfer
 import com.streamify.vault.ui.seam.VaultThumbnailProvider
 import com.streamify.vault.ui.seam.VaultUiRepository
+import com.streamify.vault.ui.seam.readVaultUiThumbBytes
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
@@ -147,9 +149,24 @@ class VaultUiRepositoryAdapter(
     }
 }
 
-/** Thumbnail seam until slice 2.6 wires the decrypted Coil fetcher. */
+/**
+ * Decrypted-thumbnail provider (phase 2.6): serves the engine's local thumbnail
+ * file bytes, hydrating first when the item has no local thumb yet.
+ */
 class VaultThumbnailProviderAdapter(
-    @Suppress("unused") private val vaultApi: VaultApi,
+    private val vaultApi: VaultApi,
 ) : VaultThumbnailProvider {
-    override suspend fun thumbnailBytes(item: VaultUiItem): ByteArray? = null
+    override suspend fun thumbnailBytes(item: VaultUiItem): ByteArray? {
+        val localPath =
+            item.localThumbPath
+                ?: run {
+                    vaultApi.hydrateThumbnails(listOf(item.id))
+                    vaultApi
+                        .search("", null)
+                        .first()
+                        .firstOrNull { it.fileId == item.id }
+                        ?.localThumbPath
+                }
+        return localPath?.let { path -> readVaultUiThumbBytes(path) }
+    }
 }

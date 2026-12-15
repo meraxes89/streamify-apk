@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.maxrave.simpmusic.di.VaultThumbnailProviderAdapter
 import com.maxrave.simpmusic.di.VaultUiRepositoryAdapter
 import com.maxrave.simpmusic.expect.ui.fileSaverResult
 import com.streamify.vault.api.VaultApi
@@ -57,8 +58,13 @@ fun VaultUiHostScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    val thumbnailProvider =
+        remember(vaultApi) {
+            VaultThumbnailProviderAdapter(vaultApi)
+        }
     VaultUiHost(
         viewModel = viewModel,
+        thumbnailProvider = thumbnailProvider,
         onExportItems = { files -> exportQueue = files },
         modifier = modifier,
     )

@@ -51,6 +51,8 @@ data class VaultUiItem(
     val updatedAtEpochMs: Long = 0L,
     /** Cache key for [com.streamify.vault.ui.seam.VaultThumbnailProvider] (phase 2: versioned). */
     val thumbKey: String? = null,
+    /** Local decrypted thumbnail path once hydrated (adapter-filled; null = monogram cell). */
+    val localThumbPath: String? = null,
 )
 
 data class VaultUiQuota(

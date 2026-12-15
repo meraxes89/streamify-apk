@@ -15,14 +15,18 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.ui.VaultUiState
 import com.streamify.vault.ui.VaultUiViewModel
+import com.streamify.vault.ui.fake.FakeVaultThumbnailProvider
 import com.streamify.vault.ui.files.VaultFilesScreen
 import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiSection
 import com.streamify.vault.ui.model.VaultUiSort
+import com.streamify.vault.ui.seam.VaultThumbnailProvider
 import com.streamify.vault.ui.theme.VaultTheme
+import com.streamify.vault.ui.thumbnail.rememberVaultThumbnailLoader
 import com.streamify.vault.ui.util.vaultSectionGlyph
 import com.streamify.vault.ui.util.vaultSectionLabel
 
@@ -35,11 +39,13 @@ import com.streamify.vault.ui.util.vaultSectionLabel
 @Composable
 fun VaultUiHost(
     viewModel: VaultUiViewModel,
+    thumbnailProvider: VaultThumbnailProvider = FakeVaultThumbnailProvider(),
     onFileClick: (VaultUiItem) -> Unit = {},
     onExportItems: (List<VaultUiItem>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsState()
+    val imageLoader = rememberVaultThumbnailLoader(thumbnailProvider)
     VaultTheme {
         VaultUiShell(
             state = state,
@@ -64,6 +70,7 @@ fun VaultUiHost(
             onSearchTextChange = viewModel::setSearchText,
             onCategorySelected = viewModel::setCategory,
             onSortSelected = viewModel::setSort,
+            imageLoader = imageLoader,
             modifier = modifier,
         )
     }
@@ -93,6 +100,7 @@ fun VaultUiShell(
     onSearchTextChange: (String) -> Unit = {},
     onCategorySelected: (MediaCategory?) -> Unit = {},
     onSortSelected: (VaultUiSort) -> Unit = {},
+    imageLoader: ImageLoader? = null,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -133,6 +141,7 @@ fun VaultUiShell(
                         onSearchTextChange = onSearchTextChange,
                         onCategorySelected = onCategorySelected,
                         onSortSelected = onSortSelected,
+                        imageLoader = imageLoader,
                         modifier = Modifier.weight(1f),
                     )
                     if (!useRail) {
