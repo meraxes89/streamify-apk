@@ -55,6 +55,7 @@ kotlin {
                 implementation(libs.core.ktx)
                 implementation(libs.sqldelight.android.driver)
                 implementation(libs.libsodium.bindings)
+                implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
             }
         }
         getByName("androidHostTest") {

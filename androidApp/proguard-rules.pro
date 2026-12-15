@@ -230,3 +230,12 @@
 -keep class com.maxrave.data.librarysync.SyncApplying {
     public static com.maxrave.data.librarysync.SyncApplying INSTANCE;
 }
+
+# JNA + Libsodium (Streamify Vault V3 crypto on Android)
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.Structure {
+    public *;
+}
+-dontwarn com.sun.jna.**
+-keep class com.ionspin.kotlin.crypto.** { *; }
