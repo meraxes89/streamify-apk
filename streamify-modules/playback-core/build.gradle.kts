@@ -31,10 +31,13 @@ kotlin {
         commonMain {
             dependencies {
                 implementation(libs.kotlin.stdlib)
+                // #663 Phase 2: PlaybackEngineActor (the shipped single-actor
+                // runtime) needs kotlinx-coroutines in commonMain. The module
+                // otherwise stays pure Kotlin with zero Android / ExoPlayer /
+                // core/ references; the reducer itself remains dependency-free.
+                implementation(libs.kotlinx.coroutines.core)
                 // #649: the Phase 0 frozen contract (EpochId, SlotId, SlotRole,
-                // AudioOutputLease, StreamLease, StreamPlanEvent, PlaybackDomainEvent)
-                // is the ONLY dependency — playback-core stays 100% pure Kotlin
-                // with zero Android / ExoPlayer / core/ references.
+                // AudioOutputLease, StreamLease, StreamPlanEvent, PlaybackDomainEvent).
                 api(project(":streamify-playback-contract"))
             }
         }
