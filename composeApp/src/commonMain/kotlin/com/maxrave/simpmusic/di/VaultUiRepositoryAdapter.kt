@@ -2,12 +2,15 @@ package com.maxrave.simpmusic.di
 
 import com.maxrave.simpmusic.ui.screen.vault.formatVaultSyncTime
 import com.streamify.vault.api.VaultApi
+import com.streamify.vault.api.VaultFolder
+import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.api.VaultItem
 import com.streamify.vault.api.VaultUnlockState
 import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiQuery
 import com.streamify.vault.ui.model.VaultUiQuota
 import com.streamify.vault.ui.model.VaultUiSection
+import com.streamify.vault.ui.model.VaultUiSort
 import com.streamify.vault.ui.model.VaultUiTransfer
 import com.streamify.vault.ui.model.toVaultSort
 import com.streamify.vault.ui.model.toVaultUiItem
@@ -18,7 +21,11 @@ import com.streamify.vault.ui.seam.VaultThumbnailProvider
 import com.streamify.vault.ui.seam.VaultUiRepository
 import com.streamify.vault.ui.seam.readVaultUiThumbBytes
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -36,47 +43,107 @@ class VaultUiRepositoryAdapter(
     override fun observeUnlockState(): Flow<VaultUnlockState> = vaultApi.observeUnlockState()
 
     override fun observeItems(query: VaultUiQuery): Flow<List<VaultUiItem>> {
-        val base =
-            when (query.section) {
-                VaultUiSection.FILES -> {
-                    vaultApi.observeFolder(query.folderId, query.sort.toVaultSort())
+        val searching = query.searchText.isNotBlank()
+        val globalSearch = searching && query.section != VaultUiSection.TRASH
+        val base: Flow<List<VaultItem>> =
+            when {
+                globalSearch -> {
+                    // Engine FTS over file names (old-workspace parity): search
+                    // is vault-wide, not slice-local; category rides the query.
+                    vaultApi.search(query.searchText, query.category).map { files ->
+                        val mapped = files.map { VaultItem.File(it) }
+                        if (query.section == VaultUiSection.OFFLINE_READY) {
+                            mapped.filter { it.file.isOfflineCached }
+                        } else {
+                            mapped
+                        }
+                    }
                 }
-                VaultUiSection.RECENT -> {
-                    vaultApi.observeRecent(RECENT_LIMIT)
-                }
-                VaultUiSection.STARRED -> {
-                    vaultApi.observeStarred()
-                }
-                VaultUiSection.OFFLINE_READY -> {
-                    vaultApi
-                        .search("", null)
-                        .map { files -> files.filter { it.isOfflineCached } }
-                }
-                VaultUiSection.TRASH -> {
-                    vaultApi.observeTrash()
+
+                else -> {
+                    when (query.section) {
+                        VaultUiSection.FILES -> {
+                            vaultApi.observeFolder(query.folderId, query.sort.toVaultSort())
+                        }
+
+                        VaultUiSection.RECENT -> {
+                            vaultApi.observeRecent(RECENT_LIMIT)
+                        }
+
+                        VaultUiSection.STARRED -> {
+                            vaultApi.observeStarred()
+                        }
+
+                        VaultUiSection.OFFLINE_READY -> {
+                            vaultApi
+                                .search("", null)
+                                .map { files ->
+                                    files
+                                        .filter { it.isOfflineCached }
+                                        .map { VaultItem.File(it) }
+                                }
+                        }
+
+                        VaultUiSection.TRASH -> {
+                            vaultApi.observeTrash()
+                        }
+                    }
                 }
             }
         return base
             .map { items ->
                 var mapped = items.map { it.toVaultUiItem() }
-                if (query.searchText.isNotBlank()) {
+                if (searching && query.section == VaultUiSection.TRASH) {
                     mapped = mapped.filter { it.name.contains(query.searchText, ignoreCase = true) }
                 }
-                if (query.category != null) {
+                if (!globalSearch && query.category != null) {
                     mapped = mapped.filter { it.isFolder || it.category == query.category }
                 }
-                mapped.sortedByDescending { it.isFolder }
+                // User sort applies in FILES and over global search results;
+                // engine sections (RECENT etc.) keep their intrinsic order.
+                val sorted =
+                    if (query.section == VaultUiSection.FILES || globalSearch) {
+                        mapped.applyVaultUiSort(query.sort)
+                    } else {
+                        mapped
+                    }
+                sorted.sortedByDescending { it.isFolder }
             }.flowOn(Dispatchers.Default)
     }
 
+    private fun List<VaultUiItem>.applyVaultUiSort(sort: VaultUiSort): List<VaultUiItem> =
+        when (sort) {
+            VaultUiSort.NAME_ASC -> sortedBy { it.name.lowercase() }
+            VaultUiSort.NAME_DESC -> sortedByDescending { it.name.lowercase() }
+            VaultUiSort.MODIFIED_DESC -> sortedByDescending { it.updatedAtEpochMs }
+            VaultUiSort.SIZE_DESC -> sortedByDescending { it.sizeBytes }
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeFolders(): Flow<List<VaultUiItem>> =
-        vaultApi
-            .observeFolder(null)
-            .map { items ->
-                items
-                    .filter { it is VaultItem.Folder }
-                    .map { it.toVaultUiItem() }
+        vaultApi.observeFolder(null).flatMapLatest { rootItems ->
+            val rootFolders = rootItems.filterIsInstance<VaultItem.Folder>().map { it.folder }
+            if (rootFolders.isEmpty()) {
+                flowOf(emptyList())
+            } else {
+                combine(rootFolders.map { folderTreeFlow(it) }) { lists -> lists.flatMap { it } }
             }
+        }
+
+    /** Pre-order DFS of a subtree (self, then descendants) for the move picker. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun folderTreeFlow(folder: VaultFolder): Flow<List<VaultUiItem>> =
+        vaultApi.observeFolder(folder.folderId).flatMapLatest { children ->
+            val childFolders = children.filterIsInstance<VaultItem.Folder>().map { it.folder }
+            val self = flowOf(listOf(VaultItem.Folder(folder).toVaultUiItem()))
+            if (childFolders.isEmpty()) {
+                self
+            } else {
+                combine(listOf(self) + childFolders.map { folderTreeFlow(it) }) { parts ->
+                    parts.flatMap { it }
+                }
+            }
+        }
 
     override fun observeQuota(): Flow<VaultUiQuota?> =
         vaultApi
@@ -150,11 +217,30 @@ class VaultUiRepositoryAdapter(
         destination: String,
     ): Result<Unit> = withContext(Dispatchers.Default) { vaultApi.exportFile(fileId, destination) }
 
-    override suspend fun importLocalFiles(
-        paths: List<String>,
+    override suspend fun importSources(
+        sources: List<VaultInputSource>,
         targetFolderId: String?,
     ) {
-        withContext(Dispatchers.Default) { vaultApi.enqueueUploads(paths, targetFolderId).getOrThrow() }
+        withContext(Dispatchers.Default) { vaultApi.enqueueSourceUploads(sources, targetFolderId).getOrThrow() }
+    }
+
+    override suspend fun createFolder(
+        name: String,
+        parentId: String?,
+    ) {
+        withContext(Dispatchers.Default) { vaultApi.createFolder(parentId, name).getOrThrow() }
+    }
+
+    override suspend fun renameItem(
+        itemId: String,
+        isFolder: Boolean,
+        newName: String,
+    ) {
+        withContext(Dispatchers.Default) { vaultApi.renameItem(itemId, isFolder, newName).getOrThrow() }
+    }
+
+    override suspend fun emptyTrash() {
+        withContext(Dispatchers.Default) { vaultApi.emptyTrash().getOrThrow() }
     }
 
     private companion object {

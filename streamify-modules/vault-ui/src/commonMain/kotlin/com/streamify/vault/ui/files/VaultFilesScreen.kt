@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.ui.VaultUiState
 import com.streamify.vault.ui.model.VaultClickAction
 import com.streamify.vault.ui.model.VaultUiItem
@@ -133,7 +134,7 @@ fun VaultFilesScreen(
     onCategorySelected: (MediaCategory?) -> Unit = {},
     onSortSelected: (VaultUiSort) -> Unit = {},
     onOpenTransfers: () -> Unit = {},
-    onDropFiles: (List<String>) -> Unit = {},
+    onDropSources: (List<VaultInputSource>) -> Unit = {},
     imageLoader: ImageLoader? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -182,7 +183,7 @@ fun VaultFilesScreen(
                         shiftHeld = false
                         ctrlHeld = false
                     }
-                }.vaultDragDropImport(onDropFiles)
+                }.vaultDragDropImport(onDropSources)
                 .onPreviewKeyEvent { event ->
                     when (event.key) {
                         Key.ShiftLeft, Key.ShiftRight -> shiftHeld = event.type == KeyEventType.KeyDown

@@ -1,5 +1,6 @@
 package com.streamify.vault.ui
 
+import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.api.VaultUnlockState
 import com.streamify.vault.ui.fake.FakeVaultUiRepository
 import com.streamify.vault.ui.model.VaultUiSection
@@ -259,10 +260,11 @@ class VaultUiViewModelTest {
             vm.openFolder(folder)
             advanceUntilIdle()
 
-            vm.importDroppedFiles(listOf("/tmp/dropped.bin"))
+            val sources = listOf(VaultInputSource(platformHandle = "/tmp/dropped.bin"))
+            vm.importDroppedSources(sources)
             advanceUntilIdle()
 
-            assertEquals(listOf(listOf("/tmp/dropped.bin") to "folder-trip"), repo.importedPaths)
+            assertEquals(listOf(sources to "folder-trip"), repo.importedSources)
             vm.onCleared()
         }
 
@@ -407,6 +409,36 @@ class VaultUiViewModelTest {
             advanceUntilIdle()
 
             assertTrue(repo.downloadCalls.isEmpty())
+            vm.onCleared()
+        }
+
+    @Test
+    fun createRenameAndEmptyTrashDelegate() =
+        runTest(testDispatcher) {
+            val repo = FakeVaultUiRepository()
+            val vm = VaultUiViewModel(repo, testDispatcher)
+            advanceUntilIdle()
+
+            val folder =
+                vm.uiState.value.items
+                    .single { it.isFolder }
+            vm.openFolder(folder)
+            advanceUntilIdle()
+
+            vm.createFolder("  Inner  ")
+            advanceUntilIdle()
+            assertEquals(listOf("Inner" to "folder-trip"), repo.createdFolderCalls)
+
+            val beach =
+                vm.uiState.value.items
+                    .single { it.id == "file-beach" }
+            vm.renameItem(beach, "renamed.mp4")
+            advanceUntilIdle()
+            assertEquals(listOf(Triple("file-beach", false, "renamed.mp4")), repo.renamedCalls)
+
+            vm.emptyTrash()
+            advanceUntilIdle()
+            assertEquals(1, repo.emptyTrashCalls)
             vm.onCleared()
         }
 }

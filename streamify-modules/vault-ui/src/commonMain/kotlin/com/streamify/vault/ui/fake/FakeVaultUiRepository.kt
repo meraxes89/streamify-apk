@@ -1,6 +1,7 @@
 package com.streamify.vault.ui.fake
 
 import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.api.VaultUnlockState
 import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiQuery
@@ -42,7 +43,23 @@ class FakeVaultUiRepository : VaultUiRepository {
 
     override fun observeItems(query: VaultUiQuery): Flow<List<VaultUiItem>> =
         itemsBySection.map { sections ->
-            applyQuery(sections[query.section].orEmpty(), query)
+            if (query.searchText.isNotBlank() && query.section != VaultUiSection.TRASH) {
+                // Global file search (mirrors adapter): all non-trash files,
+                // sorted per query.sort via the FILES branch of applyQuery.
+                val allFiles =
+                    sections
+                        .filterKeys { it != VaultUiSection.TRASH }
+                        .values
+                        .flatten()
+                        .distinctBy { it.id }
+                        .filter { file ->
+                            !file.isFolder &&
+                                (query.section != VaultUiSection.OFFLINE_READY || file.isOfflineCached)
+                        }
+                applyQuery(allFiles, query.copy(section = VaultUiSection.FILES))
+            } else {
+                applyQuery(sections[query.section].orEmpty(), query)
+            }
         }
 
     override fun observeFolders(): Flow<List<VaultUiItem>> =
@@ -163,13 +180,53 @@ class FakeVaultUiRepository : VaultUiRepository {
         return Result.success(Unit)
     }
 
-    val importedPaths = mutableListOf<Pair<List<String>, String?>>()
+    val importedSources = mutableListOf<Pair<List<VaultInputSource>, String?>>()
+    val createdFolderCalls = mutableListOf<Pair<String, String?>>()
+    val renamedCalls = mutableListOf<Triple<String, Boolean, String>>()
+    var emptyTrashCalls = 0
 
-    override suspend fun importLocalFiles(
-        paths: List<String>,
+    override suspend fun importSources(
+        sources: List<VaultInputSource>,
         targetFolderId: String?,
     ) {
-        importedPaths += paths to targetFolderId
+        importedSources += sources to targetFolderId
+    }
+
+    override suspend fun createFolder(
+        name: String,
+        parentId: String?,
+    ) {
+        createdFolderCalls += name to parentId
+        val folder =
+            VaultUiItem(
+                id = "folder-created-${createdFolderCalls.size}",
+                name = name,
+                isFolder = true,
+                category = MediaCategory.OTHER,
+                sizeBytes = 0L,
+                parentId = parentId,
+            )
+        itemsBySection.value =
+            itemsBySection.value.toMutableMap().apply {
+                this[VaultUiSection.FILES] = (this[VaultUiSection.FILES].orEmpty() + folder)
+            }
+    }
+
+    override suspend fun renameItem(
+        itemId: String,
+        isFolder: Boolean,
+        newName: String,
+    ) {
+        renamedCalls += Triple(itemId, isFolder, newName)
+        updateAllItems { item -> if (item.id == itemId) item.copy(name = newName) else item }
+    }
+
+    override suspend fun emptyTrash() {
+        emptyTrashCalls++
+        itemsBySection.value =
+            itemsBySection.value.toMutableMap().apply {
+                this[VaultUiSection.TRASH] = emptyList()
+            }
     }
 
     private fun updateAllItems(transform: (VaultUiItem) -> VaultUiItem) {

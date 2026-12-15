@@ -1,5 +1,8 @@
 package com.streamify.vault.ui.seam
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.streamify.vault.api.VaultInputSource
 
-actual fun Modifier.vaultDragDropImport(onFiles: (List<String>) -> Unit): Modifier = this
+@Composable
+actual fun Modifier.vaultDragDropImport(onDrop: (List<VaultInputSource>) -> Unit): Modifier = this

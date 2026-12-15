@@ -1,6 +1,7 @@
 package com.streamify.vault.ui
 
 import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.api.VaultUnlockState
 import com.streamify.vault.ui.model.VaultSelectionState
 import com.streamify.vault.ui.model.VaultUiItem
@@ -441,13 +442,40 @@ class VaultUiViewModel(
             }
         }
 
-    fun importDroppedFiles(paths: List<String>) {
-        if (paths.isEmpty()) return
-        val capped = paths.take(MAX_DROP_PATHS)
+    fun importDroppedSources(sources: List<VaultInputSource>) {
+        if (sources.isEmpty()) return
+        if (sources.size > MAX_IMPORT_SOURCES) {
+            reportError(
+                IllegalArgumentException(
+                    "Too many files at once — importing the first $MAX_IMPORT_SOURCES",
+                ),
+            )
+        }
+        val capped = sources.take(MAX_IMPORT_SOURCES)
         val targetFolderId = _uiState.value.folderId
         launchBulk {
-            repository.importLocalFiles(capped, targetFolderId)
+            repository.importSources(capped, targetFolderId)
         }
+    }
+
+    fun createFolder(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val parentId = _uiState.value.folderId
+        launchBulk { repository.createFolder(trimmed, parentId) }
+    }
+
+    fun renameItem(
+        item: VaultUiItem,
+        newName: String,
+    ) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        launchBulk { repository.renameItem(item.id, item.isFolder, trimmed) }
+    }
+
+    fun emptyTrash() {
+        launchBulk { repository.emptyTrash() }
     }
 
     fun pauseTransfer(transferId: String) {
@@ -574,6 +602,6 @@ class VaultUiViewModel(
         const val SEARCH_DEBOUNCE_MS = 200L
         const val MAX_COLLECT_ATTEMPTS = 3
         const val RETRY_DELAY_MS = 500L
-        const val MAX_DROP_PATHS = 500
+        const val MAX_IMPORT_SOURCES = 10_000
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
 import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.ui.VaultUiScreen
 import com.streamify.vault.ui.VaultUiState
 import com.streamify.vault.ui.VaultUiViewModel
@@ -106,7 +107,7 @@ fun VaultUiHost(
                 onPauseTransfer = viewModel::pauseTransfer,
                 onResumeTransfer = viewModel::resumeTransfer,
                 onCancelTransfer = viewModel::cancelTransfer,
-                onDropFiles = viewModel::importDroppedFiles,
+                onDropSources = viewModel::importDroppedSources,
                 imageLoader = imageLoader,
                 modifier = Modifier.weight(1f),
             )
@@ -182,7 +183,7 @@ fun VaultUiShell(
     onPauseTransfer: (String) -> Unit = {},
     onResumeTransfer: (String) -> Unit = {},
     onCancelTransfer: (String) -> Unit = {},
-    onDropFiles: (List<String>) -> Unit = {},
+    onDropSources: (List<VaultInputSource>) -> Unit = {},
     imageLoader: ImageLoader? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -242,7 +243,7 @@ fun VaultUiShell(
                             onCategorySelected = onCategorySelected,
                             onSortSelected = onSortSelected,
                             onOpenTransfers = onOpenTransfers,
-                            onDropFiles = onDropFiles,
+                            onDropSources = onDropSources,
                             imageLoader = imageLoader,
                             modifier = Modifier.weight(1f),
                         )

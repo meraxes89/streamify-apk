@@ -1,5 +1,6 @@
 package com.streamify.vault.ui.seam
 
+import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.api.VaultUnlockState
 import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiQuery
@@ -70,11 +71,29 @@ interface VaultUiRepository {
         destination: String,
     ): Result<Unit>
 
-    /** Imports local paths (drag-and-drop / picker) into [targetFolderId]. */
-    suspend fun importLocalFiles(
-        paths: List<String>,
+    /**
+     * Imports picker/drag-and-drop sources into [targetFolderId]. Sources carry
+     * relative paths for folder picks/drops (engine recreates the structure);
+     * this replaced the paths-only import that flattened dropped directories
+     * into a single unreadable "file".
+     */
+    suspend fun importSources(
+        sources: List<VaultInputSource>,
         targetFolderId: String?,
     )
+
+    suspend fun createFolder(
+        name: String,
+        parentId: String?,
+    )
+
+    suspend fun renameItem(
+        itemId: String,
+        isFolder: Boolean,
+        newName: String,
+    )
+
+    suspend fun emptyTrash()
 }
 
 /**
