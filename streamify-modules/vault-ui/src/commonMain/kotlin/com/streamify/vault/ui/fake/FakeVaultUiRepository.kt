@@ -191,12 +191,21 @@ class FakeVaultUiRepository : VaultUiRepository {
             } else {
                 searched.filter { it.isFolder || it.category == query.category }
             }
-        return when (query.sort) {
-            VaultUiSort.NAME_ASC -> categorized.sortedBy { it.name.lowercase() }
-            VaultUiSort.NAME_DESC -> categorized.sortedByDescending { it.name.lowercase() }
-            VaultUiSort.MODIFIED_DESC -> categorized.sortedByDescending { it.updatedAtEpochMs }
-            VaultUiSort.SIZE_DESC -> categorized.sortedByDescending { it.sizeBytes }
-        }
+        // Mirrors the production adapter: the user sort applies in FILES only
+        // (engine sections keep their own order — recency, etc.); folders-first
+        // is a stable partition over the result in every section.
+        val sorted =
+            if (query.section != VaultUiSection.FILES) {
+                categorized
+            } else {
+                when (query.sort) {
+                    VaultUiSort.NAME_ASC -> categorized.sortedBy { it.name.lowercase() }
+                    VaultUiSort.NAME_DESC -> categorized.sortedByDescending { it.name.lowercase() }
+                    VaultUiSort.MODIFIED_DESC -> categorized.sortedByDescending { it.updatedAtEpochMs }
+                    VaultUiSort.SIZE_DESC -> categorized.sortedByDescending { it.sizeBytes }
+                }
+            }
+        return sorted.sortedByDescending { it.isFolder }
     }
 
     private fun sampleItems(): Map<VaultUiSection, List<VaultUiItem>> {

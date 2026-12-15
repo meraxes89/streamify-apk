@@ -47,6 +47,10 @@ class VaultThemeTest {
             MediaCategory.entries.map { vaultCategoryTone(it, VaultDarkColorScheme).container }.toSet()
         assertEquals(MediaCategory.entries.size, darkTones.size)
 
+        val lightTones =
+            MediaCategory.entries.map { vaultCategoryTone(it, VaultLightColorScheme).container }.toSet()
+        assertEquals(MediaCategory.entries.size, lightTones.size)
+
         assertEquals(
             VaultDarkColorScheme.tertiaryContainer,
             vaultCategoryTone(MediaCategory.VIDEO, VaultDarkColorScheme).container,

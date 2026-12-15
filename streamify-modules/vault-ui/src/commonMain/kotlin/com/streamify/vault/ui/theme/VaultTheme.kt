@@ -73,5 +73,8 @@ fun vaultCategoryTone(
         MediaCategory.IMAGE -> VaultTone(colorScheme.secondaryContainer, colorScheme.onSecondaryContainer)
         MediaCategory.DOCUMENT -> VaultTone(colorScheme.surfaceContainerHighest, colorScheme.onSurfaceVariant)
         MediaCategory.ARCHIVE -> VaultTone(colorScheme.surfaceContainerHigh, colorScheme.onSurface)
-        MediaCategory.OTHER -> VaultTone(colorScheme.surfaceVariant, colorScheme.onSurfaceVariant)
+        // surfaceContainer, not surfaceVariant: the pinned ladder sets
+        // surfaceVariant == surfaceContainerHighest in BOTH schemes, which
+        // collided with DOCUMENT (VaultThemeTest caught it).
+        MediaCategory.OTHER -> VaultTone(colorScheme.surfaceContainer, colorScheme.onSurfaceVariant)
     }

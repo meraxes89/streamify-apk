@@ -190,8 +190,8 @@ class VaultUiViewModelTest {
 
             vm.selectSection(VaultUiSection.RECENT)
             advanceUntilIdle()
-            // Default NAME_ASC sort applies over the recent set.
-            assertEquals(listOf("file-beach", "file-road", "file-song", "file-notes"), ids())
+            // RECENT keeps engine (recency) order — the user sort applies in FILES only.
+            assertEquals(listOf("file-song", "file-beach", "file-road", "file-notes"), ids())
 
             vm.selectSection(VaultUiSection.OFFLINE_READY)
             advanceUntilIdle()
