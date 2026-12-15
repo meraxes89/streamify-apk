@@ -24,6 +24,7 @@ fun VaultItem.toVaultUiItem(): VaultUiItem =
                 isTrashed = folder.state == VaultItemState.TRASHED,
                 createdAtEpochMs = folder.createdAtEpochMs,
                 updatedAtEpochMs = folder.updatedAtEpochMs,
+                parentId = folder.parentId,
             )
         }
         is VaultItem.File -> {
@@ -39,8 +40,11 @@ fun VaultItem.toVaultUiItem(): VaultUiItem =
                 isTrashed = file.state == VaultItemState.TRASHED,
                 createdAtEpochMs = file.createdAtEpochMs,
                 updatedAtEpochMs = file.updatedAtEpochMs,
-                thumbKey = file.fileId,
+                // Request thumbnails only for files the engine says have one —
+                // docs/archives previously triggered a hydrate+scan per cell.
+                thumbKey = if (file.hasThumbnail || file.localThumbPath != null) file.fileId else null,
                 localThumbPath = file.localThumbPath,
+                parentId = file.folderId,
             )
         }
     }

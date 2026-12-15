@@ -3,6 +3,7 @@ package com.maxrave.simpmusic.di
 import com.maxrave.simpmusic.ui.screen.vault.formatVaultSyncTime
 import com.streamify.vault.api.VaultApi
 import com.streamify.vault.api.VaultItem
+import com.streamify.vault.api.VaultUnlockState
 import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiQuery
 import com.streamify.vault.ui.model.VaultUiQuota
@@ -30,6 +31,8 @@ import kotlinx.coroutines.flow.map
 class VaultUiRepositoryAdapter(
     private val vaultApi: VaultApi,
 ) : VaultUiRepository {
+    override fun observeUnlockState(): Flow<VaultUnlockState> = vaultApi.observeUnlockState()
+
     override fun observeItems(query: VaultUiQuery): Flow<List<VaultUiItem>> {
         val base =
             when (query.section) {

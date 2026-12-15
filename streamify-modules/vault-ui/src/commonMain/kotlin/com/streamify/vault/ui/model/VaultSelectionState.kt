@@ -71,6 +71,25 @@ data class VaultSelectionState(
 
     fun cleared(): VaultSelectionState = VaultSelectionState()
 
+    /**
+     * Drops ids no longer present in [items] (and a stale anchor). Applied on
+     * every catalog emission so bulk actions can never target phantom ids a
+     * search/category/folder change filtered out of view.
+     */
+    fun prunedTo(items: List<VaultUiItem>): VaultSelectionState {
+        if (!isActive) return this
+        val presentFolders = items.filter { it.isFolder }.map { it.id }.toSet()
+        val presentFiles = items.filter { !it.isFolder }.map { it.id }.toSet()
+        val keptFolders = folderIds.filter { it in presentFolders }
+        val keptFiles = fileIds.filter { it in presentFiles }
+        if (keptFolders.size == folderIds.size && keptFiles.size == fileIds.size) return this
+        return copy(
+            folderIds = keptFolders,
+            fileIds = keptFiles,
+            anchorId = anchorId?.takeIf { it in keptFolders || it in keptFiles },
+        )
+    }
+
     /** Total bytes of selected files present in [items] (folders carry no size in this model). */
     fun selectedBytes(items: List<VaultUiItem>): Long =
         items

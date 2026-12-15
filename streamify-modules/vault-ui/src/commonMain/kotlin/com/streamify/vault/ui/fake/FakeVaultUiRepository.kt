@@ -1,6 +1,7 @@
 package com.streamify.vault.ui.fake
 
 import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.api.VaultUnlockState
 import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiQuery
 import com.streamify.vault.ui.model.VaultUiQuota
@@ -33,6 +34,11 @@ class FakeVaultUiRepository : VaultUiRepository {
     private val itemsBySection =
         MutableStateFlow<Map<VaultUiSection, List<VaultUiItem>>>(sampleItems())
     private val transfersFlow = MutableStateFlow(sampleTransfers())
+
+    /** Tests flip this to exercise lock clearing (Slice B1). */
+    val unlockStateFlow = MutableStateFlow(VaultUnlockState.UNLOCKED)
+
+    override fun observeUnlockState(): Flow<VaultUnlockState> = unlockStateFlow
 
     override fun observeItems(query: VaultUiQuery): Flow<List<VaultUiItem>> =
         itemsBySection.map { sections ->

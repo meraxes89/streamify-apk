@@ -1,5 +1,6 @@
 package com.streamify.vault.ui.seam
 
+import com.streamify.vault.api.VaultUnlockState
 import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiQuery
 import com.streamify.vault.ui.model.VaultUiQuota
@@ -12,6 +13,9 @@ import kotlinx.coroutines.flow.Flow
  * flows through a single [VaultUiQuery] so filtering/sorting stays in one place.
  */
 interface VaultUiRepository {
+    /** Lock lifecycle; the VM clears browse state and the host pops to the gate on LOCKED. */
+    fun observeUnlockState(): Flow<VaultUnlockState>
+
     fun observeItems(query: VaultUiQuery): Flow<List<VaultUiItem>>
 
     /** Folders at the vault root (move-picker source; phase 2.3). */

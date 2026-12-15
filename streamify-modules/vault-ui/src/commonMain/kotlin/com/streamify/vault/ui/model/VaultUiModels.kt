@@ -56,6 +56,11 @@ data class VaultUiItem(
     val thumbKey: String? = null,
     /** Local decrypted thumbnail path once hydrated (adapter-filled; null = monogram cell). */
     val localThumbPath: String? = null,
+    /**
+     * Containing folder id (folder's own parent, file's folder); null at root.
+     * Drives breadcrumb-stack construction and move-picker descendant exclusion.
+     */
+    val parentId: String? = null,
 )
 
 data class VaultUiQuota(

@@ -1,5 +1,6 @@
 package com.streamify.vault.ui
 
+import com.streamify.vault.api.VaultUnlockState
 import com.streamify.vault.ui.fake.FakeVaultUiRepository
 import com.streamify.vault.ui.model.VaultUiSection
 import com.streamify.vault.ui.model.VaultUiSort
@@ -275,6 +276,137 @@ class VaultUiViewModelTest {
             assertTrue(vm.uiState.value.railCollapsed)
             vm.setRailCollapsed(false)
             assertFalse(vm.uiState.value.railCollapsed)
+            vm.onCleared()
+        }
+
+    @Test
+    fun searchAndCategoryChangesClearSelection() =
+        runTest(testDispatcher) {
+            val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)
+            advanceUntilIdle()
+
+            val beach =
+                vm.uiState.value.items
+                    .single { it.id == "file-beach" }
+            vm.toggleSelection(beach)
+            assertEquals(setOf("file-beach"), vm.uiState.value.selection.fileIds)
+
+            // Phantom-id guard: typing a search must drop the selection at once.
+            vm.setSearchText("beach")
+            assertTrue(
+                vm.uiState.value.selection.fileIds
+                    .isEmpty(),
+            )
+            advanceUntilIdle()
+            assertEquals(
+                listOf("file-beach"),
+                vm.uiState.value.items
+                    .map { it.id },
+            )
+
+            vm.toggleSelection(
+                vm.uiState.value.items
+                    .single(),
+            )
+            vm.setCategory(com.streamify.vault.api.MediaCategory.AUDIO)
+            assertTrue(
+                vm.uiState.value.selection.fileIds
+                    .isEmpty(),
+            )
+            vm.onCleared()
+        }
+
+    @Test
+    fun openFolderClearsSearchAndForcesFilesSection() =
+        runTest(testDispatcher) {
+            val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)
+            advanceUntilIdle()
+            val trip =
+                vm.uiState.value.items
+                    .single { it.isFolder }
+
+            vm.selectSection(VaultUiSection.STARRED)
+            advanceUntilIdle()
+            vm.setSearchText("beach")
+            advanceUntilIdle()
+
+            vm.openFolder(trip)
+            advanceUntilIdle()
+
+            val state = vm.uiState.value
+            assertEquals(VaultUiSection.FILES, state.section)
+            assertEquals("", state.searchText)
+            assertEquals(null, state.category)
+            assertEquals("folder-trip", state.folderId)
+            assertEquals(1, state.folderPath.size)
+            vm.onCleared()
+        }
+
+    @Test
+    fun lockClearsBrowseStateAndUnlockReloads() =
+        runTest(testDispatcher) {
+            val repo = FakeVaultUiRepository()
+            val vm = VaultUiViewModel(repo, testDispatcher)
+            advanceUntilIdle()
+            assertTrue(
+                vm.uiState.value.items
+                    .isNotEmpty(),
+            )
+
+            repo.unlockStateFlow.value = VaultUnlockState.LOCKED
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.isLocked)
+            assertTrue(
+                vm.uiState.value.items
+                    .isEmpty(),
+            )
+
+            repo.unlockStateFlow.value = VaultUnlockState.UNLOCKED
+            advanceUntilIdle()
+            assertFalse(vm.uiState.value.isLocked)
+            assertTrue(
+                vm.uiState.value.items
+                    .isNotEmpty(),
+            )
+            vm.onCleared()
+        }
+
+    @Test
+    fun bulkGuardDropsConcurrentSecondCall() =
+        runTest(testDispatcher) {
+            val repo = FakeVaultUiRepository()
+            val vm = VaultUiViewModel(repo, testDispatcher)
+            advanceUntilIdle()
+
+            val beach =
+                vm.uiState.value.items
+                    .single { it.id == "file-beach" }
+            vm.toggleSelection(beach)
+
+            vm.starSelection()
+            // Second call lands while the first is queued in flight: dropped.
+            vm.starSelection()
+            advanceUntilIdle()
+
+            assertEquals(1, repo.setStarredCalls.size)
+            assertFalse(vm.uiState.value.bulkInFlight)
+            vm.onCleared()
+        }
+
+    @Test
+    fun downloadFolderIsNoop() =
+        runTest(testDispatcher) {
+            val repo = FakeVaultUiRepository()
+            val vm = VaultUiViewModel(repo, testDispatcher)
+            advanceUntilIdle()
+
+            val folder =
+                vm.uiState.value.items
+                    .single { it.isFolder }
+            vm.downloadItem(folder)
+            advanceUntilIdle()
+
+            assertTrue(repo.downloadCalls.isEmpty())
             vm.onCleared()
         }
 }

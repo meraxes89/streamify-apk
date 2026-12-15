@@ -81,4 +81,21 @@ class VaultSelectionStateTest {
 
         assertEquals(10L, state.selectedBytes(items))
     }
+
+    @Test
+    fun prunedToDropsVanishedIdsAndStaleAnchor() {
+        val items = listOf(file("a"), folder("f"))
+        val state =
+            VaultSelectionState(
+                folderIds = setOf("f", "gone-folder"),
+                fileIds = setOf("a", "gone-file"),
+                anchorId = "gone-file",
+            )
+
+        val pruned = state.prunedTo(items)
+
+        assertEquals(setOf("f"), pruned.folderIds)
+        assertEquals(setOf("a"), pruned.fileIds)
+        assertEquals(null, pruned.anchorId)
+    }
 }
