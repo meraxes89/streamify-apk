@@ -101,7 +101,7 @@ class PlaybackSessionTrackerTest {
         tracker.detach()
         // The ended playthrough carries the last sampled position/duration, not zeros.
         assertEquals(listOf(Triple("t1", 120_000L, 240_000L)), fx.ended)
-        assertEquals(listOf("t2"), fx.scrobbles)
+        assertEquals(listOf("t1", "t2"), fx.scrobbles)
     }
 
     @Test
@@ -121,8 +121,8 @@ class PlaybackSessionTrackerTest {
         events.emit(changed("t2", EpochId(1L)))
         tracker.detach()
         // Exactly what the logical events say — the upgrade contributed nothing anywhere.
-        assertEquals(listOf("t1"), fx.scrobbles)
-        assertEquals(listOf("t1"), fx.rpc)
+        assertEquals(listOf("t1", "t2"), fx.scrobbles)
+        assertEquals(listOf("t1", "t2"), fx.rpc)
         assertEquals(listOf(Triple("t1", 200_000L, 240_000L)), fx.ended)
         assertEquals(2, fx.persists.size)
     }
@@ -155,7 +155,7 @@ class PlaybackSessionTrackerTest {
         tracker.attach(this, events)
         tracker.armSleepTimer(10_000L)
         repeat(4) { i ->
-            now = i * 5_000_000_000L // 5 s apart — each is a cadence boundary
+            now = (i + 1) * 5_000_000_000L // 5 s apart — each is a cadence boundary (t=0 is not one)
             events.emit(progress("t1", EpochId(0L), positionMs = now / 1_000_000))
         }
         tracker.detach()

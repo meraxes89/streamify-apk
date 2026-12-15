@@ -83,9 +83,15 @@ class QueueOrchestrator(
         mutate { st ->
             st.copy(
                 tracks = tracks,
-                // Built even with shuffle off, so a queue loaded while shuffle was already on
-                // carries a fresh permutation (Media3 re-shuffles on load too).
-                shuffleOrder = buildShuffleOrder(tracks.size, anchor = startIndex),
+                // Built only when shuffle is already on, so a queue loaded mid-shuffle carries a
+                // fresh permutation (Media3 re-shuffles on load too); with shuffle off the order
+                // stays empty, matching setShuffle(false).
+                shuffleOrder =
+                    if (st.shuffleEnabled) {
+                        buildShuffleOrder(tracks.size, anchor = startIndex)
+                    } else {
+                        emptyList()
+                    },
                 currentIndex = startIndex,
             )
         }
