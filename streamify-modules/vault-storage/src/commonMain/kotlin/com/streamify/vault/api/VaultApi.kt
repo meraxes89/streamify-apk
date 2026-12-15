@@ -3,6 +3,7 @@ package com.streamify.vault.api
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.firstOrNull
 
 /**
  * UI-agnostic public facade for Streamify Vault V3.
@@ -18,6 +19,14 @@ interface VaultApi {
     val lockEvents: SharedFlow<VaultLockEvent>
 
     fun observeUnlockState(): StateFlow<VaultUnlockState>
+
+    /**
+     * Re-derives unlock state from local storage and updates [observeUnlockState]
+     * (e.g. after sign-in). Default: re-emit the current observed value; `DefaultVaultApi`
+     * overrides with the real keystore/cache check. On the port so UI code never needs to
+     * downcast to the implementation (#642).
+     */
+    suspend fun refreshUnlockState(): VaultUnlockState = observeUnlockState().firstOrNull() ?: VaultUnlockState.LOCKED
 
     suspend fun setAutoLockPolicy(policy: VaultAutoLockPolicy)
 

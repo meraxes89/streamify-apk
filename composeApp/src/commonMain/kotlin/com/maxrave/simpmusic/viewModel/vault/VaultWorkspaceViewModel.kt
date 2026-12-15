@@ -15,6 +15,7 @@ import com.streamify.vault.api.VaultSort
 import com.streamify.vault.api.VaultSyncStatus
 import com.streamify.vault.api.VaultUnlockState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -26,9 +27,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class VaultWorkspaceSection {
@@ -44,7 +48,7 @@ data class VaultBreadcrumb(
     val label: String,
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class VaultWorkspaceViewModel(
     private val vaultApi: VaultApi,
 ) : ViewModel() {
@@ -129,12 +133,18 @@ class VaultWorkspaceViewModel(
                 initialValue = null,
             )
 
+    // Debounced search (#642): _searchQuery still drives the text field instantly, but the
+    // catalog pipeline only re-subscribes 200 ms after typing settles, instead of tearing
+    // down the FTS query on every keystroke.
+    private val debouncedSearchQuery: Flow<String> =
+        _searchQuery.debounce(SEARCH_DEBOUNCE_MS).distinctUntilChanged()
+
     val items: StateFlow<List<VaultItem>?> =
         combine(
             _section,
             _currentFolderId,
             _sort,
-            _searchQuery,
+            debouncedSearchQuery,
             _selectedCategory,
         ) { sec, folderId, sortOrder, query, category ->
             QueryParams(sec, folderId, sortOrder, query.trim(), category)
@@ -220,7 +230,7 @@ class VaultWorkspaceViewModel(
     }
 
     fun toggleGridMode() {
-        _isGridMode.value = !_isGridMode.value
+        _isGridMode.update { !it }
     }
 
     fun inspect(item: VaultItem?) {
@@ -230,22 +240,22 @@ class VaultWorkspaceViewModel(
     fun toggleSelection(item: VaultItem) {
         when (item) {
             is VaultItem.Folder -> {
-                _selectedFolderIds.value =
-                    if (item.id in _selectedFolderIds.value) {
-                        _selectedFolderIds.value - item.id
-                    } else {
-                        _selectedFolderIds.value + item.id
-                    }
+                _selectedFolderIds.update { current ->
+                    if (item.id in current) current - item.id else current + item.id
+                }
             }
             is VaultItem.File -> {
-                _selectedFileIds.value =
-                    if (item.id in _selectedFileIds.value) {
-                        _selectedFileIds.value - item.id
-                    } else {
-                        _selectedFileIds.value + item.id
-                    }
+                _selectedFileIds.update { current ->
+                    if (item.id in current) current - item.id else current + item.id
+                }
             }
         }
+    }
+
+    /** Selects every currently visible item (keyboard Ctrl/Cmd+A, #642). */
+    fun selectAllVisible(items: List<VaultItem>) {
+        _selectedFolderIds.value = items.filterIsInstance<VaultItem.Folder>().map { it.id }.toSet()
+        _selectedFileIds.value = items.filterIsInstance<VaultItem.File>().map { it.id }.toSet()
     }
 
     fun clearSelection() {
@@ -455,5 +465,6 @@ class VaultWorkspaceViewModel(
     companion object {
         private const val THUMB_HYDRATION_DEBOUNCE_MS = 120L
         private const val MAX_THUMB_HYDRATION_BATCH = 24
+        private const val SEARCH_DEBOUNCE_MS = 200L
     }
 }

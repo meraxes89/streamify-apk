@@ -177,7 +177,7 @@ internal fun VaultFloatingSearchHeader(
                     Box(modifier = Modifier.weight(1f)) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "Search Vault offline (FTS5)...",
+                                text = "Search Vault offline...",
                                 style = typo().bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

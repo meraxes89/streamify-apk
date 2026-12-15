@@ -96,6 +96,8 @@ class VaultPhase1ViewModelTest {
         var moveResult: Result<Unit> = Result.success(Unit)
         val movedBatches = mutableListOf<Triple<List<String>, List<String>, String?>>()
         var folderItems: List<VaultItem> = emptyList()
+        val searchQueries = mutableListOf<String>()
+        var setupThrows = false
 
         override fun capabilities() =
             VaultCapabilities(
@@ -124,6 +126,7 @@ class VaultPhase1ViewModelTest {
         }
 
         override suspend fun setupVaultPassphrase(passphrase: String): Result<String> {
+            if (setupThrows) throw RuntimeException("keystore exploded")
             unlockFlow.value = VaultUnlockState.UNLOCKED
             return Result.success("word1 word2 word3 word4")
         }
@@ -156,7 +159,10 @@ class VaultPhase1ViewModelTest {
         override fun search(
             query: String,
             category: MediaCategory?,
-        ): Flow<List<VaultFile>> = flowOf(emptyList())
+        ): Flow<List<VaultFile>> {
+            searchQueries += query
+            return flowOf(emptyList())
+        }
 
         override fun observeQuota(): Flow<VaultQuotaBreakdown> = flowOf(VaultQuotaBreakdown(0L, 0L, 0L, 1000L, 0))
 
@@ -456,6 +462,68 @@ class VaultPhase1ViewModelTest {
         assertEquals(0 to 0, VaultGateViewModel.pickSpotCheckIndices(1))
         assertEquals(0 to 0, VaultGateViewModel.pickSpotCheckIndices(0))
     }
+
+    @Test
+    fun workspaceSearchIsDebounced() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+            val itemsJob = launch { vm.items.collect { } }
+
+            advanceTimeBy(100L)
+            assertTrue(api.searchQueries.isEmpty())
+
+            // Keystrokes inside the 200 ms window must never reach the catalog.
+            vm.setSearchQuery("a")
+            advanceTimeBy(100L)
+            vm.setSearchQuery("ab")
+            advanceTimeBy(199L)
+            assertTrue(api.searchQueries.isEmpty())
+
+            advanceTimeBy(1L)
+            advanceUntilIdle()
+            assertEquals(listOf("ab"), api.searchQueries.filter { it.isNotEmpty() })
+            itemsJob.cancel()
+        }
+
+    @Test
+    fun gateBusyResetsWhenApiThrows() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            api.setupThrows = true
+            val vm = VaultGateViewModel(api)
+
+            vm.setupPassphrase("correct horse battery staple")
+            advanceUntilIdle()
+
+            // finally{} resets busy even when the API throws instead of returning failure.
+            assertFalse(vm.isBusy.value)
+        }
+
+    @Test
+    fun previewStaleCloseDoesNotKillFreshLease() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultPreviewViewModel(api)
+
+            vm.openPreview("doc-1")
+            advanceUntilIdle()
+            assertEquals("doc-1", vm.previewHandle.value?.fileId)
+
+            // Switch files, then a late close for the previous file arrives (double-dispose).
+            vm.openPreview("doc-2")
+            advanceUntilIdle()
+            vm.closePreview("doc-1")
+            advanceUntilIdle()
+
+            assertEquals("doc-2", vm.previewHandle.value?.fileId)
+            assertTrue(api.closedPreviewIds.isEmpty())
+
+            vm.closePreview("doc-2")
+            advanceUntilIdle()
+            assertNull(vm.previewHandle.value)
+            assertEquals(listOf("doc-2"), api.closedPreviewIds)
+        }
 
     @Test
     fun previewViewModelOpensAndClosesLeaseCleanly() =

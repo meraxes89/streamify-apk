@@ -99,7 +99,7 @@ class DefaultVaultApi(
      * [observeUnlockState] (e.g. after sign-in or app launch). Always purges orphaned temp
      * previews before exposing [VaultUnlockState.UNLOCKED].
      */
-    suspend fun refreshUnlockState(): VaultUnlockState {
+    override suspend fun refreshUnlockState(): VaultUnlockState {
         previewManager.purgeAllPreviews()
         if (!vaultCapabilities.supported) {
             return VaultUnlockState.UNSUPPORTED

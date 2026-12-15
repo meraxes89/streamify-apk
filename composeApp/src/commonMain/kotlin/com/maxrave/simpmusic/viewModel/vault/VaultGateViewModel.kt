@@ -6,7 +6,6 @@ import com.streamify.vault.api.VaultApi
 import com.streamify.vault.api.VaultAutoLockPolicy
 import com.streamify.vault.api.VaultCapabilities
 import com.streamify.vault.api.VaultUnlockState
-import com.streamify.vault.data.DefaultVaultApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,8 +47,8 @@ class VaultGateViewModel(
 
     fun refresh() {
         viewModelScope.launch {
-            _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
-            (vaultApi as? DefaultVaultApi)?.refreshUnlockState()
+            // Port method (#642): no downcast to DefaultVaultApi needed.
+            vaultApi.refreshUnlockState()
             _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
         }
     }
@@ -62,15 +61,18 @@ class VaultGateViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             _errorMessage.value = null
-            vaultApi
-                .setupVaultPassphrase(passphrase)
-                .onSuccess { phrase ->
-                    _recoveryPhraseToConfirm.value = phrase
-                    _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
-                }.onFailure { err ->
-                    _errorMessage.value = err.message ?: "Failed to initialize Vault passphrase"
-                }
-            _isBusy.value = false
+            try {
+                vaultApi
+                    .setupVaultPassphrase(passphrase)
+                    .onSuccess { phrase ->
+                        _recoveryPhraseToConfirm.value = phrase
+                        _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
+                    }.onFailure { err ->
+                        _errorMessage.value = err.message ?: "Failed to initialize Vault passphrase"
+                    }
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 
@@ -117,14 +119,17 @@ class VaultGateViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             _errorMessage.value = null
-            vaultApi
-                .unlockVault(passphrase)
-                .onSuccess {
-                    _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
-                }.onFailure { err ->
-                    _errorMessage.value = err.message ?: "Incorrect passphrase"
-                }
-            _isBusy.value = false
+            try {
+                vaultApi
+                    .unlockVault(passphrase)
+                    .onSuccess {
+                        _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
+                    }.onFailure { err ->
+                        _errorMessage.value = err.message ?: "Incorrect passphrase"
+                    }
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 
@@ -136,14 +141,17 @@ class VaultGateViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             _errorMessage.value = null
-            vaultApi
-                .unlockWithRecoveryKey(recoveryPhrase.trim())
-                .onSuccess {
-                    _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
-                }.onFailure { err ->
-                    _errorMessage.value = err.message ?: "Invalid recovery phrase"
-                }
-            _isBusy.value = false
+            try {
+                vaultApi
+                    .unlockWithRecoveryKey(recoveryPhrase.trim())
+                    .onSuccess {
+                        _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
+                    }.onFailure { err ->
+                        _errorMessage.value = err.message ?: "Invalid recovery phrase"
+                    }
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 
@@ -151,12 +159,15 @@ class VaultGateViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             _errorMessage.value = null
-            vaultApi
-                .unlockWithDeviceCredential()
-                .onFailure { err ->
-                    _errorMessage.value = err.message ?: "Device unlock unavailable"
-                }
-            _isBusy.value = false
+            try {
+                vaultApi
+                    .unlockWithDeviceCredential()
+                    .onFailure { err ->
+                        _errorMessage.value = err.message ?: "Device unlock unavailable"
+                    }
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 
