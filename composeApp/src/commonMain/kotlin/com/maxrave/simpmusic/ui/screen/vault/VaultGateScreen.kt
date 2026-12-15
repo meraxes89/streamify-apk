@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -65,6 +66,8 @@ import com.maxrave.simpmusic.ui.icon.ContentCopy
 import com.maxrave.simpmusic.ui.icon.Error
 import com.maxrave.simpmusic.ui.icon.Memory
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.icon.Visibility
+import com.maxrave.simpmusic.ui.icon.VisibilityOff
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
 import com.maxrave.simpmusic.ui.theme.AppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
@@ -302,6 +305,8 @@ private fun VaultPassphraseSetupCard(
 ) {
     var passphrase by rememberSaveable { mutableStateOf("") }
     var confirmPassphrase by rememberSaveable { mutableStateOf("") }
+    var showPassphrase by rememberSaveable { mutableStateOf(false) }
+    var showConfirmPassphrase by rememberSaveable { mutableStateOf(false) }
     val strength = remember(passphrase) { VaultGateViewModel.evaluatePassphraseStrength(passphrase) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -337,7 +342,15 @@ private fun VaultPassphraseSetupCard(
             onValueChange = { passphrase = it },
             label = { Text("Vault Passphrase") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { showPassphrase = !showPassphrase }) {
+                    Icon(
+                        imageVector = if (showPassphrase) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                        contentDescription = if (showPassphrase) "Hide passphrase" else "Show passphrase",
+                    )
+                }
+            },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -368,7 +381,15 @@ private fun VaultPassphraseSetupCard(
             onValueChange = { confirmPassphrase = it },
             label = { Text("Confirm Passphrase") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (showConfirmPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { showConfirmPassphrase = !showConfirmPassphrase }) {
+                    Icon(
+                        imageVector = if (showConfirmPassphrase) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                        contentDescription = if (showConfirmPassphrase) "Hide confirm passphrase" else "Show confirm passphrase",
+                    )
+                }
+            },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             keyboardActions =
                 KeyboardActions(
@@ -526,6 +547,7 @@ private fun VaultUnlockCard(
     onRecoveryUnlock: (String) -> Unit,
 ) {
     var passphrase by rememberSaveable { mutableStateOf("") }
+    var showPassphrase by rememberSaveable { mutableStateOf(false) }
     var recoveryInput by rememberSaveable { mutableStateOf("") }
     var useRecoveryMode by rememberSaveable { mutableStateOf(false) }
 
@@ -549,7 +571,15 @@ private fun VaultUnlockCard(
                 onValueChange = { passphrase = it },
                 label = { Text("Vault Passphrase") },
                 singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
+                visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showPassphrase = !showPassphrase }) {
+                        Icon(
+                            imageVector = if (showPassphrase) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                            contentDescription = if (showPassphrase) "Hide passphrase" else "Show passphrase",
+                        )
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onPassphraseUnlock(passphrase) }),
                 modifier = Modifier.fillMaxWidth(),
