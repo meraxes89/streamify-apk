@@ -4,18 +4,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import com.maxrave.simpmusic.di.VaultUiRepositoryAdapter
+import com.streamify.vault.api.VaultApi
 import com.streamify.vault.ui.VaultUiHost
 import com.streamify.vault.ui.VaultUiViewModel
-import com.streamify.vault.ui.fake.FakeVaultUiRepository
+import org.koin.compose.koinInject
 
 /**
- * Flag-gated host for the RFC-008 TeleDrive-based vault UI (phase 1 skeleton).
- * Owns the plain-class ViewModel's lifecycle (constructed here, cleared on dispose);
- * phase 2 replaces the fake repository with the VaultApi adapter via Koin.
+ * Flag-gated host for the RFC-008 TeleDrive-based vault UI. Owns the plain-class
+ * ViewModel's lifecycle (constructed here over the real VaultApi adapter, cleared
+ * on dispose). Replaces the phase-1 fake repository (phase 2.1).
  */
 @Composable
 fun VaultUiHostScreen(modifier: Modifier = Modifier) {
-    val viewModel = remember { VaultUiViewModel(FakeVaultUiRepository()) }
+    val vaultApi: VaultApi = koinInject()
+    val viewModel =
+        remember(vaultApi) {
+            VaultUiViewModel(VaultUiRepositoryAdapter(vaultApi))
+        }
     DisposableEffect(viewModel) {
         onDispose { viewModel.onCleared() }
     }

@@ -11,10 +11,31 @@ enum class VaultUiSection {
     TRASH,
 }
 
+/** Mirrors the engine's `VaultSort` values for the seam layer. */
+enum class VaultUiSort {
+    NAME_ASC,
+    NAME_DESC,
+    MODIFIED_DESC,
+    SIZE_DESC,
+}
+
+/**
+ * One-shot browse query handed to [com.streamify.vault.ui.seam.VaultUiRepository]:
+ * section + optional folder scope + text/category filters + sort. The adapter
+ * decides how each field maps onto engine flows (phase 2.1).
+ */
+data class VaultUiQuery(
+    val section: VaultUiSection = VaultUiSection.FILES,
+    val folderId: String? = null,
+    val searchText: String = "",
+    val category: MediaCategory? = null,
+    val sort: VaultUiSort = VaultUiSort.NAME_ASC,
+)
+
 /**
  * Presentation item fed to grid/list cells. Deliberately decoupled from the engine's
- * `VaultFile`/`VaultFolder`: the phase-2 repository adapter maps engine rows onto
- * this shape so TeleDrive-derived components never see vault-storage types.
+ * `VaultFile`/`VaultFolder`: the composeApp adapter maps engine rows onto this
+ * shape so TeleDrive-derived components never see vault-storage types.
  */
 data class VaultUiItem(
     val id: String,
@@ -25,6 +46,8 @@ data class VaultUiItem(
     val isStarred: Boolean = false,
     val isOfflineCached: Boolean = false,
     val isTrashed: Boolean = false,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L,
     /** Cache key for [com.streamify.vault.ui.seam.VaultThumbnailProvider] (phase 2: versioned). */
     val thumbKey: String? = null,
 )
@@ -35,4 +58,24 @@ data class VaultUiQuota(
     val byCategoryBytes: Map<MediaCategory, Long> = emptyMap(),
     val offlineBytes: Long = 0L,
     val trashBytes: Long = 0L,
+)
+
+enum class VaultUiTransferStatus {
+    QUEUED,
+    RUNNING,
+    PAUSED,
+    COMPLETED,
+    FAILED,
+    CANCELLED,
+}
+
+data class VaultUiTransfer(
+    val transferId: String,
+    val fileId: String,
+    val fileName: String,
+    val isUpload: Boolean,
+    val status: VaultUiTransferStatus,
+    val bytesTransferred: Long,
+    val totalBytes: Long,
+    val errorMessage: String? = null,
 )

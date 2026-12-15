@@ -83,6 +83,33 @@ class VaultUiViewModelTest {
         }
 
     @Test
+    fun searchAndCategoryFilterItems() =
+        runTest(testDispatcher) {
+            val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)
+            advanceUntilIdle()
+
+            vm.setSearchText("beach")
+            advanceUntilIdle()
+            val beachIds =
+                vm.uiState.value.items
+                    .map { it.id }
+            assertEquals(listOf("file-beach"), beachIds)
+
+            vm.setSearchText("")
+            vm.setCategory(com.streamify.vault.api.MediaCategory.VIDEO)
+            advanceUntilIdle()
+            val videoIds =
+                vm.uiState.value.items
+                    .map { it.id }
+                    .toSet()
+            assertEquals(
+                setOf("folder-trip", "file-beach", "file-road"),
+                videoIds,
+            )
+            vm.onCleared()
+        }
+
+    @Test
     fun railCollapsedToggles() =
         runTest(testDispatcher) {
             val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)

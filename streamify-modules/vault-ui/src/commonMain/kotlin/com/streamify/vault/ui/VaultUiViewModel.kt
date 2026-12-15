@@ -1,8 +1,12 @@
 package com.streamify.vault.ui
 
+import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.ui.model.VaultUiItem
+import com.streamify.vault.ui.model.VaultUiQuery
 import com.streamify.vault.ui.model.VaultUiQuota
 import com.streamify.vault.ui.model.VaultUiSection
+import com.streamify.vault.ui.model.VaultUiSort
+import com.streamify.vault.ui.model.VaultUiTransfer
 import com.streamify.vault.ui.seam.VaultUiRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -18,18 +22,34 @@ import kotlinx.coroutines.launch
 
 data class VaultUiState(
     val section: VaultUiSection = VaultUiSection.FILES,
+    val folderId: String? = null,
+    val searchText: String = "",
+    val category: MediaCategory? = null,
+    val sort: VaultUiSort = VaultUiSort.NAME_ASC,
     val items: List<VaultUiItem> = emptyList(),
+    val transfers: List<VaultUiTransfer> = emptyList(),
     val quota: VaultUiQuota? = null,
     val syncLabel: String? = null,
-    /** Section-rail collapse (236dp ↔ 72dp); persisted by the host layer in phase 2. */
+    /** Section-rail collapse (236dp ↔ 72dp); persisted by the host layer in phase 3. */
     val railCollapsed: Boolean = false,
     val isLoading: Boolean = true,
-)
+    val errorMessage: String? = null,
+) {
+    fun toQuery(): VaultUiQuery =
+        VaultUiQuery(
+            section = section,
+            folderId = folderId,
+            searchText = searchText,
+            category = category,
+            sort = sort,
+        )
+}
 
 /**
- * Phase-1 shell ViewModel: owns section selection, item/quota/sync observation, and
- * rail collapse. Plain class (not AndroidX ViewModel) so the module stays
- * platform-free; the composeApp host constructs it via Koin and calls [onCleared].
+ * Shell ViewModel: owns section/query/rail state, item/quota/sync/transfers
+ * observation, and bulk-action delegation. Plain class (not AndroidX ViewModel)
+ * so the module stays platform-free; the composeApp host constructs it via Koin
+ * and calls [onCleared].
  */
 class VaultUiViewModel(
     private val repository: VaultUiRepository,
@@ -43,7 +63,7 @@ class VaultUiViewModel(
     private var itemsJob: Job? = null
 
     init {
-        observeSection(VaultUiSection.FILES)
+        refreshItems()
         scope.launch {
             repository.observeQuota().collect { quota ->
                 _uiState.update { it.copy(quota = quota) }
@@ -54,12 +74,43 @@ class VaultUiViewModel(
                 _uiState.update { it.copy(syncLabel = label) }
             }
         }
+        scope.launch {
+            repository.observeTransfers().collect { transfers ->
+                _uiState.update { it.copy(transfers = transfers) }
+            }
+        }
     }
 
     fun selectSection(section: VaultUiSection) {
         if (_uiState.value.section == section) return
-        _uiState.update { it.copy(section = section, isLoading = true) }
-        observeSection(section)
+        _uiState.update { it.copy(section = section, folderId = null, isLoading = true) }
+        refreshItems()
+    }
+
+    fun setSearchText(text: String) {
+        _uiState.update { it.copy(searchText = text) }
+        refreshItems()
+    }
+
+    fun setCategory(category: MediaCategory?) {
+        _uiState.update { it.copy(category = category) }
+        refreshItems()
+    }
+
+    fun setSort(sort: VaultUiSort) {
+        _uiState.update { it.copy(sort = sort) }
+        refreshItems()
+    }
+
+    fun openFolder(item: VaultUiItem) {
+        if (!item.isFolder) return
+        _uiState.update { it.copy(folderId = item.id, isLoading = true) }
+        refreshItems()
+    }
+
+    fun navigateToRoot() {
+        _uiState.update { it.copy(folderId = null, isLoading = true) }
+        refreshItems()
     }
 
     fun setRailCollapsed(collapsed: Boolean) {
@@ -72,19 +123,95 @@ class VaultUiViewModel(
 
     fun toggleStarred(item: VaultUiItem) {
         scope.launch {
-            repository.setStarred(item.id, item.isFolder, starred = !item.isStarred)
+            runCatching { repository.setStarred(item.id, item.isFolder, starred = !item.isStarred) }
+                .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
         }
+    }
+
+    fun moveToTrash(
+        folderIds: List<String>,
+        fileIds: List<String>,
+    ) {
+        scope.launch {
+            runCatching { repository.moveToTrash(folderIds, fileIds) }
+                .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun restoreFromTrash(
+        folderIds: List<String>,
+        fileIds: List<String>,
+    ) {
+        scope.launch {
+            runCatching { repository.restoreFromTrash(folderIds, fileIds) }
+                .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun enqueueDownloads(fileIds: List<String>) {
+        if (fileIds.isEmpty()) return
+        scope.launch {
+            runCatching { repository.enqueueDownloads(fileIds) }
+                .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun evictOfflineCopy(fileIds: List<String>) {
+        if (fileIds.isEmpty()) return
+        scope.launch {
+            runCatching { repository.evictOfflineCopy(fileIds) }
+                .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun moveItems(
+        folderIds: List<String>,
+        fileIds: List<String>,
+        targetFolderId: String?,
+    ) {
+        scope.launch {
+            runCatching { repository.moveItems(folderIds, fileIds, targetFolderId) }
+                .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun exportFile(
+        item: VaultUiItem,
+        destination: String,
+    ) {
+        scope.launch {
+            repository
+                .exportFile(item.id, destination)
+                .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun pauseTransfer(transferId: String) {
+        scope.launch { runCatching { repository.pauseTransfer(transferId) } }
+    }
+
+    fun resumeTransfer(transferId: String) {
+        scope.launch { runCatching { repository.resumeTransfer(transferId) } }
+    }
+
+    fun cancelTransfer(transferId: String) {
+        scope.launch { runCatching { repository.cancelTransfer(transferId) } }
+    }
+
+    fun clearError() {
+        _uiState.update { it.copy(errorMessage = null) }
     }
 
     fun onCleared() {
         scope.cancel()
     }
 
-    private fun observeSection(section: VaultUiSection) {
+    private fun refreshItems() {
         itemsJob?.cancel()
+        val query = _uiState.value.toQuery()
         itemsJob =
             scope.launch {
-                repository.observeItems(section).collect { items ->
+                repository.observeItems(query).collect { items ->
                     _uiState.update { it.copy(items = items, isLoading = false) }
                 }
             }
