@@ -1,5 +1,5 @@
 diff --git a/media/media3/build.gradle.kts b/media/media3/build.gradle.kts
-index 12d6476..e90c780 100644
+index 12d6476..f1eef54 100644
 --- a/media/media3/build.gradle.kts
 +++ b/media/media3/build.gradle.kts
 @@ -48,6 +48,12 @@ dependencies {
@@ -27,7 +27,7 @@ index 12d6476..e90c780 100644
      // Koin
      implementation(platform(libs.koin.bom))
      implementation(libs.koin.core)
-@@ -93,4 +104,19 @@ dependencies {
+@@ -93,4 +104,24 @@ dependencies {
      } else {
          implementation(projects.castEmpty)
      }
@@ -44,10 +44,15 @@ index 12d6476..e90c780 100644
 +    )
 +tasks.withType<Test> {
 +    systemProperty("robolectric.offline", "true")
-+    systemProperty(
-+        "robolectric.dependency.dir",
-+        robolectricAndroidAll.resolvedConfiguration.files.first().parentFile.absolutePath,
-+    )
++    // Deferred: Configuration.files (Gradle 9 removed ResolvedConfiguration,
++    // so resolvedConfiguration.* no longer compiles); resolve only when a
++    // test actually runs, not on every lane's configuration pass.
++    doFirst {
++        systemProperty(
++            "robolectric.dependency.dir",
++            robolectricAndroidAll.files.first { it.name.startsWith("android-all") }.parentFile.absolutePath,
++        )
++    }
 +}
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/EngineVirtualPlayer.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/EngineVirtualPlayer.kt
 new file mode 100644
