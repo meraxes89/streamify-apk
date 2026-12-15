@@ -492,12 +492,7 @@ private fun VaultItemCell(
                 }
             }
             Text(
-                text =
-                    if (item.isFolder) {
-                        vaultCategoryLabel(item.category)
-                    } else {
-                        "${formatVaultUiBytes(item.sizeBytes)} · ${vaultCategoryLabel(item.category)}"
-                    },
+                text = vaultItemMeta(item),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -562,12 +557,7 @@ private fun VaultListRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text =
-                        if (item.isFolder) {
-                            vaultCategoryLabel(item.category)
-                        } else {
-                            "${formatVaultUiBytes(item.sizeBytes)} · ${vaultCategoryLabel(item.category)}"
-                        },
+                    text = vaultItemMeta(item),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -591,6 +581,14 @@ private fun VaultListRow(
 
 @Composable
 private fun VaultFilesEmptyState(section: VaultUiSection) {
+    val (title, body) =
+        when (section) {
+            VaultUiSection.FILES -> "No files here yet" to "Upload files or create an encrypted folder to get started."
+            VaultUiSection.RECENT -> "No recent files" to "Files you open or upload will show up here."
+            VaultUiSection.STARRED -> "No starred files yet" to "Star files to pin them here for quick access."
+            VaultUiSection.OFFLINE_READY -> "No offline files yet" to "Download files to make them available offline."
+            VaultUiSection.TRASH -> "Trash is empty" to "Trashed files stay here for 30 days before permanent deletion."
+        }
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
@@ -609,17 +607,28 @@ private fun VaultFilesEmptyState(section: VaultUiSection) {
             }
             Spacer(Modifier.height(VaultDimens.md))
             Text(
-                text = "No files here yet",
+                text = title,
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
             )
             Spacer(Modifier.height(VaultDimens.xs))
             Text(
-                text = "Upload files or create an encrypted folder to get started.",
+                text = body,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
+}
+
+/** "5.2 MB · Video · Offline" — offline badge as text suffix (never color-alone). */
+private fun vaultItemMeta(item: VaultUiItem): String {
+    val base =
+        if (item.isFolder) {
+            vaultCategoryLabel(item.category)
+        } else {
+            "${formatVaultUiBytes(item.sizeBytes)} · ${vaultCategoryLabel(item.category)}"
+        }
+    return if (item.isOfflineCached) "$base · Offline" else base
 }
 
 private fun vaultItemMonogram(item: VaultUiItem): String {

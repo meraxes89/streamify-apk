@@ -178,6 +178,35 @@ class VaultUiViewModelTest {
         }
 
     @Test
+    fun eachSectionLoadsItsItems() =
+        runTest(testDispatcher) {
+            val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)
+            advanceUntilIdle()
+
+            fun ids(): List<String> =
+                vm.uiState.value.items
+                    .map { it.id }
+
+            vm.selectSection(VaultUiSection.RECENT)
+            advanceUntilIdle()
+            // Default NAME_ASC sort applies over the recent set.
+            assertEquals(listOf("file-beach", "file-road", "file-song", "file-notes"), ids())
+
+            vm.selectSection(VaultUiSection.OFFLINE_READY)
+            advanceUntilIdle()
+            assertEquals(listOf("file-road", "file-song"), ids())
+
+            vm.selectSection(VaultUiSection.TRASH)
+            advanceUntilIdle()
+            assertEquals(listOf("file-old"), ids())
+            val trashed =
+                vm.uiState.value.items
+                    .single()
+            assertTrue(trashed.isTrashed)
+            vm.onCleared()
+        }
+
+    @Test
     fun railCollapsedToggles() =
         runTest(testDispatcher) {
             val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)
