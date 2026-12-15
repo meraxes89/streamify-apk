@@ -628,7 +628,7 @@ private fun YourLibraryTabContent(
     val vaultUnlockState by (
         vaultApi?.observeUnlockState() ?: kotlinx.coroutines.flow.flowOf(VaultUnlockState.UNSUPPORTED)
     ).collectAsStateWithLifecycle(
-        initialValue = if (vaultApi?.capabilities()?.supported == true) VaultUnlockState.LOCKED else VaultUnlockState.UNSUPPORTED,
+        initialValue = vaultApi?.observeUnlockState()?.value ?: if (vaultApi?.capabilities()?.supported == true) VaultUnlockState.LOCKED else VaultUnlockState.UNSUPPORTED,
     )
 
     LaunchedEffect(nowPlaying) {

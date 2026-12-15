@@ -46,12 +46,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultStorageSettingsDestination
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.vault.VaultGateViewModel
 import com.maxrave.simpmusic.viewModel.vault.VaultWorkspaceViewModel
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.VaultAutoLockPolicy
+import com.streamify.vault.api.VaultUnlockState
 import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,6 +74,15 @@ fun VaultStorageSettingsScreen(
     LaunchedEffect(Unit) {
         gateViewModel.refresh()
         recordVaultScreenBreadcrumb("VaultStorageSettings", windowClass, unlockState)
+    }
+
+    LaunchedEffect(unlockState) {
+        if (unlockState == VaultUnlockState.LOCKED || unlockState == VaultUnlockState.NOT_INITIALIZED) {
+            navController.navigate(VaultGateDestination()) {
+                launchSingleTop = true
+                popUpTo<VaultStorageSettingsDestination> { inclusive = true }
+            }
+        }
     }
 
     Scaffold(

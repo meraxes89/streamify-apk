@@ -30,15 +30,7 @@ class VaultGateViewModel(
 ) : ViewModel() {
     val capabilities: VaultCapabilities = vaultApi.capabilities()
 
-    val unlockState: StateFlow<VaultUnlockState> =
-        vaultApi
-            .observeUnlockState()
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue =
-                    if (capabilities.supported) VaultUnlockState.LOCKED else VaultUnlockState.UNSUPPORTED,
-            )
+    val unlockState: StateFlow<VaultUnlockState> = vaultApi.observeUnlockState()
 
     val autoLockPolicy: StateFlow<VaultAutoLockPolicy> = vaultApi.autoLockTimeout
 

@@ -68,6 +68,7 @@ import com.maxrave.simpmusic.ui.icon.Memory
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.Visibility
 import com.maxrave.simpmusic.ui.icon.VisibilityOff
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
 import com.maxrave.simpmusic.ui.theme.AppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
@@ -114,7 +115,8 @@ fun VaultGateScreen(
     LaunchedEffect(unlockState, recoveryPhrase) {
         if (unlockState == VaultUnlockState.UNLOCKED && recoveryPhrase == null) {
             navController.navigate(VaultWorkspaceDestination(folderId = targetFolderId)) {
-                popUpTo(navController.currentDestination?.id ?: return@navigate) { inclusive = true }
+                launchSingleTop = true
+                popUpTo<VaultGateDestination> { inclusive = true }
             }
         }
     }
