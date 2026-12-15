@@ -2,10 +2,9 @@ package com.streamify.playback.session.tracking
 
 import com.streamify.playback.contract.EpochId
 import com.streamify.playback.contract.PlaybackDomainEvent
+import com.streamify.playback.contract.TrackChangeReason
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.ExperimentalTime
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -57,15 +56,8 @@ interface SessionSideEffects {
  *   restart may fire. This is what retires the `MEDIA_ITEM_TRANSITION_REASON_HOT_SWAP`
  *   special-casing in `MediaServiceHandlerImpl.onMediaItemTransition`.
  */
-// Origin for the default monotonic clock. A single stored mark: `markNow().elapsedNow()` on a
-// fresh mark per call is always ~0 and would never reach the persist cadence.
-private val MONOTONIC_ORIGIN = TimeSource.Monotonic.markNow()
-
-@OptIn(ExperimentalTime::class)
 class PlaybackSessionTracker(
     private val effects: SessionSideEffects,
-    /** Injection point so tests can drive time deterministically; monotonic by contract. */
-    private val monotonicClock: () -> Long = { MONOTONIC_ORIGIN.elapsedNow().inWholeNanoseconds },
 ) {
     /** History/RPC persist cadence, matching the handler's 5 s position-persist deadline. */
     val persistCadence: Duration = CADENCE
@@ -85,9 +77,6 @@ class PlaybackSessionTracker(
     private var lastPositionMs = 0L
 
     private var lastDurationMs = 0L
-
-    /** Monotonic nanos of the last progress persist; guards the cadence. */
-    private var lastPersistAt = 0L
 
     /** Remaining sleep countdown, in ms, when armed. */
     @SessionVolatile
@@ -116,6 +105,26 @@ class PlaybackSessionTracker(
     fun detach() {
         collectJob?.cancel()
         collectJob = null
+        // No stale state survives a detach: a later attach starts from the next
+        // logical boundary instead of crediting pre-detach samples to a new play.
+        active = null
+        lastPositionMs = 0L
+        lastDurationMs = 0L
+    }
+
+    /**
+     * Terminal flush: closes the active playthrough with its last sampled
+     * position/duration (queue end / release — no further `LogicalTrackChanged`
+     * will ever arrive to close it). A no-op when nothing is active, so repeat
+     * flushes and flush-after-detach can never double-close. Callers invoke this
+     * explicitly at teardown; [detach] alone deliberately does not fire it.
+     */
+    fun flush() {
+        val prev = active ?: return
+        active = null
+        effects.onPlaythroughEnded(prev.mediaId, lastPositionMs, lastDurationMs)
+        lastPositionMs = 0L
+        lastDurationMs = 0L
     }
 
     /**
@@ -138,7 +147,16 @@ class PlaybackSessionTracker(
      * the RPC seq ordering) keeps same-id replays safe.
      */
     private fun onLogicalTrackChanged(event: PlaybackDomainEvent.LogicalTrackChanged) {
+        if (event.mediaId.isBlank()) return
         val prev = active
+        // A pure queue reorder of the same current track (QUEUE_MUTATION with an
+        // unchanged mediaId) is not a playthrough boundary: suppress the
+        // ended/start pair (which would insert a spurious full-credit history
+        // event) and only re-fence the epoch.
+        if (prev != null && prev.mediaId == event.mediaId && event.reason == TrackChangeReason.QUEUE_MUTATION) {
+            active = ActiveTrack(event.mediaId, event.epoch)
+            return
+        }
         if (prev != null) {
             effects.onPlaythroughEnded(prev.mediaId, lastPositionMs, lastDurationMs)
         }
@@ -150,19 +168,31 @@ class PlaybackSessionTracker(
     }
 
     private fun onProgress(event: PlaybackDomainEvent.PlaybackProgress) {
-        lastPositionMs = event.positionMs
-        lastDurationMs = event.durationMs
-        val now = monotonicClock()
-        if (now - lastPersistAt >= CADENCE.inWholeNanoseconds) {
-            lastPersistAt = now
-            val mediaId = active?.mediaId ?: event.mediaId
-            effects.onProgressPersist(mediaId, event.positionMs)
-            val remaining = sleepRemainingMs
-            if (remaining != null && event.isPlaying) {
-                val next = (remaining - CADENCE.inWholeMilliseconds).coerceAtLeast(0L)
-                sleepRemainingMs = next
-                effects.onSleepTick(next)
-            }
+        if (event.mediaId.isBlank()) return
+        // Epoch/media fencing: stale progress for a previous logical track must
+        // never overwrite the active track's samples. Before the first boundary
+        // (active == null) the sample is accepted on its own identity.
+        val current = active
+        if (current != null && (event.mediaId != current.mediaId || event.epoch != current.epoch)) return
+        lastPositionMs = event.positionMs.coerceAtLeast(0L)
+        // C.TIME_UNSET arrives as a negative duration while buffering/crossfading:
+        // never overwrite a known duration with it (the duration gate downstream
+        // keys on > 0, so a negative sample would drop valid playthroughs).
+        if (event.durationMs > 0L) {
+            lastDurationMs = event.durationMs
+        }
+        // Single cadence owner: the emitter (handler progress ticker) already
+        // paces PlaybackProgress on the 5 s monotonic deadline, so every event
+        // here is a persist tick. A second clock guard in the tracker dropped
+        // persists whenever collector delay compressed the observed spacing.
+        val mediaId = current?.mediaId ?: event.mediaId
+        effects.onProgressPersist(mediaId, lastPositionMs)
+        val remaining = sleepRemainingMs
+        if (remaining != null && event.isPlaying) {
+            val next = (remaining - CADENCE.inWholeMilliseconds).coerceAtLeast(0L)
+            effects.onSleepTick(next)
+            // Disarm at zero: countdown complete, no repeated 0 ticks forever.
+            sleepRemainingMs = next.takeIf { it > 0L }
         }
     }
 
