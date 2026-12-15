@@ -62,7 +62,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -267,10 +269,15 @@ fun VaultFilesScreen(
                                 .fillMaxSize()
                                 .focusable()
                                 .onPreviewKeyEvent { event ->
+                                    // Column count = items in the first visible row
+                                    // (all share its offset.y); avoids spanIndex,
+                                    // which CMP's LazyGridItemInfo does not expose.
+                                    val visibleInfos = gridState.layoutInfo.visibleItemsInfo
+                                    val firstRowY = visibleInfos.firstOrNull()?.offset?.y
                                     val columns =
-                                        gridState.layoutInfo.visibleItemsInfo
-                                            .maxOfOrNull { it.spanIndex }
-                                            ?.plus(1) ?: 1
+                                        visibleInfos
+                                            .count { it.offset.y == firstRowY }
+                                            .takeIf { it > 0 } ?: 1
                                     handleVaultNavKey(
                                         event = event,
                                         columns = columns,
@@ -1296,11 +1303,11 @@ private fun handleVaultNavKey(
             onMoveFocus((focusedIndex - 1).coerceAtLeast(0))
             true
         }
-        Key.Home -> {
+        Key.MoveHome -> {
             onMoveFocus(0)
             true
         }
-        Key.End -> {
+        Key.MoveEnd -> {
             onMoveFocus(last)
             true
         }
@@ -1308,7 +1315,7 @@ private fun handleVaultNavKey(
             onActivate()
             true
         }
-        Key.Space -> {
+        Key.Spacebar -> {
             onToggleFocused()
             true
         }

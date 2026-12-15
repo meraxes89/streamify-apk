@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +28,7 @@ import com.streamify.vault.ui.theme.VaultDimens
 import com.streamify.vault.ui.util.VaultScrollbarThumb
 import com.streamify.vault.ui.util.vaultScrollbarDragTargetIndex
 import com.streamify.vault.ui.util.vaultScrollbarThumb
+import kotlinx.coroutines.launch
 
 /**
  * Cross-platform vertical scrollbars (commonMain — no desktop-only foundation
@@ -84,6 +86,7 @@ private fun VaultScrollbarChrome(
     modifier: Modifier = Modifier,
 ) {
     if (thumb == null) return
+    val scope = rememberCoroutineScope()
     BoxWithConstraints(
         modifier =
             modifier
@@ -114,7 +117,10 @@ private fun VaultScrollbarChrome(
                                                 dragDeltaFraction = deltaFraction,
                                                 totalItems = totalItems,
                                             )
-                                        scrollToIndex(target)
+                                        // awaitPointerEventScope is a restricted scope:
+                                        // hop to the composable scope instead of
+                                        // suspending scrollToItem inline.
+                                        scope.launch { scrollToIndex(target) }
                                     }
                                 }
                                 PointerEventType.Release -> {

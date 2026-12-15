@@ -80,8 +80,8 @@ data class VaultSelectionState(
         if (!isActive) return this
         val presentFolders = items.filter { it.isFolder }.map { it.id }.toSet()
         val presentFiles = items.filter { !it.isFolder }.map { it.id }.toSet()
-        val keptFolders = folderIds.filter { it in presentFolders }
-        val keptFiles = fileIds.filter { it in presentFiles }
+        val keptFolders = folderIds.filterTo(mutableSetOf()) { it in presentFolders }
+        val keptFiles = fileIds.filterTo(mutableSetOf()) { it in presentFiles }
         if (keptFolders.size == folderIds.size && keptFiles.size == fileIds.size) return this
         return copy(
             folderIds = keptFolders,
