@@ -78,7 +78,7 @@ class PlaybackSessionTracker(
         val epoch: EpochId,
     )
 
-    @Volatile
+    @SessionVolatile
     private var active: ActiveTrack? = null
 
     /** Last position/duration sampled for the active track; feeds [SessionSideEffects.onPlaythroughEnded]. */
@@ -90,7 +90,7 @@ class PlaybackSessionTracker(
     private var lastPersistAt = 0L
 
     /** Remaining sleep countdown, in ms, when armed. */
-    @Volatile
+    @SessionVolatile
     private var sleepRemainingMs: Long? = null
 
     /**
