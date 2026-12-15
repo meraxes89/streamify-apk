@@ -74,7 +74,7 @@ val SimpIcons.VisibilityOff: ImageVector
                         lineToRelative(-0.17f, 0.01f)
                         close()
                     }
-                }.build()
+                }.buildSimpIcon()
         return cachedVisibilityOff!!
     }
 

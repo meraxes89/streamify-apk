@@ -54,7 +54,7 @@ val SimpIcons.Visibility: ImageVector
                         reflectiveCurveToRelative(-1.34f, -3f, -3f, -3f)
                         close()
                     }
-                }.build()
+                }.buildSimpIcon()
         return cachedVisibility!!
     }
 
