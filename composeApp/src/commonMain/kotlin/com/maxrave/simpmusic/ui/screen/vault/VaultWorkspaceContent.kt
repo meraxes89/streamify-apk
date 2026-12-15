@@ -23,9 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -148,6 +146,8 @@ internal fun VaultItemBrowser(
     items: List<VaultItem>?,
     isGridMode: Boolean,
     windowClass: AppWindowSizeClass,
+    gridState: LazyGridState,
+    listState: LazyListState,
     selectedFolderIds: Set<String>,
     selectedFileIds: Set<String>,
     inTrash: Boolean,
@@ -220,7 +220,6 @@ internal fun VaultItemBrowser(
     }
 
     if (isGridMode) {
-        val gridState = rememberLazyGridState()
         ObserveVisibleGridFiles(gridState, items, onVisibleFileIdsSettled)
 
         val columns = vaultGridColumns(windowClass)
@@ -261,7 +260,6 @@ internal fun VaultItemBrowser(
             )
         }
     } else {
-        val listState = rememberLazyListState()
         LaunchedEffect(listState, items) {
             // Map by stable item key, not index (#642): indices shift during delta-sync inserts.
             val fileIdsByKey =

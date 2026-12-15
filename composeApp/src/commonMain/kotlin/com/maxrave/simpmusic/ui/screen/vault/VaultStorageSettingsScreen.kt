@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,7 +28,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -43,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -106,7 +106,13 @@ fun VaultStorageSettingsScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Vault Storage & Security", style = typo().titleMedium) },
+                title = {
+                    Text(
+                        text = "Vault Storage & Security",
+                        style = typo().titleMedium,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(SimpIcons.ArrowBackIosNew, contentDescription = "Back")
@@ -152,6 +158,7 @@ fun VaultStorageSettingsScreen(
                             Text(
                                 text = "Storage Breakdown",
                                 style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier.semantics { heading() },
                             )
                             MediaCategory.entries.forEach { category ->
                                 val bytes = quotaData.activeByCategoryBytes[category] ?: 0L
@@ -178,6 +185,7 @@ fun VaultStorageSettingsScreen(
                         Text(
                             text = "Background Auto-Lock Policy",
                             style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.semantics { heading() },
                         )
                         Text(
                             text = "Zeroes in-memory keys, wipes inline previews, and stops private playback when backgrounded.",
@@ -247,29 +255,11 @@ fun VaultStorageSettingsScreen(
     }
 
     if (showEmptyTrashConfirm) {
-        AlertDialog(
-            onDismissRequest = { showEmptyTrashConfirm = false },
-            title = { Text("Empty Trash Permanently?") },
-            text = {
-                Text(
-                    "All trashed files and folders will be cryptographically erased by destroying their wrapped DEKs and purging local offline copies.",
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showEmptyTrashConfirm = false
-                        workspaceViewModel.emptyTrash()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                ) {
-                    Text("Empty Trash")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEmptyTrashConfirm = false }) {
-                    Text("Cancel")
-                }
+        VaultEmptyTrashConfirmDialog(
+            onDismiss = { showEmptyTrashConfirm = false },
+            onConfirm = {
+                showEmptyTrashConfirm = false
+                workspaceViewModel.emptyTrash()
             },
         )
     }

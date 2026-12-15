@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,8 +54,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.haptic.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,6 +87,7 @@ import com.maxrave.simpmusic.viewModel.vault.VaultWorkspaceSection
 import com.maxrave.simpmusic.viewModel.vault.VaultWorkspaceViewModel
 import com.streamify.vault.api.TransferDirection
 import com.streamify.vault.api.TransferStatus
+import com.streamify.vault.api.VaultFile
 import com.streamify.vault.api.VaultFolder
 import com.streamify.vault.api.VaultItem
 import com.streamify.vault.api.VaultUnlockState
@@ -99,6 +110,14 @@ fun VaultWorkspaceScreen(
     val hazeState = rememberHazeState()
     val snackbarHostState = remember { SnackbarHostState() }
     val searchFocusRequester = remember { FocusRequester() }
+    // Scroll states hoisted here (#642) so the header can freeze Haze blur while scrolling
+    // and so grid/list positions survive mode toggles.
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
+    val browserScrolling by remember(gridState, listState) {
+        derivedStateOf { gridState.isScrollInProgress || listState.isScrollInProgress }
+    }
+    val hapticFeedback = LocalHapticFeedback.current
 
     val section by viewModel.section.collectAsStateWithLifecycle()
     val breadcrumbs by viewModel.breadcrumbs.collectAsStateWithLifecycle()
@@ -237,7 +256,33 @@ fun VaultWorkspaceScreen(
                 modifier =
                     Modifier
                         .weight(1f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .onPreviewKeyEvent { event ->
+                            // Desktop shortcuts (#642): Ctrl/Cmd+F focus search, Ctrl/Cmd+A
+                            // select-all-visible (only when not editing search text — otherwise
+                            // it must keep its text-selection meaning), Esc clears selection.
+                            if (event.type != KeyEventType.KeyDown) {
+                                return@onPreviewKeyEvent false
+                            }
+                            val modifierPressed = event.isCtrlPressed || event.isMetaPressed
+                            when {
+                                modifierPressed && event.key == Key.F -> {
+                                    searchFocusRequester.requestFocus()
+                                    true
+                                }
+                                modifierPressed && event.key == Key.A && searchQuery.isEmpty() -> {
+                                    items?.let { viewModel.selectAllVisible(it) }
+                                    true
+                                }
+                                event.key == Key.Escape && selectedCount > 0 -> {
+                                    viewModel.clearSelection()
+                                    true
+                                }
+                                else -> {
+                                    false
+                                }
+                            }
+                        },
             ) {
                 val topContentPad = with(density) { headerHeightPx.toDp() }
                 VaultItemBrowser(
@@ -245,6 +290,8 @@ fun VaultWorkspaceScreen(
                     searchQuery = searchQuery,
                     onClearSearch = { viewModel.setSearchQuery("") },
                     isGridMode = isGridMode,
+                    gridState = gridState,
+                    listState = listState,
                     windowClass = windowClass,
                     selectedFolderIds = selectedFolderIds,
                     selectedFileIds = selectedFileIds,
@@ -273,7 +320,11 @@ fun VaultWorkspaceScreen(
                             }
                         }
                     },
-                    onItemLongClick = { item -> viewModel.toggleSelection(item) },
+                    onItemLongClick = { item ->
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.toggleSelection(item)
+                    },
+                    onItemSecondaryClick = { item -> viewModel.inspect(item) },
                     onToggleStar = { item ->
                         viewModel.setStarred(
                             id = item.id,
@@ -299,7 +350,7 @@ fun VaultWorkspaceScreen(
                             activeSection = section,
                             syncStatus = syncStatus,
                             resultCount = if (searchQuery.isBlank()) null else items?.size,
-                            glassEnabled = rememberVaultUseGlass(),
+                            glassEnabled = rememberVaultUseGlass() && !browserScrolling,
                             searchFocusRequester = searchFocusRequester,
                         ),
                     actions =
@@ -317,7 +368,10 @@ fun VaultWorkspaceScreen(
                             onSortChange = viewModel::setSort,
                             onToggleGrid = viewModel::toggleGridMode,
                             onSyncNow = viewModel::triggerSync,
-                            onLockVault = viewModel::lockVault,
+                            onLockVault = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                viewModel.lockVault()
+                            },
                             onClearSelection = viewModel::clearSelection,
                             onTrashSelection = {
                                 viewModel.moveToTrash(selectedFolderIds.toList(), selectedFileIds.toList())
@@ -365,92 +419,47 @@ fun VaultWorkspaceScreen(
                         )
                     }
                 }
-                AnimatedVisibility(visible = inspectedItem != null) {
-                    inspectedItem?.let { item ->
-                        Surface(
-                            modifier = Modifier.width(316.dp).fillMaxHeight().padding(end = 12.dp, top = 12.dp, bottom = 12.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            tonalElevation = 1.dp,
-                        ) {
-                            VaultInspectorContent(
-                                item = item,
-                                onClose = { viewModel.inspect(null) },
-                                onOpenFolder = { folder ->
-                                    viewModel.inspect(null)
-                                    viewModel.openFolder(folder)
-                                },
-                                onPlayOfflineMedia = { file -> sharedViewModel.playVaultPrivateFile(file) },
-                                onOpenInlinePreview = { file ->
-                                    navController.navigate(VaultPreviewDestination(file.fileId))
-                                },
-                                onDownloadOffline = { file -> viewModel.enqueueDownloads(listOf(file.fileId)) },
-                                onEvictOfflineCopy = { file -> viewModel.evictOfflineCopy(listOf(file.fileId)) },
-                                onRename = { target -> renamingItem = target },
-                                onMove = { target ->
-                                    moveInspectorItem = target
-                                    showMoveSheet = true
-                                },
-                                onTrash = { target ->
-                                    viewModel.inspect(null)
-                                    when (target) {
-                                        is VaultItem.Folder -> viewModel.moveToTrash(listOf(target.id), emptyList())
-                                        is VaultItem.File -> viewModel.moveToTrash(emptyList(), listOf(target.id))
-                                    }
-                                },
-                                onRestore = { target ->
-                                    viewModel.inspect(null)
-                                    when (target) {
-                                        is VaultItem.Folder -> viewModel.restoreFromTrash(listOf(target.id), emptyList())
-                                        is VaultItem.File -> viewModel.restoreFromTrash(emptyList(), listOf(target.id))
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
             }
-        }
-    }
 
-    if (windowClass != AppWindowSizeClass.Expanded && inspectedItem != null) {
-        val item = inspectedItem!!
-        ModalBottomSheet(onDismissRequest = { viewModel.inspect(null) }) {
-            VaultInspectorContent(
-                item = item,
-                onClose = { viewModel.inspect(null) },
-                onOpenFolder = { folder ->
-                    viewModel.inspect(null)
-                    viewModel.openFolder(folder)
-                },
-                onPlayOfflineMedia = { file -> sharedViewModel.playVaultPrivateFile(file) },
-                onOpenInlinePreview = { file ->
-                    viewModel.inspect(null)
-                    navController.navigate(VaultPreviewDestination(file.fileId))
-                },
-                onDownloadOffline = { file -> viewModel.enqueueDownloads(listOf(file.fileId)) },
-                onEvictOfflineCopy = { file -> viewModel.evictOfflineCopy(listOf(file.fileId)) },
-                onRename = { target -> renamingItem = target },
-                onMove = { target ->
-                    moveInspectorItem = target
-                    showMoveSheet = true
-                },
-                onTrash = { target ->
-                    viewModel.inspect(null)
-                    when (target) {
-                        is VaultItem.Folder -> viewModel.moveToTrash(listOf(target.id), emptyList())
-                        is VaultItem.File -> viewModel.moveToTrash(emptyList(), listOf(target.id))
-                    }
-                },
-                onRestore = { target ->
-                    viewModel.inspect(null)
-                    when (target) {
-                        is VaultItem.Folder -> viewModel.restoreFromTrash(listOf(target.id), emptyList())
-                        is VaultItem.File -> viewModel.restoreFromTrash(emptyList(), listOf(target.id))
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-            )
+            // Single inspector host for panel + sheet (#642): callbacks defined once, so the
+            // two containers can no longer diverge (preview-dismiss handling differed).
+            inspectedItem?.let { item ->
+                VaultInspectorHost(
+                    item = item,
+                    windowClass = windowClass,
+                    onClose = { viewModel.inspect(null) },
+                    onOpenFolder = { folder ->
+                        viewModel.inspect(null)
+                        viewModel.openFolder(folder)
+                    },
+                    onPlayOfflineMedia = { file -> sharedViewModel.playVaultPrivateFile(file) },
+                    onOpenInlinePreview = { file ->
+                        viewModel.inspect(null)
+                        navController.navigate(VaultPreviewDestination(file.fileId))
+                    },
+                    onDownloadOffline = { file -> viewModel.enqueueDownloads(listOf(file.fileId)) },
+                    onEvictOfflineCopy = { file -> viewModel.evictOfflineCopy(listOf(file.fileId)) },
+                    onRename = { target -> renamingItem = target },
+                    onMove = { target ->
+                        moveInspectorItem = target
+                        showMoveSheet = true
+                    },
+                    onTrash = { target ->
+                        viewModel.inspect(null)
+                        when (target) {
+                            is VaultItem.Folder -> viewModel.moveToTrash(listOf(target.id), emptyList())
+                            is VaultItem.File -> viewModel.moveToTrash(emptyList(), listOf(target.id))
+                        }
+                    },
+                    onRestore = { target ->
+                        viewModel.inspect(null)
+                        when (target) {
+                            is VaultItem.Folder -> viewModel.restoreFromTrash(listOf(target.id), emptyList())
+                            is VaultItem.File -> viewModel.restoreFromTrash(emptyList(), listOf(target.id))
+                        }
+                    },
+                )
+            }
         }
     }
 
@@ -524,31 +533,74 @@ fun VaultWorkspaceScreen(
     }
 
     if (showEmptyTrashConfirm) {
-        AlertDialog(
-            onDismissRequest = { showEmptyTrashConfirm = false },
-            title = { Text("Empty Trash Permanently?") },
-            text = {
-                Text(
-                    "All trashed files and folders will be cryptographically erased by destroying their wrapped DEKs and purging local offline copies. This cannot be undone.",
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showEmptyTrashConfirm = false
-                        viewModel.emptyTrash()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                ) {
-                    Text("Empty Trash")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEmptyTrashConfirm = false }) {
-                    Text("Cancel")
-                }
+        VaultEmptyTrashConfirmDialog(
+            onDismiss = { showEmptyTrashConfirm = false },
+            onConfirm = {
+                showEmptyTrashConfirm = false
+                viewModel.emptyTrash()
             },
         )
+    }
+}
+
+/**
+ * Inspector container switching (#642): Expanded shows the 3-pane side panel, everything
+ * else a ModalBottomSheet. One callback set for both, defined by the caller.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VaultInspectorHost(
+    item: VaultItem,
+    windowClass: AppWindowSizeClass,
+    onClose: () -> Unit,
+    onOpenFolder: (VaultFolder) -> Unit,
+    onPlayOfflineMedia: (VaultFile) -> Unit,
+    onOpenInlinePreview: (VaultFile) -> Unit,
+    onDownloadOffline: (VaultFile) -> Unit,
+    onEvictOfflineCopy: (VaultFile) -> Unit,
+    onRename: (VaultItem) -> Unit,
+    onMove: (VaultItem) -> Unit,
+    onTrash: (VaultItem) -> Unit,
+    onRestore: (VaultItem) -> Unit,
+) {
+    if (windowClass == AppWindowSizeClass.Expanded) {
+        Surface(
+            modifier = Modifier.width(316.dp).fillMaxHeight().padding(end = 12.dp, top = 12.dp, bottom = 12.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 1.dp,
+        ) {
+            VaultInspectorContent(
+                item = item,
+                onClose = onClose,
+                onOpenFolder = onOpenFolder,
+                onPlayOfflineMedia = onPlayOfflineMedia,
+                onOpenInlinePreview = onOpenInlinePreview,
+                onDownloadOffline = onDownloadOffline,
+                onEvictOfflineCopy = onEvictOfflineCopy,
+                onRename = onRename,
+                onMove = onMove,
+                onTrash = onTrash,
+                onRestore = onRestore,
+            )
+        }
+    } else {
+        ModalBottomSheet(onDismissRequest = onClose) {
+            VaultInspectorContent(
+                item = item,
+                onClose = onClose,
+                onOpenFolder = onOpenFolder,
+                onPlayOfflineMedia = onPlayOfflineMedia,
+                onOpenInlinePreview = onOpenInlinePreview,
+                onDownloadOffline = onDownloadOffline,
+                onEvictOfflineCopy = onEvictOfflineCopy,
+                onRename = onRename,
+                onMove = onMove,
+                onTrash = onTrash,
+                onRestore = onRestore,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            )
+        }
     }
 }
 
@@ -577,20 +629,29 @@ private fun CreateVaultFolderDialog(
                     palette.forEach { hex ->
                         val color = parseVaultColorHex(hex, MaterialTheme.colorScheme.primary)
                         val isSelected = selectedHex == hex
+                        // 48dp hit target (#642) around the 28dp visual swatch.
                         Box(
                             modifier =
                                 Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(color)
-                                    .then(
-                                        if (isSelected) {
-                                            Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                        } else {
-                                            Modifier
-                                        },
-                                    ).clickable { selectedHex = hex },
-                        )
+                                    .size(48.dp)
+                                    .clickable { selectedHex = hex },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(color)
+                                        .then(
+                                            if (isSelected) {
+                                                Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                            )
+                        }
                     }
                 }
             }
