@@ -123,7 +123,7 @@ CREATE TABLE local_transfers (
     first_error_msg TEXT
 );
 
-CREATE TABLE local_chunks (
+CREATE TABLE local_upload_chunks (
     file_id TEXT NOT NULL,
     chunk_idx INTEGER NOT NULL,
     size_bytes INTEGER NOT NULL,
@@ -448,20 +448,20 @@ WHERE user_id = ?
   AND direction = 'UPLOAD'
   AND status IN ('QUEUED', 'RUNNING');
 
-upsertLocalChunk:
-INSERT OR REPLACE INTO local_chunks(
+upsertLocalUploadChunk:
+INSERT OR REPLACE INTO local_upload_chunks(
     file_id, chunk_idx, size_bytes, subtree_cv, release_pk, remote_asset_id, uploaded_at_ms
 ) VALUES (?, ?, ?, ?, ?, ?, ?);
 
-getCompletedChunkIndices:
-SELECT chunk_idx FROM local_chunks
+getCompletedUploadChunkIndices:
+SELECT chunk_idx FROM local_upload_chunks
 WHERE file_id = ?
 ORDER BY chunk_idx ASC;
 
-getAllChunksOrdered:
-SELECT * FROM local_chunks
+getAllUploadChunksOrdered:
+SELECT * FROM local_upload_chunks
 WHERE file_id = ?
 ORDER BY chunk_idx ASC;
 
-deleteLocalChunksForFile:
-DELETE FROM local_chunks WHERE file_id = ?;
+deleteLocalUploadChunksForFile:
+DELETE FROM local_upload_chunks WHERE file_id = ?;

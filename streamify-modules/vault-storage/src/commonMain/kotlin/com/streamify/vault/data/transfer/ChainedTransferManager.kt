@@ -513,12 +513,12 @@ class ChainedTransferManager(
         if (existing.direction == TransferDirection.UPLOAD.name) {
             val uploadedAssets =
                 queries
-                    .getAllChunksOrdered(existing.file_id)
+                    .getAllUploadChunksOrdered(existing.file_id)
                     .executeAsList()
                     .filter { it.release_pk > 0L && it.remote_asset_id.isNotBlank() }
                     .map { RemoteOrphanAssetDto(releasePk = it.release_pk, remoteAssetId = it.remote_asset_id) }
             runCatching { metadata.abortVaultUpload(existing.file_id, uploadedAssets) }
-            queries.deleteLocalChunksForFile(existing.file_id)
+            queries.deleteLocalUploadChunksForFile(existing.file_id)
             if (!existing.local_path.isNullOrBlank()) {
                 sourceResolver.cleanupIfSpooled(existing.local_path)
             }
@@ -692,8 +692,8 @@ class ChainedTransferManager(
 
             queries.updateTransferStage("UPLOADING", TransferStatus.RUNNING.name, nowMs(), row.transfer_id)
 
-            val completedSet = queries.getCompletedChunkIndices(row.file_id).executeAsList().toHashSet()
-            // Legacy fallback if chunks were completed before local_chunks existed
+            val completedSet = queries.getCompletedUploadChunkIndices(row.file_id).executeAsList().toHashSet()
+            // Legacy fallback if chunks were completed before local_upload_chunks existed
             if (completedSet.isEmpty() && row.completed_chunks > 0L) {
                 for (i in 0 until row.completed_chunks.toInt().coerceAtMost(totalChunks)) {
                     completedSet.add(i)
@@ -703,7 +703,7 @@ class ChainedTransferManager(
             val progressMutex = Mutex()
             var bytesDone =
                 queries
-                    .getAllChunksOrdered(row.file_id)
+                    .getAllUploadChunksOrdered(row.file_id)
                     .executeAsList()
                     .sumOf { it.size_bytes }
                     .coerceAtLeast(completedSet.size.toLong() * VaultCryptoConstants.CHUNK_SIZE_BYTES.toLong())
@@ -755,7 +755,7 @@ class ChainedTransferManager(
                                 val receipt = uploadRes.getOrThrow()
 
                                 progressMutex.withLock {
-                                    queries.upsertLocalChunk(
+                                    queries.upsertLocalUploadChunk(
                                         file_id = row.file_id,
                                         chunk_idx = chunkIdx.toLong(),
                                         size_bytes = digest.plainSize.toLong(),
@@ -799,7 +799,7 @@ class ChainedTransferManager(
                 return LargeUploadOutcome(completed = true)
             }
 
-            val allChunksOrdered = queries.getAllChunksOrdered(row.file_id).executeAsList()
+            val allChunksOrdered = queries.getAllUploadChunksOrdered(row.file_id).executeAsList()
             if (allChunksOrdered.size < totalChunks) {
                 return LargeUploadOutcome(completed = false, budgetExceeded = shouldYield())
             }
@@ -849,7 +849,7 @@ class ChainedTransferManager(
                 nowMs(),
                 row.transfer_id,
             )
-            queries.deleteLocalChunksForFile(row.file_id)
+            queries.deleteLocalUploadChunksForFile(row.file_id)
             sourceResolver.cleanupIfSpooled(localPath)
             runCatching { syncEngine.syncNow() }
             return LargeUploadOutcome(completed = true)
@@ -949,12 +949,12 @@ class ChainedTransferManager(
         )
         val uploadedAssets =
             queries
-                .getAllChunksOrdered(row.file_id)
+                .getAllUploadChunksOrdered(row.file_id)
                 .executeAsList()
                 .filter { it.release_pk > 0L && it.remote_asset_id.isNotBlank() }
                 .map { RemoteOrphanAssetDto(releasePk = it.release_pk, remoteAssetId = it.remote_asset_id) }
         runCatching { metadata.abortVaultUpload(row.file_id, uploadedAssets) }
-        queries.deleteLocalChunksForFile(row.file_id)
+        queries.deleteLocalUploadChunksForFile(row.file_id)
         if (!row.local_path.isNullOrBlank()) {
             sourceResolver.cleanupIfSpooled(row.local_path)
         }
