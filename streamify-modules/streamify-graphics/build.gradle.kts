@@ -198,14 +198,23 @@ tasks.register<Test>("testSoftwareRasterFallback") {
 // Configuration — because configuration cache cannot serialize script-object
 // references captured in task actions (Gradle 9 removed
 // ResolvedConfiguration too, so resolvedConfiguration.* no longer compiles).
-val robolectricAndroidAll =
+// Separate detached configurations per version: two versions of the same
+// module in ONE configuration conflict-resolve to the newest only.
+val robolectricAndroidAll27 =
     configurations.detachedConfiguration(
         dependencies.create("org.robolectric:android-all-instrumented:8.1.0-robolectric-4611349-i7"),
+    )
+// SDK 35 jar included as a safety net: if the runner still selects the
+// manifest targetSdk sandbox, LocalDependencyResolver finds its jar instead
+// of failing on a missing file (assertions then pinpoint the selection bug).
+val robolectricAndroidAll35 =
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7"),
     )
 val robolectricOfflineDir = layout.buildDirectory.dir("generated/robolectric-offline")
 val copyRobolectricAndroidAll =
     tasks.register<Copy>("copyRobolectricAndroidAll") {
-        from(robolectricAndroidAll)
+        from(robolectricAndroidAll27, robolectricAndroidAll35)
         into(robolectricOfflineDir)
     }
 tasks.withType<Test> {
