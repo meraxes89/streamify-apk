@@ -2,7 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-15
-* Verified against: cc857ec28ed3aea84202d300d1f80f923515436c
+* Verified against: 2dab8eea6f5e04d26a3e5e29f4ee4922f8a7989b
 * RFC: [RFC-009](../rfc/RFC-009-playback-core-and-stream-plan.md)
 
 ## Context
@@ -26,4 +26,4 @@ Create `streamify-modules/playback-contract/` (`:streamify-playback-contract`) a
 
 - `ContentKey`, `EpochId`, `StreamPlanEvent`, `SlotTargetSpec`, and `PlaybackDomainEvent` invariants are pinned by `PlaybackContractTest` in `streamify-modules/playback-contract/src/commonTest/`.
 
-<!-- doc-verified-against: cc857ec28ed3aea84202d300d1f80f923515436c -->
+<!-- doc-verified-against: 2dab8eea6f5e04d26a3e5e29f4ee4922f8a7989b -->
