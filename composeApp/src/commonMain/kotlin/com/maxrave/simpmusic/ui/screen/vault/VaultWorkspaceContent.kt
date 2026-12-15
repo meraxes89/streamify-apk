@@ -872,7 +872,7 @@ internal fun VaultInspectorContent(
                                 Text("Download to Play")
                             }
                         }
-                    } else if (file.sizeBytes <= 16L * 1024L * 1024L &&
+                    } else if ((file.isOfflineCached || file.sizeBytes <= 16L * 1024L * 1024L) &&
                         (file.mediaCategory == MediaCategory.IMAGE || file.mediaCategory == MediaCategory.DOCUMENT)
                     ) {
                         Button(onClick = { onOpenInlinePreview(file) }, modifier = Modifier.fillMaxWidth()) {

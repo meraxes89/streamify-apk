@@ -10,6 +10,8 @@ import java.awt.Frame
 import java.awt.KeyboardFocusManager
 import java.io.File
 import java.io.FilenameFilter
+import java.net.URLConnection
+import java.nio.file.Files
 import javax.swing.SwingUtilities
 
 /**
@@ -71,6 +73,9 @@ actual fun rememberVaultSourcePicker(onResult: (List<VaultInputSource>) -> Unit)
                             VaultInputSource(
                                 platformHandle = file.absolutePath,
                                 displayName = file.name,
+                                // Desktop has no resolver: probe so classification isn't
+                                // extension-only (svg/xlsx/3gp… otherwise land in OTHER).
+                                mimeType = probeContentType(file),
                                 sizeBytes = file.length(),
                                 lastModifiedMs = file.lastModified(),
                             )
@@ -108,3 +113,10 @@ actual fun fileSaverResult(
         }
     }
 }
+
+private fun probeContentType(file: File): String? =
+    try {
+        Files.probeContentType(file.toPath()) ?: URLConnection.guessContentTypeFromName(file.name)
+    } catch (e: Exception) {
+        null
+    }
