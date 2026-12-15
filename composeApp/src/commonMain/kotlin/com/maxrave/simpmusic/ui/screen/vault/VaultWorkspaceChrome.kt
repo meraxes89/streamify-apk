@@ -103,6 +103,7 @@ internal fun VaultFloatingSearchHeader(
     onClearSelection: () -> Unit,
     onTrashSelection: () -> Unit,
     onRestoreSelection: () -> Unit,
+    onMoveSelection: () -> Unit,
     onBreadcrumbClick: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -150,6 +151,9 @@ internal fun VaultFloatingSearchHeader(
                             Text("Restore")
                         }
                     } else {
+                        TextButton(onClick = onMoveSelection) {
+                            Text("Move")
+                        }
                         IconButton(onClick = onTrashSelection) {
                             Icon(SimpIcons.Delete, contentDescription = "Move to Trash")
                         }

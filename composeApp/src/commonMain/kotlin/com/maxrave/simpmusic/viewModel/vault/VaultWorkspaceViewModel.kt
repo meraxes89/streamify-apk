@@ -17,6 +17,7 @@ import com.streamify.vault.api.VaultUnlockState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -271,11 +272,12 @@ class VaultWorkspaceViewModel(
     fun createFolder(
         name: String,
         colorHex: String? = null,
+        parentId: String? = _currentFolderId.value,
     ) {
         if (name.isBlank()) return
         viewModelScope.launch {
             vaultApi
-                .createFolder(_currentFolderId.value, name.trim(), colorHex)
+                .createFolder(parentId, name.trim(), colorHex)
                 .onFailure { emitStatus(it.message ?: "Failed to create folder") }
         }
     }
@@ -293,13 +295,33 @@ class VaultWorkspaceViewModel(
         }
     }
 
+    /**
+     * Folder list for an arbitrary parent (the Move picker), independent of the workspace's
+     * own navigation folder. Emits again when the catalog changes, so folders created from
+     * the picker appear without a manual refresh.
+     */
+    fun foldersIn(folderId: String?): Flow<List<VaultFolder>> =
+        vaultApi.observeFolder(folderId, VaultSort.NAME_ASC).map { items ->
+            items.filterIsInstance<VaultItem.Folder>().map { it.folder }
+        }
+
     fun moveSelectionTo(targetFolderId: String?) {
-        val folders = _selectedFolderIds.value.toList()
-        val files = _selectedFileIds.value.toList()
-        if (folders.isEmpty() && files.isEmpty()) return
+        moveItemsTo(
+            _selectedFolderIds.value.toList(),
+            _selectedFileIds.value.toList(),
+            targetFolderId,
+        )
+    }
+
+    fun moveItemsTo(
+        folderIds: List<String>,
+        fileIds: List<String>,
+        targetFolderId: String?,
+    ) {
+        if (folderIds.isEmpty() && fileIds.isEmpty()) return
         viewModelScope.launch {
             vaultApi
-                .moveItems(folders, files, targetFolderId)
+                .moveItems(folderIds, fileIds, targetFolderId)
                 .onSuccess { clearSelection() }
                 .onFailure { emitStatus(it.message ?: "Move failed") }
         }

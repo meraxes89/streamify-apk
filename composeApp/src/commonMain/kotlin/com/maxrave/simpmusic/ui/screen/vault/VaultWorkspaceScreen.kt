@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,8 +18,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -26,6 +29,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -48,13 +52,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.maxrave.simpmusic.expect.ui.VaultDropTargetEffect
 import com.maxrave.simpmusic.expect.ui.rememberVaultSourcePicker
 import com.maxrave.simpmusic.ui.icon.Add
+import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
 import com.maxrave.simpmusic.ui.icon.Delete
+import com.maxrave.simpmusic.ui.icon.Memory
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultPreviewDestination
@@ -63,10 +71,12 @@ import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDesti
 import com.maxrave.simpmusic.ui.theme.AppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
 import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.maxrave.simpmusic.viewModel.vault.VaultBreadcrumb
 import com.maxrave.simpmusic.viewModel.vault.VaultWorkspaceSection
 import com.maxrave.simpmusic.viewModel.vault.VaultWorkspaceViewModel
 import com.streamify.vault.api.TransferDirection
 import com.streamify.vault.api.TransferStatus
+import com.streamify.vault.api.VaultFolder
 import com.streamify.vault.api.VaultItem
 import com.streamify.vault.api.VaultUnlockState
 import dev.chrisbanes.haze.hazeSource
@@ -111,6 +121,8 @@ fun VaultWorkspaceScreen(
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var showTransferCenter by rememberSaveable { mutableStateOf(false) }
     var renamingItem by remember { mutableStateOf<VaultItem?>(null) }
+    var showMoveSheet by remember { mutableStateOf(false) }
+    var moveInspectorItem by remember { mutableStateOf<VaultItem?>(null) }
     var showEmptyTrashConfirm by remember { mutableStateOf(false) }
     var headerHeightPx by remember { mutableStateOf(0) }
 
@@ -303,6 +315,7 @@ fun VaultWorkspaceScreen(
                     onRestoreSelection = {
                         viewModel.restoreFromTrash(selectedFolderIds.toList(), selectedFileIds.toList())
                     },
+                    onMoveSelection = { showMoveSheet = true },
                     onBreadcrumbClick = viewModel::navigateToBreadcrumb,
                     modifier =
                         Modifier
@@ -363,6 +376,10 @@ fun VaultWorkspaceScreen(
                                 onDownloadOffline = { file -> viewModel.enqueueDownloads(listOf(file.fileId)) },
                                 onEvictOfflineCopy = { file -> viewModel.evictOfflineCopy(listOf(file.fileId)) },
                                 onRename = { target -> renamingItem = target },
+                                onMove = { target ->
+                                    moveInspectorItem = target
+                                    showMoveSheet = true
+                                },
                                 onTrash = { target ->
                                     viewModel.inspect(null)
                                     when (target) {
@@ -403,6 +420,10 @@ fun VaultWorkspaceScreen(
                 onDownloadOffline = { file -> viewModel.enqueueDownloads(listOf(file.fileId)) },
                 onEvictOfflineCopy = { file -> viewModel.evictOfflineCopy(listOf(file.fileId)) },
                 onRename = { target -> renamingItem = target },
+                onMove = { target ->
+                    moveInspectorItem = target
+                    showMoveSheet = true
+                },
                 onTrash = { target ->
                     viewModel.inspect(null)
                     when (target) {
@@ -433,6 +454,39 @@ fun VaultWorkspaceScreen(
                 modifier = Modifier.fillMaxWidth().height(420.dp),
             )
         }
+    }
+
+    if (showMoveSheet) {
+        VaultMoveFolderSheet(
+            viewModel = viewModel,
+            excludedFolderIds =
+                selectedFolderIds +
+                    listOfNotNull(
+                        (moveInspectorItem as? VaultItem.Folder)?.id,
+                    ),
+            onDismiss = {
+                showMoveSheet = false
+                moveInspectorItem = null
+            },
+            onConfirm = { targetFolderId ->
+                val inspectorItem = moveInspectorItem
+                if (inspectorItem != null) {
+                    when (inspectorItem) {
+                        is VaultItem.Folder -> {
+                            viewModel.moveItemsTo(listOf(inspectorItem.id), emptyList(), targetFolderId)
+                        }
+                        is VaultItem.File -> {
+                            viewModel.moveItemsTo(emptyList(), listOf(inspectorItem.id), targetFolderId)
+                        }
+                    }
+                    viewModel.inspect(null)
+                } else {
+                    viewModel.moveSelectionTo(targetFolderId)
+                }
+                showMoveSheet = false
+                moveInspectorItem = null
+            },
+        )
     }
 
     if (showCreateFolderDialog) {
@@ -544,6 +598,127 @@ private fun CreateVaultFolderDialog(
             }
         },
     )
+}
+
+/**
+ * Folder-tree picker for Move (#642 P0-3). [excludedFolderIds] are the folders being moved
+ * themselves (a folder cannot be moved into itself); the backend re-validates cycle safety.
+ * "New folder here" creates the destination inline via the workspace VM.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VaultMoveFolderSheet(
+    viewModel: VaultWorkspaceViewModel,
+    excludedFolderIds: Set<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (String?) -> Unit,
+) {
+    var pickerPath by remember { mutableStateOf(listOf(VaultBreadcrumb(null, "Vault Home"))) }
+    val pickerFolderId = pickerPath.last().folderId
+    var folders by remember { mutableStateOf(emptyList<VaultFolder>()) }
+    var showNewFolder by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pickerFolderId) {
+        viewModel.foldersIn(pickerFolderId).collect { all ->
+            folders = all.filter { it.folderId !in excludedFolderIds }
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Move to",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            )
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                pickerPath.forEachIndexed { idx, crumb ->
+                    TextButton(onClick = { pickerPath = pickerPath.take(idx + 1) }) {
+                        Text(crumb.label, fontWeight = if (idx == pickerPath.lastIndex) FontWeight.SemiBold else FontWeight.Normal)
+                    }
+                }
+            }
+
+            if (folders.isEmpty()) {
+                Text(
+                    text = "No folders here",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            folders.forEach { folder ->
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                pickerPath = pickerPath + VaultBreadcrumb(folder.folderId, folder.name)
+                            }.padding(horizontal = 12.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        SimpIcons.Memory,
+                        contentDescription = null,
+                        tint = parseVaultColorHex(folder.colorHex, MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = folder.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        SimpIcons.ArrowForwardIos,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { showNewFolder = true }) {
+                    Text("New folder here")
+                }
+                Button(onClick = { onConfirm(pickerFolderId) }) {
+                    Text("Move here")
+                }
+            }
+        }
+    }
+
+    if (showNewFolder) {
+        CreateVaultFolderDialog(
+            onDismiss = { showNewFolder = false },
+            onCreate = { name, colorHex ->
+                showNewFolder = false
+                viewModel.createFolder(name, colorHex, parentId = pickerFolderId)
+            },
+        )
+    }
 }
 
 @Composable

@@ -567,6 +567,7 @@ internal fun VaultInspectorContent(
     onDownloadOffline: (VaultFile) -> Unit,
     onEvictOfflineCopy: (VaultFile) -> Unit,
     onRename: (VaultItem) -> Unit,
+    onMove: (VaultItem) -> Unit,
     onTrash: (VaultItem) -> Unit,
     onRestore: (VaultItem) -> Unit,
     modifier: Modifier = Modifier,
@@ -611,6 +612,9 @@ internal fun VaultInspectorContent(
                         Icon(SimpIcons.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Rename")
+                    }
+                    TextButton(onClick = { onMove(item) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Move")
                     }
                     TextButton(onClick = { onTrash(item) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(SimpIcons.Delete, contentDescription = null, modifier = Modifier.size(16.dp))

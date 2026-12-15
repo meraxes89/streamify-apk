@@ -26,6 +26,7 @@ import com.streamify.vault.api.VaultFile
 import com.streamify.vault.api.VaultFolder
 import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.api.VaultItem
+import com.streamify.vault.api.VaultItemState
 import com.streamify.vault.api.VaultLockEvent
 import com.streamify.vault.api.VaultQuotaBreakdown
 import com.streamify.vault.api.VaultQuotaSnapshot
@@ -92,6 +93,9 @@ class VaultPhase1ViewModelTest {
         var evictResult: Result<Int> = Result.success(1)
         var restoreResult: Result<List<RestoreOutcome>> = Result.success(emptyList())
         var syncResult: Result<Unit> = Result.success(Unit)
+        var moveResult: Result<Unit> = Result.success(Unit)
+        val movedBatches = mutableListOf<Triple<List<String>, List<String>, String?>>()
+        var folderItems: List<VaultItem> = emptyList()
 
         override fun capabilities() =
             VaultCapabilities(
@@ -141,7 +145,7 @@ class VaultPhase1ViewModelTest {
         override fun observeFolder(
             folderId: String?,
             sort: VaultSort,
-        ): Flow<List<VaultItem>> = flowOf(emptyList())
+        ): Flow<List<VaultItem>> = flowOf(folderItems)
 
         override fun observeRecent(limit: Int): Flow<List<VaultFile>> = flowOf(emptyList())
 
@@ -177,7 +181,10 @@ class VaultPhase1ViewModelTest {
             folderIds: List<String>,
             fileIds: List<String>,
             targetFolderId: String?,
-        ) = Result.success(Unit)
+        ): Result<Unit> {
+            movedBatches += Triple(folderIds, fileIds, targetFolderId)
+            return moveResult
+        }
 
         override suspend fun setStarred(
             id: String,
@@ -368,6 +375,73 @@ class VaultPhase1ViewModelTest {
             assertNotNull(vm.quotaSnapshot.value)
             itemsJob.cancel()
             quotaJob.cancel()
+        }
+
+    @Test
+    fun workspaceMoveSelectionDelegatesAndClearsOnSuccess() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+            val folder = VaultFolder("f-a", null, "Movies", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "clip.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    state = VaultItemState.ACTIVE,
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            vm.toggleSelection(VaultItem.Folder(folder))
+            vm.toggleSelection(VaultItem.File(file))
+            vm.moveSelectionTo("target-folder")
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(Triple(listOf("f-a"), listOf("file-1"), "target-folder")),
+                api.movedBatches,
+            )
+            assertTrue(vm.selectedFolderIds.value.isEmpty())
+            assertTrue(vm.selectedFileIds.value.isEmpty())
+
+            // Failure keeps the selection so the user can retry, and surfaces the error.
+            api.moveResult = Result.failure(VaultError.NameConflict("Name taken"))
+            vm.toggleSelection(VaultItem.File(file))
+            vm.moveSelectionTo(null)
+            advanceUntilIdle()
+            assertEquals(setOf("file-1"), vm.selectedFileIds.value)
+            assertEquals("Name taken", vm.lastStatusMessage.value)
+        }
+
+    @Test
+    fun workspaceFoldersInReturnsOnlyFolders() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val folder = VaultFolder("f-a", null, "Movies", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "clip.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    state = VaultItemState.ACTIVE,
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+            api.folderItems = listOf(VaultItem.Folder(folder), VaultItem.File(file))
+
+            val vm = VaultWorkspaceViewModel(api)
+            assertEquals(listOf(folder), vm.foldersIn(null).first())
         }
 
     @Test
