@@ -16,10 +16,10 @@ index 12d6476..fe3222a 100644
      implementation(libs.koin.core)
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/EngineVirtualPlayer.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/EngineVirtualPlayer.kt
 new file mode 100644
-index 0000000..939c93f
+index 0000000..b5c0211
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/EngineVirtualPlayer.kt
-@@ -0,0 +1,276 @@
+@@ -0,0 +1,278 @@
 +package com.maxrave.media3.exoplayer
 +
 +import androidx.media3.common.C
@@ -27,7 +27,6 @@ index 0000000..939c93f
 +import androidx.media3.common.MediaItem
 +import androidx.media3.common.MediaMetadata
 +import androidx.media3.common.Player
-+import androidx.media3.common.Timeline
 +import androidx.media3.common.util.UnstableApi
 +import com.maxrave.logger.Logger
 +import java.util.concurrent.CopyOnWriteArrayList
@@ -55,9 +54,9 @@ index 0000000..939c93f
 + * - `getPlayWhenReady`/`getPlaybackState` — snapshot projection (`isPlaying`
 + *   → `READY`/`BUFFERING` mapping), each getter reading the volatile snapshot
 + *   exactly once so a concurrent publish can never tear field pairs;
-+ * - timeline/index surface — [Timeline.EMPTY] with the snapshot's index/count
-+ *   (the host MediaSession reads item+index from the snapshot; a multi-window
-+ *   timeline is the runtime host's Phase 3 concern, documented there);
++ * - index/count surface — snapshot index/count served directly (the timeline
++ *   itself forwards to the dummy's EMPTY timeline; a multi-window timeline is
++ *   the runtime host's Phase 3 concern, documented there);
 + * - transport overrides (`seekTo`, `play`, `pause`, `seekToNext/Previous`,
 + *   `setPlayWhenReady`, repeat/shuffle/speed) — forwarded to the intent
 + *   inbox, never executed on a raw player (the #606 lesson: executing on the
@@ -201,7 +200,9 @@ index 0000000..939c93f
 +
 +    override fun getMediaItemCount(): Int = if (snapshot.mediaItem != null) 1 else 0
 +
-+    override fun getTimeline(): Timeline = Timeline.EMPTY
++    // No getTimeline override: ForwardingPlayer's delegate timeline (the dummy
++    // player's, EMPTY while idle) is the honest surface here — Media3 1.11
++    // does not permit overriding it from a ForwardingPlayer subclass.
 +
 +    override fun getAvailableCommands(): Player.Commands {
 +        val snap = snapshot
@@ -210,7 +211,8 @@ index 0000000..939c93f
 +        builder.add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
 +        builder.add(Player.COMMAND_SET_REPEAT_MODE)
 +        builder.add(Player.COMMAND_SET_SHUFFLE_MODE)
-+        builder.add(Player.COMMAND_SET_PLAYBACK_SPEED)
++        // No COMMAND_SET_PLAYBACK_SPEED constant exists in Media3 1.11 (speed
++        // rides COMMAND_SET_PLAYBACK_PARAMETERS); setPlaybackSpeed still forwards.
 +        if (snap.hasNext) {
 +            builder.add(Player.COMMAND_SEEK_TO_NEXT)
 +            builder.add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
@@ -298,7 +300,7 @@ index 0000000..939c93f
 +}
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/Media3SlotDriver.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/Media3SlotDriver.kt
 new file mode 100644
-index 0000000..1646af3
+index 0000000..1638b3b
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/Media3SlotDriver.kt
 @@ -0,0 +1,744 @@
@@ -733,7 +735,6 @@ index 0000000..1646af3
 +        val metadata =
 +            MediaMetadata
 +                .Builder()
-+                .setMimeType(lease.format.mimeType)
 +                .setExtras(extras)
 +                .build()
 +        val item =
@@ -741,6 +742,7 @@ index 0000000..1646af3
 +                .Builder()
 +                .setMediaId(lease.mediaId)
 +                .setUri(lease.uri)
++                .setMimeType(lease.format.mimeType)
 +                .setMediaMetadata(metadata)
 +                .build()
 +        player.setMediaItem(item)
