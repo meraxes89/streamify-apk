@@ -301,7 +301,7 @@ index 0321cb0..12d6476 100644
      implementation(platform(libs.koin.bom))
      implementation(libs.koin.core)
 diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
-index df584f7..a284ffa 100644
+index df584f7..53be95d 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
 @@ -55,6 +55,7 @@ import com.maxrave.common.Config.MAIN_PLAYER
@@ -337,18 +337,15 @@ index df584f7..a284ffa 100644
  import com.maxrave.logger.Logger
  import com.maxrave.media3.audio.LimiterAudioProcessor
  import com.maxrave.media3.cast.CastHandoffManager
-@@ -91,6 +99,10 @@ import com.maxrave.media3.service.mediasourcefactory.LiveStreamDetectedException
+@@ -91,6 +99,7 @@ import com.maxrave.media3.service.mediasourcefactory.LiveStreamDetectedException
  import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
  import com.maxrave.media3.service.mediasourcefactory.liveStreamDataSourceFactory
  import com.maxrave.media3.utils.CoilBitmapLoader
-+import com.streamify.playback.session.mode.LegacyPlaybackEngineModeProvider
-+import com.streamify.playback.session.mode.PlaybackEngineMode
-+import com.streamify.playback.session.mode.PlaybackEngineModeProvider
 +import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.SupervisorJob
-@@ -99,7 +111,10 @@ import kotlinx.coroutines.flow.firstOrNull
+@@ -99,7 +108,10 @@ import kotlinx.coroutines.flow.firstOrNull
  import kotlinx.coroutines.flow.lastOrNull
  import kotlinx.coroutines.launch
  import kotlinx.coroutines.runBlocking
@@ -359,20 +356,15 @@ index df584f7..a284ffa 100644
  import okhttp3.OkHttpClient
  import okhttp3.logging.HttpLoggingInterceptor
  import org.koin.android.ext.koin.androidApplication
-@@ -110,8 +125,12 @@ import org.koin.dsl.module
+@@ -110,6 +122,7 @@ import org.koin.dsl.module
  import org.simpmusic.cast.initCast
  import org.simpmusic.cast.wrapWithCastPlayer
  import java.net.Proxy
 +import java.util.concurrent.ConcurrentHashMap
  import kotlin.time.Duration.Companion.seconds
  
-+/** Log tag for the Phase 2B PlaybackEngineMode selection (#657). */
-+private const val PLAYBACK_ENGINE_MODE_TAG = "PlaybackEngineMode"
-+
  /**
-  * Required repository first initialization
-  */
-@@ -184,6 +203,18 @@ private val mediaServiceModule =
+@@ -184,6 +197,18 @@ private val mediaServiceModule =
  
          single { SaavnSessionPins() }
  
@@ -391,7 +383,7 @@ index df584f7..a284ffa 100644
          single<MergingMediaSourceFactory> {
              provideMergingMediaSource(
                  androidContext(),
-@@ -192,7 +223,7 @@ private val mediaServiceModule =
+@@ -192,7 +217,7 @@ private val mediaServiceModule =
                  get(),
                  get(named(SERVICE_SCOPE)),
                  get(),
@@ -400,7 +392,7 @@ index df584f7..a284ffa 100644
              )
          }
  
-@@ -222,19 +253,34 @@ private val mediaServiceModule =
+@@ -222,13 +247,13 @@ private val mediaServiceModule =
                  context = androidContext(),
                  dataSourceFactory =
                      provideResolvingDataSourceFactory(
@@ -415,28 +407,7 @@ index df584f7..a284ffa 100644
                      ),
                  streamRepository = get(),
              )
-         }
- 
-         single<MediaPlayerInterface> {
-+            // S06 Phase 2B (#657): runtime PlaybackEngineMode toggle. The provider is
-+            // optional by construction — hosts that never register one (unit tests,
-+            // other platforms) resolve LEGACY, so this wiring is safe dark.
-+            val playbackEngineMode: PlaybackEngineMode =
-+                getOrNull<PlaybackEngineModeProvider>()?.currentMode()
-+                    ?: LegacyPlaybackEngineModeProvider.currentMode()
-+            if (playbackEngineMode == PlaybackEngineMode.FSM_V2) {
-+                // RFC-009 Phase 2A's Media3SlotDriver + PlaybackEngine construct here
-+                // once it lands; until then an explicit log line keeps the flag
-+                // observable and the legacy adapter serves as a safe fallback.
-+                android.util.Log.w(
-+                    PLAYBACK_ENGINE_MODE_TAG,
-+                    "PlaybackEngineMode.FSM_V2 requested; Media3SlotDriver (Phase 2A) is not wired yet — staying on LEGACY",
-+                )
-+            }
-             CrossfadeExoPlayerAdapter(
-                 context = androidContext(),
-                 coroutineScope = get(named(SERVICE_SCOPE)),
-@@ -295,6 +341,13 @@ internal enum class SaavnSessionProvider {
+@@ -295,6 +320,13 @@ internal enum class SaavnSessionProvider {
   * that playback — including non-fast-start M4A re-opens at position 0 — resolves to the
   * same provider namespace, so Opus and AAC bytes can never mix inside one playback.
   *
@@ -450,7 +421,7 @@ index df584f7..a284ffa 100644
   * First pin wins (#564, hardened in #573 review): [pin] never overwrites an existing
   * entry, so a position-0 re-open or a second loader thread resolving the same mediaId
   * cannot flip the provider after chunks were already served under it. A fresh playback
-@@ -397,46 +450,24 @@ internal class SaavnSessionPins(
+@@ -397,46 +429,24 @@ internal class SaavnSessionPins(
  
  }
  
@@ -512,7 +483,7 @@ index df584f7..a284ffa 100644
  internal fun isOnlineNow(context: Context): Boolean {
      val connectivity =
          context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
-@@ -445,337 +476,390 @@ internal fun isOnlineNow(context: Context): Boolean {
+@@ -445,337 +455,390 @@ internal fun isOnlineNow(context: Context): Boolean {
      return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
  }
  
@@ -545,14 +516,25 @@ index df584f7..a284ffa 100644
 +
 +/** The video stream's ContentKey: one variant slot, matching its single-namespace legacy key. */
 +internal fun videoStreamKey(trackKey: String): ContentKey = ContentKey(StreamProvider.YOUTUBE, trackKey, VIDEO_STREAM_VARIANT)
-+
-+/**
+ 
+ /**
+- * Provenance guard for the plain-key legacy serve (ADR-026): while this
+- * playback instance is pinned to YouTube, an itag-0 Saavn row must never be
+- * served under the plain videoId key — a detached win's row insert replaces
+- * the YouTube row mid-session, and serving it past the cached span would
+- * write Saavn bytes into the YouTube cache namespace (byte mixing the pins
+- * exist to prevent). The row is skipped and the cold resolve re-fetches a
+- * YouTube stream instead; only the adapter's hot-swap may flip the pin.
 + * True when [row] is the exact rendition [key] names — same provider AND
 + * same variant — so serving `row.audioUrl` under [key] can never mix
 + * containers. A row that flipped provider or rendition (a detached Saavn win
 + * landing mid-playback, a quality-pref change) fails this test and the
 + * caller takes the same-key refresh instead.
-+ */
+  */
+-internal fun pinnedYouTubeMayServeRow(
+-    pin: SaavnSessionProvider?,
+-    itag: Int,
+-): Boolean = pin != SaavnSessionProvider.YOUTUBE || itag > 0
 +internal fun rowMatchesContentKey(
 +    row: NewFormatEntity?,
 +    key: ContentKey,
@@ -563,15 +545,8 @@ index df584f7..a284ffa 100644
 +            StreamProvider.YOUTUBE -> row.itag > 0 && rowContentKey(key.trackId, row) == key
 +            else -> false
 +        }
- 
- /**
-- * Provenance guard for the plain-key legacy serve (ADR-026): while this
-- * playback instance is pinned to YouTube, an itag-0 Saavn row must never be
-- * served under the plain videoId key — a detached win's row insert replaces
-- * the YouTube row mid-session, and serving it past the cached span would
-- * write Saavn bytes into the YouTube cache namespace (byte mixing the pins
-- * exist to prevent). The row is skipped and the cold resolve re-fetches a
-- * YouTube stream instead; only the adapter's hot-swap may flip the pin.
++
++/**
 + * Continuity owner for a chunk open (S12 Phase 1A, #648): the ContentKey
 + * whose namespace owns the bytes at the open position — or, on a chunk
 + * boundary, the leading edge (position − 1) — so the provider that has been
@@ -582,11 +557,7 @@ index df584f7..a284ffa 100644
 + * it owns no bytes at the leading edge. Ties (both namespaces own bytes)
 + * break toward the live row's provider, else YouTube — chunk 0 may already
 + * have served from the warm YouTube cache (#573 rule).
-  */
--internal fun pinnedYouTubeMayServeRow(
--    pin: SaavnSessionProvider?,
--    itag: Int,
--): Boolean = pin != SaavnSessionProvider.YOUTUBE || itag > 0
++ */
 +internal fun selectContinuityOwner(
 +    trackKeys: List<ContentKey>,
 +    hasBytesAt: (ContentKey) -> Boolean,
@@ -794,7 +765,7 @@ index df584f7..a284ffa 100644
 +                ),
 +            // Thread the row expiry through: immortal leases for signed URLs
 +            // outlived their rows by hours. The broker filters on this.
-+            // (expiredTime is a LocalDateTime in the system zone — see domain now().)
++            // expiredTime is a LocalDateTime in the system zone (domain now()).
 +            expiresAtMs = expiredTime.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds(),
 +        )
 +}
@@ -984,8 +955,7 @@ index df584f7..a284ffa 100644
 +        if (position == 0L) {
              coroutineScope.launch(Dispatchers.IO) {
 -                runCatching { playerCache.removeResource(mediaId) }
-+                streamRepository.updateFormat(videoId)
-             }
+-            }
 -            Logger.i("Stream", "upgrade videoId=$videoId path=saavn_cache outcome=saavn_won waitMs=0 kbps=- key=saavn")
 -            return dataSpec.withCacheKey(saavnKey).subrange(dataSpec.uriPositionOffset, chunkLength)
 -        }
@@ -1056,7 +1026,8 @@ index df584f7..a284ffa 100644
 -                }
 -                Logger.i("Stream", "upgrade videoId=$videoId path=yt_cache_race outcome=serve_youtube waitMs=0 kbps=- key=yt")
 -                null
--            }
++                streamRepository.updateFormat(videoId)
+             }
 -            // Unreachable: complete-cache and live-row already returned above.
 -            SaavnTrackStartDecision.SERVE_SAAVN_CACHE, SaavnTrackStartDecision.SERVE_SAAVN_ROW -> null
          }
@@ -1189,7 +1160,7 @@ index df584f7..a284ffa 100644
  
      return ResolvingDataSource.Factory(cacheDataSourceFactory) { dataSpec ->
          val mediaId = dataSpec.key ?: error("No media id")
-@@ -793,94 +877,39 @@ private fun provideResolvingDataSourceFactory(
+@@ -793,94 +856,39 @@ private fun provideResolvingDataSourceFactory(
          Logger.d("Stream", mediaId)
          Logger.d("Stream", mediaId.startsWith(MERGING_DATA_TYPE.VIDEO).toString())
          if (downloadCache.isFullyCached(mediaId, dataSpec.position)) {
@@ -1307,7 +1278,7 @@ index df584f7..a284ffa 100644
                              resolved = true
                              return@runBlocking
                          }
-@@ -889,62 +918,185 @@ private fun provideResolvingDataSourceFactory(
+@@ -889,62 +897,185 @@ private fun provideResolvingDataSourceFactory(
                  streamRepository
                      .getStream(
                          dataStoreManager,
@@ -1537,7 +1508,7 @@ index df584f7..a284ffa 100644
                  streamRepository
                      .getStream(
                          dataStoreManager,
-@@ -952,66 +1104,21 @@ private fun provideResolvingDataSourceFactory(
+@@ -952,66 +1083,21 @@ private fun provideResolvingDataSourceFactory(
                          isDownloading = false,
                          isVideo = false,
                      ).lastOrNull()
@@ -1618,7 +1589,7 @@ index df584f7..a284ffa 100644
              }
          }
          // getStream above is where a live broadcast is first recognised. Its HLS playlist URL must
-@@ -1060,11 +1167,10 @@ private fun provideMediaSourceFactory(
+@@ -1060,11 +1146,10 @@ private fun provideMediaSourceFactory(
      streamRepository: StreamRepository,
      dataStoreManager: DataStoreManager,
      coroutineScope: CoroutineScope,
@@ -1631,7 +1602,7 @@ index df584f7..a284ffa 100644
              provideCacheDataSource(
                  downloadCache,
                  playerCache,
-@@ -1076,7 +1182,7 @@ private fun provideMediaSourceFactory(
+@@ -1076,7 +1161,7 @@ private fun provideMediaSourceFactory(
              dataStoreManager,
              streamRepository,
              coroutineScope,
@@ -1640,7 +1611,7 @@ index df584f7..a284ffa 100644
          ),
          provideExtractorFactory(),
      ).setLoadErrorHandlingPolicy(LiveStreamAwareLoadErrorHandlingPolicy())
-@@ -1125,7 +1231,7 @@ private fun provideMergingMediaSource(
+@@ -1125,7 +1210,7 @@ private fun provideMergingMediaSource(
      streamRepository: StreamRepository,
      coroutineScope: CoroutineScope,
      dataStoreManager: DataStoreManager,
@@ -1649,7 +1620,7 @@ index df584f7..a284ffa 100644
  ): MergingMediaSourceFactory =
      MergingMediaSourceFactory(
          provideMediaSourceFactory(
-@@ -1135,7 +1241,7 @@ private fun provideMergingMediaSource(
+@@ -1135,7 +1220,7 @@ private fun provideMergingMediaSource(
              streamRepository,
              dataStoreManager,
              coroutineScope,
