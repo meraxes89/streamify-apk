@@ -533,6 +533,64 @@ class PlaybackEngineTest {
         assertEquals(1, h.domainEvents.count { it is PlaybackDomainEvent.LogicalTrackChanged })
     }
 
+    /**
+     * Regression for the #578 chaos finding: an upgrade ticket parked `ARMED`
+     * by a pause used to survive `CrossfadeStart` and re-stage mid-fade (via a
+     * position update), letting `HotSwapCommit` promote a second primary while
+     * the fade plan was still alive. The ticket must die with the crossfade,
+     * a position update must never resurrect it mid-fade, and the fade commit
+     * must leave exactly one primary.
+     */
+    @Test
+    fun armedTicketDiesWithCrossfadeAndNeverReStagesMidFade() = runTest {
+        val h = harness(this).playingTrackOne()
+
+        // Accept an upgrade ticket, then park it ARMED via a pause.
+        h.dispatch(
+            EngineIntent.StreamPlanArrived(
+                StreamPlanEvent.UpgradeCandidateLease(
+                    testLease(h.state.epoch, "track-1", provider = StreamProvider.SAAVN, variant = "320000"),
+                ),
+                h.nowMs,
+            ),
+        )
+        h.flush()
+        h.dispatch(EngineIntent.Pause(h.nowMs))
+        h.flush()
+        assertEquals(UpgradePhase.ARMED, h.state.pendingUpgrade!!.phase)
+
+        // Starting a crossfade kills the parked ticket outright.
+        h.dispatch(
+            EngineIntent.CrossfadeStart(
+                mediaId = "track-2",
+                queueIndex = 1,
+                lease = testLease(EpochId(2L), "track-2"),
+                durationMs = 400L,
+                atMs = h.nowMs,
+            ),
+        )
+        h.flush()
+        assertNull(h.state.pendingUpgrade)
+        val incoming = h.state.slots.first { it.role == SlotRole.CROSSFADE_INCOMING }
+
+        h.advanceTimeBy(100L) // incoming READY -> fade begins (old primary still fades out)
+        val primary = h.state.primarySlot!!
+        h.dispatch(EngineIntent.SlotPositionUpdate(primary.slotId, primary.generation, 1_000L, h.nowMs))
+        h.flush()
+
+        // The position update must not resurrect the ticket nor stage a slot mid-fade.
+        assertNull(h.state.pendingUpgrade)
+        assertTrue(h.state.slots.none { it.role == SlotRole.HOT_SWAP_STAGING })
+        assertNotNull(h.state.crossfade)
+
+        // The fade commits with exactly one live slot holding the lease.
+        h.advanceTimeBy(400L)
+        assertEquals(incoming.slotId, h.state.primarySlot!!.slotId)
+        assertEquals(1, h.state.slots.count { it.role != SlotRole.IDLE })
+        assertEquals(incoming.slotId, h.state.audioLease!!.ownerSlot)
+        assertEquals(2, h.domainEvents.count { it is PlaybackDomainEvent.LogicalTrackChanged })
+    }
+
     // ──────────────── #606 A2DP manual track-switch matrix ────────────────
 
     @Test

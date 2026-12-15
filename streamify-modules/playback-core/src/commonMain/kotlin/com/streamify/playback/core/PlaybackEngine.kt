@@ -265,10 +265,16 @@ object PlaybackEngine {
             crossfade = null
         }
         var pending = state.pendingUpgrade
-        if (pending != null && pending.phase == UpgradePhase.PREPARING) {
-            slots = releaseSlotIn(slots, pending.stagingSlotId, effects)
-            effects += DriverEffect.CancelTimer(EngineTimer.HotSwapPrepareTimer(pending.stagingSlotId))
-            effects += DriverEffect.CancelTimer(EngineTimer.HotSwapRampTimer)
+        if (pending != null) {
+            if (pending.phase == UpgradePhase.PREPARING) {
+                slots = releaseSlotIn(slots, pending.stagingSlotId, effects)
+                effects += DriverEffect.CancelTimer(EngineTimer.HotSwapPrepareTimer(pending.stagingSlotId))
+                effects += DriverEffect.CancelTimer(EngineTimer.HotSwapRampTimer)
+            }
+            // The ticket dies with the crossfade in ANY phase: an ARMED ticket
+            // re-staging mid-crossfade would let HotSwapCommit promote a
+            // second primary while the fade plan is still alive (found by the
+            // #578 chaos matrix).
             pending = null
         }
         // A PRECACHE staging a not-yet-promoted fresh load belongs to the
@@ -519,6 +525,12 @@ object PlaybackEngine {
             hotSwapPromoted = false,
         )
         slots = replaceSlot(slots, promoted)
+        var watch = state.watch
+        if (watch != null && slots[watch.slotId.index].role == SlotRole.IDLE) {
+            // The release-all above swept the watched slot: retire the watch too.
+            effects += DriverEffect.CancelTimer(EngineTimer.OutgoingWatchTimer)
+            watch = null
+        }
         val lease = AudioOutputLease(promoted.slotId, state.config.audioSessionId, ownsDspSink = true)
         effects += DriverEffect.ApplyAudioLease(lease)
         effects += DriverEffect.ConfigureSlot(specOf(promoted, ownsDspSink = true))
@@ -532,7 +544,7 @@ object PlaybackEngine {
                 ),
             )
         }
-        return Transition(state.copy(slots = slots, audioLease = lease), effects)
+        return Transition(state.copy(slots = slots, audioLease = lease, watch = watch), effects)
     }
 
     /**
@@ -590,6 +602,11 @@ object PlaybackEngine {
                 hotSwapPromoted = false,
             )
             slots = replaceSlot(slots, promoted)
+            var watch = state.watch
+            if (watch != null && slots[watch.slotId.index].role == SlotRole.IDLE) {
+                effects += DriverEffect.CancelTimer(EngineTimer.OutgoingWatchTimer)
+                watch = null
+            }
             val lease = AudioOutputLease(promoted.slotId, state.config.audioSessionId, ownsDspSink = true)
             effects += DriverEffect.ApplyAudioLease(lease)
             effects += DriverEffect.ConfigureSlot(specOf(promoted, ownsDspSink = true))
@@ -612,6 +629,7 @@ object PlaybackEngine {
                         reason = TrackChangeReason.AUTO_ADVANCE,
                     ),
                     crossfade = null,
+                    watch = watch,
                 ),
                 effects,
             )
@@ -842,8 +860,13 @@ object PlaybackEngine {
         val progress = ((intent.atMs - plan.startedAtMs).toFloat() / plan.durationMs).coerceIn(0f, 1f)
 
         if (progress >= 1f) {
-            var slots = state.slots
-            plan.outgoingSlotId?.let { slots = releaseSlotIn(slots, it, effects) }
+            // Commit: the incoming slot becomes PRIMARY and EVERY other live
+            // slot is released in the same transition — not just the plan's
+            // outgoing — so a single PRIMARY holds by construction even if the
+            // fade plan outlived one of its parties (chaos hardening).
+            var slots = state.slots.map {
+                if (it.slotId != incoming.slotId && it.role != SlotRole.IDLE) released(it, effects) else it
+            }
             val promoted = incoming.copy(
                 role = SlotRole.PRIMARY,
                 playerState = SlotPlayerState.READY,
@@ -852,6 +875,11 @@ object PlaybackEngine {
                 hotSwapPromoted = false,
             )
             slots = replaceSlot(slots, promoted)
+            var watch = state.watch
+            if (watch != null && slots[watch.slotId.index].role == SlotRole.IDLE) {
+                effects += DriverEffect.CancelTimer(EngineTimer.OutgoingWatchTimer)
+                watch = null
+            }
             val lease = AudioOutputLease(promoted.slotId, state.config.audioSessionId, ownsDspSink = true)
             effects += DriverEffect.ApplyAudioLease(lease)
             effects += DriverEffect.ConfigureSlot(specOf(promoted, ownsDspSink = true))
@@ -874,6 +902,7 @@ object PlaybackEngine {
                         reason = TrackChangeReason.AUTO_ADVANCE,
                     ),
                     crossfade = null,
+                    watch = watch,
                 ),
                 effects,
             )
@@ -988,6 +1017,9 @@ object PlaybackEngine {
     ): PlaybackEngineState {
         val ticket = state.pendingUpgrade ?: return state
         if (ticket.phase != UpgradePhase.ARMED) return state
+        // Never re-stage while a crossfade is in flight — the hot-swap commit
+        // would fight the fade for the PRIMARY role.
+        if (state.crossfade != null) return state
         val primary = state.primarySlot ?: return state
         if (primary.playerState != SlotPlayerState.READY || !state.attention.playWhenReady) return state
         val free = state.freeSlot ?: return state

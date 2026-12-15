@@ -13,6 +13,7 @@ import com.streamify.playback.contract.StreamLease
 import com.streamify.playback.contract.StreamPlanEvent
 import com.streamify.playback.contract.StreamProvider
 import com.streamify.playback.contract.StreamResolutionBroker
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -61,9 +62,15 @@ class EngineHarness(
     private val trackedJobs = mutableListOf<Job>()
     private var lastEpochValue = EpochId.INITIAL.value
 
-    /** Launch virtual-time work that [isIdle] must observe before settling. */
+    /**
+     * Launch virtual-time work that [isIdle] must observe before settling.
+     * The [CoroutineStart.UNDISPATCHED] start mirrors a real runtime: applying a
+     * `ResolveStream`/`ArmTimer` effect initiates the work on the spot (the
+     * broker collection records the call immediately) and only the wait itself
+     * is deferred to the virtual clock.
+     */
     internal fun launchTracked(block: suspend () -> Unit): Job {
-        val job = scope.launch { block() }
+        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) { block() }
         trackedJobs += job
         return job
     }
