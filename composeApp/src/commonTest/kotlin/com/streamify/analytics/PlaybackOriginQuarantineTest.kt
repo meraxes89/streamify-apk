@@ -1,7 +1,11 @@
 package com.streamify.analytics
 
+import com.maxrave.common.MERGING_DATA_TYPE
 import com.streamify.playback.PlaybackOrigin
 import com.streamify.playback.PlaybackOriginGate
+import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.api.VaultFile
+import com.streamify.vault.bridge.buildVaultPrivateMediaItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -92,5 +96,33 @@ class PlaybackOriginQuarantineTest {
         assertEquals(PlaybackOrigin.CATALOG, gate.currentOrigin())
         assertFalse(gate.isVaultPrivateMedia("yt_video_123"))
         assertTrue(gate.isVaultPrivateMedia("vault_private://vault-file-99"))
+    }
+
+    private fun vaultFile(category: MediaCategory) =
+        VaultFile(
+            fileId = "file-1",
+            folderId = null,
+            name = "clip.mp4",
+            sizeBytes = 10L,
+            mimeType = "video/mp4",
+            mediaCategory = category,
+            chunkCount = 1,
+            blake3Hex = "abc123",
+            createdAtEpochMs = 1L,
+            updatedAtEpochMs = 1L,
+        )
+
+    @Test
+    fun vaultPrivateMediaItemCarriesLocalFileUriAndVideoDescription() {
+        val video = buildVaultPrivateMediaItem(vaultFile(MediaCategory.VIDEO), "/data/vault/offline/file-1_clip.mp4")
+
+        assertEquals(PlaybackOriginGate.vaultMediaId("file-1"), video.mediaId)
+        // The file:// uri is what both player stacks serve vault_private:// ids from.
+        assertEquals("file:///data/vault/offline/file-1_clip.mp4", video.uri)
+        assertEquals(MERGING_DATA_TYPE.VIDEO, video.metadata.description)
+
+        val audio = buildVaultPrivateMediaItem(vaultFile(MediaCategory.AUDIO), "/data/vault/offline/file-1_song.mp3")
+        assertEquals(null, audio.metadata.description)
+        assertEquals("file:///data/vault/offline/file-1_song.mp3", audio.uri)
     }
 }

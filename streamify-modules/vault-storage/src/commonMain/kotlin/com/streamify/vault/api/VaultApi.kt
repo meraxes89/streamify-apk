@@ -141,6 +141,13 @@ interface VaultApi {
 
     suspend fun releasePlaybackLease(fileId: String)
 
+    /**
+     * True when a decrypted local vault file still exists at [path] (guards stale
+     * `local_offline_path` flags before playback/export). Default false for
+     * fakes and unsupported platforms.
+     */
+    suspend fun localFileExists(path: String): Boolean = false
+
     // 5. Delta Sync
     fun observeSyncStatus(): Flow<VaultSyncStatus>
 

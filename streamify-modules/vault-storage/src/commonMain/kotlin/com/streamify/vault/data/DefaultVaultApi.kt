@@ -576,6 +576,8 @@ class DefaultVaultApi(
         leaseRegistry.releasePlayback(fileId)
     }
 
+    override suspend fun localFileExists(path: String): Boolean = fileStore?.exists(path) ?: false
+
     override fun observeSyncStatus(): Flow<VaultSyncStatus> = syncEngine.syncStatus
 
     override suspend fun triggerSync(): Result<Unit> {
