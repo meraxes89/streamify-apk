@@ -559,6 +559,12 @@ class PlaybackEngineTest {
         h.flush()
         assertEquals(UpgradePhase.ARMED, h.state.pendingUpgrade!!.phase)
 
+        // Play re-stages the ticket (ADR-027 re-evaluation); the crossfade
+        // below then starts from the playing state it requires (#663 gate).
+        h.dispatch(EngineIntent.Play(h.nowMs))
+        h.flush()
+        assertEquals(UpgradePhase.PREPARING, h.state.pendingUpgrade!!.phase)
+
         // Starting a crossfade kills the parked ticket outright.
         h.dispatch(
             EngineIntent.CrossfadeStart(
@@ -681,8 +687,9 @@ class PlaybackEngineTest {
                 val h = harness(this, prepareMs = 50L)
                 driveToPhase(h, phase, prepareMs = 50L)
                 val before = h.state
+                val intentAtMs = h.nowMs
 
-                h.dispatch(makeIntent(h.nowMs))
+                h.dispatch(makeIntent(intentAtMs))
                 h.advanceTimeBy(25L)
 
                 val primary = h.state.primarySlot
@@ -697,8 +704,21 @@ class PlaybackEngineTest {
 
                     "duck-on", "duck-off" -> {
                         if (primary != null && primary.playerState == SlotPlayerState.READY) {
-                            val expected = if (name == "duck-on") h.state.config.duckGain else 1f
-                            assertEquals(expected, primary.gain)
+                            val factor = if (name == "duck-on") h.state.config.duckGain else 1f
+                            // Mid-fade duck scales the interpolation itself (#663):
+                            // the outgoing primary holds (1-progress)*factor with
+                            // progress measured at the Duck intent's timestamp.
+                            val plan = h.state.crossfade
+                            val expected =
+                                if (plan?.startedAtMs != null && plan.durationMs > 0L) {
+                                    val progress =
+                                        ((intentAtMs - plan.startedAtMs).toFloat() / plan.durationMs)
+                                            .coerceIn(0f, 1f)
+                                    (if (progress >= 1f) 1f else 1f - progress) * factor
+                                } else {
+                                    factor
+                                }
+                            assertEquals(expected.toDouble(), primary.gain.toDouble(), 0.0001)
                             assertTrue(primary.gain > 0f) // ducking never silences the primary
                             assertEquals(primary.slotId, h.state.audioLease!!.ownerSlot)
                         }

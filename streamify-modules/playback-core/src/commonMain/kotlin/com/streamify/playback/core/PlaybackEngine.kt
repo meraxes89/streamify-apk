@@ -296,7 +296,6 @@ object PlaybackEngine {
 
     /** Transient focus loss: the primary ducks but never to zero gain. */
     private fun reduceDuck(state: PlaybackEngineState, intent: EngineIntent.Duck): Transition {
-        if (intent.ducked == state.attention.ducked) return Transition(state, emptyList())
         val attention = state.attention.copy(ducked = intent.ducked)
         var newState = state.copy(attention = attention)
         val effects = mutableListOf<DriverEffect>()
@@ -318,7 +317,11 @@ object PlaybackEngine {
             plan.outgoingSlotId?.let { outId ->
                 val outgoing = newState.slotOrNull(outId)
                 if (outgoing != null && outgoing.role == SlotRole.PRIMARY) {
-                    val updated = outgoing.copy(gain = (1f - progress) * duckFactor)
+                    // At/past fade end the commit tick hasn't landed yet: the
+                    // outgoing primary still holds full (duck-scaled) gain —
+                    // zeroing it would break the READY+playing gain invariant.
+                    val outgoingGain = (if (progress >= 1f) 1f else 1f - progress) * duckFactor
+                    val updated = outgoing.copy(gain = outgoingGain)
                     newState = newState.copy(slots = replaceSlot(newState.slots, updated))
                     effects += DriverEffect.ConfigureSlot(specOf(updated, ownsDspSink = newState.isLeaseOwner(updated)))
                 }

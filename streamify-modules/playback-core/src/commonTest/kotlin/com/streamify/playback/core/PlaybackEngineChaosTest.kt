@@ -128,7 +128,7 @@ class PlaybackEngineChaosTest {
                 queueIndex = 0,
                 lease = testLease(EpochId(1L), tracks[0]),
                 startPositionMs = 0L,
-                atMs = 0L,
+                atMs = h.nowMs,
                 reason = TrackChangeReason.USER_SELECT,
             ),
         )
@@ -231,7 +231,7 @@ class PlaybackEngineChaosTest {
                         queueIndex = 0,
                         lease = testLease(EpochId(1L), tracks[0]),
                         startPositionMs = 0L,
-                        atMs = 0L,
+                        atMs = h.nowMs,
                         reason = TrackChangeReason.USER_SELECT,
                     ),
                 )

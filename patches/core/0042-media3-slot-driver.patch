@@ -1,8 +1,8 @@
 diff --git a/media/media3/build.gradle.kts b/media/media3/build.gradle.kts
-index 12d6476..b8373cd 100644
+index 12d6476..df399d5 100644
 --- a/media/media3/build.gradle.kts
 +++ b/media/media3/build.gradle.kts
-@@ -48,6 +48,10 @@ dependencies {
+@@ -48,6 +48,11 @@ dependencies {
      implementation(libs.core.ktx)
      implementation(libs.appcompat)
      testImplementation(libs.junit)
@@ -10,10 +10,11 @@ index 12d6476..b8373cd 100644
 +    // (Media3SlotDriverLogicTest + pre-existing audio suites) — without this
 +    // the whole test source set fails to compile in the :media3 lane.
 +    testImplementation(libs.kotlin.test)
++    testImplementation(libs.kotlin.test.junit)
      androidTestImplementation(libs.androidx.junit)
      androidTestImplementation(libs.espresso.core)
  
-@@ -60,6 +64,11 @@ dependencies {
+@@ -60,6 +65,11 @@ dependencies {
      // settings include always registers :streamify-playback-contract.
      implementation(projects.streamifyPlaybackContract)
  
