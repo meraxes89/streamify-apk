@@ -1,0 +1,107 @@
+package com.streamify.vault.ui.shell
+
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.streamify.vault.ui.VaultUiState
+import com.streamify.vault.ui.VaultUiViewModel
+import com.streamify.vault.ui.files.VaultFilesScreen
+import com.streamify.vault.ui.model.VaultUiItem
+import com.streamify.vault.ui.model.VaultUiSection
+import com.streamify.vault.ui.theme.VaultTheme
+import com.streamify.vault.ui.util.vaultSectionGlyph
+import com.streamify.vault.ui.util.vaultSectionLabel
+
+/**
+ * Phase-1 host: themed shell that picks rail (≥600dp) vs bottom bar by width and
+ * renders the files browser for the ViewModel's current section. The composeApp
+ * wrapper (flag-gated) owns ViewModel lifecycle; this composable is stateless
+ * below the ViewModel — collect state here, pass lambdas down.
+ */
+@Composable
+fun VaultUiHost(
+    viewModel: VaultUiViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val state by viewModel.uiState.collectAsState()
+    VaultTheme {
+        VaultUiShell(
+            state = state,
+            onSectionSelected = viewModel::selectSection,
+            onToggleRailCollapsed = viewModel::toggleRailCollapsed,
+            onToggleStarred = viewModel::toggleStarred,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+fun VaultUiShell(
+    state: VaultUiState,
+    onSectionSelected: (VaultUiSection) -> Unit,
+    onToggleRailCollapsed: () -> Unit,
+    onToggleStarred: (VaultUiItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (useRail) {
+                    VaultSectionRail(
+                        section = state.section,
+                        collapsed = state.railCollapsed,
+                        quota = state.quota,
+                        onSectionSelected = onSectionSelected,
+                        onToggleCollapsed = onToggleRailCollapsed,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    VaultFilesScreen(
+                        state = state,
+                        onToggleStarred = onToggleStarred,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!useRail) {
+                        VaultBottomBar(
+                            section = state.section,
+                            onSectionSelected = onSectionSelected,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultBottomBar(
+    section: VaultUiSection,
+    onSectionSelected: (VaultUiSection) -> Unit,
+) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        VaultUiSection.entries.forEach { entry ->
+            NavigationBarItem(
+                selected = entry == section,
+                onClick = { onSectionSelected(entry) },
+                icon = { Text(text = vaultSectionGlyph(entry)) },
+                label = { Text(text = vaultSectionLabel(entry)) },
+            )
+        }
+    }
+}
