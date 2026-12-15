@@ -34,7 +34,10 @@ fun NavGraphBuilder.vaultScreenGraph(navController: NavController) {
         // RFC-008 phase 1: TeleDrive-based UI behind an opt-in flag (default off = existing UI).
         val newUiEnabled by VaultUiFeatureFlags.vaultNewUiEnabled.collectAsStateWithLifecycle()
         if (newUiEnabled) {
-            VaultUiHostScreen(modifier = Modifier.padding(LocalNavInnerPadding.current))
+            VaultUiHostScreen(
+                navController = navController,
+                modifier = Modifier.padding(LocalNavInnerPadding.current),
+            )
         } else {
             VaultWorkspaceScreen(
                 innerPadding = LocalNavInnerPadding.current,

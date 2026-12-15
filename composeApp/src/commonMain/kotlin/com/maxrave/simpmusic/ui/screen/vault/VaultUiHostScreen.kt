@@ -6,25 +6,36 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavController
 import com.maxrave.simpmusic.di.VaultThumbnailProviderAdapter
 import com.maxrave.simpmusic.di.VaultUiRepositoryAdapter
 import com.maxrave.simpmusic.expect.ui.fileSaverResult
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultPreviewDestination
+import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.streamify.vault.api.VaultApi
 import com.streamify.vault.ui.VaultUiHost
 import com.streamify.vault.ui.VaultUiViewModel
 import com.streamify.vault.ui.model.VaultUiItem
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 /**
  * Flag-gated host for the RFC-008 TeleDrive-based vault UI. Owns the plain-class
  * ViewModel's lifecycle (constructed here over the real VaultApi adapter, cleared
- * on dispose) and the sequential per-file save-dialog export queue (the platform
- * saver lives in composeApp expect/actuals, so exports are orchestrated here).
+ * on dispose), the sequential per-file save-dialog export queue, preview
+ * navigation to the existing preview screen, and quarantined playback via
+ * [SharedViewModel.playVaultPrivateFile] (phase 2.8 integration seams).
  */
 @Composable
-fun VaultUiHostScreen(modifier: Modifier = Modifier) {
+fun VaultUiHostScreen(
+    navController: NavController,
+    modifier: Modifier = Modifier,
+    sharedViewModel: SharedViewModel = koinInject(),
+) {
     val vaultApi: VaultApi = koinInject()
     val viewModel =
         remember(vaultApi) {
@@ -62,9 +73,25 @@ fun VaultUiHostScreen(modifier: Modifier = Modifier) {
         remember(vaultApi) {
             VaultThumbnailProviderAdapter(vaultApi)
         }
+    val playScope = rememberCoroutineScope()
     VaultUiHost(
         viewModel = viewModel,
         thumbnailProvider = thumbnailProvider,
+        onOpenPreview = { item ->
+            navController.navigate(VaultPreviewDestination(item.id))
+        },
+        onPlayItem = { item ->
+            playScope.launch {
+                val file =
+                    vaultApi
+                        .search("", null)
+                        .first()
+                        .firstOrNull { it.fileId == item.id }
+                if (file != null) {
+                    sharedViewModel.playVaultPrivateFile(file)
+                }
+            }
+        },
         onExportItems = { files -> exportQueue = files },
         modifier = modifier,
     )

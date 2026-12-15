@@ -279,6 +279,45 @@ class VaultUiViewModel(
         }
     }
 
+    fun trashItem(item: VaultUiItem) {
+        if (item.isFolder) {
+            moveToTrash(listOf(item.id), emptyList())
+        } else {
+            moveToTrash(emptyList(), listOf(item.id))
+        }
+    }
+
+    fun restoreItem(item: VaultUiItem) {
+        if (item.isFolder) {
+            restoreFromTrash(listOf(item.id), emptyList())
+        } else {
+            restoreFromTrash(emptyList(), listOf(item.id))
+        }
+    }
+
+    fun downloadItem(item: VaultUiItem) {
+        enqueueDownloads(listOf(item.id))
+    }
+
+    fun evictItem(item: VaultUiItem) {
+        evictOfflineCopy(listOf(item.id))
+    }
+
+    fun moveItemTo(
+        item: VaultUiItem,
+        targetFolderId: String?,
+    ) {
+        scope.launch {
+            runCatching {
+                if (item.isFolder) {
+                    repository.moveItems(listOf(item.id), emptyList(), targetFolderId)
+                } else {
+                    repository.moveItems(emptyList(), listOf(item.id), targetFolderId)
+                }
+            }.onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
     fun moveItems(
         folderIds: List<String>,
         fileIds: List<String>,

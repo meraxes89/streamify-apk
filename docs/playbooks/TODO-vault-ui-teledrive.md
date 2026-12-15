@@ -19,14 +19,14 @@ Exit gate: module compiles all targets in CI; new UI reachable behind flag on An
 
 ## Phase 2 — Vault wiring & feature parity
 
-- [ ] 2.1 Real `VaultUiRepository` adapter over `VaultApi` (sections from catalog flows; list-based, no Paging3) + mappers.
-- [ ] 2.2 Files screen full: folders-first grid/list, zoom, breadcrumbs, fast-scroller decision.
-- [ ] 2.3 Shared selection controller (single implementation): long-press + drag-select + TeleDrive keyboard-collection; bulk actions incl. export queue and folder upload.
-- [ ] 2.4 Sections (Recent/Starred/Offline) + Trash screens over the new rail.
-- [ ] 2.5 Search + sort/filter; sticky opaque header finalized.
-- [ ] 2.6 Decrypted thumbnail Coil fetcher (versioned cache key) over `VaultThumbnailProvider`.
-- [ ] 2.7 Transfers screen + net-new quota card (used/limit + near-limit warning) + sync-status in header.
-- [ ] 2.8 Preview: take TeleDrive in-`:ui` document engine; media/PDF playback stays phase-2 (lease + quarantine) behind launcher seam.
+- [x] 2.1 Real `VaultUiRepository` adapter over `VaultApi` (sections from catalog flows; list-based, no Paging3) + mappers.
+- [x] 2.2 Files screen full: folders-first grid/list, zoom, breadcrumbs, fast-scroller decision.
+- [x] 2.3 Shared selection controller (single implementation): long-press + drag-select + TeleDrive keyboard-collection; bulk actions incl. export queue and folder upload.
+- [x] 2.4 Sections (Recent/Starred/Offline) + Trash screens over the new rail.
+- [x] 2.5 Search + sort/filter; sticky opaque header finalized.
+- [x] 2.6 Decrypted thumbnail Coil fetcher (versioned cache key) over `VaultThumbnailProvider`.
+- [x] 2.7 Transfers screen + net-new quota card (used/limit + near-limit warning) + sync-status in header.
+- [x] 2.8 Preview: take TeleDrive in-`:ui` document engine; media/PDF playback stays phase-2 (lease + quarantine) behind launcher seam.
 
 ## Phase 3 — Desktop parity, performance, cutover
 

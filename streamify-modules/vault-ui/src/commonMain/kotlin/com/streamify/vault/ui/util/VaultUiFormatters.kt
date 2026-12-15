@@ -44,6 +44,17 @@ fun vaultSectionLabel(section: VaultUiSection): String =
         VaultUiSection.TRASH -> "Trash"
     }
 
+/** "18 Jul 2026" from epoch ms; "—" for unset timestamps. */
+fun formatVaultUiDate(epochMs: Long): String {
+    if (epochMs <= 0L) return "—"
+    val local =
+        kotlinx.datetime.Instant
+            .fromEpochMilliseconds(epochMs)
+            .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
+    val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    return "${local.dayOfMonth} ${months[local.month.number - 1]} ${local.year}"
+}
+
 /** Placeholder glyph until real vector icons land in phase 2 (module has no icon-font dep yet). */
 fun vaultSectionGlyph(section: VaultUiSection): String =
     when (section) {

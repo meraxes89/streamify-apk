@@ -82,7 +82,13 @@ fun VaultFilesScreen(
     onToggleStarred: (VaultUiItem) -> Unit,
     onOpenFolder: (VaultUiItem) -> Unit = {},
     onNavigateUp: () -> Unit = {},
-    onFileClick: (VaultUiItem) -> Unit = {},
+    onOpenPreview: (VaultUiItem) -> Unit = {},
+    onPlayItem: (VaultUiItem) -> Unit = {},
+    onDownloadItem: (VaultUiItem) -> Unit = {},
+    onEvictItem: (VaultUiItem) -> Unit = {},
+    onTrashItem: (VaultUiItem) -> Unit = {},
+    onRestoreItem: (VaultUiItem) -> Unit = {},
+    onMoveItemTo: (VaultUiItem, String?) -> Unit = { _, _ -> },
     onToggleGridMode: () -> Unit = {},
     onZoomIn: () -> Unit = {},
     onZoomOut: () -> Unit = {},
@@ -103,6 +109,8 @@ fun VaultFilesScreen(
     modifier: Modifier = Modifier,
 ) {
     var showMoveDialog by remember { mutableStateOf(false) }
+    var inspectedItem by remember { mutableStateOf<VaultUiItem?>(null) }
+    var showInspectorMove by remember { mutableStateOf(false) }
     val visibleItems = state.items
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -163,7 +171,9 @@ fun VaultFilesScreen(
                             selected = state.selection.isSelected(item),
                             imageLoader = imageLoader,
                             onToggleStarred = { onToggleStarred(item) },
-                            onClick = { handleItemClick(item, state, onToggleSelection, onOpenFolder, onFileClick) },
+                            onClick = {
+                                handleItemClick(item, state, onToggleSelection, onOpenFolder) { inspectedItem = it }
+                            },
                             onLongClick = { onToggleSelection(item) },
                         )
                     }
@@ -181,7 +191,9 @@ fun VaultFilesScreen(
                             selected = state.selection.isSelected(item),
                             imageLoader = imageLoader,
                             onToggleStarred = { onToggleStarred(item) },
-                            onClick = { handleItemClick(item, state, onToggleSelection, onOpenFolder, onFileClick) },
+                            onClick = {
+                                handleItemClick(item, state, onToggleSelection, onOpenFolder) { inspectedItem = it }
+                            },
                             onLongClick = { onToggleSelection(item) },
                         )
                     }
@@ -201,6 +213,46 @@ fun VaultFilesScreen(
             },
         )
     }
+
+    inspectedItem?.let { item ->
+        VaultInspectorSheet(
+            item = item,
+            onDismiss = { inspectedItem = null },
+            onPlay = { onPlayItem(item) },
+            onOpenPreview = {
+                inspectedItem = null
+                onOpenPreview(item)
+            },
+            onDownloadOffline = { onDownloadItem(item) },
+            onEvictOffline = { onEvictItem(item) },
+            onExport = { onExportItems(listOf(item)) },
+            onMove = { showInspectorMove = true },
+            onTrash = {
+                inspectedItem = null
+                onTrashItem(item)
+            },
+            onRestore = {
+                inspectedItem = null
+                onRestoreItem(item)
+            },
+        )
+    }
+
+    if (showInspectorMove) {
+        val item = inspectedItem
+        VaultMoveDialog(
+            folders = state.folders,
+            selectedFolderIds = if (item != null && item.isFolder) setOf(item.id) else emptySet(),
+            onDismiss = { showInspectorMove = false },
+            onPick = { targetFolderId ->
+                showInspectorMove = false
+                if (item != null) {
+                    inspectedItem = null
+                    onMoveItemTo(item, targetFolderId)
+                }
+            },
+        )
+    }
 }
 
 private fun handleItemClick(
@@ -208,14 +260,14 @@ private fun handleItemClick(
     state: VaultUiState,
     onToggleSelection: (VaultUiItem) -> Unit,
     onOpenFolder: (VaultUiItem) -> Unit,
-    onFileClick: (VaultUiItem) -> Unit,
+    onInspect: (VaultUiItem) -> Unit,
 ) {
     if (state.selection.isActive) {
         onToggleSelection(item)
     } else if (item.isFolder) {
         onOpenFolder(item)
     } else {
-        onFileClick(item)
+        onInspect(item)
     }
 }
 

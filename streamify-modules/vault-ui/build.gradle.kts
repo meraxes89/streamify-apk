@@ -36,6 +36,7 @@ kotlin {
                 implementation(project(":streamify-vault-storage"))
                 implementation(libs.kotlin.stdlib)
                 implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.datetime)
                 implementation(libs.koin.core)
                 implementation(libs.coil.compose)
                 implementation(libs.okio)
