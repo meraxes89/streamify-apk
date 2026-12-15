@@ -344,7 +344,7 @@ class VaultCatalogRepositoryImpl(
 
         /**
          * Converts arbitrary user text (including `.`, `-`, `@`, paths) into a safe
-         * SQLite FTS5 prefix expression so punctuation never causes syntax errors.
+         * SQLite FTS4/FTS5 prefix expression so punctuation never causes syntax errors.
          */
         internal fun toFts5MatchQuery(rawQuery: String): String? {
             val tokens = mutableListOf<String>()
@@ -361,10 +361,7 @@ class VaultCatalogRepositoryImpl(
                 tokens += current.toString()
             }
             if (tokens.isEmpty()) return null
-            return tokens.joinToString(separator = " ") { token ->
-                val escaped = token.replace("\"", "\"\"")
-                "\"$escaped\"*"
-            }
+            return tokens.joinToString(separator = " ") { token -> "$token*" }
         }
     }
 }
