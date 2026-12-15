@@ -38,7 +38,6 @@ import kotlinx.serialization.json.JsonElement
 import okio.BufferedSink
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -213,7 +212,8 @@ class VaultV31DrainEngineJvmTest {
                         }
                     }
 
-                val failFirstChunkOnce = AtomicBoolean(true)
+                // Fail both internal retry passes of Chunk 0 once so drainUploadQueue() yields a retryable failure
+                val remainingChunkFailures = AtomicInteger(2)
                 val gateway =
                     object : StorageGatewayPort {
                         override suspend fun uploadChunk(
@@ -226,7 +226,7 @@ class VaultV31DrainEngineJvmTest {
                             attemptUlid: String,
                             cipherBytes: ByteArray,
                         ): Result<String> {
-                            if (failFirstChunkOnce.compareAndSet(true, false)) {
+                            if (remainingChunkFailures.getAndDecrement() > 0) {
                                 return Result.failure(VaultError.GatewayUnavailable("Simulated chunk 0 outage"))
                             }
                             return Result.success("asset-$fileId-$chunkIndex")
