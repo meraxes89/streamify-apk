@@ -1,8 +1,10 @@
 diff --git a/media/media3/build.gradle.kts b/media/media3/build.gradle.kts
-index 12d6476..e402ecb 100644
+index fe3222a..7e8817f 100644
 --- a/media/media3/build.gradle.kts
 +++ b/media/media3/build.gradle.kts
-@@ -62,2 +62,8 @@ dependencies {
+@@ -65,6 +65,12 @@ dependencies {
+     // interprets. Same guarded-settings note as above applies.
+     implementation(projects.streamifyPlaybackCore)
  
 +    // S06 Phase 2B (#657): the runtime PlaybackEngineMode toggle — the factory
 +    // below resolves the PlaybackEngineModeProvider from :streamify-playback-session
@@ -11,23 +13,35 @@ index 12d6476..e402ecb 100644
 +    implementation(projects.streamifyPlaybackSession)
 +
      // Koin
+     implementation(platform(libs.koin.bom))
+     implementation(libs.koin.core)
 diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
-index 003acfd..6a9bae8 100644
+index 319c470..3c547da 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
-@@ -101,2 +101,5 @@ import com.maxrave.media3.service.mediasourcefactory.liveStreamDataSourceFactory
+@@ -99,6 +99,9 @@ import com.maxrave.media3.service.mediasourcefactory.LiveStreamDetectedException
+ import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
+ import com.maxrave.media3.service.mediasourcefactory.liveStreamDataSourceFactory
  import com.maxrave.media3.utils.CoilBitmapLoader
 +import com.streamify.playback.session.mode.LegacyPlaybackEngineModeProvider
 +import com.streamify.playback.session.mode.PlaybackEngineMode
 +import com.streamify.playback.session.mode.PlaybackEngineModeProvider
+ import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.CoroutineScope
-@@ -122,2 +125,5 @@ import kotlin.time.Duration.Companion.seconds
+ import kotlinx.coroutines.Dispatchers
+@@ -123,6 +126,9 @@ import java.net.Proxy
+ import java.util.concurrent.ConcurrentHashMap
+ import kotlin.time.Duration.Companion.seconds
  
 +/** Log tag for the Phase 2B PlaybackEngineMode selection (#657). */
 +private const val PLAYBACK_ENGINE_MODE_TAG = "PlaybackEngineMode"
 +
  /**
-@@ -257,2 +263,17 @@ private val mediaServiceModule =
+  * Required repository first initialization
+  */
+@@ -258,6 +264,21 @@ private val mediaServiceModule =
+         }
+ 
          single<MediaPlayerInterface> {
 +            // S06 Phase 2B (#657): runtime PlaybackEngineMode toggle. The provider is
 +            // optional by construction — hosts that never register one (unit tests,
@@ -45,3 +59,5 @@ index 003acfd..6a9bae8 100644
 +                )
 +            }
              CrossfadeExoPlayerAdapter(
+                 context = androidContext(),
+                 coroutineScope = get(named(SERVICE_SCOPE)),

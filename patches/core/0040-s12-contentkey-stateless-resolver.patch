@@ -1,8 +1,8 @@
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
-index 355daab..1707a85 100644
+index 355daab..e2e761f 100644
 --- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
-@@ -981,6 +981,79 @@ internal class StreamRepositoryImpl(
+@@ -981,6 +981,90 @@ internal class StreamRepositoryImpl(
              forceYouTube = true,
          ).lastOrNull()
  
@@ -23,17 +23,28 @@ index 355daab..1707a85 100644
 +        withContext(Dispatchers.IO) {
 +            val row = localDataSource.getNewFormat(videoId)
 +            if (expectedItag == 0) {
-+                // Saavn rendition: the row must still be Saavn's own, and the
-+                // stored WON identity must still exist.
-+                if (row != null && row.itag != 0) return@withContext null
++                // Saavn rendition: the stored WON identity is the proof this
++                // caller serves JioSaavn bytes. The live row flipping to a
++                // YouTube itag underneath (a concurrent resolve) must NOT block
++                // the refresh — the WON check below is the identity gate, and
++                // the row rewrite in insertSaavnWin restores the Saavn row.
 +                val resolution = resolutionStore.getResolution(videoId) ?: return@withContext null
 +                if (resolution.verdict != SaavnVerdict.WON || resolution.saavnId.isBlank()) return@withContext null
 +                val resolved =
-+                    runCatching { youTube.resolveSaavnById(resolution.saavnId) }.getOrNull()
++                    try {
++                        youTube.resolveSaavnById(resolution.saavnId)
++                    } catch (e: CancellationException) {
++                        throw e
++                    } catch (_: Exception) {
++                        null
++                    }
 +                        ?: return@withContext null
++                // Rows store bitrate in bps (kbps * 1000 at insert, see
++                // insertSaavnWin): compare in bps, or every known-bitrate
++                // Saavn refresh reads as the wrong rendition and fails.
 +                if (!isSameRenditionRow(
 +                        rowItag = 0,
-+                        rowBitrate = resolved.kbps,
++                        rowBitrate = resolved.kbps?.times(1000),
 +                        expectedItag = expectedItag,
 +                        expectedBitrate = expectedBitrate,
 +                    )
@@ -82,6 +93,30 @@ index 355daab..1707a85 100644
      /**
       * [getStream] with its origin (ADR-026): the parallel-race upgrade path
       * re-enters here with its own origin so a detached settlement stamps
+@@ -1625,9 +1709,20 @@ internal class StreamRepositoryImpl(
+ 
+     override fun is403Url(url: String) =
+         flow {
+-            // JioSaavn CDN URLs answer the YouTube HEAD probe with failures that
+-            // read as dead URLs; they are never probed (see JioSaavnPolicy).
+-            emit(if (JioSaavnPolicy.isSaavnUrl(url)) false else youTube.is403Url(url))
++            // Typed expiry probe: only a real 403/410 counts as a dead signed
++            // URL. JioSaavn CDN edge answers HEAD probes unreliably (failures
++            // that read as dead URLs), so Saavn URLs probe with a 1-byte ranged
++            // GET instead of being waved through unprobed — an unprobed dead
++            // Saavn URL was re-served forever (HEAD bypass → GET 403 → retry
++            // the same URL). A transport failure (null status) reads as "not
++            // proven dead": transient connectivity never wipes a live row.
++            val dead =
++                if (JioSaavnPolicy.isSaavnUrl(url)) {
++                    youTube.probeGetStatus(url).let { it == 403 || it == 410 }
++                } else {
++                    youTube.is403Url(url)
++                }
++            emit(dead)
+         }.flowOn(Dispatchers.IO)
+ 
+     override suspend fun invalidateAllFormats() {
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamUrlRefresh.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamUrlRefresh.kt
 new file mode 100644
 index 0000000..d816ced
@@ -108,6 +143,116 @@ index 0000000..d816ced
 +        expectedItag == 0 -> rowItag == 0 && rowBitrate == expectedBitrate
 +        else -> rowItag == expectedItag
 +    }
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/StreamUrlRefreshPolicyTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/StreamUrlRefreshPolicyTest.kt
+new file mode 100644
+index 0000000..3b4af1c
+--- /dev/null
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/StreamUrlRefreshPolicyTest.kt
+@@ -0,0 +1,104 @@
++package com.maxrave.data.repository
++
++import kotlin.test.Test
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++/**
++ * Same-rendition refresh guard pins (S12 Phase 1A, #648): a refresh may only
++ * ever serve the exact rendition the caller is already playing — JioSaavn
++ * identified by positive bitrate in **bps** (rows store kbps × 1000; the
++ * refresh compares in bps or every known-bitrate Saavn refresh misreads as a
++ * different rendition), YouTube by itag. An unknown bitrate matches only an
++ * unknown expectation — never guessed (#551).
++ */
++class StreamUrlRefreshPolicyTest {
++    @Test
++    fun saavnRenditionMatchesOnlyOnEqualBpsBitrate() {
++        assertTrue(
++            isSameRenditionRow(
++                rowItag = 0,
++                rowBitrate = 320_000,
++                expectedItag = 0,
++                expectedBitrate = 320_000,
++            ),
++        )
++        // kbps presented where bps is expected must NOT match (the H5 unit bug).
++        assertFalse(
++            isSameRenditionRow(
++                rowItag = 0,
++                rowBitrate = 320,
++                expectedItag = 0,
++                expectedBitrate = 320_000,
++            ),
++        )
++        assertFalse(
++            isSameRenditionRow(
++                rowItag = 0,
++                rowBitrate = 160_000,
++                expectedItag = 0,
++                expectedBitrate = 320_000,
++            ),
++        )
++    }
++
++    @Test
++    fun saavnRowMustBeSaavnItagZero() {
++        assertFalse(
++            isSameRenditionRow(
++                rowItag = 251,
++                rowBitrate = 320_000,
++                expectedItag = 0,
++                expectedBitrate = 320_000,
++            ),
++        )
++    }
++
++    @Test
++    fun unknownBitrateMatchesOnlyUnknownExpectation() {
++        assertTrue(
++            isSameRenditionRow(
++                rowItag = 0,
++                rowBitrate = null,
++                expectedItag = 0,
++                expectedBitrate = null,
++            ),
++        )
++        assertFalse(
++            isSameRenditionRow(
++                rowItag = 0,
++                rowBitrate = 320_000,
++                expectedItag = 0,
++                expectedBitrate = null,
++            ),
++        )
++        assertFalse(
++            isSameRenditionRow(
++                rowItag = 0,
++                rowBitrate = null,
++                expectedItag = 0,
++                expectedBitrate = 320_000,
++            ),
++        )
++    }
++
++    @Test
++    fun youTubeRenditionMatchesOnItagAlone() {
++        assertTrue(
++            isSameRenditionRow(
++                rowItag = 251,
++                rowBitrate = 160_000,
++                expectedItag = 251,
++                expectedBitrate = null,
++            ),
++        )
++        assertFalse(
++            isSameRenditionRow(
++                rowItag = 140,
++                rowBitrate = 128_000,
++                expectedItag = 251,
++                expectedBitrate = null,
++            ),
++        )
++    }
++}
 diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
 index e530e76..fefe512 100644
 --- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
@@ -156,7 +301,7 @@ index 0321cb0..12d6476 100644
      implementation(platform(libs.koin.bom))
      implementation(libs.koin.core)
 diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
-index df584f7..003acfd 100644
+index df584f7..319c470 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
 @@ -55,6 +55,7 @@ import com.maxrave.common.Config.MAIN_PLAYER
@@ -192,7 +337,31 @@ index df584f7..003acfd 100644
  import com.maxrave.logger.Logger
  import com.maxrave.media3.audio.LimiterAudioProcessor
  import com.maxrave.media3.cast.CastHandoffManager
-@@ -184,6 +192,18 @@ private val mediaServiceModule =
+@@ -91,6 +99,7 @@ import com.maxrave.media3.service.mediasourcefactory.LiveStreamDetectedException
+ import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
+ import com.maxrave.media3.service.mediasourcefactory.liveStreamDataSourceFactory
+ import com.maxrave.media3.utils.CoilBitmapLoader
++import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.SupervisorJob
+@@ -99,6 +108,7 @@ import kotlinx.coroutines.flow.firstOrNull
+ import kotlinx.coroutines.flow.lastOrNull
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.withContext
+ import kotlinx.coroutines.withTimeoutOrNull
+ import okhttp3.OkHttpClient
+ import okhttp3.logging.HttpLoggingInterceptor
+@@ -110,6 +120,7 @@ import org.koin.dsl.module
+ import org.simpmusic.cast.initCast
+ import org.simpmusic.cast.wrapWithCastPlayer
+ import java.net.Proxy
++import java.util.concurrent.ConcurrentHashMap
+ import kotlin.time.Duration.Companion.seconds
+ 
+ /**
+@@ -184,6 +195,18 @@ private val mediaServiceModule =
  
          single { SaavnSessionPins() }
  
@@ -211,7 +380,7 @@ index df584f7..003acfd 100644
          single<MergingMediaSourceFactory> {
              provideMergingMediaSource(
                  androidContext(),
-@@ -192,7 +212,7 @@ private val mediaServiceModule =
+@@ -192,7 +215,7 @@ private val mediaServiceModule =
                  get(),
                  get(named(SERVICE_SCOPE)),
                  get(),
@@ -220,7 +389,7 @@ index df584f7..003acfd 100644
              )
          }
  
-@@ -222,13 +242,13 @@ private val mediaServiceModule =
+@@ -222,13 +245,13 @@ private val mediaServiceModule =
                  context = androidContext(),
                  dataSourceFactory =
                      provideResolvingDataSourceFactory(
@@ -235,7 +404,7 @@ index df584f7..003acfd 100644
                      ),
                  streamRepository = get(),
              )
-@@ -295,6 +315,13 @@ internal enum class SaavnSessionProvider {
+@@ -295,6 +318,13 @@ internal enum class SaavnSessionProvider {
   * that playback — including non-fast-start M4A re-opens at position 0 — resolves to the
   * same provider namespace, so Opus and AAC bytes can never mix inside one playback.
   *
@@ -249,7 +418,7 @@ index df584f7..003acfd 100644
   * First pin wins (#564, hardened in #573 review): [pin] never overwrites an existing
   * entry, so a position-0 re-open or a second loader thread resolving the same mediaId
   * cannot flip the provider after chunks were already served under it. A fresh playback
-@@ -397,46 +424,24 @@ internal class SaavnSessionPins(
+@@ -397,46 +427,24 @@ internal class SaavnSessionPins(
  
  }
  
@@ -311,7 +480,7 @@ index df584f7..003acfd 100644
  internal fun isOnlineNow(context: Context): Boolean {
      val connectivity =
          context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
-@@ -445,338 +450,324 @@ internal fun isOnlineNow(context: Context): Boolean {
+@@ -445,337 +453,389 @@ internal fun isOnlineNow(context: Context): Boolean {
      return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
  }
  
@@ -373,17 +542,8 @@ index df584f7..003acfd 100644
 +            StreamProvider.YOUTUBE -> row.itag > 0 && rowContentKey(key.trackId, row) == key
 +            else -> false
 +        }
- 
- /**
-- * The DataSpec for a Saavn *network* open: uri+key swapped, length deliberately
-- * NOT capped to the resolver chunk. A capped length reports a false total to
-- * CacheDataSource and the parser (media3 `CacheDataSource.open` returns the spec
-- * length), so on a ~10MiB MP4 the loader hits a fake EOF mid-file and stalls/
-- * retries — seconds of silence on weak networks, cured by any seek. Uncapped,
-- * the parser sees the true length and a stall is a pause inside one continuous
-- * stream (BitChord's passthrough for non-googlevideo opens). Cache-hit opens
-- * keep their chunk cap (eviction re-check), and YouTube opens keep theirs
-- * (googlevideo paces unbounded reads; bounded ranges run at line rate).
++
++/**
 + * Continuity owner for a chunk open (S12 Phase 1A, #648): the ContentKey
 + * whose namespace owns the bytes at the open position — or, on a chunk
 + * boundary, the leading edge (position − 1) — so the provider that has been
@@ -434,7 +594,14 @@ index df584f7..003acfd 100644
 +    private val playerCache: SimpleCache,
 +    private val downloadCache: SimpleCache,
 +) : StreamResolutionSource {
++    // Cache scans + DB reads are blocking work: never run them on the
++    // collector's dispatcher (a Main-confined FSM consumer would jank/ANR).
 +    override suspend fun initialLease(
++        mediaId: String,
++        origin: ResolutionOrigin,
++    ): StreamCandidateOutcome = withContext(Dispatchers.IO) { initialLeaseOnIo(mediaId, origin) }
++
++    private suspend fun initialLeaseOnIo(
 +        mediaId: String,
 +        origin: ResolutionOrigin,
 +    ): StreamCandidateOutcome {
@@ -482,6 +649,11 @@ index df584f7..003acfd 100644
 +    override suspend fun upgradeCandidate(
 +        mediaId: String,
 +        origin: ResolutionOrigin,
++    ): StreamCandidateOutcome = withContext(Dispatchers.IO) { upgradeCandidateOnIo(mediaId, origin) }
++
++    private suspend fun upgradeCandidateOnIo(
++        mediaId: String,
++        origin: ResolutionOrigin,
 +    ): StreamCandidateOutcome {
 +        val row = streamRepository.getNewFormat(mediaId).lastOrNull()
 +        val url = row?.audioUrl
@@ -493,11 +665,52 @@ index df584f7..003acfd 100644
 +        }
 +    }
 +
++    // Single-flight refreshes (S12 hardening): concurrent chunk opens hitting
++    // the same dead URL coalesce onto one resolve instead of N parallel
++    // player() round-trips + DB churn (429 risk). Keyed by (key, failedUri) —
++    // the exact dead URL matters because a different failure is a new refresh.
++    private val refreshInFlight = ConcurrentHashMap<Pair<ContentKey, String>, kotlinx.coroutines.CompletableDeferred<String?>>()
++
 +    override suspend fun refreshExpiredUrl(
 +        contentKey: ContentKey,
 +        failedUri: String,
 +    ): String? {
-+        val videoId = contentKey.trackId.removePrefix(MERGING_DATA_TYPE.VIDEO)
++        val flightKey = contentKey to failedUri
++        val mine = kotlinx.coroutines.CompletableDeferred<String?>()
++        refreshInFlight.putIfAbsent(flightKey, mine)?.let { existing ->
++            return existing.await()
++        }
++        try {
++            val fresh = refreshExpiredUrlUncached(contentKey, failedUri)
++            // The identical dead URL is not a refresh (broker enforces this
++            // too): hand back null so the caller fails the chunk honestly.
++            val result = fresh?.takeUnless { it == failedUri }
++            mine.complete(result)
++            return result
++        } catch (e: CancellationException) {
++            mine.cancel(e)
++            throw e
++        } catch (e: Exception) {
++            mine.completeExceptionally(e)
++            throw e
++        } finally {
++            refreshInFlight.remove(flightKey, mine)
++        }
++    }
++
++    private suspend fun refreshExpiredUrlUncached(
++        contentKey: ContentKey,
++        failedUri: String,
++    ): String? {
++        // Only the video-stream namespace carries the "Video" mediaId prefix:
++        // stripping it from an audio trackId that merely starts with "Video"
++        // (legal YouTube ids like Video123456) resolved the wrong track.
++        val videoId =
++            if (contentKey.variant == VIDEO_STREAM_VARIANT) {
++                contentKey.trackId.removePrefix(MERGING_DATA_TYPE.VIDEO)
++            } else {
++                contentKey.trackId
++            }
 +        return when (contentKey.provider) {
 +            StreamProvider.SAAVN ->
 +                streamRepository.refreshStreamUrl(
@@ -522,10 +735,13 @@ index df584f7..003acfd 100644
 +    private fun saavnCacheKeyFor(mediaId: String): ContentKey? =
 +        runCatching { playerCache.keys }.getOrDefault(emptySet())
 +            .mapNotNull { ContentKeys.forTrack(it, mediaId) }
-+            .firstOrNull { key ->
++            .filter { key ->
 +                key.provider == StreamProvider.SAAVN &&
 +                    runCatching { playerCache.isFullyCached(key.cacheKey, 0L) }.getOrDefault(false)
 +            }
++            // Best complete copy wins — SimpleCache key order is arbitrary and
++            // could otherwise serve 160k while 320k sits on disk.
++            .maxByOrNull { it.variant.toIntOrNull() ?: -1 }
 +
 +    private fun NewFormatEntity.lease(
 +        mediaId: String,
@@ -544,11 +760,22 @@ index df584f7..003acfd 100644
 +                    sampleRateHz = sampleRate?.takeIf { it > 0 },
 +                    codec = codecs,
 +                ),
-+            expiresAtMs = null,
++            // Thread the row expiry through: immortal leases for signed URLs
++            // outlived their rows by hours. The broker filters on this.
++            expiresAtMs = expiredTime.toEpochMilliseconds(),
 +        )
 +}
-+
-+/**
+ 
+ /**
+- * The DataSpec for a Saavn *network* open: uri+key swapped, length deliberately
+- * NOT capped to the resolver chunk. A capped length reports a false total to
+- * CacheDataSource and the parser (media3 `CacheDataSource.open` returns the spec
+- * length), so on a ~10MiB MP4 the loader hits a fake EOF mid-file and stalls/
+- * retries — seconds of silence on weak networks, cured by any seek. Uncapped,
+- * the parser sees the true length and a stall is a pause inside one continuous
+- * stream (BitChord's passthrough for non-googlevideo opens). Cache-hit opens
+- * keep their chunk cap (eviction re-check), and YouTube opens keep theirs
+- * (googlevideo paces unbounded reads; bounded ranges run at line rate).
 + * The S12 broker bean (Phase 1A, #648): the contract engine over the
 + * repository seam. Budgets mirror the repository's #575 grace/full caps; the
 + * miss policy is the default no-op until Phase 1B's FSM consumer wires the
@@ -919,11 +1146,17 @@ index df584f7..003acfd 100644
 -                }
 -            }
 -        }
--
++    // Sticky continuity pins (S12 hardening): mediaId -> the ContentKey that
++    // owns the current playback instance. Chunk opens are stateless per call;
++    // without a pin the owner is re-decided per chunk and a mid-stream cache
++    // fill in the other namespace can splice Opus bytes then AAC bytes into
++    // one stream. Position 0 reseeds the pin (a replay is a new instance).
++    // Loader threads invoke the factory concurrently — hence ConcurrentHashMap.
++    val continuityPins = ConcurrentHashMap<String, ContentKey>()
+ 
      return ResolvingDataSource.Factory(cacheDataSourceFactory) { dataSpec ->
          val mediaId = dataSpec.key ?: error("No media id")
-         val videoId = mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
-@@ -793,86 +784,28 @@ private fun provideResolvingDataSourceFactory(
+@@ -793,94 +853,39 @@ private fun provideResolvingDataSourceFactory(
          Logger.d("Stream", mediaId)
          Logger.d("Stream", mediaId.startsWith(MERGING_DATA_TYPE.VIDEO).toString())
          if (downloadCache.isFullyCached(mediaId, dataSpec.position)) {
@@ -944,10 +1177,10 @@ index df584f7..003acfd 100644
 +            // manager's customCacheKey — isolated by construction, so it keeps the
 +            // plain mediaId (the broker models it as local:<id>:<variant>).
 +            updateFormatOnceAtFirstChunk(
-+                if (mediaId.contains(MERGING_DATA_TYPE.VIDEO)) videoId else mediaId,
++                if (mediaId.startsWith(MERGING_DATA_TYPE.VIDEO)) videoId else mediaId,
 +                dataSpec.position,
 +            )
-+            if (dataSpec.position == 0L && !mediaId.contains(MERGING_DATA_TYPE.VIDEO)) {
++            if (dataSpec.position == 0L && !mediaId.startsWith(MERGING_DATA_TYPE.VIDEO)) {
 +                publishTrackStart(videoId, StreamProvider.LOCAL_DOWNLOAD)
              }
              Logger.d("Stream", "Downloaded $mediaId")
@@ -1016,7 +1249,7 @@ index df584f7..003acfd 100644
 -            if (mediaId.contains(MERGING_DATA_TYPE.VIDEO)) {
 -                val id = mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
 -                streamRepository.getNewFormat(id).lastOrNull()?.let {
-+        if (mediaId.contains(MERGING_DATA_TYPE.VIDEO)) {
++        if (mediaId.startsWith(MERGING_DATA_TYPE.VIDEO)) {
 +            // Video stream (S12 Phase 1A): one ContentKey namespace
 +            // (`yt:Video<id>:video`), no provider races and no pins — a dead
 +            // URL re-resolves through getStream exactly like the legacy path.
@@ -1028,8 +1261,9 @@ index df584f7..003acfd 100644
                      val videoUrl = it.videoUrl
                      if (videoUrl != null && it.expiredTime > now()) {
                          Logger.d("Stream", videoUrl)
-@@ -880,7 +813,10 @@ private fun provideResolvingDataSourceFactory(
-                         val is403Url = streamRepository.is403Url(videoUrl).firstOrNull() != false
+                         Logger.d("Stream", "Video from format")
+-                        val is403Url = streamRepository.is403Url(videoUrl).firstOrNull() != false
++                        val is403Url = streamRepository.is403Url(videoUrl).firstOrNull() == true
                          Logger.d("Stream", "is 403 $is403Url")
                          if (!is403Url) {
 -                            dataSpecReturn = dataSpec.withUri(videoUrl.toUri()).subrange(dataSpec.uriPositionOffset, chunkLength)
@@ -1040,7 +1274,7 @@ index df584f7..003acfd 100644
                              resolved = true
                              return@runBlocking
                          }
-@@ -889,62 +825,173 @@ private fun provideResolvingDataSourceFactory(
+@@ -889,62 +894,185 @@ private fun provideResolvingDataSourceFactory(
                  streamRepository
                      .getStream(
                          dataStoreManager,
@@ -1059,22 +1293,6 @@ index df584f7..003acfd 100644
 +                                .subrange(dataSpec.uriPositionOffset, chunkLength)
                          resolved = true
                      }
--            } else {
--                // Cold-miss key adjustment (#557): with the upgrade pass on, a winning
--                // Saavn row (itag 0) must serve under the saavn: namespace and pin the
--                // session; toggle-off keeps the legacy plain-key serve untouched.
--                val saavnUpgradeOn =
--                    dataStoreManager.jioSaavnEnabled.first() == TRUE &&
--                        dataStoreManager.jioSaavnCacheUpgradeEnabled.first() == TRUE
--                streamRepository.getNewFormat(mediaId).lastOrNull()?.let { row ->
--                    val audioUrl = row.audioUrl
--                    // Strict provenance (ADR-026): a YouTube-pinned session never
--                    // serves an itag-0 Saavn row under the plain key — skip the
--                    // row and let the cold resolve below fetch YouTube bytes.
--                    val pinnedYouTubeRowBlocked =
--                        !pinnedYouTubeMayServeRow(sessionPins.pinOf(mediaId), row.itag)
--                    if (pinnedYouTubeRowBlocked) {
--                        Logger.d("Stream", "Pinned YouTube session ignores Saavn row for $mediaId")
 +            }
 +            if (LiveStreamRegistry.isLive(videoId)) throw LiveStreamDetectedException(videoId)
 +            if (!resolved) {
@@ -1103,7 +1321,7 @@ index df584f7..003acfd 100644
 +                row.itag == 0 -> StreamProvider.SAAVN
 +                else -> StreamProvider.YOUTUBE
 +            }
-+        val owner =
++        val selectedOwner =
 +            selectContinuityOwner(
 +                trackKeys = trackKeys,
 +                hasBytesAt = { key -> isCachedAt(key, dataSpec.position) },
@@ -1112,6 +1330,31 @@ index df584f7..003acfd 100644
 +                },
 +                rowProvider = rowProvider,
 +            )
++        val owner =
++            if (dataSpec.position == 0L) {
++                selectedOwner?.also { pin ->
++                    if (continuityPins.size > 32) continuityPins.clear()
++                    continuityPins[trackKey] = pin
++                }
+             } else {
+-                // Cold-miss key adjustment (#557): with the upgrade pass on, a winning
+-                // Saavn row (itag 0) must serve under the saavn: namespace and pin the
+-                // session; toggle-off keeps the legacy plain-key serve untouched.
+-                val saavnUpgradeOn =
+-                    dataStoreManager.jioSaavnEnabled.first() == TRUE &&
+-                        dataStoreManager.jioSaavnCacheUpgradeEnabled.first() == TRUE
+-                streamRepository.getNewFormat(mediaId).lastOrNull()?.let { row ->
+-                    val audioUrl = row.audioUrl
+-                    // Strict provenance (ADR-026): a YouTube-pinned session never
+-                    // serves an itag-0 Saavn row under the plain key — skip the
+-                    // row and let the cold resolve below fetch YouTube bytes.
+-                    val pinnedYouTubeRowBlocked =
+-                        !pinnedYouTubeMayServeRow(sessionPins.pinOf(mediaId), row.itag)
+-                    if (pinnedYouTubeRowBlocked) {
+-                        Logger.d("Stream", "Pinned YouTube session ignores Saavn row for $mediaId")
++                continuityPins[trackKey]?.takeIf { it in trackKeys }
++                    ?: selectedOwner?.also { continuityPins[trackKey] = it }
++            }
 +        if (owner != null) {
 +            // The namespace that has been serving this playback keeps serving it.
 +            if (playerCache.isFullyCached(owner.cacheKey, dataSpec.position)) {
@@ -1134,7 +1377,7 @@ index df584f7..003acfd 100644
 +                Logger.d("Stream", "Audio from format (${owner.cacheKey})")
 +                val is403Url =
 +                    runBlocking(Dispatchers.IO) {
-+                        streamRepository.is403Url(rowUrl).firstOrNull() != false
++                        streamRepository.is403Url(rowUrl).firstOrNull() == true
                      }
 -                    if (!pinnedYouTubeRowBlocked && audioUrl != null && row.expiredTime > now()) {
 -                        Logger.d("Stream", audioUrl)
@@ -1198,10 +1441,12 @@ index df584f7..003acfd 100644
 +        // immediately — provenance is in the key, no DB row needed (#557 4a).
 +        if (saavnUpgradeOn) {
 +            val completeSaavnKey =
-+                trackKeys.firstOrNull { key ->
-+                    key.provider == StreamProvider.SAAVN &&
-+                        runCatching { playerCache.isFullyCached(key.cacheKey, 0L) }.getOrDefault(false)
-+                }
++                trackKeys
++                    .filter { key ->
++                        key.provider == StreamProvider.SAAVN &&
++                            runCatching { playerCache.isFullyCached(key.cacheKey, 0L) }.getOrDefault(false)
++                    }
++                    .maxByOrNull { it.variant.toIntOrNull() ?: -1 }
 +            if (completeSaavnKey != null) {
 +                if (dataSpec.position == 0L) {
 +                    publishTrackStart(videoId, StreamProvider.SAAVN)
@@ -1226,13 +1471,13 @@ index df584f7..003acfd 100644
 +                Logger.d("Stream", "Audio from format")
 +                val is403Url =
 +                    runBlocking(Dispatchers.IO) {
-+                        streamRepository.is403Url(rowUrl).firstOrNull() != false
-                     }
++                        streamRepository.is403Url(rowUrl).firstOrNull() == true
++                    }
 +                Logger.d("Stream", "is 403 $is403Url")
 +                if (!is403Url) {
 +                    if (dataSpec.position == 0L) {
 +                        publishTrackStart(videoId, rowKey.provider)
-+                    }
+                     }
 +                    return@Factory dataSpec.serveNetwork(rowKey, rowUrl, saavnUpgradeOn, row.itag)
                  }
 +                // 403: same-key refresh through the broker before any cold re-race.
@@ -1259,7 +1504,7 @@ index df584f7..003acfd 100644
                  streamRepository
                      .getStream(
                          dataStoreManager,
-@@ -952,66 +999,21 @@ private fun provideResolvingDataSourceFactory(
+@@ -952,66 +1080,21 @@ private fun provideResolvingDataSourceFactory(
                          isDownloading = false,
                          isVideo = false,
                      ).lastOrNull()
@@ -1340,7 +1585,7 @@ index df584f7..003acfd 100644
              }
          }
          // getStream above is where a live broadcast is first recognised. Its HLS playlist URL must
-@@ -1060,11 +1062,10 @@ private fun provideMediaSourceFactory(
+@@ -1060,11 +1143,10 @@ private fun provideMediaSourceFactory(
      streamRepository: StreamRepository,
      dataStoreManager: DataStoreManager,
      coroutineScope: CoroutineScope,
@@ -1353,7 +1598,7 @@ index df584f7..003acfd 100644
              provideCacheDataSource(
                  downloadCache,
                  playerCache,
-@@ -1076,7 +1077,7 @@ private fun provideMediaSourceFactory(
+@@ -1076,7 +1158,7 @@ private fun provideMediaSourceFactory(
              dataStoreManager,
              streamRepository,
              coroutineScope,
@@ -1362,7 +1607,7 @@ index df584f7..003acfd 100644
          ),
          provideExtractorFactory(),
      ).setLoadErrorHandlingPolicy(LiveStreamAwareLoadErrorHandlingPolicy())
-@@ -1125,7 +1126,7 @@ private fun provideMergingMediaSource(
+@@ -1125,7 +1207,7 @@ private fun provideMergingMediaSource(
      streamRepository: StreamRepository,
      coroutineScope: CoroutineScope,
      dataStoreManager: DataStoreManager,
@@ -1371,7 +1616,7 @@ index df584f7..003acfd 100644
  ): MergingMediaSourceFactory =
      MergingMediaSourceFactory(
          provideMediaSourceFactory(
-@@ -1135,7 +1136,7 @@ private fun provideMergingMediaSource(
+@@ -1135,7 +1217,7 @@ private fun provideMergingMediaSource(
              streamRepository,
              dataStoreManager,
              coroutineScope,
@@ -1679,3 +1924,55 @@ index 8706a30..0000000
 -    }
 -}
 \ No newline at end of file
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
+index ab28a1c..88b02c2 100644
+--- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
+@@ -2552,6 +2552,8 @@ class YouTube {
+ 
+     suspend fun is403Url(url: String) = ytMusic.is403Url(url)
+ 
++    suspend fun probeGetStatus(url: String): Int? = ytMusic.probeGetStatus(url)
++
+     companion object {
+         const val MAX_GET_QUEUE_SIZE = 1000
+ 
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/Ytmusic.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/Ytmusic.kt
+index 71852c7..319d497 100644
+--- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/Ytmusic.kt
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/Ytmusic.kt
+@@ -1356,7 +1356,10 @@ class Ytmusic {
+ 
+     suspend fun is403Url(url: String): Boolean {
+         return try {
+-            httpClient.head(url).status.value in 400..499
++            // Only expiry-class statuses count: any other 4xx (404/401/405/416/
++            // 429) is not a dead signed URL — refreshing on 429 only worsens
++            // rate limiting, and the rest are routing/range faults, not expiry.
++            httpClient.head(url).status.value.let { it == 403 || it == 410 }
+         } catch (_: Exception) {
+             // Network failure or timeout does not indicate an HTTP 403/410 expiration.
+             // Returning false prevents transient connectivity drops from wiping valid cached stream URLs.
+@@ -1364,6 +1367,22 @@ class Ytmusic {
+         }
+     }
+ 
++    /**
++     * Typed status probe via a 1-byte ranged GET (signed-URL expiry checks):
++     * the response status, or null on any transport failure. CDNs that answer
++     * HEAD unreliably (JioSaavn) are probed this way instead of being waved
++     * through unprobed.
++     */
++    suspend fun probeGetStatus(url: String): Int? =
++        try {
++            httpClient
++                .get(url) {
++                    header("Range", "bytes=0-0")
++                }.status.value
++        } catch (_: Exception) {
++            null
++        }
++
+     suspend fun getTidalOAuthToken() =
+         httpClient.submitForm(
+             url = TIDAL_AUTH_URL,
