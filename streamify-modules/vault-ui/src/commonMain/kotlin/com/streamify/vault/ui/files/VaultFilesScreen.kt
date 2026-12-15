@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -32,6 +34,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -135,12 +138,22 @@ fun VaultFilesScreen(
     onSortSelected: (VaultUiSort) -> Unit = {},
     onOpenTransfers: () -> Unit = {},
     onDropSources: (List<VaultInputSource>) -> Unit = {},
+    onRenameItem: (VaultUiItem, String) -> Unit = { _, _ -> },
+    onCreateFolder: (String) -> Unit = {},
+    onEmptyTrash: () -> Unit = {},
+    onAddFiles: () -> Unit = {},
+    onAddFolder: () -> Unit = {},
+    onOpenStorageSettings: () -> Unit = {},
+    onNavigateToCrumb: (Int) -> Unit = {},
     imageLoader: ImageLoader? = null,
     modifier: Modifier = Modifier,
 ) {
     var showMoveDialog by remember { mutableStateOf(false) }
     var inspectedItem by remember { mutableStateOf<VaultUiItem?>(null) }
     var showInspectorMove by remember { mutableStateOf(false) }
+    var showCreateFolderDialog by remember { mutableStateOf(false) }
+    var showEmptyTrashConfirm by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<VaultUiItem?>(null) }
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
     // Desktop pointer parity (phase 3.1): held modifiers tracked from preview key
@@ -210,7 +223,7 @@ fun VaultFilesScreen(
         } else {
             VaultFilesHeader(
                 section = state.section,
-                folderName = state.folderName,
+                folderPath = state.folderPath,
                 syncLabel = state.syncLabel,
                 isGridMode = state.isGridMode,
                 searchText = state.searchText,
@@ -221,9 +234,15 @@ fun VaultFilesScreen(
                 onSortSelected = onSortSelected,
                 onOpenTransfers = onOpenTransfers,
                 onNavigateUp = onNavigateUp,
+                onNavigateToCrumb = onNavigateToCrumb,
                 onToggleGridMode = onToggleGridMode,
                 onZoomIn = onZoomIn,
                 onZoomOut = onZoomOut,
+                onAddFiles = onAddFiles,
+                onAddFolder = onAddFolder,
+                onCreateFolderClick = { showCreateFolderDialog = true },
+                onEmptyTrashClick = { showEmptyTrashConfirm = true },
+                onOpenStorageSettings = onOpenStorageSettings,
             )
         }
         when {
@@ -413,6 +432,11 @@ fun VaultFilesScreen(
                 onExportItems(listOf(item))
             },
             onMove = { showInspectorMove = true },
+            onRename = {
+                val target = item
+                inspectedItem = null
+                renameTarget = target
+            },
             onTrash = {
                 inspectedItem = null
                 onTrashItem(item)
@@ -435,6 +459,60 @@ fun VaultFilesScreen(
                 if (item != null) {
                     inspectedItem = null
                     onMoveItemTo(item, targetFolderId)
+                }
+            },
+        )
+    }
+
+    if (showCreateFolderDialog) {
+        VaultNameDialog(
+            title = "New folder",
+            label = "Folder name",
+            confirmText = "Create",
+            initialName = "",
+            onDismiss = { showCreateFolderDialog = false },
+            onConfirm = { name ->
+                showCreateFolderDialog = false
+                onCreateFolder(name)
+            },
+        )
+    }
+
+    renameTarget?.let { target ->
+        VaultNameDialog(
+            title = "Rename",
+            label = "New name",
+            confirmText = "Rename",
+            initialName = target.name,
+            onDismiss = { renameTarget = null },
+            onConfirm = { name ->
+                renameTarget = null
+                onRenameItem(target, name)
+            },
+        )
+    }
+
+    if (showEmptyTrashConfirm) {
+        AlertDialog(
+            onDismissRequest = { showEmptyTrashConfirm = false },
+            title = { Text(text = "Empty trash?") },
+            text = { Text(text = "All trashed items will be permanently deleted. This cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showEmptyTrashConfirm = false
+                        onEmptyTrash()
+                    },
+                ) {
+                    Text(
+                        text = "Empty trash",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEmptyTrashConfirm = false }) {
+                    Text(text = "Cancel")
                 }
             },
         )
@@ -545,28 +623,102 @@ private fun VaultSelectionBar(
 }
 
 @Composable
+private fun VaultNameDialog(
+    title: String,
+    label: String,
+    confirmText: String,
+    initialName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = title) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(text = label) },
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(name) },
+                enabled = name.isNotBlank(),
+            ) {
+                Text(text = confirmText)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Cancel")
+            }
+        },
+    )
+}
+
+@Composable
 private fun VaultMoveDialog(
     folders: List<VaultUiItem>,
     selectedFolderIds: Set<String>,
     onDismiss: () -> Unit,
     onPick: (String?) -> Unit,
 ) {
+    val byId = folders.associateBy { it.id }
+
+    // A folder is excluded when it is a source itself or sits below one
+    // (parent-chain walk; cycles impossible from engine data, guarded anyway).
+    fun isExcluded(folder: VaultUiItem): Boolean {
+        var current: VaultUiItem? = folder
+        val seen = mutableSetOf<String>()
+        while (current != null && seen.add(current.id)) {
+            if (current.id in selectedFolderIds) return true
+            current = current.parentId?.let { byId[it] }
+        }
+        return false
+    }
+
+    fun depthOf(folder: VaultUiItem): Int {
+        var depth = 0
+        var current = folder
+        val seen = mutableSetOf<String>()
+        while (true) {
+            val parent = current.parentId?.let { byId[it] } ?: break
+            if (!seen.add(current.id)) break
+            depth++
+            current = parent
+        }
+        return depth
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(text = "Move to folder") },
         text = {
-            Column {
+            Column(
+                modifier =
+                    Modifier
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+            ) {
                 TextButton(onClick = { onPick(null) }, modifier = Modifier.fillMaxWidth()) {
                     Text(text = "My Vault (root)")
                 }
                 folders
-                    .filter { it.id !in selectedFolderIds }
+                    .filter { !isExcluded(it) }
                     .forEach { folder ->
                         TextButton(
                             onClick = { onPick(folder.id) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(text = folder.name)
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                if (depthOf(folder) > 0) {
+                                    Spacer(modifier = Modifier.width((depthOf(folder) * 16).dp))
+                                }
+                                Text(text = folder.name)
+                            }
                         }
                     }
             }
@@ -583,7 +735,7 @@ private fun VaultMoveDialog(
 @Composable
 private fun VaultFilesHeader(
     section: VaultUiSection,
-    folderName: String?,
+    folderPath: List<VaultUiItem>,
     syncLabel: String?,
     isGridMode: Boolean,
     searchText: String,
@@ -597,6 +749,12 @@ private fun VaultFilesHeader(
     onToggleGridMode: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
+    onNavigateToCrumb: (Int) -> Unit = {},
+    onAddFiles: () -> Unit = {},
+    onAddFolder: () -> Unit = {},
+    onCreateFolderClick: () -> Unit = {},
+    onEmptyTrashClick: () -> Unit = {},
+    onOpenStorageSettings: () -> Unit = {},
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
     Surface(
@@ -610,7 +768,7 @@ private fun VaultFilesHeader(
             verticalArrangement = Arrangement.spacedBy(VaultDimens.sm),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (folderName != null) {
+                if (folderPath.isNotEmpty()) {
                     TextButton(
                         onClick = onNavigateUp,
                         modifier = Modifier.semantics { contentDescription = "Up one level" },
@@ -636,31 +794,33 @@ private fun VaultFilesHeader(
                             .weight(1f)
                             .semantics { contentDescription = "Search Vault" },
                 )
-                Box {
-                    TextButton(onClick = { showSortMenu = true }) {
-                        Text(text = "Sort")
-                    }
-                    DropdownMenu(
-                        expanded = showSortMenu,
-                        onDismissRequest = { showSortMenu = false },
-                    ) {
-                        VaultUiSort.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text =
-                                            if (option == sort) {
-                                                vaultSortLabel(option) + " ✓"
-                                            } else {
-                                                vaultSortLabel(option)
-                                            },
-                                    )
-                                },
-                                onClick = {
-                                    showSortMenu = false
-                                    onSortSelected(option)
-                                },
-                            )
+                if (section == VaultUiSection.FILES) {
+                    Box {
+                        TextButton(onClick = { showSortMenu = true }) {
+                            Text(text = "Sort")
+                        }
+                        DropdownMenu(
+                            expanded = showSortMenu,
+                            onDismissRequest = { showSortMenu = false },
+                        ) {
+                            VaultUiSort.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text =
+                                                if (option == sort) {
+                                                    vaultSortLabel(option) + " ✓"
+                                                } else {
+                                                    vaultSortLabel(option)
+                                                },
+                                        )
+                                    },
+                                    onClick = {
+                                        showSortMenu = false
+                                        onSortSelected(option)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -689,6 +849,27 @@ private fun VaultFilesHeader(
                     Text(text = "+")
                 }
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (section == VaultUiSection.FILES) {
+                    TextButton(onClick = onAddFiles) {
+                        Text(text = "Add files")
+                    }
+                    TextButton(onClick = onAddFolder) {
+                        Text(text = "Add folder")
+                    }
+                    TextButton(onClick = onCreateFolderClick) {
+                        Text(text = "New folder")
+                    }
+                }
+                if (section == VaultUiSection.TRASH) {
+                    TextButton(onClick = onEmptyTrashClick) {
+                        Text(text = "Empty trash")
+                    }
+                }
+                TextButton(onClick = onOpenStorageSettings) {
+                    Text(text = "Settings")
+                }
+            }
             if (syncLabel != null) {
                 Text(
                     text = syncLabel,
@@ -698,22 +879,59 @@ private fun VaultFilesHeader(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "My Vault",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = "  ›  ",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = folderName ?: vaultSectionLabel(section),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = { onNavigateToCrumb(-1) },
+                    contentPadding = PaddingValues(horizontal = VaultDimens.xs, vertical = 0.dp),
+                ) {
+                    Text(
+                        text = "My Vault",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (folderPath.isEmpty()) {
+                    Text(
+                        text = "  ›  ",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = vaultSectionLabel(section),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    folderPath.forEachIndexed { index, crumb ->
+                        val isCurrent = index == folderPath.lastIndex
+                        Text(
+                            text = "  ›  ",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = { onNavigateToCrumb(index) },
+                            contentPadding = PaddingValues(horizontal = VaultDimens.xs, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text = crumb.name,
+                                style =
+                                    MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                color =
+                                    if (isCurrent) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                            )
+                        }
+                    }
+                }
             }
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),

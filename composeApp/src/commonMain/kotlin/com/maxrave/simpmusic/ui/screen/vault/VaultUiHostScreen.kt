@@ -15,8 +15,11 @@ import androidx.navigation.NavController
 import com.maxrave.simpmusic.di.VaultThumbnailProviderAdapter
 import com.maxrave.simpmusic.di.VaultUiRepositoryAdapter
 import com.maxrave.simpmusic.expect.ui.fileSaverResult
+import com.maxrave.simpmusic.expect.ui.rememberVaultFolderPicker
+import com.maxrave.simpmusic.expect.ui.rememberVaultSourcePicker
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultPreviewDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultStorageSettingsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.streamify.vault.api.MediaCategory
@@ -119,6 +122,14 @@ fun VaultUiHostScreen(
             VaultThumbnailProviderAdapter(vaultApi)
         }
     val playScope = rememberCoroutineScope()
+    val sourcePicker =
+        rememberVaultSourcePicker { sources ->
+            if (sources.isNotEmpty()) viewModel.importDroppedSources(sources)
+        }
+    val folderPicker =
+        rememberVaultFolderPicker { sources ->
+            if (sources.isNotEmpty()) viewModel.importDroppedSources(sources)
+        }
     VaultUiHost(
         viewModel = viewModel,
         thumbnailProvider = thumbnailProvider,
@@ -142,6 +153,9 @@ fun VaultUiHostScreen(
             }
         },
         onExportItems = { files -> exportQueue = files },
+        onAddFiles = { sourcePicker.launch() },
+        onAddFolder = { folderPicker.launch() },
+        onOpenStorageSettings = { navController.navigate(VaultStorageSettingsDestination) },
         modifier = modifier,
     )
 }

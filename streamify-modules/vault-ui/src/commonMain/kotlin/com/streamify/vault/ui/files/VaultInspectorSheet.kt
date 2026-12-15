@@ -42,6 +42,7 @@ fun VaultInspectorSheet(
     onEvictOffline: () -> Unit = {},
     onExport: () -> Unit = {},
     onMove: () -> Unit = {},
+    onRename: () -> Unit = {},
     onTrash: () -> Unit = {},
     onRestore: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -126,6 +127,9 @@ fun VaultInspectorSheet(
                 }
                 TextButton(onClick = onMove, modifier = Modifier.fillMaxWidth()) {
                     Text(text = "Move")
+                }
+                TextButton(onClick = onRename, modifier = Modifier.fillMaxWidth()) {
+                    Text(text = "Rename")
                 }
                 TextButton(onClick = onTrash, modifier = Modifier.fillMaxWidth()) {
                     Text(
