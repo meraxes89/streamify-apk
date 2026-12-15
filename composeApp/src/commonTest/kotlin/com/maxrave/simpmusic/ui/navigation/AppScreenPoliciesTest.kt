@@ -110,8 +110,9 @@ class AppScreenPoliciesTest {
             AppScreenPolicies.routeKey<VaultStorageSettingsDestination>(),
         )) {
             val policy = policyFor(workspace)
-            assertTrue(policy.chrome.showNavBar)
+            assertFalse(policy.chrome.showNavBar)
             assertTrue(policy.chrome.showMiniPlayer)
+            assertTrue(policy.chrome.showRailOnExpanded)
         }
     }
 
