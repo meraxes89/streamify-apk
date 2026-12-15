@@ -1,4 +1,4 @@
-# RFC-008: Pure-Kotlin Playback Core & Ahead-of-Time StreamPlan
+# RFC-009: Pure-Kotlin Playback Core & Ahead-of-Time StreamPlan
 
 * Status: Accepted
 * Date: 2026-12-15

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,33 +24,40 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultStorageSettingsDestination
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.vault.VaultGateViewModel
 import com.maxrave.simpmusic.viewModel.vault.VaultWorkspaceViewModel
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.VaultAutoLockPolicy
+import com.streamify.vault.api.VaultUnlockState
 import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,19 +71,48 @@ fun VaultStorageSettingsScreen(
     val policy by gateViewModel.autoLockPolicy.collectAsStateWithLifecycle()
     val unlockState by gateViewModel.unlockState.collectAsStateWithLifecycle()
     val quota by workspaceViewModel.quotaSnapshot.collectAsStateWithLifecycle()
+    val syncStatus by workspaceViewModel.syncStatus.collectAsStateWithLifecycle()
+    val lastStatusMessage by workspaceViewModel.lastStatusMessage.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
     val windowClass = LocalAppWindowSizeClass.current
     var showEmptyTrashConfirm by rememberSaveable { mutableStateOf(false) }
+
+    // This screen owns a second WorkspaceVM instance (#642): collect its persistent status
+    // here or Empty-Trash/sync toasts fired from this screen are never shown.
+    LaunchedEffect(lastStatusMessage) {
+        val msg = lastStatusMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            workspaceViewModel.clearStatusMessage()
+        }
+    }
 
     LaunchedEffect(Unit) {
         gateViewModel.refresh()
         recordVaultScreenBreadcrumb("VaultStorageSettings", windowClass, unlockState)
     }
 
+    LaunchedEffect(unlockState) {
+        if (unlockState == VaultUnlockState.LOCKED || unlockState == VaultUnlockState.NOT_INITIALIZED) {
+            navController.navigate(VaultGateDestination()) {
+                launchSingleTop = true
+                popUpTo<VaultStorageSettingsDestination> { inclusive = true }
+            }
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Vault Storage & Security", style = typo().titleMedium) },
+                title = {
+                    Text(
+                        text = "Vault Storage & Security",
+                        style = typo().titleMedium,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(SimpIcons.ArrowBackIosNew, contentDescription = "Back")
@@ -103,28 +138,38 @@ fun VaultStorageSettingsScreen(
             ) {
                 VaultSegmentedQuotaCard(quota = quota)
 
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                VaultSyncStatusRow(
+                    syncStatus = syncStatus,
+                    onRetry = workspaceViewModel::triggerSync,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                )
+
+                val quotaData = quota
+                if (quotaData != null) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = "Storage Breakdown",
-                            style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        )
-                        MediaCategory.entries.forEach { category ->
-                            val bytes = quota.activeByCategoryBytes[category] ?: 0L
-                            StorageBreakdownRow(categoryDisplayName(category), formatVaultBytes(bytes))
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Storage Breakdown",
+                                style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            MediaCategory.entries.forEach { category ->
+                                val bytes = quotaData.activeByCategoryBytes[category] ?: 0L
+                                StorageBreakdownRow(categoryDisplayName(category), formatVaultBytes(bytes))
+                            }
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            StorageBreakdownRow("In-Flight Uploads", formatVaultBytes(quotaData.inFlightBytes))
+                            StorageBreakdownRow("Trash", formatVaultBytes(quotaData.trashedBytes))
+                            StorageBreakdownRow("Cached Offline (This Device)", formatVaultBytes(quotaData.offlineCachedBytes))
+                            StorageBreakdownRow("Available Free", formatVaultBytes(quotaData.freeBytes))
                         }
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        StorageBreakdownRow("In-Flight Uploads", formatVaultBytes(quota.inFlightBytes))
-                        StorageBreakdownRow("Trash", formatVaultBytes(quota.trashedBytes))
-                        StorageBreakdownRow("Cached Offline (This Device)", formatVaultBytes(quota.offlineCachedBytes))
-                        StorageBreakdownRow("Available Free", formatVaultBytes(quota.freeBytes))
                     }
                 }
 
@@ -140,6 +185,7 @@ fun VaultStorageSettingsScreen(
                         Text(
                             text = "Background Auto-Lock Policy",
                             style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.semantics { heading() },
                         )
                         Text(
                             text = "Zeroes in-memory keys, wipes inline previews, and stops private playback when backgrounded.",
@@ -194,14 +240,14 @@ fun VaultStorageSettingsScreen(
                     }
                 }
 
-                if (quota.trashedBytes > 0L) {
+                if ((quota?.trashedBytes ?: 0L) > 0L) {
                     Button(
                         onClick = { showEmptyTrashConfirm = true },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        Text("Empty Trash (${formatVaultBytes(quota.trashedBytes)})")
+                        Text("Empty Trash (${formatVaultBytes(quota?.trashedBytes ?: 0L)})")
                     }
                 }
             }
@@ -209,29 +255,11 @@ fun VaultStorageSettingsScreen(
     }
 
     if (showEmptyTrashConfirm) {
-        AlertDialog(
-            onDismissRequest = { showEmptyTrashConfirm = false },
-            title = { Text("Empty Trash Permanently?") },
-            text = {
-                Text(
-                    "All trashed files and folders will be cryptographically erased by destroying their wrapped DEKs and purging local offline copies.",
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showEmptyTrashConfirm = false
-                        workspaceViewModel.emptyTrash()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                ) {
-                    Text("Empty Trash")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEmptyTrashConfirm = false }) {
-                    Text("Cancel")
-                }
+        VaultEmptyTrashConfirmDialog(
+            onDismiss = { showEmptyTrashConfirm = false },
+            onConfirm = {
+                showEmptyTrashConfirm = false
+                workspaceViewModel.emptyTrash()
             },
         )
     }

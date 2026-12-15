@@ -75,6 +75,29 @@ actual suspend fun exportVaultPreviewToUri(
         }
     }
 
+actual suspend fun writeTextToExportUri(
+    destinationUri: String,
+    text: String,
+): Result<Unit> =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            if (destinationUri.startsWith("content://")) {
+                val context =
+                    org.koin.mp.KoinPlatform
+                        .getKoin()
+                        .get<android.content.Context>()
+                val uri = Uri.parse(destinationUri)
+                val out =
+                    context.contentResolver.openOutputStream(uri)
+                        ?: error("Unable to open destination output stream")
+                out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+            } else {
+                File(destinationUri).writeText(text)
+            }
+            Unit
+        }
+    }
+
 @Composable
 actual fun VaultPdfPreviewContent(
     localPath: String,

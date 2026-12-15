@@ -3,7 +3,7 @@
 * Status: Accepted
 * Date: 2026-12-15
 * Verified against: cc857ec28ed3aea84202d300d1f80f923515436c
-* RFC: [RFC-008](../rfc/RFC-008-playback-core-and-stream-plan.md)
+* RFC: [RFC-009](../rfc/RFC-009-playback-core-and-stream-plan.md)
 
 ## Context
 

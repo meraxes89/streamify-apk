@@ -43,8 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -103,11 +106,13 @@ fun VaultPreviewScreen(
     val scope = rememberCoroutineScope()
 
     val currentHandle = previewHandle
+    var isExportingCopy by remember { mutableStateOf(false) }
     val saverLauncher =
         fileSaverResult(
-            fileName = "vault_preview_${fileId.take(8)}",
+            fileName = currentHandle?.fileName?.takeIf { it.isNotBlank() } ?: "vault_preview_${fileId.take(8)}",
             mimeType = currentHandle?.mimeType ?: "application/octet-stream",
         ) { destinationUri ->
+            isExportingCopy = false
             val sourcePath = currentHandle?.localPreviewPath
             if (destinationUri != null && sourcePath != null) {
                 scope.launch {
@@ -125,7 +130,9 @@ fun VaultPreviewScreen(
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        viewModel.closePreview(fileId)
+        if (!isExportingCopy) {
+            viewModel.closePreview(fileId)
+        }
     }
 
     DisposableEffect(fileId) {
@@ -143,6 +150,7 @@ fun VaultPreviewScreen(
                     Text(
                         text = currentHandle?.mimeType ?: "Inline Preview",
                         style = typo().titleMedium,
+                        modifier = Modifier.semantics { heading() },
                     )
                 },
                 navigationIcon = {
@@ -157,7 +165,12 @@ fun VaultPreviewScreen(
                 },
                 actions = {
                     if (currentHandle != null) {
-                        IconButton(onClick = { saverLauncher.launch() }) {
+                        IconButton(
+                            onClick = {
+                                isExportingCopy = true
+                                saverLauncher.launch()
+                            },
+                        ) {
                             Icon(SimpIcons.Download, contentDescription = "Export / Save As")
                         }
                     }
@@ -248,6 +261,8 @@ private fun ZoomableVaultImagePreview(localPath: String) {
             model = localPath,
             contentDescription = "Encrypted preview image",
             contentScale = ContentScale.Fit,
+            placeholder = ColorPainter(MaterialTheme.colorScheme.surfaceContainerHigh),
+            error = ColorPainter(MaterialTheme.colorScheme.errorContainer),
             modifier =
                 Modifier
                     .fillMaxSize()

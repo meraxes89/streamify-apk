@@ -9,6 +9,7 @@ import com.streamify.vault.api.VaultCapabilities
 import com.streamify.vault.api.VaultError
 import com.streamify.vault.api.VaultFeature
 import com.streamify.vault.api.VaultInputSource
+import com.streamify.vault.api.VaultItem
 import com.streamify.vault.api.VaultLockEvent
 import com.streamify.vault.api.VaultLockReason
 import com.streamify.vault.api.VaultUnlockState
@@ -617,4 +618,68 @@ class VaultPreUiContractJvmTest {
             api = api,
         ) to monoNow
     }
+
+    @Test
+    fun folderUploadRecreatesNestedStructureAndDeduplicatesNames() =
+        runTest {
+            val tempRoot = Files.createTempDirectory("vault-folder-upload-test").toFile()
+            try {
+                val (h, _) = buildHarnessWithClock(tempRoot)
+                h.api.setupVaultPassphrase("correct-horse-battery").getOrThrow()
+
+                val nested = tempRoot.resolve("trip/2026")
+                nested.mkdirs()
+                val nestedFile = nested.resolve("beach.txt")
+                nestedFile.writeBytes("nested-beach".encodeToByteArray())
+                val rootFile = tempRoot.resolve("trip/beach.txt")
+                rootFile.writeBytes("root-beach".encodeToByteArray())
+                val dupHandle = tempRoot.resolve("elsewhere.txt")
+                dupHandle.writeBytes("duplicate-name".encodeToByteArray())
+
+                val transferIds =
+                    h.api
+                        .enqueueSourceUploads(
+                            sources =
+                                listOf(
+                                    VaultInputSource(
+                                        platformHandle = nestedFile.absolutePath,
+                                        displayName = "beach.txt",
+                                        mimeType = "text/plain",
+                                        sizeBytes = nestedFile.length(),
+                                        relativePath = "2026/beach.txt",
+                                    ),
+                                    VaultInputSource(
+                                        platformHandle = rootFile.absolutePath,
+                                        displayName = "beach.txt",
+                                        mimeType = "text/plain",
+                                        sizeBytes = rootFile.length(),
+                                        relativePath = "beach.txt",
+                                    ),
+                                    VaultInputSource(
+                                        platformHandle = dupHandle.absolutePath,
+                                        displayName = "beach.txt",
+                                        mimeType = "text/plain",
+                                        sizeBytes = dupHandle.length(),
+                                        relativePath = "beach.txt",
+                                    ),
+                                ),
+                            targetFolderId = null,
+                        ).getOrThrow()
+                assertEquals(3, transferIds.size)
+
+                advanceUntilIdle()
+
+                val yearFolder =
+                    h.remoteFolders.values.single { it.name == "2026" && it.parentId == null }
+                val rootItems = h.api.observeFolder(null).first()
+                assertTrue(rootItems.filterIsInstance<VaultItem.File>().map { it.name }.contains("beach.txt"))
+                assertTrue(rootItems.filterIsInstance<VaultItem.File>().map { it.name }.contains("beach (1).txt"))
+                assertTrue(rootItems.filterIsInstance<VaultItem.Folder>().map { it.name }.contains("2026"))
+
+                val nestedItems = h.api.observeFolder(yearFolder.folderId).first()
+                assertEquals(listOf("beach.txt"), nestedItems.filterIsInstance<VaultItem.File>().map { it.name })
+            } finally {
+                tempRoot.deleteRecursively()
+            }
+        }
 }

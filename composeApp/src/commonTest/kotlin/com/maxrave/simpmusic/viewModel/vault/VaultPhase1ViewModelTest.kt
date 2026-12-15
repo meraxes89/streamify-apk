@@ -1,5 +1,7 @@
 package com.maxrave.simpmusic.viewModel.vault
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.maxrave.simpmusic.di.VaultUiFeatureFlags
 import com.maxrave.simpmusic.ui.navigation.AppScreenPolicies
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
@@ -9,8 +11,12 @@ import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDesti
 import com.maxrave.simpmusic.ui.screen.vault.VaultPreviewKind
 import com.maxrave.simpmusic.ui.screen.vault.classifyVaultPreviewKind
 import com.maxrave.simpmusic.ui.screen.vault.formatVaultBytes
+import com.maxrave.simpmusic.ui.screen.vault.formatVaultDate
+import com.maxrave.simpmusic.ui.screen.vault.highlightVaultMatch
 import com.maxrave.simpmusic.ui.screen.vault.parseVaultColorHex
+import com.maxrave.simpmusic.ui.screen.vault.relativeVaultAge
 import com.maxrave.simpmusic.ui.screen.vault.summarizeTransfers
+import com.maxrave.simpmusic.ui.screen.vault.vaultFolderIconTint
 import com.streamify.vault.api.InlinePreviewHandle
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.RestoreOutcome
@@ -26,6 +32,7 @@ import com.streamify.vault.api.VaultFile
 import com.streamify.vault.api.VaultFolder
 import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.api.VaultItem
+import com.streamify.vault.api.VaultItemState
 import com.streamify.vault.api.VaultLockEvent
 import com.streamify.vault.api.VaultQuotaBreakdown
 import com.streamify.vault.api.VaultQuotaSnapshot
@@ -50,11 +57,14 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -90,6 +100,14 @@ class VaultPhase1ViewModelTest {
         val closedPreviewIds = mutableListOf<String>()
         var evictResult: Result<Int> = Result.success(1)
         var restoreResult: Result<List<RestoreOutcome>> = Result.success(emptyList())
+        var syncResult: Result<Unit> = Result.success(Unit)
+        var moveResult: Result<Unit> = Result.success(Unit)
+        var exportResult: Result<Unit> = Result.success(Unit)
+        val exportedFiles = mutableListOf<Pair<String, String>>()
+        val movedBatches = mutableListOf<Triple<List<String>, List<String>, String?>>()
+        var folderItems: List<VaultItem> = emptyList()
+        val searchQueries = mutableListOf<String>()
+        var setupThrows = false
 
         override fun capabilities() =
             VaultCapabilities(
@@ -100,7 +118,7 @@ class VaultPhase1ViewModelTest {
         override val autoLockTimeout: StateFlow<VaultAutoLockPolicy> = autoLockFlow.asStateFlow()
         override val lockEvents: SharedFlow<VaultLockEvent> = lockEventsFlow.asSharedFlow()
 
-        override fun observeUnlockState(): Flow<VaultUnlockState> = unlockFlow
+        override fun observeUnlockState(): StateFlow<VaultUnlockState> = unlockFlow
 
         override suspend fun setAutoLockPolicy(policy: VaultAutoLockPolicy) {
             autoLockFlow.value = policy
@@ -118,6 +136,7 @@ class VaultPhase1ViewModelTest {
         }
 
         override suspend fun setupVaultPassphrase(passphrase: String): Result<String> {
+            if (setupThrows) throw RuntimeException("keystore exploded")
             unlockFlow.value = VaultUnlockState.UNLOCKED
             return Result.success("word1 word2 word3 word4")
         }
@@ -139,7 +158,7 @@ class VaultPhase1ViewModelTest {
         override fun observeFolder(
             folderId: String?,
             sort: VaultSort,
-        ): Flow<List<VaultItem>> = flowOf(emptyList())
+        ): Flow<List<VaultItem>> = flowOf(folderItems)
 
         override fun observeRecent(limit: Int): Flow<List<VaultFile>> = flowOf(emptyList())
 
@@ -150,7 +169,10 @@ class VaultPhase1ViewModelTest {
         override fun search(
             query: String,
             category: MediaCategory?,
-        ): Flow<List<VaultFile>> = flowOf(emptyList())
+        ): Flow<List<VaultFile>> {
+            searchQueries += query
+            return flowOf(emptyList())
+        }
 
         override fun observeQuota(): Flow<VaultQuotaBreakdown> = flowOf(VaultQuotaBreakdown(0L, 0L, 0L, 1000L, 0))
 
@@ -175,7 +197,10 @@ class VaultPhase1ViewModelTest {
             folderIds: List<String>,
             fileIds: List<String>,
             targetFolderId: String?,
-        ) = Result.success(Unit)
+        ): Result<Unit> {
+            movedBatches += Triple(folderIds, fileIds, targetFolderId)
+            return moveResult
+        }
 
         override suspend fun setStarred(
             id: String,
@@ -204,6 +229,14 @@ class VaultPhase1ViewModelTest {
 
         override suspend fun evictOfflineCopy(fileIds: List<String>): Result<Int> = evictResult
 
+        override suspend fun exportFile(
+            fileId: String,
+            destination: String,
+        ): Result<Unit> {
+            exportedFiles += fileId to destination
+            return exportResult
+        }
+
         override suspend fun pauseTransfer(transferId: String) = Unit
 
         override suspend fun resumeTransfer(transferId: String) = Unit
@@ -230,7 +263,7 @@ class VaultPhase1ViewModelTest {
 
         override fun observeSyncStatus(): Flow<VaultSyncStatus> = flowOf(VaultSyncStatus.Idle)
 
-        override suspend fun triggerSync() = Result.success(Unit)
+        override suspend fun triggerSync() = syncResult
     }
 
     @Test
@@ -327,6 +360,349 @@ class VaultPhase1ViewModelTest {
 
             msgJob.cancel()
         }
+
+    @Test
+    fun workspaceSyncFailureSurfacesAsPersistentStatusMessage() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+
+            // Success leaves no message behind.
+            vm.triggerSync()
+            advanceUntilIdle()
+            assertNull(vm.lastStatusMessage.value)
+
+            // Failure is surfaced (not discarded) and persists until the UI clears it,
+            // so it survives not being collected in the moment it was emitted.
+            api.syncResult = Result.failure(VaultError.Network("offline"))
+            vm.triggerSync()
+            advanceUntilIdle()
+            assertEquals("offline", vm.lastStatusMessage.value)
+
+            vm.clearStatusMessage()
+            assertNull(vm.lastStatusMessage.value)
+        }
+
+    @Test
+    fun workspaceExportDelegatesToApiAndReportsStatus() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "notes.zip",
+                    sizeBytes = 10L,
+                    mimeType = "application/zip",
+                    mediaCategory = MediaCategory.ARCHIVE,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            vm.exportFile(file, "content://dest/notes.zip")
+            advanceUntilIdle()
+            assertEquals(listOf("file-1" to "content://dest/notes.zip"), api.exportedFiles)
+            assertEquals("Exported notes.zip", vm.lastStatusMessage.value)
+
+            api.exportResult = Result.failure(VaultError.Network("disk full"))
+            vm.exportFile(file, "content://dest/notes.zip")
+            advanceUntilIdle()
+            assertEquals("disk full", vm.lastStatusMessage.value)
+        }
+
+    @Test
+    fun workspaceItemsAndQuotaStartNullWhileLoading() =
+        runTest(testDispatcher) {
+            val vm = VaultWorkspaceViewModel(FakeVaultApi())
+
+            // Null (not empty/zero) is the loading signal the UI skeletons against (#642).
+            assertNull(vm.items.value)
+            assertNull(vm.quotaSnapshot.value)
+
+            val itemsJob = launch { vm.items.collect { } }
+            val quotaJob = launch { vm.quotaSnapshot.collect { } }
+            advanceUntilIdle()
+            assertEquals(emptyList(), vm.items.value)
+            assertNotNull(vm.quotaSnapshot.value)
+            itemsJob.cancel()
+            quotaJob.cancel()
+        }
+
+    @Test
+    fun workspaceMoveSelectionDelegatesAndClearsOnSuccess() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+            val folder = VaultFolder("f-a", null, "Movies", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "clip.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    state = VaultItemState.ACTIVE,
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            vm.toggleSelection(VaultItem.Folder(folder))
+            vm.toggleSelection(VaultItem.File(file))
+            vm.moveSelectionTo("target-folder")
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(Triple<List<String>, List<String>, String?>(listOf("f-a"), listOf("file-1"), "target-folder")),
+                api.movedBatches,
+            )
+            assertTrue(vm.selectedFolderIds.value.isEmpty())
+            assertTrue(vm.selectedFileIds.value.isEmpty())
+
+            // Failure keeps the selection so the user can retry, and surfaces the error.
+            api.moveResult = Result.failure(VaultError.NameConflict("Name taken"))
+            vm.toggleSelection(VaultItem.File(file))
+            vm.moveSelectionTo(null)
+            advanceUntilIdle()
+            assertEquals(setOf("file-1"), vm.selectedFileIds.value)
+            assertEquals("Name taken", vm.lastStatusMessage.value)
+        }
+
+    @Test
+    fun workspaceSelectionClearsOnCategoryChangeRestoreAndEmptyTrash() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+            val folder = VaultFolder("f-a", null, "Movies", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "clip.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    state = VaultItemState.ACTIVE,
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            // Category chips stay visible during selection; switching must not strand phantom ids.
+            vm.toggleSelection(VaultItem.File(file))
+            vm.setCategory(MediaCategory.AUDIO)
+            assertTrue(vm.selectedFileIds.value.isEmpty())
+
+            // Successful restore clears (previously the bar survived with a stale count).
+            vm.toggleSelection(VaultItem.File(file))
+            vm.restoreFromTrash(emptyList(), listOf("file-1"))
+            advanceUntilIdle()
+            assertTrue(vm.selectedFileIds.value.isEmpty())
+
+            vm.toggleSelection(VaultItem.Folder(folder))
+            vm.emptyTrash()
+            advanceUntilIdle()
+            assertTrue(vm.selectedFolderIds.value.isEmpty())
+        }
+
+    @Test
+    fun workspaceSelectAllVisibleSelectsFoldersAndFiles() =
+        runTest(testDispatcher) {
+            val vm = VaultWorkspaceViewModel(FakeVaultApi())
+            val folder = VaultFolder("f-a", null, "Movies", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "clip.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    state = VaultItemState.ACTIVE,
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            vm.selectAllVisible(listOf(VaultItem.Folder(folder), VaultItem.File(file)))
+
+            assertEquals(setOf("f-a"), vm.selectedFolderIds.value)
+            assertEquals(setOf("file-1"), vm.selectedFileIds.value)
+        }
+
+    @Test
+    fun workspaceSelectRangeUsesAnchorAndFallsBackToToggle() =
+        runTest(testDispatcher) {
+            val vm = VaultWorkspaceViewModel(FakeVaultApi())
+
+            fun file(id: String) =
+                VaultFile(
+                    fileId = id,
+                    folderId = null,
+                    name = "$id.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            val a = VaultItem.File(file("a"))
+            val b = VaultItem.File(file("b"))
+            val c = VaultItem.File(file("c"))
+            val folder = VaultItem.Folder(VaultFolder("f-1", null, "Docs", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L))
+            val items = listOf(a, b, folder, c)
+
+            // No anchor yet: range selection falls back to a plain toggle of the target.
+            vm.selectRange(c, items)
+            assertEquals(setOf("c"), vm.selectedFileIds.value)
+
+            // Plain toggle sets the anchor; shift-range to c selects the whole span.
+            vm.clearSelection()
+            vm.toggleSelection(a)
+            vm.selectRange(c, items)
+            assertEquals(setOf("a", "b", "c"), vm.selectedFileIds.value)
+            assertEquals(setOf("f-1"), vm.selectedFolderIds.value)
+
+            // Anchor is unchanged by ranging: a shorter backwards range unions in.
+            vm.selectRange(b, items)
+            assertEquals(setOf("a", "b", "c"), vm.selectedFileIds.value)
+        }
+
+    @Test
+    fun workspaceFoldersInReturnsOnlyFolders() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val folder = VaultFolder("f-a", null, "Movies", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "clip.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    state = VaultItemState.ACTIVE,
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+            api.folderItems = listOf(VaultItem.Folder(folder), VaultItem.File(file))
+
+            val vm = VaultWorkspaceViewModel(api)
+            assertEquals(listOf(folder), vm.foldersIn(null).first())
+        }
+
+    @Test
+    fun spotCheckIndicesAreDistinctAndInRange() {
+        // Deterministic seeds: every seed must yield two distinct in-range indices (#642).
+        for (seed in 0..50) {
+            val (a, b) = VaultGateViewModel.pickSpotCheckIndices(24, kotlin.random.Random(seed))
+            assertTrue(a in 0..23, "index A out of range for seed $seed: $a")
+            assertTrue(b in 0..23, "index B out of range for seed $seed: $b")
+            assertTrue(a != b, "indices collided for seed $seed: $a")
+        }
+        assertEquals(0 to 0, VaultGateViewModel.pickSpotCheckIndices(1))
+        assertEquals(0 to 0, VaultGateViewModel.pickSpotCheckIndices(0))
+    }
+
+    @Test
+    fun workspaceSearchIsDebounced() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+            val itemsJob = launch { vm.items.collect { } }
+
+            advanceTimeBy(100L)
+            assertTrue(api.searchQueries.isEmpty())
+
+            // Keystrokes inside the 200 ms window must never reach the catalog.
+            vm.setSearchQuery("a")
+            advanceTimeBy(100L)
+            vm.setSearchQuery("ab")
+            advanceTimeBy(199L)
+            assertTrue(api.searchQueries.isEmpty())
+
+            advanceTimeBy(1L)
+            advanceUntilIdle()
+            assertEquals(listOf("ab"), api.searchQueries.filter { it.isNotEmpty() })
+            itemsJob.cancel()
+        }
+
+    @Test
+    fun gateBusyResetsWhenApiThrows() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            api.setupThrows = true
+            val vm = VaultGateViewModel(api)
+
+            vm.setupPassphrase("correct horse battery staple")
+            advanceUntilIdle()
+
+            // finally{} resets busy even when the API throws instead of returning failure,
+            // and the exception is surfaced as an error instead of crashing the scope.
+            assertFalse(vm.isBusy.value)
+            assertEquals("keystore exploded", vm.errorMessage.value)
+        }
+
+    @Test
+    fun previewStaleCloseDoesNotKillFreshLease() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultPreviewViewModel(api)
+
+            vm.openPreview("doc-1")
+            advanceUntilIdle()
+            assertEquals("doc-1", vm.previewHandle.value?.fileId)
+
+            // Switch files, then a late close for the previous file arrives (double-dispose).
+            vm.openPreview("doc-2")
+            advanceUntilIdle()
+            vm.closePreview("doc-1")
+            advanceUntilIdle()
+
+            assertEquals("doc-2", vm.previewHandle.value?.fileId)
+            assertTrue(api.closedPreviewIds.isEmpty())
+
+            vm.closePreview("doc-2")
+            advanceUntilIdle()
+            assertNull(vm.previewHandle.value)
+            assertEquals(listOf("doc-2"), api.closedPreviewIds)
+        }
+
+    @Test
+    fun vaultFormattersDateAgeHighlightAndTint() {
+        val noonUtc = Instant.parse("2026-03-12T12:00:00Z").toEpochMilliseconds()
+        assertEquals("12 Mar 2026", formatVaultDate(noonUtc, TimeZone.UTC))
+
+        val now = Instant.parse("2026-03-15T12:00:00Z").toEpochMilliseconds()
+        assertEquals("today", relativeVaultAge(now, now))
+        assertEquals("1d ago", relativeVaultAge(now - 86_400_000L, now))
+        assertEquals("12d ago", relativeVaultAge(now - 12 * 86_400_000L, now))
+
+        val highlighted = highlightVaultMatch("Holiday Photo.jpg", "photo")
+        assertEquals("Holiday Photo.jpg", highlighted.text)
+        assertEquals(1, highlighted.spanStyles.size)
+        assertEquals(8, highlighted.spanStyles.single().start)
+        assertEquals(13, highlighted.spanStyles.single().end)
+        assertTrue(highlightVaultMatch("plain", "zzz").spanStyles.isEmpty())
+        assertTrue(highlightVaultMatch("plain", "").spanStyles.isEmpty())
+
+        // Pale yellow darkens, near-black lightens, mid-luminance blue is untouched (#642).
+        assertTrue(vaultFolderIconTint("#FBBC04", Color.White).luminance() < Color(0xFFFBBC04).luminance())
+        assertTrue(vaultFolderIconTint("#111111", Color.White).luminance() > Color(0xFF111111).luminance())
+        assertEquals(Color(0xFF4F86F7), vaultFolderIconTint("#4F86F7", Color.White))
+    }
 
     @Test
     fun previewViewModelOpensAndClosesLeaseCleanly() =

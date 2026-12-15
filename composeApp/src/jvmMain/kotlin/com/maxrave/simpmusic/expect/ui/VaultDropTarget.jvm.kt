@@ -32,18 +32,26 @@ actual fun VaultDropTargetEffect(onDropSources: (List<VaultInputSource>) -> Unit
                                 val files =
                                     dtde.transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<File>
                                         ?: emptyList()
-                                val validFiles = files.filter { it.isFile && it.canRead() }
+                                val validFiles = files.filter { (it.isFile || it.isDirectory) && it.canRead() }
                                 if (validFiles.isNotEmpty()) {
-                                    currentOnDrop(
-                                        validFiles.map { file ->
-                                            VaultInputSource(
-                                                platformHandle = file.absolutePath,
-                                                displayName = file.name,
-                                                sizeBytes = file.length(),
-                                                lastModifiedMs = file.lastModified(),
-                                            )
-                                        },
-                                    )
+                                    val sources = mutableListOf<VaultInputSource>()
+                                    for (file in validFiles) {
+                                        if (file.isDirectory) {
+                                            sources += expandDirectoryToVaultSources(file)
+                                        } else {
+                                            sources +=
+                                                VaultInputSource(
+                                                    platformHandle = file.absolutePath,
+                                                    displayName = file.name,
+                                                    mimeType = probeContentType(file),
+                                                    sizeBytes = file.length(),
+                                                    lastModifiedMs = file.lastModified(),
+                                                )
+                                        }
+                                    }
+                                    if (sources.isNotEmpty()) {
+                                        currentOnDrop(sources)
+                                    }
                                 }
                                 dtde.dropComplete(true)
                             }.onFailure {

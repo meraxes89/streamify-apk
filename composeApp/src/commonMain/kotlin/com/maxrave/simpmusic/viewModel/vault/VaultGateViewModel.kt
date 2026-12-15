@@ -6,7 +6,7 @@ import com.streamify.vault.api.VaultApi
 import com.streamify.vault.api.VaultAutoLockPolicy
 import com.streamify.vault.api.VaultCapabilities
 import com.streamify.vault.api.VaultUnlockState
-import com.streamify.vault.data.DefaultVaultApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,15 +30,7 @@ class VaultGateViewModel(
 ) : ViewModel() {
     val capabilities: VaultCapabilities = vaultApi.capabilities()
 
-    val unlockState: StateFlow<VaultUnlockState> =
-        vaultApi
-            .observeUnlockState()
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue =
-                    if (capabilities.supported) VaultUnlockState.LOCKED else VaultUnlockState.UNSUPPORTED,
-            )
+    val unlockState: StateFlow<VaultUnlockState> = vaultApi.observeUnlockState()
 
     val autoLockPolicy: StateFlow<VaultAutoLockPolicy> = vaultApi.autoLockTimeout
 
@@ -56,8 +48,8 @@ class VaultGateViewModel(
 
     fun refresh() {
         viewModelScope.launch {
-            _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
-            (vaultApi as? DefaultVaultApi)?.refreshUnlockState()
+            // Port method (#642): no downcast to DefaultVaultApi needed.
+            vaultApi.refreshUnlockState()
             _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
         }
     }
@@ -70,15 +62,24 @@ class VaultGateViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             _errorMessage.value = null
-            vaultApi
-                .setupVaultPassphrase(passphrase)
-                .onSuccess { phrase ->
-                    _recoveryPhraseToConfirm.value = phrase
-                    _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
-                }.onFailure { err ->
-                    _errorMessage.value = err.message ?: "Failed to initialize Vault passphrase"
-                }
-            _isBusy.value = false
+            try {
+                vaultApi
+                    .setupVaultPassphrase(passphrase)
+                    .onSuccess { phrase ->
+                        _recoveryPhraseToConfirm.value = phrase
+                        _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
+                    }.onFailure { err ->
+                        _errorMessage.value = err.message ?: "Failed to initialize Vault passphrase"
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // APIs contractually return Result, but a throwing impl must surface an
+                // error instead of crashing the scope or sticking the busy state (#642).
+                _errorMessage.value = e.message ?: "Vault operation failed"
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 
@@ -125,14 +126,23 @@ class VaultGateViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             _errorMessage.value = null
-            vaultApi
-                .unlockVault(passphrase)
-                .onSuccess {
-                    _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
-                }.onFailure { err ->
-                    _errorMessage.value = err.message ?: "Incorrect passphrase"
-                }
-            _isBusy.value = false
+            try {
+                vaultApi
+                    .unlockVault(passphrase)
+                    .onSuccess {
+                        _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
+                    }.onFailure { err ->
+                        _errorMessage.value = err.message ?: "Incorrect passphrase"
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // APIs contractually return Result, but a throwing impl must surface an
+                // error instead of crashing the scope or sticking the busy state (#642).
+                _errorMessage.value = e.message ?: "Vault operation failed"
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 
@@ -144,14 +154,23 @@ class VaultGateViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             _errorMessage.value = null
-            vaultApi
-                .unlockWithRecoveryKey(recoveryPhrase.trim())
-                .onSuccess {
-                    _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
-                }.onFailure { err ->
-                    _errorMessage.value = err.message ?: "Invalid recovery phrase"
-                }
-            _isBusy.value = false
+            try {
+                vaultApi
+                    .unlockWithRecoveryKey(recoveryPhrase.trim())
+                    .onSuccess {
+                        _hasDeviceCredential.value = vaultApi.hasCachedDeviceCredential()
+                    }.onFailure { err ->
+                        _errorMessage.value = err.message ?: "Invalid recovery phrase"
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // APIs contractually return Result, but a throwing impl must surface an
+                // error instead of crashing the scope or sticking the busy state (#642).
+                _errorMessage.value = e.message ?: "Vault operation failed"
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 
@@ -159,12 +178,21 @@ class VaultGateViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             _errorMessage.value = null
-            vaultApi
-                .unlockWithDeviceCredential()
-                .onFailure { err ->
-                    _errorMessage.value = err.message ?: "Device unlock unavailable"
-                }
-            _isBusy.value = false
+            try {
+                vaultApi
+                    .unlockWithDeviceCredential()
+                    .onFailure { err ->
+                        _errorMessage.value = err.message ?: "Device unlock unavailable"
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // APIs contractually return Result, but a throwing impl must surface an
+                // error instead of crashing the scope or sticking the busy state (#642).
+                _errorMessage.value = e.message ?: "Vault operation failed"
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 
@@ -186,6 +214,20 @@ class VaultGateViewModel(
 
     companion object {
         const val MIN_PASSPHRASE_LENGTH = 8
+
+        /**
+         * Two distinct spot-check word indices for recovery confirmation (#642). Randomized
+         * per setup so the checked words are not predictable from the UI alone; falls back to
+         * (0, 0) for degenerate word counts, which cannot occur for a real 24-word phrase.
+         */
+        fun pickSpotCheckIndices(
+            wordCount: Int,
+            random: kotlin.random.Random = kotlin.random.Random,
+        ): Pair<Int, Int> {
+            if (wordCount < 2) return 0 to 0
+            val picked = (0 until wordCount).shuffled(random).take(2)
+            return picked[0] to picked[1]
+        }
 
         fun evaluatePassphraseStrength(passphrase: String): PassphraseStrength {
             if (passphrase.length < MIN_PASSPHRASE_LENGTH) return PassphraseStrength.TOO_SHORT
