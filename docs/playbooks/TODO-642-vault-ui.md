@@ -28,7 +28,7 @@ Rule: one slice per commit. Full Gradle build is left to CI per AGENTS.md; `ktli
 ## Deferred (documented in commits)
 
 - [ ] Full single-`UiState` WorkspaceVM refactor (largest blast radius; flows remain correct individually). Revisit after P0/P1 land.
-- [ ] Shift-range selection (needs desktop pointer-modifier plumbing not in commonMain today).
+- [x] Shift-range selection — landed in Vault UI phase 2 slice 6 (`docs/playbooks/TODO-vault-ui-phase2.md`): screen-level Shift tracking + VM anchor/range, Ctrl+click toggle, and secondary-click inspect via a commonMain `pointerInput` observer.
 - [ ] Home widgets + date/size filter chips + search match *ranking* changes (product design, not audit fixes).
 
 ## Tests & docs (per slice / final)

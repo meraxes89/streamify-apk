@@ -538,6 +538,47 @@ class VaultPhase1ViewModelTest {
         }
 
     @Test
+    fun workspaceSelectRangeUsesAnchorAndFallsBackToToggle() =
+        runTest(testDispatcher) {
+            val vm = VaultWorkspaceViewModel(FakeVaultApi())
+
+            fun file(id: String) =
+                VaultFile(
+                    fileId = id,
+                    folderId = null,
+                    name = "$id.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            val a = VaultItem.File(file("a"))
+            val b = VaultItem.File(file("b"))
+            val c = VaultItem.File(file("c"))
+            val folder = VaultItem.Folder(VaultFolder("f-1", null, "Docs", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L))
+            val items = listOf(a, b, folder, c)
+
+            // No anchor yet: range selection falls back to a plain toggle of the target.
+            vm.selectRange(c, items)
+            assertEquals(setOf("c"), vm.selectedFileIds.value)
+
+            // Plain toggle sets the anchor; shift-range to c selects the whole span.
+            vm.clearSelection()
+            vm.toggleSelection(a)
+            vm.selectRange(c, items)
+            assertEquals(setOf("a", "b", "c"), vm.selectedFileIds.value)
+            assertEquals(setOf("f-1"), vm.selectedFolderIds.value)
+
+            // Anchor is unchanged by ranging: a shorter backwards range unions in.
+            vm.selectRange(b, items)
+            assertEquals(setOf("a", "b", "c"), vm.selectedFileIds.value)
+        }
+
+    @Test
     fun workspaceFoldersInReturnsOnlyFolders() =
         runTest(testDispatcher) {
             val api = FakeVaultApi()

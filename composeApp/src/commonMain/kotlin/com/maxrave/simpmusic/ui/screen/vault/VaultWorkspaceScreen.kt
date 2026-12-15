@@ -224,6 +224,11 @@ fun VaultWorkspaceScreen(
         }
     }
 
+    // Desktop pointer modifiers (slice 6): tracked from preview key events at the
+    // browser root; item clicks consult them for Ctrl+click toggle / Shift+click range.
+    var shiftHeld by remember { mutableStateOf(false) }
+    var ctrlHeld by remember { mutableStateOf(false) }
+
     val selectedCount = selectedFolderIds.size + selectedFileIds.size
     val inTrash = section == VaultWorkspaceSection.TRASH
 
@@ -319,6 +324,10 @@ fun VaultWorkspaceScreen(
                         .weight(1f)
                         .fillMaxHeight()
                         .onPreviewKeyEvent { event ->
+                            when (event.key) {
+                                Key.ShiftLeft, Key.ShiftRight -> shiftHeld = event.type == KeyEventType.KeyDown
+                                Key.CtrlLeft, Key.CtrlRight, Key.MetaLeft, Key.MetaRight -> ctrlHeld = event.type == KeyEventType.KeyDown
+                            }
                             // Desktop shortcuts (#642): Ctrl/Cmd+F focus search, Ctrl/Cmd+A
                             // select-all-visible (only when not editing search text — otherwise
                             // it must keep its text-selection meaning), Esc clears selection.
@@ -364,19 +373,25 @@ fun VaultWorkspaceScreen(
                         ),
                     onVisibleFileIdsSettled = viewModel::onVisibleFileIdsSettled,
                     onItemClick = { item ->
-                        if (selectedCount > 0) {
-                            viewModel.toggleSelection(item)
-                        } else {
-                            when (item) {
-                                is VaultItem.Folder -> {
-                                    if (inTrash) {
-                                        viewModel.inspect(item)
-                                    } else {
-                                        viewModel.openFolder(item.folder)
+                        when {
+                            shiftHeld && selectedCount > 0 -> {
+                                viewModel.selectRange(item, items.orEmpty())
+                            }
+                            ctrlHeld || selectedCount > 0 -> {
+                                viewModel.toggleSelection(item)
+                            }
+                            else -> {
+                                when (item) {
+                                    is VaultItem.Folder -> {
+                                        if (inTrash) {
+                                            viewModel.inspect(item)
+                                        } else {
+                                            viewModel.openFolder(item.folder)
+                                        }
                                     }
-                                }
-                                is VaultItem.File -> {
-                                    viewModel.inspect(item)
+                                    is VaultItem.File -> {
+                                        viewModel.inspect(item)
+                                    }
                                 }
                             }
                         }
@@ -385,6 +400,7 @@ fun VaultWorkspaceScreen(
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                         viewModel.toggleSelection(item)
                     },
+                    onItemSecondaryClick = { item -> viewModel.inspect(item) },
                     onToggleStar = { item ->
                         viewModel.setStarred(
                             id = item.id,
