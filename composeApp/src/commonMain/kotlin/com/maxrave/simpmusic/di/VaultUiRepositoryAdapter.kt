@@ -71,7 +71,9 @@ class VaultUiRepositoryAdapter(
                         }
 
                         VaultUiSection.RECENT -> {
-                            vaultApi.observeRecent(RECENT_LIMIT)
+                            vaultApi
+                                .observeRecent(RECENT_LIMIT)
+                                .map { files -> files.map { VaultItem.File(it) } }
                         }
 
                         VaultUiSection.STARRED -> {

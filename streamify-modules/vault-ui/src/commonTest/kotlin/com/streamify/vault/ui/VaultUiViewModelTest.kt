@@ -5,10 +5,13 @@ import com.streamify.vault.api.VaultUnlockState
 import com.streamify.vault.ui.fake.FakeVaultUiRepository
 import com.streamify.vault.ui.model.VaultUiSection
 import com.streamify.vault.ui.model.VaultUiSort
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -22,12 +25,12 @@ class VaultUiViewModelTest {
 
     @BeforeTest
     fun setUp() {
-        kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
+        Dispatchers.setMain(testDispatcher)
     }
 
     @AfterTest
     fun tearDown() {
-        kotlinx.coroutines.Dispatchers.resetMain()
+        Dispatchers.resetMain()
     }
 
     @Test
@@ -264,7 +267,7 @@ class VaultUiViewModelTest {
             vm.importDroppedSources(sources)
             advanceUntilIdle()
 
-            assertEquals(listOf(sources to "folder-trip"), repo.importedSources)
+            assertEquals(listOf<Pair<List<VaultInputSource>, String?>>(sources to "folder-trip"), repo.importedSources)
             vm.onCleared()
         }
 
@@ -427,7 +430,7 @@ class VaultUiViewModelTest {
 
             vm.createFolder("  Inner  ")
             advanceUntilIdle()
-            assertEquals(listOf("Inner" to "folder-trip"), repo.createdFolderCalls)
+            assertEquals(listOf<Pair<String, String?>>("Inner" to "folder-trip"), repo.createdFolderCalls)
 
             val beach =
                 vm.uiState.value.items

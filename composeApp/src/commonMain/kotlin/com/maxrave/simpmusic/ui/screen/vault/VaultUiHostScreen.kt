@@ -7,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -24,7 +23,6 @@ import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDesti
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.VaultApi
-import com.streamify.vault.ui.VaultUiHost
 import com.streamify.vault.ui.VaultUiScreen
 import com.streamify.vault.ui.VaultUiState
 import com.streamify.vault.ui.VaultUiViewModel
@@ -33,6 +31,7 @@ import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiSection
 import com.streamify.vault.ui.model.VaultUiSort
 import com.streamify.vault.ui.model.toVaultUiItem
+import com.streamify.vault.ui.shell.VaultUiHost
 import com.streamify.vault.ui.util.sanitizeVaultExportFileName
 import com.streamify.vault.ui.util.sanitizeVaultExportMimeType
 import kotlinx.coroutines.launch
@@ -56,9 +55,11 @@ fun VaultUiHostScreen(
     // Browse state survives leaving composition (preview navigation, rotation):
     // the plain-class VM is recreated from the saveable snapshot instead of
     // resetting to root, and its scope is only cancelled on final dispose.
-    var restoredState by rememberSaveable(saver = vaultUiRestoreSaver) {
-        mutableStateOf<VaultUiState?>(null)
-    }
+    var restoreParts by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val restoredState =
+        restoreParts
+            .takeIf { it.isNotEmpty() }
+            ?.let { parts -> vaultUiStateFromRestoreParts(parts) }
     val viewModel =
         remember(vaultApi) {
             VaultUiViewModel(
@@ -67,7 +68,7 @@ fun VaultUiHostScreen(
             )
         }
     LaunchedEffect(viewModel) {
-        viewModel.uiState.collect { restoredState = it.sanitizedForRestore() }
+        viewModel.uiState.collect { state -> restoreParts = state.sanitizedForRestore().toRestoreParts() }
     }
     DisposableEffect(viewModel) {
         onDispose { viewModel.onCleared() }
@@ -178,59 +179,54 @@ private fun VaultUiState.sanitizedForRestore(): VaultUiState =
     )
 
 /**
- * Saveable snapshot of browse state (enums as names, folder stack flattened to
- * id/name/parentId triples). Lets the plain-class VM survive preview navigation
- * and rotation without an AndroidX ViewModel in the vault-ui module.
+ * Encodes browse state as saveable string parts: enums as names, booleans as
+ * "0"/"1", zoom as digits, then folder-stack id/name/parentId triples. Lets
+ * the plain-class VM survive preview navigation and rotation without an
+ * AndroidX ViewModel in the vault-ui module (auto-saved List<String> state).
  */
-private val vaultUiRestoreSaver =
-    mapSaver<VaultUiState?>(
-        save = { state ->
-            state?.let { state ->
-                mapOf(
-                    "screen" to state.screen.name,
-                    "section" to state.section.name,
-                    "search" to state.searchText,
-                    "category" to state.category?.name,
-                    "sort" to state.sort.name,
-                    "rail" to state.railCollapsed,
-                    "grid" to state.isGridMode,
-                    "zoom" to state.zoomIndex,
-                    "path" to state.folderPath.flatMap { listOf(it.id, it.name, it.parentId.orEmpty()) },
-                )
-            } ?: emptyMap()
-        },
-        restore = restore@{ saved ->
-            if (saved.isEmpty()) return@restore null
-            val pathParts = (saved["path"] as? List<*>)?.map { it.toString() }.orEmpty()
-            VaultUiState(
-                screen = enumOrDefault<VaultUiScreen>(saved["screen"], VaultUiScreen.BROWSE),
-                section = enumOrDefault<VaultUiSection>(saved["section"], VaultUiSection.FILES),
-                folderPath =
-                    pathParts
-                        .chunked(3)
-                        .map { parts ->
-                            VaultUiItem(
-                                id = parts.getOrElse(0) { "" },
-                                name = parts.getOrElse(1) { "" },
-                                isFolder = true,
-                                category = MediaCategory.OTHER,
-                                sizeBytes = 0L,
-                                parentId = parts.getOrElse(2) { "" }.takeIf { it.isNotEmpty() },
-                            )
-                        }.filter { it.id.isNotEmpty() },
-                searchText = saved["search"] as? String ?: "",
-                category = (saved["category"] as? String)?.let { name -> enumOrNull<MediaCategory>(name) },
-                sort = enumOrDefault<VaultUiSort>(saved["sort"], VaultUiSort.NAME_ASC),
-                railCollapsed = saved["rail"] as? Boolean ?: false,
-                isGridMode = saved["grid"] as? Boolean ?: true,
-                zoomIndex = saved["zoom"] as? Int ?: 2,
-            )
-        },
+private fun VaultUiState.toRestoreParts(): List<String> =
+    buildList {
+        add(screen.name)
+        add(section.name)
+        add(searchText)
+        add(category?.name.orEmpty())
+        add(sort.name)
+        add(if (railCollapsed) "1" else "0")
+        add(if (isGridMode) "1" else "0")
+        add(zoomIndex.toString())
+        folderPath.forEach { crumb ->
+            add(crumb.id)
+            add(crumb.name)
+            add(crumb.parentId.orEmpty())
+        }
+    }
+
+private fun vaultUiStateFromRestoreParts(parts: List<String>): VaultUiState =
+    VaultUiState(
+        screen = VaultUiScreen.entries.firstOrNull { it.name == parts.getOrNull(0) } ?: VaultUiScreen.BROWSE,
+        section = VaultUiSection.entries.firstOrNull { it.name == parts.getOrNull(1) } ?: VaultUiSection.FILES,
+        searchText = parts.getOrElse(2) { "" },
+        category =
+            parts
+                .getOrElse(3) { "" }
+                .takeIf { it.isNotEmpty() }
+                ?.let { name -> MediaCategory.entries.firstOrNull { it.name == name } },
+        sort = VaultUiSort.entries.firstOrNull { it.name == parts.getOrNull(4) } ?: VaultUiSort.NAME_ASC,
+        railCollapsed = parts.getOrNull(5) == "1",
+        isGridMode = parts.getOrNull(6) != "0",
+        zoomIndex = parts.getOrNull(7)?.toIntOrNull() ?: 2,
+        folderPath =
+            parts
+                .drop(8)
+                .chunked(3)
+                .map { triple ->
+                    VaultUiItem(
+                        id = triple.getOrElse(0) { "" },
+                        name = triple.getOrElse(1) { "" },
+                        isFolder = true,
+                        category = MediaCategory.OTHER,
+                        sizeBytes = 0L,
+                        parentId = triple.getOrElse(2) { "" }.takeIf { it.isNotEmpty() },
+                    )
+                }.filter { it.id.isNotEmpty() },
     )
-
-private inline fun <reified T : Enum<T>> enumOrDefault(
-    saved: Any?,
-    default: T,
-): T = enumOrNull<T>(saved as? String) ?: default
-
-private inline fun <reified T : Enum<T>> enumOrNull(name: String?): T? = name?.let { runCatching { enumValueOf<T>(it) }.getOrNull() }
