@@ -79,4 +79,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: 0ffdd4e013cc43f65f5e6a2228dd0ee93eb639af -->
+<!-- doc-verified-against: cc857ec28ed3aea84202d300d1f80f923515436c -->
