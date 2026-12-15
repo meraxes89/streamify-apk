@@ -3,7 +3,9 @@ package com.streamify.vault.data.transfer
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.TransferStatus
+import com.streamify.vault.api.VaultCapabilities
 import com.streamify.vault.api.VaultError
+import com.streamify.vault.api.VaultFeature
 import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.data.VaultSessionKeyHolder
 import com.streamify.vault.data.crypto.Blake3
@@ -64,7 +66,13 @@ class VaultV31DrainEngineJvmTest {
                 val cipher = FramedSubchunkCipher(crypto)
                 val keyring = VaultKeyringEngine(crypto)
                 val umk = crypto.randomBytes(32)
-                val sessionHolder = VaultSessionKeyHolder().apply { unlock(umk) }
+                val sessionHolder =
+                    VaultSessionKeyHolder(
+                        VaultCapabilities(
+                            supported = true,
+                            features = VaultFeature.entries.toSet(),
+                        ),
+                    ).apply { setUmk(umk) }
                 val auth =
                     object : VaultAuthTokenPort {
                         override fun currentUserId(): String = userId
@@ -83,16 +91,16 @@ class VaultV31DrainEngineJvmTest {
 
                         override suspend fun ensureUserQuota() = Result.success(RemoteQuotaDto(userId = userId, quotaBytes = 100_000_000_000L))
 
-                        override suspend fun fetchSyncDelta(
+                        override suspend fun fetchSyncLogSince(
                             afterSeq: Long,
                             limit: Int,
                         ) = Result.success(emptyList<RemoteSyncLogDto>())
 
-                        override suspend fun fetchAllActiveFolders() = Result.success(emptyList<RemoteFolderDto>())
+                        override suspend fun fetchAllActiveAndTrashedFolders() = Result.success(emptyList<RemoteFolderDto>())
 
-                        override suspend fun fetchAllActiveFiles() = Result.success(emptyList<RemoteFileDto>())
+                        override suspend fun fetchAllActiveAndTrashedFiles() = Result.success(emptyList<RemoteFileDto>())
 
-                        override suspend fun fetchFileChunks(
+                        override suspend fun fetchChunksForFile(
                             fileId: String,
                             version: Int,
                         ) = Result.success(emptyList<RemoteChunkDto>())
@@ -103,33 +111,27 @@ class VaultV31DrainEngineJvmTest {
                             colorHex: String?,
                         ) = Result.failure<RemoteFolderDto>(UnsupportedOperationException())
 
-                        override suspend fun renameFolder(
-                            folderId: String,
+                        override suspend fun renameItem(
+                            id: String,
+                            isFolder: Boolean,
                             newName: String,
-                        ) = Result.failure<RemoteFolderDto>(UnsupportedOperationException())
-
-                        override suspend fun renameFile(
-                            fileId: String,
-                            newName: String,
-                        ) = Result.failure<RemoteFileDto>(UnsupportedOperationException())
-
-                        override suspend fun moveFolder(
-                            folderId: String,
-                            newParentId: String?,
-                        ) = Result.failure<RemoteFolderDto>(UnsupportedOperationException())
-
-                        override suspend fun moveFile(
-                            fileId: String,
-                            newFolderId: String?,
-                        ) = Result.failure<RemoteFileDto>(UnsupportedOperationException())
+                        ) = Result.success(Unit)
 
                         override suspend fun setStarred(
-                            folderIds: List<String>,
-                            fileIds: List<String>,
+                            id: String,
+                            isFolder: Boolean,
                             starred: Boolean,
                         ) = Result.success(Unit)
 
-                        override suspend fun trashFolder(folderId: String) = Result.success(Unit)
+                        override suspend fun moveItems(
+                            folderIds: List<String>,
+                            fileIds: List<String>,
+                            targetFolderId: String?,
+                        ) = Result.success(Unit)
+
+                        override suspend fun touchFileOpened(fileId: String) = Result.success(Unit)
+
+                        override suspend fun trashFolderRecursive(folderId: String) = Result.success(Unit)
 
                         override suspend fun trashFiles(fileIds: List<String>) = Result.success(Unit)
 
@@ -286,6 +288,8 @@ class VaultV31DrainEngineJvmTest {
                 val packBuilder = PackfileArenaBuilder(cipher, keyring, fileStore)
                 val thumbGen =
                     object : PlatformThumbnailGenerator {
+                        override val isSupported: Boolean = false
+
                         override suspend fun generateThumbnailBytes(
                             localPath: String,
                             mimeType: String,
