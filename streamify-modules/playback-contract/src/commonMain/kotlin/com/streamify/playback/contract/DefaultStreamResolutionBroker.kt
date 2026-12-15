@@ -1,5 +1,6 @@
 package com.streamify.playback.contract
 
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -38,10 +39,17 @@ class DefaultStreamResolutionBroker(
     private val initialBudgetMs: Long = DEFAULT_INITIAL_BUDGET_MS,
     private val upgradeBudgetMs: Long = DEFAULT_UPGRADE_BUDGET_MS,
     private val missPolicy: ResolutionMissPolicy = ResolutionMissPolicy { _, _, _ -> },
+    /** Wall-clock ms supplier for lease-expiry filtering; monotonicity is the caller's concern. */
+    private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    /** Bounds a hung refresh so it can never park a loader thread indefinitely. */
+    private val refreshBudgetMs: Long = DEFAULT_REFRESH_BUDGET_MS,
+    /** Telemetry for upgrade-candidate failures (silent by default — see emission contract). */
+    private val onUpgradeFailure: (Throwable) -> Unit = {},
 ) : StreamResolutionBroker {
     init {
         require(initialBudgetMs > 0L) { "initialBudgetMs must be positive, got $initialBudgetMs" }
         require(upgradeBudgetMs > 0L) { "upgradeBudgetMs must be positive, got $upgradeBudgetMs" }
+        require(refreshBudgetMs > 0L) { "refreshBudgetMs must be positive, got $refreshBudgetMs" }
     }
 
     override fun resolve(
@@ -50,6 +58,20 @@ class DefaultStreamResolutionBroker(
         origin: ResolutionOrigin,
     ): Flow<StreamPlanEvent> =
         flow {
+            // A blank id can never produce a lease (StreamLease init would throw
+            // out of the flow): fail the collection terminally instead.
+            if (mediaId.isBlank()) {
+                notifyMiss(mediaId, origin, isTransient = false)
+                emit(
+                    StreamPlanEvent.ResolutionFailed(
+                        epoch = epoch,
+                        mediaId = mediaId,
+                        reason = "blank mediaId",
+                        isTransient = false,
+                    ),
+                )
+                return@flow
+            }
             val initial =
                 try {
                     withTimeoutOrNull(initialBudgetMs) { source.initialLease(mediaId, origin) }
@@ -64,7 +86,7 @@ class DefaultStreamResolutionBroker(
             when (initial) {
                 null -> {
                     // Budget expiry while the source is still racing: retryable.
-                    missPolicy.onResolutionMiss(mediaId, origin, isTransient = true)
+                    notifyMiss(mediaId, origin, isTransient = true)
                     emit(
                         StreamPlanEvent.ResolutionFailed(
                             epoch = epoch,
@@ -75,7 +97,7 @@ class DefaultStreamResolutionBroker(
                     )
                 }
                 is StreamCandidateOutcome.Missed -> {
-                    missPolicy.onResolutionMiss(mediaId, origin, initial.isTransient)
+                    notifyMiss(mediaId, origin, initial.isTransient)
                     emit(
                         StreamPlanEvent.ResolutionFailed(
                             epoch = epoch,
@@ -86,21 +108,74 @@ class DefaultStreamResolutionBroker(
                     )
                 }
                 is StreamCandidateOutcome.Won -> {
-                    emit(StreamPlanEvent.InitialLease(initial.lease.stamped(epoch, mediaId)))
-                    val upgrade =
-                        try {
-                            withTimeoutOrNull(upgradeBudgetMs) { source.upgradeCandidate(mediaId, origin) }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            null
+                    val lease = initial.lease
+                    when {
+                        // Never relabel another track's lease as this track's: a
+                        // foreign win reads as a (transient) miss, not a stamp-over.
+                        lease.mediaId != mediaId -> {
+                            notifyMiss(mediaId, origin, isTransient = true)
+                            emit(
+                                StreamPlanEvent.ResolutionFailed(
+                                    epoch = epoch,
+                                    mediaId = mediaId,
+                                    reason = "foreign lease for ${lease.mediaId}",
+                                    isTransient = true,
+                                ),
+                            )
                         }
-                    if (upgrade is StreamCandidateOutcome.Won && isUpgradeCandidate(upgrade.lease, initial.lease)) {
-                        emit(StreamPlanEvent.UpgradeCandidateLease(upgrade.lease.stamped(epoch, mediaId)))
+                        lease.isExpiredAt(nowMs()) -> {
+                            notifyMiss(mediaId, origin, isTransient = true)
+                            emit(
+                                StreamPlanEvent.ResolutionFailed(
+                                    epoch = epoch,
+                                    mediaId = mediaId,
+                                    reason = "initial lease already expired",
+                                    isTransient = true,
+                                ),
+                            )
+                        }
+                        else -> {
+                            emit(StreamPlanEvent.InitialLease(lease.stamped(epoch, mediaId)))
+                            val upgrade =
+                                try {
+                                    withTimeoutOrNull(upgradeBudgetMs) { source.upgradeCandidate(mediaId, origin) }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    onUpgradeFailure(e)
+                                    null
+                                }
+                            if (upgrade is StreamCandidateOutcome.Won &&
+                                upgrade.lease.mediaId == mediaId &&
+                                !upgrade.lease.isExpiredAt(nowMs()) &&
+                                isUpgradeCandidate(upgrade.lease, lease)
+                            ) {
+                                emit(StreamPlanEvent.UpgradeCandidateLease(upgrade.lease.stamped(epoch, mediaId)))
+                            }
+                        }
                     }
                 }
             }
         }
+
+    /** Miss-policy notification must never lose the terminal event itself. */
+    private fun notifyMiss(
+        mediaId: String,
+        origin: ResolutionOrigin,
+        isTransient: Boolean,
+    ) {
+        try {
+            missPolicy.onResolutionMiss(mediaId, origin, isTransient)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The ResolutionFailed emission below is the contract; a throwing
+            // policy (e.g. its own IO) must not replace it with an exception.
+        }
+    }
+
+    private fun StreamLease.isExpiredAt(nowMs: Long): Boolean =
+        expiresAtMs != null && expiresAtMs <= nowMs
 
     override suspend fun refreshExpiredUrl(
         contentKey: ContentKey,
@@ -108,22 +183,33 @@ class DefaultStreamResolutionBroker(
     ): Result<String> {
         val fresh =
             try {
-                source.refreshExpiredUrl(contentKey, failedUri)
+                withTimeoutOrNull(refreshBudgetMs) { source.refreshExpiredUrl(contentKey, failedUri) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 return Result.failure(e)
             }
-        return if (fresh.isNullOrBlank()) {
-            Result.failure(
+        return when {
+            fresh.isNullOrBlank() -> Result.failure(
                 IllegalStateException("No same-rendition refresh available for ${contentKey.cacheKey}"),
             )
-        } else {
-            Result.success(fresh)
+            // The identical dead URL is not a refresh: serving it again would
+            // loop the loader between the same 403 forever.
+            fresh == failedUri -> Result.failure(
+                IllegalStateException("Refresh returned the failed URI for ${contentKey.cacheKey}"),
+            )
+            else -> Result.success(fresh)
         }
     }
 
-    /** True when [upgrade] is a genuine upgrade over [initial]: a different key that is never worse. */
+    /**
+     * True when [upgrade] is a genuine upgrade over [initial]: a different key
+     * that is never worse. An upgrade whose bitrate is unknown is NOT an
+     * upgrade over a known initial bitrate (the sole JioSaavn impl reports
+     * `bitrateBps = null`, which previously upgraded blind over a known 256k);
+     * when both are unknown the keys alone decide, and a known upgrade bitrate
+     * over an unknown initial counts as an upgrade.
+     */
     private fun isUpgradeCandidate(
         upgrade: StreamLease,
         initial: StreamLease,
@@ -131,8 +217,11 @@ class DefaultStreamResolutionBroker(
         if (upgrade.contentKey == initial.contentKey) return false
         val initialBitrate = initial.format.bitrateBps
         val upgradeBitrate = upgrade.format.bitrateBps
-        if (initialBitrate != null && upgradeBitrate != null && upgradeBitrate <= initialBitrate) return false
-        return true
+        return when {
+            initialBitrate != null && upgradeBitrate != null -> upgradeBitrate > initialBitrate
+            upgradeBitrate == null && initialBitrate != null -> false
+            else -> true
+        }
     }
 
     private fun StreamLease.stamped(
@@ -152,5 +241,12 @@ class DefaultStreamResolutionBroker(
          * settlement cap (`SaavnUpgradeBudgets.FULL_MS`).
          */
         const val DEFAULT_UPGRADE_BUDGET_MS: Long = 2_500L
+
+        /**
+         * Bound for a same-key refresh (a full re-resolve under the hood):
+         * generous against the initial/upgrade grace budgets, finite so a hung
+         * source can never park a loader thread indefinitely.
+         */
+        const val DEFAULT_REFRESH_BUDGET_MS: Long = 10_000L
     }
 }
