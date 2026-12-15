@@ -243,7 +243,11 @@ class SupabaseVaultMetadataClientTest {
             val engine =
                 MockEngine { req ->
                     val path = req.url.encodedPath
-                    capturedBodies[path] = req.body.toByteArray().decodeToString()
+                    capturedBodies[path] =
+                        (req.body as? io.ktor.http.content.OutgoingContent.ByteArrayContent)
+                            ?.bytes()
+                            ?.decodeToString()
+                            .orEmpty()
                     when {
                         path.endsWith("/rpc/reserve_vault_upload") -> {
                             respond(
