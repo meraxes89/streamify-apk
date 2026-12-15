@@ -5,6 +5,7 @@ import com.streamify.playback.contract.EpochId
 import com.streamify.playback.contract.PlaybackDomainEvent
 import com.streamify.playback.contract.SlotRole
 import com.streamify.playback.contract.StreamProvider
+import com.streamify.playback.core.activePlaybackQuality
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

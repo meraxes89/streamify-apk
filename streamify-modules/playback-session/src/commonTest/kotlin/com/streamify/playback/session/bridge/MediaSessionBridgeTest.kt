@@ -185,11 +185,11 @@ class MediaSessionBridgeTest {
         val sinks = RecordingSinks()
         val bridge = bridge(sinks)
         bridge.onSystemEvent(MediaSystemEvent.AudioFocusChanged(AudioFocusState.LOSS_TRANSIENT), playing)
-        assertEquals(listOf(EngineIntent.Pause(atMs = now)), sinks.engineIntents)
+        assertEquals(listOf<EngineIntent>(EngineIntent.Pause(atMs = now)), sinks.engineIntents)
 
         bridge.onSystemEvent(MediaSystemEvent.AudioFocusChanged(AudioFocusState.GAINED), playing)
         assertEquals(
-            listOf(EngineIntent.Pause(atMs = now), EngineIntent.Play(atMs = now)),
+            listOf<EngineIntent>(EngineIntent.Pause(atMs = now), EngineIntent.Play(atMs = now)),
             sinks.engineIntents,
         )
     }
@@ -204,7 +204,7 @@ class MediaSessionBridgeTest {
         bridge.onSystemEvent(MediaSystemEvent.TransportCommand(MediaTransportCommand.PAUSE), paused)
         bridge.onSystemEvent(MediaSystemEvent.AudioFocusChanged(AudioFocusState.GAINED), paused)
         assertEquals(
-            listOf(
+            listOf<EngineIntent>(
                 EngineIntent.Pause(atMs = now),
                 EngineIntent.Pause(atMs = now),
             ),
@@ -218,13 +218,13 @@ class MediaSessionBridgeTest {
         val bridge = bridge(sinks)
         bridge.onSystemEvent(MediaSystemEvent.AudioBecomingNoisy, playing)
         bridge.onSystemEvent(MediaSystemEvent.AudioFocusChanged(AudioFocusState.GAINED), paused)
-        assertEquals(listOf(EngineIntent.Pause(atMs = now)), sinks.engineIntents)
+        assertEquals(listOf<EngineIntent>(EngineIntent.Pause(atMs = now)), sinks.engineIntents)
 
         val sinks2 = RecordingSinks()
         val bridge2 = bridge(sinks2)
         bridge2.onSystemEvent(MediaSystemEvent.AudioFocusChanged(AudioFocusState.LOSS_PERMANENT), playing)
         bridge2.onSystemEvent(MediaSystemEvent.AudioFocusChanged(AudioFocusState.GAINED), paused)
-        assertEquals(listOf(EngineIntent.FocusLost(atMs = now)), sinks2.engineIntents)
+        assertEquals(listOf<EngineIntent>(EngineIntent.FocusLost(atMs = now)), sinks2.engineIntents)
     }
 
     @Test
@@ -234,7 +234,7 @@ class MediaSessionBridgeTest {
         bridge.onSystemEvent(MediaSystemEvent.AudioFocusChanged(AudioFocusState.LOSS_TRANSIENT_CAN_DUCK), playing)
         bridge.onSystemEvent(MediaSystemEvent.AudioFocusChanged(AudioFocusState.GAINED), playing)
         assertEquals(
-            listOf(
+            listOf<EngineIntent>(
                 EngineIntent.Duck(ducked = true, atMs = now),
                 EngineIntent.Duck(ducked = false, atMs = now),
             ),
@@ -262,7 +262,7 @@ class MediaSessionBridgeTest {
             ),
             sinks.queueOps,
         )
-        assertEquals(listOf(EngineIntent.Seek(positionMs = 5_000L, atMs = now)), sinks.engineIntents)
+        assertEquals(listOf<EngineIntent>(EngineIntent.Seek(positionMs = 5_000L, atMs = now)), sinks.engineIntents)
         assertEquals(listOf(Triple("track-9", 256, 256)), sinks.artwork)
     }
 
@@ -273,6 +273,6 @@ class MediaSessionBridgeTest {
         bridge.onSystemEvent(MediaSystemEvent.AudioFocusChanged(AudioFocusState.LOSS_TRANSIENT), playing)
         bridge.resetFocusState()
         bridge.onSystemEvent(MediaSystemEvent.AudioFocusChanged(AudioFocusState.GAINED), paused)
-        assertEquals(listOf(EngineIntent.Pause(atMs = now)), sinks.engineIntents)
+        assertEquals(listOf<EngineIntent>(EngineIntent.Pause(atMs = now)), sinks.engineIntents)
     }
 }
