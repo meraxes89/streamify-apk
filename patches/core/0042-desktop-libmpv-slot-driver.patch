@@ -19,10 +19,10 @@ index 0422c1e..650ec17 100644
 \ No newline at end of file
 diff --git a/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriver.kt b/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriver.kt
 new file mode 100644
-index 0000000..130c8d8
+index 0000000..50cb8ee
 --- /dev/null
 +++ b/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriver.kt
-@@ -0,0 +1,396 @@
+@@ -0,0 +1,397 @@
 +package com.simpmusic.media_jvm.mpv
 +
 +import com.maxrave.domain.data.player.AudioEffects
@@ -39,6 +39,7 @@ index 0000000..130c8d8
 +import com.streamify.playback.core.PlaybackEngineConfig
 +import com.streamify.playback.core.PlaybackEngineState
 +import com.streamify.playback.core.Transition
++import com.streamify.playback.core.activePlaybackQuality
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.delay
@@ -551,7 +552,7 @@ index 0000000..9da2a7a
 +    MpvPlayer.create(audioOnly = true)?.let(::MpvSlotHandle)
 diff --git a/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt b/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt
 new file mode 100644
-index 0000000..5cfe37f
+index 0000000..c33b8be
 --- /dev/null
 +++ b/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt
 @@ -0,0 +1,495 @@
@@ -676,7 +677,7 @@ index 0000000..5cfe37f
 +    private class TestHost(
 +        val config: PlaybackEngineConfig = PlaybackEngineConfig(),
 +        dsp: LibMpvSlotDsp = LibMpvSlotDsp.NONE,
-+        factory: (Int) -> LibMpvSlotHandle? = { i -> FakeHandle(i).also(created += it) },
++        factory: (Int) -> LibMpvSlotHandle? = { i -> FakeHandle(i).also { created += it } },
 +    ) {
 +        val created = mutableListOf<FakeHandle>()
 +        val reports = mutableListOf<EngineIntent>()
