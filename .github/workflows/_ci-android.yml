@@ -111,7 +111,7 @@ jobs:
             :streamify-supabase:testAndroidHostTest \
             :streamify-lyrics-slyr:testAndroidHostTest :streamify-search-core:testAndroidHostTest \
             :streamify-amazon-catalog:testAndroidHostTest :streamify-vault-storage:testAndroidHostTest \
-            :streamify-vault-ui:testAndroidHostTest \
+            :streamify-vault-ui:testAndroidHostTest :streamify-playback-contract:testAndroidHostTest \
             -PskipExternalNativeBuild=true \
             --parallel --build-cache --configuration-cache --stacktrace
 
