@@ -82,14 +82,7 @@ class VaultWorkspaceViewModel(
 
     private var thumbHydrationJob: Job? = null
 
-    val unlockState: StateFlow<VaultUnlockState> =
-        vaultApi
-            .observeUnlockState()
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = VaultUnlockState.LOCKED,
-            )
+    val unlockState: StateFlow<VaultUnlockState> = vaultApi.observeUnlockState()
 
     val transfers: StateFlow<List<TransferState>> =
         vaultApi

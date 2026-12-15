@@ -59,6 +59,7 @@ import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultPreviewDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultStorageSettingsDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
 import com.maxrave.simpmusic.ui.theme.AppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
 import com.maxrave.simpmusic.viewModel.SharedViewModel
@@ -117,7 +118,16 @@ fun VaultWorkspaceScreen(
         }
     }
 
-    LaunchedEffect(unlockState, transfers.size) {
+    LaunchedEffect(unlockState) {
+        if (unlockState == VaultUnlockState.LOCKED || unlockState == VaultUnlockState.NOT_INITIALIZED) {
+            navController.navigate(VaultGateDestination(targetFolderId = viewModel.currentFolderId.value)) {
+                launchSingleTop = true
+                popUpTo<VaultWorkspaceDestination> { inclusive = true }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
         val activeUploads =
             transfers.count {
                 it.direction == TransferDirection.UPLOAD &&
@@ -135,11 +145,6 @@ fun VaultWorkspaceScreen(
             activeUploadCount = activeUploads,
             activeDownloadCount = activeDownloads,
         )
-        if (unlockState == VaultUnlockState.LOCKED || unlockState == VaultUnlockState.NOT_INITIALIZED) {
-            navController.navigate(VaultGateDestination(targetFolderId = viewModel.currentFolderId.value)) {
-                popUpTo(navController.currentDestination?.id ?: return@navigate) { inclusive = true }
-            }
-        }
     }
 
     LaunchedEffect(Unit) {

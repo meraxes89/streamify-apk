@@ -100,7 +100,7 @@ class VaultPhase1ViewModelTest {
         override val autoLockTimeout: StateFlow<VaultAutoLockPolicy> = autoLockFlow.asStateFlow()
         override val lockEvents: SharedFlow<VaultLockEvent> = lockEventsFlow.asSharedFlow()
 
-        override fun observeUnlockState(): Flow<VaultUnlockState> = unlockFlow
+        override fun observeUnlockState(): StateFlow<VaultUnlockState> = unlockFlow
 
         override suspend fun setAutoLockPolicy(policy: VaultAutoLockPolicy) {
             autoLockFlow.value = policy

@@ -84,7 +84,7 @@ class DefaultVaultApi(
 
     override fun capabilities(): VaultCapabilities = vaultCapabilities
 
-    override fun observeUnlockState(): Flow<VaultUnlockState> = sessionKeyHolder.observeState()
+    override fun observeUnlockState(): StateFlow<VaultUnlockState> = sessionKeyHolder.observeState()
 
     /**
      * Purges any orphaned plaintext previews left in `previews/` from a prior process kill

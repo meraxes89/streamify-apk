@@ -103,11 +103,13 @@ fun VaultPreviewScreen(
     val scope = rememberCoroutineScope()
 
     val currentHandle = previewHandle
+    var isExportingCopy by remember { mutableStateOf(false) }
     val saverLauncher =
         fileSaverResult(
             fileName = "vault_preview_${fileId.take(8)}",
             mimeType = currentHandle?.mimeType ?: "application/octet-stream",
         ) { destinationUri ->
+            isExportingCopy = false
             val sourcePath = currentHandle?.localPreviewPath
             if (destinationUri != null && sourcePath != null) {
                 scope.launch {
@@ -125,7 +127,9 @@ fun VaultPreviewScreen(
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        viewModel.closePreview(fileId)
+        if (!isExportingCopy) {
+            viewModel.closePreview(fileId)
+        }
     }
 
     DisposableEffect(fileId) {
@@ -157,7 +161,12 @@ fun VaultPreviewScreen(
                 },
                 actions = {
                     if (currentHandle != null) {
-                        IconButton(onClick = { saverLauncher.launch() }) {
+                        IconButton(
+                            onClick = {
+                                isExportingCopy = true
+                                saverLauncher.launch()
+                            },
+                        ) {
                             Icon(SimpIcons.Download, contentDescription = "Export / Save As")
                         }
                     }

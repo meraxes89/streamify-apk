@@ -17,7 +17,7 @@ interface VaultApi {
 
     val lockEvents: SharedFlow<VaultLockEvent>
 
-    fun observeUnlockState(): Flow<VaultUnlockState>
+    fun observeUnlockState(): StateFlow<VaultUnlockState>
 
     suspend fun setAutoLockPolicy(policy: VaultAutoLockPolicy)
 
