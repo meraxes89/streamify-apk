@@ -29,6 +29,8 @@ data class PlaybackEngineConfig(
     val hotSwapMaxPrepareAttempts: Int = 2,
     /** Bounded retries for transient stream resolution of a fresh logical track. */
     val maxResolveAttempts: Int = 2,
+    /** Watchdog for a PRECACHE slot that never reports READY (driver stall/load silence). */
+    val precachePrepareBudgetMs: Long = 8_000L,
 ) {
     init {
         require(slotCount >= 2) { "slotCount must be >= 2, got $slotCount" }
@@ -37,6 +39,7 @@ data class PlaybackEngineConfig(
         require(hotSwapRampMs > 0L) { "hotSwapRampMs must be positive" }
         require(crossfadeTickMs > 0L) { "crossfadeTickMs must be positive" }
         require(duckGain > 0f && duckGain <= 1f) { "duckGain must be in (0f..1f], got $duckGain" }
+        require(precachePrepareBudgetMs > 0L) { "precachePrepareBudgetMs must be positive" }
         require(hotSwapMaxPrepareAttempts >= 1) { "hotSwapMaxPrepareAttempts must be >= 1" }
         require(maxResolveAttempts >= 1) { "maxResolveAttempts must be >= 1" }
     }

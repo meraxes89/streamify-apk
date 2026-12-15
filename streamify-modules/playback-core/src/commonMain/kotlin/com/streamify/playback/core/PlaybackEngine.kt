@@ -86,6 +86,7 @@ object PlaybackEngine {
         }
 
         is EngineIntent.WatchElapsed -> reduceWatchElapsed(state, intent)
+        is EngineIntent.PrecachePrepareTimeout -> reducePrecachePrepareTimeout(state, intent)
     }
 
     // ───────────────────────────── Command plane ─────────────────────────────
@@ -115,6 +116,9 @@ object PlaybackEngine {
 
         if (state.watch != null) effects += DriverEffect.CancelTimer(EngineTimer.OutgoingWatchTimer)
         if (state.crossfade != null) effects += DriverEffect.CancelTimer(EngineTimer.CrossfadeFadeTimer)
+        state.slots.firstOrNull { it.role == SlotRole.PRECACHE }?.let {
+            effects += DriverEffect.CancelTimer(EngineTimer.PrecachePrepareTimer(it.slotId))
+        }
         state.pendingUpgrade?.let {
             if (it.phase == UpgradePhase.PREPARING) {
                 effects += DriverEffect.CancelTimer(EngineTimer.HotSwapPrepareTimer(it.stagingSlotId))
@@ -144,7 +148,7 @@ object PlaybackEngine {
 
         val lease = intent.lease
         if (lease != null) {
-            newState = stagePreCache(newState, lease, intent.startPositionMs, effects)
+            newState = stagePreCache(newState, lease, intent.startPositionMs, effects, intent.atMs)
         } else {
             effects += DriverEffect.ResolveStream(intent.mediaId, newEpoch, ResolutionOrigin.FOREGROUND_PLAY)
         }
@@ -397,7 +401,7 @@ object PlaybackEngine {
                 pendingUpgrade = pending,
                 revertedContentKeys = emptySet(),
             )
-            staged = stagePreCache(staged, intent.lease, 0L, effects)
+            staged = stagePreCache(staged, intent.lease, 0L, effects, intent.atMs)
             return Transition(staged, effects)
         }
 
@@ -465,7 +469,7 @@ object PlaybackEngine {
             return dropped(state, "StreamPlanEvent (${event.name}) for stale epoch ${event.epoch.value}, current ${state.epoch.value}")
         }
         return when (event) {
-            is StreamPlanEvent.InitialLease -> reduceInitialLease(state, event)
+            is StreamPlanEvent.InitialLease -> reduceInitialLease(state, event, intent.atMs)
             is StreamPlanEvent.UpgradeCandidateLease -> reduceUpgradeCandidate(state, event, intent.atMs)
             is StreamPlanEvent.ResolutionFailed -> reduceResolutionFailed(state, event)
         }
@@ -478,7 +482,7 @@ object PlaybackEngine {
             is StreamPlanEvent.ResolutionFailed -> "ResolutionFailed"
         }
 
-    private fun reduceInitialLease(state: PlaybackEngineState, event: StreamPlanEvent.InitialLease): Transition {
+    private fun reduceInitialLease(state: PlaybackEngineState, event: StreamPlanEvent.InitialLease, atMs: Long): Transition {
         val track = state.logicalTrack
             ?: return dropped(state, "InitialLease without logical track")
         if (event.lease.mediaId != track.mediaId) {
@@ -492,7 +496,7 @@ object PlaybackEngine {
             return dropped(state, "InitialLease already staged")
         }
         val effects = mutableListOf<DriverEffect>()
-        val newState = stagePreCache(state, event.lease, track.startPositionMs, effects)
+        val newState = stagePreCache(state, event.lease, track.startPositionMs, effects, atMs)
         return Transition(newState, effects)
     }
 
@@ -643,6 +647,7 @@ object PlaybackEngine {
             hotSwapPromoted = false,
         )
         slots = replaceSlot(slots, promoted)
+        effects += DriverEffect.CancelTimer(EngineTimer.PrecachePrepareTimer(promoted.slotId))
         var watch = state.watch
         if (watch != null && slots[watch.slotId.index].role == SlotRole.IDLE) {
             // The release-all above swept the watched slot: retire the watch too.
@@ -868,27 +873,42 @@ object PlaybackEngine {
                 )
             }
 
-            SlotRole.PRECACHE -> {
-                // A fresh load whose only slot died must not stall silently:
-                // re-resolve within the same bounded budget reduceResolutionFailed
-                // uses, then fail honestly (expiry-class driver errors land here).
-                val effects = mutableListOf<DriverEffect>()
-                val slots = replaceSlot(state.slots, released(slot, effects))
-                val track = state.logicalTrack
-                var logicalTrack = track
-                if (track != null && track.resolveAttempts < state.config.maxResolveAttempts) {
-                    logicalTrack = track.copy(resolveAttempts = track.resolveAttempts + 1)
-                    effects += DriverEffect.ResolveStream(
-                        track.mediaId,
-                        track.epoch,
-                        ResolutionOrigin.FOREGROUND_PLAY,
-                    )
-                }
-                Transition(state.copy(slots = slots, logicalTrack = logicalTrack), effects)
-            }
+            SlotRole.PRECACHE -> precacheFailure(state, slot)
 
             SlotRole.IDLE -> dropped(state, "SlotError for IDLE slot") // unreachable: fenced above
         }
+    }
+
+    /**
+     * A fresh-load slot died (driver error or prepare watchdog): release it and
+     * re-resolve within the same bounded budget [reduceResolutionFailed] uses,
+     * then fail honestly (expiry-class driver errors land here).
+     */
+    private fun precacheFailure(state: PlaybackEngineState, slot: SlotRuntimeState): Transition {
+        val effects = mutableListOf<DriverEffect>()
+        val slots = replaceSlot(state.slots, released(slot, effects))
+        effects += DriverEffect.CancelTimer(EngineTimer.PrecachePrepareTimer(slot.slotId))
+        val track = state.logicalTrack
+        var logicalTrack = track
+        if (track != null && track.resolveAttempts < state.config.maxResolveAttempts) {
+            logicalTrack = track.copy(resolveAttempts = track.resolveAttempts + 1)
+            effects += DriverEffect.ResolveStream(
+                track.mediaId,
+                track.epoch,
+                ResolutionOrigin.FOREGROUND_PLAY,
+            )
+        }
+        return Transition(state.copy(slots = slots, logicalTrack = logicalTrack), effects)
+    }
+
+    /** PRECACHE watchdog: still PREPARING after the budget — same recovery as a driver error. */
+    private fun reducePrecachePrepareTimeout(state: PlaybackEngineState, intent: EngineIntent.PrecachePrepareTimeout): Transition {
+        val slot = state.slotOrNull(intent.slotId)
+            ?: return dropped(state, "PrecachePrepareTimeout for out-of-pool slot ${intent.slotId.index}")
+        if (slot.generation != intent.generation || slot.role != SlotRole.PRECACHE || slot.playerState != SlotPlayerState.PREPARING) {
+            return dropped(state, "PrecachePrepareTimeout for stale slot ${intent.slotId.index}")
+        }
+        return precacheFailure(state, slot)
     }
 
     /**
@@ -1312,6 +1332,7 @@ object PlaybackEngine {
         lease: StreamLease,
         positionMs: Long,
         effects: MutableList<DriverEffect>,
+        atMs: Long,
     ): PlaybackEngineState {
         val free = state.freeSlot
             ?: // Unreachable after a full teardown (pool has >= 2 slots and nothing else is live).
@@ -1328,6 +1349,13 @@ object PlaybackEngine {
         )
         effects += DriverEffect.ConfigureSlot(specOf(staged, ownsDspSink = false))
         effects += DriverEffect.SeekSlot(staged.slotId, positionMs)
+        // Prepare watchdog (#663): a load that never reports READY (driver
+        // stall, silent load failure) retries resolution instead of hanging.
+        effects += DriverEffect.ArmTimer(
+            EngineTimer.PrecachePrepareTimer(staged.slotId),
+            staged.generation,
+            atMs + state.config.precachePrepareBudgetMs,
+        )
         return state.copy(slots = replaceSlot(state.slots, staged))
     }
 

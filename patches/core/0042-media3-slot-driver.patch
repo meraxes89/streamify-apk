@@ -298,10 +298,10 @@ index 0000000..939c93f
 +}
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/Media3SlotDriver.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/Media3SlotDriver.kt
 new file mode 100644
-index 0000000..1e83f40
+index 0000000..1646af3
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/Media3SlotDriver.kt
-@@ -0,0 +1,742 @@
+@@ -0,0 +1,744 @@
 +package com.maxrave.media3.exoplayer
 +
 +import android.content.Context
@@ -983,6 +983,8 @@ index 0000000..1e83f40
 +                        EngineTimer.HotSwapRampTimer -> EngineIntent.HotSwapCommit(firedAtMs)
 +                        is EngineTimer.HotSwapPrepareTimer ->
 +                            EngineIntent.HotSwapPrepareTimeout(timer.slotId, effect.generation, firedAtMs)
++                        is EngineTimer.PrecachePrepareTimer ->
++                            EngineIntent.PrecachePrepareTimeout(timer.slotId, effect.generation, firedAtMs)
 +                    },
 +                )
 +            }

@@ -168,6 +168,8 @@ class EngineHarness(
                     EngineTimer.HotSwapRampTimer -> EngineIntent.HotSwapCommit(effect.atMs)
                     is EngineTimer.HotSwapPrepareTimer ->
                         EngineIntent.HotSwapPrepareTimeout(timer.slotId, effect.generation, effect.atMs)
+                    is EngineTimer.PrecachePrepareTimer ->
+                        EngineIntent.PrecachePrepareTimeout(timer.slotId, effect.generation, effect.atMs)
                 },
             )
             flush()

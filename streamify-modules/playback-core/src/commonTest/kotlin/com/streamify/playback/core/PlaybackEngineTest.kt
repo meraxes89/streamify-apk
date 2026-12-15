@@ -1042,6 +1042,31 @@ class PlaybackEngineTest {
     }
 
     @Test
+    fun precachePrepareWatchdogRetriesResolution() = runTest {
+        // Driver never readies within the budget (60s stalls): the watchdog
+        // must release the slot and re-resolve instead of hanging forever.
+        val h = harness(this, prepareMs = 60_000L)
+        h.dispatch(
+            EngineIntent.LoadTrack(
+                mediaId = "track-1",
+                queueIndex = 0,
+                lease = testLease(EpochId(1L), "track-1"),
+                startPositionMs = 0L,
+                atMs = 0L,
+                reason = TrackChangeReason.USER_SELECT,
+            ),
+        )
+        h.flush()
+        assertTrue(h.state.slots.any { it.role == SlotRole.PRECACHE })
+
+        h.advanceTimeBy(8_000L)
+
+        assertTrue(h.state.slots.none { it.role == SlotRole.PRECACHE })
+        assertEquals(1, h.allEffects.count { it is DriverEffect.ResolveStream })
+        assertEquals(1, h.state.logicalTrack!!.resolveAttempts)
+    }
+
+    @Test
     fun seekWithoutPrimaryBuffersIntoStartPosition() = runTest {
         val h = harness(this)
         h.dispatch(

@@ -173,4 +173,11 @@ sealed interface EngineIntent {
     data class WatchElapsed(
         val atMs: Long,
     ) : EngineIntent
+
+    /** A PRECACHE slot produced no READY within the prepare budget — bounded retry/re-resolve. */
+    data class PrecachePrepareTimeout(
+        val slotId: SlotId,
+        val generation: Long,
+        val atMs: Long,
+    ) : EngineIntent
 }

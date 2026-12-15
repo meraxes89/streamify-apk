@@ -32,6 +32,10 @@ sealed interface EngineTimer {
     data class HotSwapPrepareTimer(val slotId: SlotId) : EngineTimer {
         override val key: String = "hot-swap-prepare[${slotId.index}]"
     }
+
+    data class PrecachePrepareTimer(val slotId: SlotId) : EngineTimer {
+        override val key: String = "precache-prepare[${slotId.index}]"
+    }
 }
 
 /**
