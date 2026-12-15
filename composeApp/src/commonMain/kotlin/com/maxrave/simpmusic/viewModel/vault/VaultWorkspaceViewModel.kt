@@ -15,8 +15,10 @@ import com.streamify.vault.api.VaultSort
 import com.streamify.vault.api.VaultSyncStatus
 import com.streamify.vault.api.VaultUnlockState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -25,9 +27,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class VaultWorkspaceSection {
@@ -43,7 +48,7 @@ data class VaultBreadcrumb(
     val label: String,
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class VaultWorkspaceViewModel(
     private val vaultApi: VaultApi,
 ) : ViewModel() {
@@ -80,6 +85,21 @@ class VaultWorkspaceViewModel(
     private val _statusMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val statusMessages: SharedFlow<String> = _statusMessages.asSharedFlow()
 
+    // Persistent copy of the latest status message: the SharedFlow above is replay=0, so
+    // messages fired while no Vault screen is collecting would vanish. UI collects this
+    // StateFlow, shows the message once, then calls clearStatusMessage().
+    private val _lastStatusMessage = MutableStateFlow<String?>(null)
+    val lastStatusMessage: StateFlow<String?> = _lastStatusMessage.asStateFlow()
+
+    fun clearStatusMessage() {
+        _lastStatusMessage.value = null
+    }
+
+    private fun emitStatus(message: String) {
+        _lastStatusMessage.value = message
+        _statusMessages.tryEmit(message)
+    }
+
     private var thumbHydrationJob: Job? = null
 
     val unlockState: StateFlow<VaultUnlockState> = vaultApi.observeUnlockState()
@@ -102,21 +122,29 @@ class VaultWorkspaceViewModel(
                 initialValue = VaultSyncStatus.Idle,
             )
 
-    val quotaSnapshot: StateFlow<VaultQuotaSnapshot> =
+    // Null = still loading (issue #642): the UI shows a skeleton instead of flashing
+    // "No files here yet" / "0 B of 0 B" while the first emission is in flight.
+    val quotaSnapshot: StateFlow<VaultQuotaSnapshot?> =
         _currentFolderId
             .flatMapLatest { folderId -> vaultApi.observeFolderQuotaBreakdown(folderId) }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = VaultQuotaSnapshot(),
+                initialValue = null,
             )
 
-    val items: StateFlow<List<VaultItem>> =
+    // Debounced search (#642): _searchQuery still drives the text field instantly, but the
+    // catalog pipeline only re-subscribes 200 ms after typing settles, instead of tearing
+    // down the FTS query on every keystroke.
+    private val debouncedSearchQuery: Flow<String> =
+        _searchQuery.debounce(SEARCH_DEBOUNCE_MS).distinctUntilChanged()
+
+    val items: StateFlow<List<VaultItem>?> =
         combine(
             _section,
             _currentFolderId,
             _sort,
-            _searchQuery,
+            debouncedSearchQuery,
             _selectedCategory,
         ) { sec, folderId, sortOrder, query, category ->
             QueryParams(sec, folderId, sortOrder, query.trim(), category)
@@ -150,7 +178,7 @@ class VaultWorkspaceViewModel(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = emptyList(),
+            initialValue = null,
         )
 
     fun setSection(section: VaultWorkspaceSection) {
@@ -202,7 +230,7 @@ class VaultWorkspaceViewModel(
     }
 
     fun toggleGridMode() {
-        _isGridMode.value = !_isGridMode.value
+        _isGridMode.update { !it }
     }
 
     fun inspect(item: VaultItem?) {
@@ -212,22 +240,22 @@ class VaultWorkspaceViewModel(
     fun toggleSelection(item: VaultItem) {
         when (item) {
             is VaultItem.Folder -> {
-                _selectedFolderIds.value =
-                    if (item.id in _selectedFolderIds.value) {
-                        _selectedFolderIds.value - item.id
-                    } else {
-                        _selectedFolderIds.value + item.id
-                    }
+                _selectedFolderIds.update { current ->
+                    if (item.id in current) current - item.id else current + item.id
+                }
             }
             is VaultItem.File -> {
-                _selectedFileIds.value =
-                    if (item.id in _selectedFileIds.value) {
-                        _selectedFileIds.value - item.id
-                    } else {
-                        _selectedFileIds.value + item.id
-                    }
+                _selectedFileIds.update { current ->
+                    if (item.id in current) current - item.id else current + item.id
+                }
             }
         }
+    }
+
+    /** Selects every currently visible item (keyboard Ctrl/Cmd+A, #642). */
+    fun selectAllVisible(items: List<VaultItem>) {
+        _selectedFolderIds.value = items.filterIsInstance<VaultItem.Folder>().map { it.id }.toSet()
+        _selectedFileIds.value = items.filterIsInstance<VaultItem.File>().map { it.id }.toSet()
     }
 
     fun clearSelection() {
@@ -254,12 +282,13 @@ class VaultWorkspaceViewModel(
     fun createFolder(
         name: String,
         colorHex: String? = null,
+        parentId: String? = _currentFolderId.value,
     ) {
         if (name.isBlank()) return
         viewModelScope.launch {
             vaultApi
-                .createFolder(_currentFolderId.value, name.trim(), colorHex)
-                .onFailure { _statusMessages.tryEmit(it.message ?: "Failed to create folder") }
+                .createFolder(parentId, name.trim(), colorHex)
+                .onFailure { emitStatus(it.message ?: "Failed to create folder") }
         }
     }
 
@@ -272,19 +301,39 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .renameItem(id, isFolder, newName.trim())
-                .onFailure { _statusMessages.tryEmit(it.message ?: "Rename failed") }
+                .onFailure { emitStatus(it.message ?: "Rename failed") }
         }
     }
 
+    /**
+     * Folder list for an arbitrary parent (the Move picker), independent of the workspace's
+     * own navigation folder. Emits again when the catalog changes, so folders created from
+     * the picker appear without a manual refresh.
+     */
+    fun foldersIn(folderId: String?): Flow<List<VaultFolder>> =
+        vaultApi.observeFolder(folderId, VaultSort.NAME_ASC).map { items ->
+            items.filterIsInstance<VaultItem.Folder>().map { it.folder }
+        }
+
     fun moveSelectionTo(targetFolderId: String?) {
-        val folders = _selectedFolderIds.value.toList()
-        val files = _selectedFileIds.value.toList()
-        if (folders.isEmpty() && files.isEmpty()) return
+        moveItemsTo(
+            _selectedFolderIds.value.toList(),
+            _selectedFileIds.value.toList(),
+            targetFolderId,
+        )
+    }
+
+    fun moveItemsTo(
+        folderIds: List<String>,
+        fileIds: List<String>,
+        targetFolderId: String?,
+    ) {
+        if (folderIds.isEmpty() && fileIds.isEmpty()) return
         viewModelScope.launch {
             vaultApi
-                .moveItems(folders, files, targetFolderId)
+                .moveItems(folderIds, fileIds, targetFolderId)
                 .onSuccess { clearSelection() }
-                .onFailure { _statusMessages.tryEmit(it.message ?: "Move failed") }
+                .onFailure { emitStatus(it.message ?: "Move failed") }
         }
     }
 
@@ -296,7 +345,7 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .setStarred(id, isFolder, starred)
-                .onFailure { _statusMessages.tryEmit(it.message ?: "Star update failed") }
+                .onFailure { emitStatus(it.message ?: "Star update failed") }
         }
     }
 
@@ -305,7 +354,7 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .enqueueSourceUploads(sources, _currentFolderId.value)
-                .onFailure { _statusMessages.tryEmit(it.message ?: "Upload failed to start") }
+                .onFailure { emitStatus(it.message ?: "Upload failed to start") }
         }
     }
 
@@ -314,7 +363,7 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .enqueueDownloads(fileIds)
-                .onFailure { _statusMessages.tryEmit(it.message ?: "Download failed to start") }
+                .onFailure { emitStatus(it.message ?: "Download failed to start") }
         }
     }
 
@@ -324,9 +373,9 @@ class VaultWorkspaceViewModel(
             vaultApi
                 .evictOfflineCopy(fileIds)
                 .onSuccess { count ->
-                    if (count > 0) _statusMessages.tryEmit("Removed $count offline download(s)")
+                    if (count > 0) emitStatus("Removed $count offline download(s)")
                 }.onFailure { err ->
-                    _statusMessages.tryEmit(err.message ?: "Cannot remove offline copy right now")
+                    emitStatus(err.message ?: "Cannot remove offline copy right now")
                 }
         }
     }
@@ -341,9 +390,9 @@ class VaultWorkspaceViewModel(
                 .moveToTrash(folderIds, fileIds)
                 .onSuccess {
                     clearSelection()
-                    _statusMessages.tryEmit("Moved to Trash")
+                    emitStatus("Moved to Trash")
                 }.onFailure { err ->
-                    _statusMessages.tryEmit(err.message ?: "Failed to move to Trash")
+                    emitStatus(err.message ?: "Failed to move to Trash")
                 }
         }
     }
@@ -365,9 +414,9 @@ class VaultWorkspaceViewModel(
                             outcomes.size == 1 -> "Restored ${outcomes.single().finalName}"
                             else -> "Restored ${outcomes.size} item(s)"
                         }
-                    _statusMessages.tryEmit(message)
+                    emitStatus(message)
                 }.onFailure { err ->
-                    _statusMessages.tryEmit(err.message ?: "Restore failed")
+                    emitStatus(err.message ?: "Restore failed")
                 }
         }
     }
@@ -376,8 +425,8 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .emptyTrash()
-                .onSuccess { _statusMessages.tryEmit("Trash emptied permanently") }
-                .onFailure { err -> _statusMessages.tryEmit(err.message ?: "Failed to empty Trash") }
+                .onSuccess { emitStatus("Trash emptied permanently") }
+                .onFailure { err -> emitStatus(err.message ?: "Failed to empty Trash") }
         }
     }
 
@@ -394,7 +443,11 @@ class VaultWorkspaceViewModel(
     }
 
     fun triggerSync() {
-        viewModelScope.launch { vaultApi.triggerSync() }
+        viewModelScope.launch {
+            vaultApi
+                .triggerSync()
+                .onFailure { emitStatus(it.message ?: "Sync failed") }
+        }
     }
 
     fun lockVault() {
@@ -412,5 +465,6 @@ class VaultWorkspaceViewModel(
     companion object {
         private const val THUMB_HYDRATION_DEBOUNCE_MS = 120L
         private const val MAX_THUMB_HYDRATION_BATCH = 24
+        private const val SEARCH_DEBOUNCE_MS = 200L
     }
 }

@@ -1,7 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.vault
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,12 +44,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,7 +66,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.maxrave.simpmusic.expect.copyToClipboard
+import com.maxrave.simpmusic.expect.ui.fileSaverResult
 import com.maxrave.simpmusic.expect.ui.rememberDeviceCredentialPrompt
+import com.maxrave.simpmusic.expect.ui.writeTextToExportUri
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.CheckCircle
 import com.maxrave.simpmusic.ui.icon.CloudOff
@@ -77,6 +87,7 @@ import com.maxrave.simpmusic.viewModel.vault.PassphraseStrength
 import com.maxrave.simpmusic.viewModel.vault.VaultGateViewModel
 import com.streamify.vault.api.VaultAutoLockPolicy
 import com.streamify.vault.api.VaultUnlockState
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
 private enum class GateViewMode {
@@ -100,6 +111,8 @@ fun VaultGateScreen(
     val recoveryPhrase by viewModel.recoveryPhraseToConfirm.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
     val windowClass = LocalAppWindowSizeClass.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val hapticFeedback = LocalHapticFeedback.current
 
     val credentialLauncher =
         rememberDeviceCredentialPrompt(
@@ -110,6 +123,18 @@ fun VaultGateScreen(
     LaunchedEffect(Unit) {
         viewModel.refresh()
         recordVaultScreenBreadcrumb("VaultGate", windowClass, unlockState)
+    }
+
+    LaunchedEffect(unlockState) {
+        if (unlockState == VaultUnlockState.UNLOCKED) {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+        }
+    }
+
+    LaunchedEffect(errorMessage) {
+        if (errorMessage != null) {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.Reject)
+        }
     }
 
     LaunchedEffect(unlockState, recoveryPhrase) {
@@ -131,6 +156,7 @@ fun VaultGateScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -143,6 +169,7 @@ fun VaultGateScreen(
                                 GateViewMode.LOCKED -> "Unlock Streamify Vault"
                             },
                         style = typo().titleMedium,
+                        modifier = Modifier.semantics { heading() },
                     )
                 },
                 navigationIcon = {
@@ -173,7 +200,9 @@ fun VaultGateScreen(
                     modifier = Modifier.padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    AnimatedVisibility(visible = errorMessage != null) {
+                    // Stable polite live region: mounted before text appears so TalkBack
+                    // announces the error instead of silently inserting it (#642).
+                    Box(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                         errorMessage?.let { msg ->
                             VaultGateErrorBanner(
                                 message = msg,
@@ -199,6 +228,7 @@ fun VaultGateScreen(
                             GateViewMode.SETUP -> {
                                 VaultPassphraseSetupCard(
                                     isBusy = isBusy,
+                                    hasError = errorMessage != null,
                                     selectedPolicy = autoLockPolicy,
                                     onSelectPolicy = viewModel::setAutoLockPolicy,
                                     onSubmit = viewModel::setupPassphrase,
@@ -208,6 +238,7 @@ fun VaultGateScreen(
                             GateViewMode.LOCKED -> {
                                 VaultUnlockCard(
                                     isBusy = isBusy,
+                                    hasError = errorMessage != null,
                                     hasDeviceCredential = hasDeviceCredential,
                                     onBiometricUnlock = {
                                         credentialLauncher.launch(
@@ -300,15 +331,18 @@ private fun UnsupportedVaultCard() {
 @Composable
 private fun VaultPassphraseSetupCard(
     isBusy: Boolean,
+    hasError: Boolean,
     selectedPolicy: VaultAutoLockPolicy,
     onSelectPolicy: (VaultAutoLockPolicy) -> Unit,
     onSubmit: (String) -> Unit,
     onMismatch: () -> Unit,
 ) {
-    var passphrase by rememberSaveable { mutableStateOf("") }
-    var confirmPassphrase by rememberSaveable { mutableStateOf("") }
-    var showPassphrase by rememberSaveable { mutableStateOf(false) }
-    var showConfirmPassphrase by rememberSaveable { mutableStateOf(false) }
+    // Plain remember, not rememberSaveable (#642 kmp-compose-visuals §10): passphrase state
+    // must die with the composition instead of surviving process death in saved-state bundles.
+    var passphrase by remember { mutableStateOf("") }
+    var confirmPassphrase by remember { mutableStateOf("") }
+    var showPassphrase by remember { mutableStateOf(false) }
+    var showConfirmPassphrase by remember { mutableStateOf(false) }
     val strength = remember(passphrase) { VaultGateViewModel.evaluatePassphraseStrength(passphrase) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -344,6 +378,7 @@ private fun VaultPassphraseSetupCard(
             onValueChange = { passphrase = it },
             label = { Text("Vault Passphrase") },
             singleLine = true,
+            isError = hasError && strength == PassphraseStrength.TOO_SHORT,
             visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
                 IconButton(onClick = { showPassphrase = !showPassphrase }) {
@@ -358,7 +393,13 @@ private fun VaultPassphraseSetupCard(
         )
 
         if (passphrase.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier =
+                    Modifier.semantics(mergeDescendants = true) {
+                        stateDescription = "Passphrase strength: ${strength.label}"
+                    },
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 val barColor =
                     when (strength) {
                         PassphraseStrength.TOO_SHORT, PassphraseStrength.WEAK -> MaterialTheme.colorScheme.error
@@ -383,6 +424,7 @@ private fun VaultPassphraseSetupCard(
             onValueChange = { confirmPassphrase = it },
             label = { Text("Confirm Passphrase") },
             singleLine = true,
+            isError = hasError && passphrase.isNotEmpty() && passphrase != confirmPassphrase,
             visualTransformation = if (showConfirmPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
                 IconButton(onClick = { showConfirmPassphrase = !showConfirmPassphrase }) {
@@ -444,11 +486,41 @@ private fun RecoveryPhraseConfirmationCard(
     onVerify: (Int, String, Int, String) -> Boolean,
 ) {
     val words = remember(phrase) { phrase.trim().split(Regex("\\s+")).filter { it.isNotBlank() } }
-    val checkIdxA = 3.coerceAtMost((words.size - 1).coerceAtLeast(0))
-    val checkIdxB = 18.coerceAtMost((words.size - 1).coerceAtLeast(0))
-    var wordA by rememberSaveable { mutableStateOf("") }
-    var wordB by rememberSaveable { mutableStateOf("") }
+    // Randomized per phrase (#642): fixed indices (3, 18) let anyone predict the checked words.
+    val checkIndices = remember(phrase) { VaultGateViewModel.pickSpotCheckIndices(words.size) }
+    val checkIdxA = checkIndices.first
+    val checkIdxB = checkIndices.second
+    var wordA by remember { mutableStateOf("") }
+    var wordB by remember { mutableStateOf("") }
     var copied by remember { mutableStateOf(false) }
+    var kitStatus by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    // Recovery-kit file export is the primary backup path (#642): the phrase only reaches
+    // the clipboard on explicit tap of the secondary button below.
+    val kitSaver =
+        fileSaverResult(
+            fileName = "streamify-vault-recovery-kit.txt",
+            mimeType = "text/plain",
+        ) { destinationUri ->
+            if (destinationUri != null) {
+                scope.launch {
+                    val kitText =
+                        buildString {
+                            appendLine("Streamify Vault — Recovery Key (keep private)")
+                            appendLine()
+                            words.forEachIndexed { index, word -> appendLine("${index + 1}. $word") }
+                            appendLine()
+                            appendLine("Anyone with this key can decrypt your Vault. Store it offline, never share it.")
+                        }
+                    kitStatus =
+                        writeTextToExportUri(destinationUri, kitText).fold(
+                            onSuccess = { "Recovery kit saved" },
+                            onFailure = { "Could not save recovery kit — write the words down instead" },
+                        )
+                }
+            }
+        }
 
     val columns = if (windowClass == AppWindowSizeClass.Compact) 2 else 3
 
@@ -486,6 +558,27 @@ private fun RecoveryPhraseConfirmationCard(
             }
         }
 
+        Button(
+            onClick = { kitSaver.launch() },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Text("Save recovery kit (.txt)")
+        }
+
+        kitStatus?.let { status ->
+            Text(
+                text = status,
+                style = typo().bodySmall,
+                color =
+                    if (status.startsWith("Recovery kit saved")) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+            )
+        }
+
         OutlinedButton(
             onClick = {
                 copyToClipboard("Streamify Vault Recovery Key", phrase)
@@ -502,6 +595,12 @@ private fun RecoveryPhraseConfirmationCard(
             Spacer(Modifier.size(8.dp))
             Text(if (copied) "Copied to clipboard" else "Copy 24-word recovery key")
         }
+
+        Text(
+            text = "Apps with clipboard access can read copied text. Prefer saving the recovery kit file.",
+            style = typo().labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         Text(
             text = "Quick spot-check to confirm backup:",
@@ -543,15 +642,17 @@ private fun RecoveryPhraseConfirmationCard(
 @Composable
 private fun VaultUnlockCard(
     isBusy: Boolean,
+    hasError: Boolean,
     hasDeviceCredential: Boolean,
     onBiometricUnlock: () -> Unit,
     onPassphraseUnlock: (String) -> Unit,
     onRecoveryUnlock: (String) -> Unit,
 ) {
-    var passphrase by rememberSaveable { mutableStateOf("") }
-    var showPassphrase by rememberSaveable { mutableStateOf(false) }
-    var recoveryInput by rememberSaveable { mutableStateOf("") }
-    var useRecoveryMode by rememberSaveable { mutableStateOf(false) }
+    // Plain remember (#642): secrets must not survive process death via saved state.
+    var passphrase by remember { mutableStateOf("") }
+    var showPassphrase by remember { mutableStateOf(false) }
+    var recoveryInput by remember { mutableStateOf("") }
+    var useRecoveryMode by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (hasDeviceCredential && !useRecoveryMode) {
@@ -573,6 +674,7 @@ private fun VaultUnlockCard(
                 onValueChange = { passphrase = it },
                 label = { Text("Vault Passphrase") },
                 singleLine = true,
+                isError = hasError,
                 visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     IconButton(onClick = { showPassphrase = !showPassphrase }) {
@@ -603,6 +705,7 @@ private fun VaultUnlockCard(
                 value = recoveryInput,
                 onValueChange = { recoveryInput = it },
                 label = { Text("24-Word Recovery Key") },
+                isError = hasError,
                 minLines = 3,
                 maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),

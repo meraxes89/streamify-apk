@@ -43,8 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -147,6 +150,7 @@ fun VaultPreviewScreen(
                     Text(
                         text = currentHandle?.mimeType ?: "Inline Preview",
                         style = typo().titleMedium,
+                        modifier = Modifier.semantics { heading() },
                     )
                 },
                 navigationIcon = {
@@ -257,6 +261,8 @@ private fun ZoomableVaultImagePreview(localPath: String) {
             model = localPath,
             contentDescription = "Encrypted preview image",
             contentScale = ContentScale.Fit,
+            placeholder = ColorPainter(MaterialTheme.colorScheme.surfaceContainerHigh),
+            error = ColorPainter(MaterialTheme.colorScheme.errorContainer),
             modifier =
                 Modifier
                     .fillMaxSize()

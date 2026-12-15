@@ -20,6 +20,15 @@ expect suspend fun exportVaultPreviewToUri(
 ): Result<Unit>
 
 /**
+ * Writes [text] to a user-chosen destination URI/path (e.g. the Vault recovery-kit save flow,
+ * which must never round-trip the recovery phrase through the clipboard first).
+ */
+expect suspend fun writeTextToExportUri(
+    destinationUri: String,
+    text: String,
+): Result<Unit>
+
+/**
  * Renders paginated PDF preview when platform supports native PDF rasterization (`PdfRenderer`
  * on Android), or a clean Export-to-open card on Desktop/other targets.
  */

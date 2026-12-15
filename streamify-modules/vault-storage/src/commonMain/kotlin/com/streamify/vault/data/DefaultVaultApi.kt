@@ -99,7 +99,7 @@ class DefaultVaultApi(
      * [observeUnlockState] (e.g. after sign-in or app launch). Always purges orphaned temp
      * previews before exposing [VaultUnlockState.UNLOCKED].
      */
-    suspend fun refreshUnlockState(): VaultUnlockState {
+    override suspend fun refreshUnlockState(): VaultUnlockState {
         previewManager.purgeAllPreviews()
         if (!vaultCapabilities.supported) {
             return VaultUnlockState.UNSUPPORTED
@@ -579,7 +579,11 @@ class DefaultVaultApi(
     override fun observeSyncStatus(): Flow<VaultSyncStatus> = syncEngine.syncStatus
 
     override suspend fun triggerSync(): Result<Unit> {
-        if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
+        if (!vaultCapabilities.supported) {
+            val err = VaultError.UnsupportedPlatform()
+            syncEngine.markFailed(err)
+            return Result.failure(err)
+        }
         return syncEngine.syncNow()
     }
 

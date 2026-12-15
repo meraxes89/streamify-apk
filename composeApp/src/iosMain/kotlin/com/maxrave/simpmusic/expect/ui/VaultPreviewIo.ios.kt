@@ -17,6 +17,11 @@ actual suspend fun exportVaultPreviewToUri(
     destinationUri: String,
 ): Result<Unit> = Result.failure(UnsupportedOperationException("Unsupported platform"))
 
+actual suspend fun writeTextToExportUri(
+    destinationUri: String,
+    text: String,
+): Result<Unit> = Result.failure(UnsupportedOperationException("Unsupported platform"))
+
 @Composable
 actual fun VaultPdfPreviewContent(
     localPath: String,

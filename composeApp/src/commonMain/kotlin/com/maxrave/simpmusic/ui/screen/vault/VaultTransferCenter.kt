@@ -24,18 +24,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.maxrave.simpmusic.di.VaultUiFeatureFlags
-import com.maxrave.simpmusic.expect.ui.isTier4SoftwareRasterizer
 import com.maxrave.simpmusic.extension.ultraThinBarStyle
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Download
@@ -44,7 +42,6 @@ import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.Replay
 import com.maxrave.simpmusic.ui.icon.SimpIcons
-import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.typo
 import com.streamify.vault.api.TransferDirection
 import com.streamify.vault.api.TransferState
@@ -108,8 +105,7 @@ internal fun VaultFloatingTransferPill(
     modifier: Modifier = Modifier,
 ) {
     val summary = remember(transfers) { summarizeTransfers(transfers) } ?: return
-    val glassFlag by VaultUiFeatureFlags.vaultGlassChromeEnabled.collectAsStateWithLifecycle()
-    val useGlass = glassFlag && LocalLiquidGlassEnabled.current && !isTier4SoftwareRasterizer()
+    val useGlass = rememberVaultUseGlass()
 
     val pillShape = RoundedCornerShape(24.dp)
     Surface(
@@ -183,7 +179,7 @@ internal fun VaultTransferListContent(
             Text(
                 text = "Transfer Queue (${transfers.size})",
                 style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics { heading() },
             )
             IconButton(onClick = onClose) {
                 Icon(SimpIcons.Close, contentDescription = "Close transfers")

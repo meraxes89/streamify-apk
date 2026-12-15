@@ -3,10 +3,13 @@ package com.maxrave.simpmusic.ui.screen.vault
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -16,9 +19,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -29,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,10 +44,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,9 +65,11 @@ import com.maxrave.simpmusic.expect.ui.isTier4SoftwareRasterizer
 import com.maxrave.simpmusic.extension.ultraThinBarStyle
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
+import com.maxrave.simpmusic.ui.icon.CheckCircle
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Delete
 import com.maxrave.simpmusic.ui.icon.DownloadForOffline
+import com.maxrave.simpmusic.ui.icon.Error
 import com.maxrave.simpmusic.ui.icon.FormatListBulleted
 import com.maxrave.simpmusic.ui.icon.GridView
 import com.maxrave.simpmusic.ui.icon.History
@@ -68,38 +87,91 @@ import com.maxrave.simpmusic.viewModel.vault.VaultWorkspaceSection
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.VaultQuotaSnapshot
 import com.streamify.vault.api.VaultSort
+import com.streamify.vault.api.VaultSyncStatus
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
 
+/** Header inputs grouped per #642 compose-ui guidance (was a 24-param signature). */
+internal data class VaultHeaderState(
+    val hazeState: HazeState,
+    val searchQuery: String,
+    val selectedCategory: MediaCategory?,
+    val sort: VaultSort,
+    val isGridMode: Boolean,
+    val selectedCount: Int,
+    val inTrash: Boolean,
+    val breadcrumbs: List<VaultBreadcrumb>,
+    val showInlineSectionChips: Boolean,
+    val activeSection: VaultWorkspaceSection,
+    val syncStatus: VaultSyncStatus,
+    val resultCount: Int?,
+    val glassEnabled: Boolean,
+    val searchFocusRequester: FocusRequester,
+)
+
+internal data class VaultHeaderActions(
+    val onSelectSection: (VaultWorkspaceSection) -> Unit,
+    val onBack: () -> Unit,
+    val onSearchChange: (String) -> Unit,
+    val onCategorySelect: (MediaCategory?) -> Unit,
+    val onSortChange: (VaultSort) -> Unit,
+    val onToggleGrid: () -> Unit,
+    val onSyncNow: () -> Unit,
+    val onLockVault: () -> Unit,
+    val onClearSelection: () -> Unit,
+    val onTrashSelection: () -> Unit,
+    val onRestoreSelection: () -> Unit,
+    val onMoveSelection: () -> Unit,
+    val onBreadcrumbClick: (String?) -> Unit,
+)
+
 @Composable
 internal fun VaultFloatingSearchHeader(
-    hazeState: HazeState,
-    searchQuery: String,
-    selectedCategory: MediaCategory?,
-    sort: VaultSort,
-    isGridMode: Boolean,
-    selectedCount: Int,
-    inTrash: Boolean,
-    breadcrumbs: List<VaultBreadcrumb>,
-    showInlineSectionChips: Boolean,
-    activeSection: VaultWorkspaceSection,
-    onSelectSection: (VaultWorkspaceSection) -> Unit,
-    onBack: () -> Unit,
-    onSearchChange: (String) -> Unit,
-    onCategorySelect: (MediaCategory?) -> Unit,
-    onSortChange: (VaultSort) -> Unit,
-    onToggleGrid: () -> Unit,
-    onSyncNow: () -> Unit,
-    onLockVault: () -> Unit,
-    onClearSelection: () -> Unit,
-    onTrashSelection: () -> Unit,
-    onRestoreSelection: () -> Unit,
-    onBreadcrumbClick: (String?) -> Unit,
+    state: VaultHeaderState,
+    actions: VaultHeaderActions,
     modifier: Modifier = Modifier,
 ) {
-    val glassFlag by VaultUiFeatureFlags.vaultGlassChromeEnabled.collectAsStateWithLifecycle()
-    val useGlass = glassFlag && LocalLiquidGlassEnabled.current && !isTier4SoftwareRasterizer()
+    val (
+        hazeState,
+        searchQuery,
+        selectedCategory,
+        sort,
+        isGridMode,
+        selectedCount,
+        inTrash,
+        breadcrumbs,
+        showInlineSectionChips,
+        activeSection,
+        syncStatus,
+        resultCount,
+        glassEnabled,
+        searchFocusRequester,
+    ) = state
+    val (
+        onSelectSection,
+        onBack,
+        onSearchChange,
+        onCategorySelect,
+        onSortChange,
+        onToggleGrid,
+        onSyncNow,
+        onLockVault,
+        onClearSelection,
+        onTrashSelection,
+        onRestoreSelection,
+        onMoveSelection,
+        onBreadcrumbClick,
+    ) = actions
+    val useGlass = glassEnabled
+    val focusManager = LocalFocusManager.current
+    val selectedFocusRequester = remember { FocusRequester() }
+
+    // Focus handoff (#642): long-press swaps the search pill for selection mode, destroying
+    // the focused node. Move focus to the "N selected" text instead of resetting to top.
+    LaunchedEffect(selectedCount) {
+        if (selectedCount > 0) selectedFocusRequester.requestFocus()
+    }
     var showSortMenu by remember { mutableStateOf(false) }
 
     Column(
@@ -135,13 +207,16 @@ internal fun VaultFloatingSearchHeader(
                     Text(
                         text = "$selectedCount selected",
                         style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).focusRequester(selectedFocusRequester).focusable(),
                     )
                     if (inTrash) {
                         TextButton(onClick = onRestoreSelection) {
                             Text("Restore")
                         }
                     } else {
+                        TextButton(onClick = onMoveSelection) {
+                            Text("Move")
+                        }
                         IconButton(onClick = onTrashSelection) {
                             Icon(SimpIcons.Delete, contentDescription = "Move to Trash")
                         }
@@ -165,7 +240,7 @@ internal fun VaultFloatingSearchHeader(
                     Box(modifier = Modifier.weight(1f)) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "Search Vault offline (FTS5)...",
+                                text = "Search Vault offline...",
                                 style = typo().bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -178,7 +253,13 @@ internal fun VaultFloatingSearchHeader(
                             singleLine = true,
                             textStyle = typo().bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocusRequester)
+                                    .semantics { contentDescription = "Search Vault" },
                         )
                     }
                     if (searchQuery.isNotEmpty()) {
@@ -215,13 +296,41 @@ internal fun VaultFloatingSearchHeader(
                         }
                     }
                     IconButton(onClick = onSyncNow) {
-                        Icon(SimpIcons.Sync, contentDescription = "Sync Vault", modifier = Modifier.size(20.dp))
+                        Icon(
+                            SimpIcons.Sync,
+                            contentDescription = "Sync Vault",
+                            tint =
+                                when (syncStatus) {
+                                    is VaultSyncStatus.Failed -> MaterialTheme.colorScheme.error
+                                    is VaultSyncStatus.Synced -> MaterialTheme.colorScheme.primary
+                                    else -> Color.Unspecified
+                                },
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                     TextButton(onClick = onLockVault) {
                         Text("Lock")
                     }
                 }
             }
+        }
+
+        VaultSyncStatusRow(
+            syncStatus = syncStatus,
+            onRetry = onSyncNow,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        )
+
+        if (searchQuery.isNotBlank() && resultCount != null) {
+            Text(
+                text = if (resultCount == 1) "1 result" else "$resultCount results",
+                style = typo().labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier =
+                    Modifier
+                        .padding(horizontal = 6.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
 
         if (showInlineSectionChips) {
@@ -270,7 +379,7 @@ internal fun VaultFloatingSearchHeader(
                             Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { onBreadcrumbClick(crumb.folderId) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
                     )
                 }
             }
@@ -291,10 +400,82 @@ internal fun VaultFloatingSearchHeader(
     }
 }
 
+/** Shared glass gating (#642): feature flag + user toggle + Tier4 software-raster guard. */
+@Composable
+internal fun rememberVaultUseGlass(): Boolean {
+    val glassFlag by VaultUiFeatureFlags.vaultGlassChromeEnabled.collectAsStateWithLifecycle()
+    return glassFlag && LocalLiquidGlassEnabled.current && !isTier4SoftwareRasterizer()
+}
+
+/**
+ * Persistent sync visibility (issue #642 P0-1): spinner while syncing, "Synced HH:mm" after
+ * success, and a typed error + Retry after failure. Idle renders nothing. The row is a polite
+ * live region so TalkBack announces the outcome without stealing focus.
+ */
+@Composable
+internal fun VaultSyncStatusRow(
+    syncStatus: VaultSyncStatus,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (syncStatus == VaultSyncStatus.Idle) return
+    Row(
+        modifier =
+            modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        when (syncStatus) {
+            VaultSyncStatus.Syncing -> {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                Text(
+                    text = "Syncing Vault…",
+                    style = typo().labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            is VaultSyncStatus.Synced -> {
+                Icon(
+                    SimpIcons.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Synced ${formatVaultSyncTime(syncStatus.syncedAtEpochMs)}",
+                    style = typo().labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            is VaultSyncStatus.Failed -> {
+                Icon(
+                    SimpIcons.Error,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Sync failed: ${syncStatus.error.message}",
+                    style = typo().labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onRetry) {
+                    Text("Retry")
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun VaultQuickAccessRail(
     activeSection: VaultWorkspaceSection,
-    quotaSnapshot: VaultQuotaSnapshot,
+    quotaSnapshot: VaultQuotaSnapshot?,
     onSelectSection: (VaultWorkspaceSection) -> Unit,
     onOpenStorageSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -375,12 +556,12 @@ private fun RailEntry(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onClick),
+                .selectable(selected = selected, onClick = onClick, role = Role.Tab),
         shape = RoundedCornerShape(16.dp),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -400,10 +581,53 @@ private fun RailEntry(
 }
 
 @Composable
+private fun VaultQuotaLegendItem(
+    color: Color,
+    label: String,
+    bytes: Long,
+) {
+    if (bytes <= 0L) return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
+        Text(
+            text = "$label ${formatVaultBytes(bytes)}",
+            style = typo().labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 internal fun VaultSegmentedQuotaCard(
-    quota: VaultQuotaSnapshot,
+    quota: VaultQuotaSnapshot?,
     modifier: Modifier = Modifier,
 ) {
+    if (quota == null) {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(
+                    text = "Loading storage…",
+                    style = typo().labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        return
+    }
+
     val total = quota.quotaBytes.coerceAtLeast(1L).toFloat()
     val videoFrac = ((quota.activeByCategoryBytes[MediaCategory.VIDEO] ?: 0L) / total).coerceIn(0f, 1f)
     val audioFrac = ((quota.activeByCategoryBytes[MediaCategory.AUDIO] ?: 0L) / total).coerceIn(0f, 1f)
@@ -464,6 +688,62 @@ internal fun VaultSegmentedQuotaCard(
                 val freeRatio = (1f - usedRatio).coerceAtLeast(0.001f)
                 Spacer(Modifier.weight(freeRatio))
             }
+            // Text legend (#642): bar segments must not encode category by color alone.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                VaultQuotaLegendItem(
+                    MaterialTheme.colorScheme.primary,
+                    "Video",
+                    quota.activeByCategoryBytes[MediaCategory.VIDEO] ?: 0L,
+                )
+                VaultQuotaLegendItem(
+                    MaterialTheme.colorScheme.secondary,
+                    "Audio",
+                    quota.activeByCategoryBytes[MediaCategory.AUDIO] ?: 0L,
+                )
+                VaultQuotaLegendItem(
+                    MaterialTheme.colorScheme.tertiary,
+                    "Images",
+                    quota.activeByCategoryBytes[MediaCategory.IMAGE] ?: 0L,
+                )
+                VaultQuotaLegendItem(
+                    MaterialTheme.colorScheme.primaryContainer,
+                    "Other",
+                    (quota.activeByCategoryBytes[MediaCategory.DOCUMENT] ?: 0L) +
+                        (quota.activeByCategoryBytes[MediaCategory.ARCHIVE] ?: 0L) +
+                        (quota.activeByCategoryBytes[MediaCategory.OTHER] ?: 0L),
+                )
+                VaultQuotaLegendItem(MaterialTheme.colorScheme.outline, "In flight", quota.inFlightBytes)
+                VaultQuotaLegendItem(MaterialTheme.colorScheme.error, "Trash", quota.trashedBytes)
+            }
+
+            if (quota.quotaBytes > 0L && quota.usedBytes.toFloat() / quota.quotaBytes.toFloat() >= 0.9f) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        SimpIcons.Error,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text =
+                            if (quota.trashedBytes > 0L) {
+                                "Storage almost full — empty Trash to free ${formatVaultBytes(quota.trashedBytes)}"
+                            } else {
+                                "Storage almost full"
+                            },
+                        style = typo().labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
             Text(
                 text = "${formatVaultBytes(quota.offlineCachedBytes)} offline · ${formatVaultBytes(quota.trashedBytes)} trash",
                 style = typo().labelSmall,

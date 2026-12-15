@@ -42,6 +42,17 @@ actual suspend fun exportVaultPreviewToUri(
         }
     }
 
+actual suspend fun writeTextToExportUri(
+    destinationUri: String,
+    text: String,
+): Result<Unit> =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            File(destinationUri).writeText(text)
+            Unit
+        }
+    }
+
 @Composable
 actual fun VaultPdfPreviewContent(
     localPath: String,
