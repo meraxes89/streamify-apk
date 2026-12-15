@@ -6,6 +6,7 @@ import com.streamify.vault.api.VaultApi
 import com.streamify.vault.api.VaultAutoLockPolicy
 import com.streamify.vault.api.VaultCapabilities
 import com.streamify.vault.api.VaultUnlockState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,6 +71,12 @@ class VaultGateViewModel(
                     }.onFailure { err ->
                         _errorMessage.value = err.message ?: "Failed to initialize Vault passphrase"
                     }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // APIs contractually return Result, but a throwing impl must surface an
+                // error instead of crashing the scope or sticking the busy state (#642).
+                _errorMessage.value = e.message ?: "Vault operation failed"
             } finally {
                 _isBusy.value = false
             }
@@ -127,6 +134,12 @@ class VaultGateViewModel(
                     }.onFailure { err ->
                         _errorMessage.value = err.message ?: "Incorrect passphrase"
                     }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // APIs contractually return Result, but a throwing impl must surface an
+                // error instead of crashing the scope or sticking the busy state (#642).
+                _errorMessage.value = e.message ?: "Vault operation failed"
             } finally {
                 _isBusy.value = false
             }
@@ -149,6 +162,12 @@ class VaultGateViewModel(
                     }.onFailure { err ->
                         _errorMessage.value = err.message ?: "Invalid recovery phrase"
                     }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // APIs contractually return Result, but a throwing impl must surface an
+                // error instead of crashing the scope or sticking the busy state (#642).
+                _errorMessage.value = e.message ?: "Vault operation failed"
             } finally {
                 _isBusy.value = false
             }
@@ -165,6 +184,12 @@ class VaultGateViewModel(
                     .onFailure { err ->
                         _errorMessage.value = err.message ?: "Device unlock unavailable"
                     }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // APIs contractually return Result, but a throwing impl must surface an
+                // error instead of crashing the scope or sticking the busy state (#642).
+                _errorMessage.value = e.message ?: "Vault operation failed"
             } finally {
                 _isBusy.value = false
             }

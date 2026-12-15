@@ -504,8 +504,10 @@ class VaultPhase1ViewModelTest {
             vm.setupPassphrase("correct horse battery staple")
             advanceUntilIdle()
 
-            // finally{} resets busy even when the API throws instead of returning failure.
+            // finally{} resets busy even when the API throws instead of returning failure,
+            // and the exception is surfaced as an error instead of crashing the scope.
             assertFalse(vm.isBusy.value)
+            assertEquals("keystore exploded", vm.errorMessage.value)
         }
 
     @Test

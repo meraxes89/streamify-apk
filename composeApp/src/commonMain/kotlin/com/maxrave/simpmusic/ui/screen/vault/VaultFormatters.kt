@@ -96,7 +96,7 @@ internal fun vaultFolderIconTint(
     val color = parseVaultColorHex(colorHex, fallback)
     val luminance = color.luminance()
     return when {
-        luminance > 0.65f -> {
+        luminance > 0.5f -> {
             Color(color.red * 0.7f, color.green * 0.7f, color.blue * 0.7f, color.alpha)
         }
         luminance < 0.18f -> {

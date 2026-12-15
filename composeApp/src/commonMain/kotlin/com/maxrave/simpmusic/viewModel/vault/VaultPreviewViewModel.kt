@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamify.vault.api.InlinePreviewHandle
 import com.streamify.vault.api.VaultApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +51,12 @@ class VaultPreviewViewModel(
                                 _errorMessage.value = err.message ?: "Unable to open inline preview"
                             }
                         }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (generation == previewGeneration && currentFileId == fileId) {
+                        _errorMessage.value = e.message ?: "Unable to open inline preview"
+                    }
                 } finally {
                     if (generation == previewGeneration) {
                         _isLoading.value = false
