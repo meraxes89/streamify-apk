@@ -1,5 +1,6 @@
 package com.streamify.vault.bridge
 
+import com.maxrave.common.MERGING_DATA_TYPE
 import com.maxrave.domain.data.player.GenericMediaItem
 import com.maxrave.domain.data.player.GenericMediaMetadata
 import com.maxrave.domain.manager.DataStoreManager
@@ -11,6 +12,7 @@ import com.streamify.analytics.PlaybackAnalyticsRecorder
 import com.streamify.playback.PlaybackOrigin
 import com.streamify.playback.PlaybackOriginGate
 import com.streamify.sync.StreamifySyncEngine
+import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.VaultApi
 import com.streamify.vault.api.VaultFile
 import com.streamify.vault.api.VaultItemState
@@ -53,6 +55,9 @@ class VaultPlaybackQuarantineCoordinator(
             file.localOfflinePath?.takeIf {
                 file.state == VaultItemState.ACTIVE && file.isOfflineCached && it.isNotBlank()
             } ?: return Result.failure(IllegalStateException("File must be downloaded offline before playback"))
+        if (!vaultApi.localFileExists(offlinePath)) {
+            return Result.failure(IllegalStateException("Offline vault file is missing; download it again"))
+        }
 
         // 1. Seal any active catalog telemetry cleanly before entering VAULT_PRIVATE
         runCatching { analyticsRecorder?.onTrackChanged(null, 0L) }
@@ -72,20 +77,7 @@ class VaultPlaybackQuarantineCoordinator(
         originGate.enterVaultPrivate(file.fileId)
         vaultApi.acquirePlaybackLease(file.fileId)
 
-        val localUri = toFileUri(offlinePath)
-        val thumbUri = file.localThumbPath?.takeIf { it.isNotBlank() }?.let { toFileUri(it) }
-        val mediaItem =
-            GenericMediaItem(
-                mediaId = PlaybackOriginGate.vaultMediaId(file.fileId),
-                uri = localUri,
-                metadata =
-                    GenericMediaMetadata(
-                        title = file.name,
-                        artist = "Streamify Vault",
-                        artworkUri = thumbUri,
-                    ),
-                customCacheKey = null,
-            )
+        val mediaItem = buildVaultPrivateMediaItem(file, offlinePath)
 
         mediaPlayerHandler.resetSongAndQueue()
         mediaPlayerHandler.addMediaItem(mediaItem, playWhenReady = true)
@@ -135,12 +127,41 @@ class VaultPlaybackQuarantineCoordinator(
             }
         }
     }
-
-    private fun toFileUri(path: String): String =
-        if (path.startsWith("file://") || path.startsWith("content://")) {
-            path
-        } else {
-            val normalized = path.replace('\\', '/')
-            if (normalized.startsWith("/")) "file://$normalized" else "file:///$normalized"
-        }
 }
+
+/**
+ * Builds the quarantined player item for a decrypted offline vault file. The
+ * `file://` [GenericMediaItem.uri] is load-bearing: both player stacks serve
+ * `vault_private://` mediaIds from that URI directly (core patch 0039) and must
+ * never re-resolve them as catalog ids. Video files carry
+ * [MERGING_DATA_TYPE.VIDEO] as the description so `GenericMediaItem.isVideo()`
+ * and the merge source factory treat them as video (there is no mimeType field
+ * on [GenericMediaMetadata] to propagate instead).
+ */
+internal fun buildVaultPrivateMediaItem(
+    file: VaultFile,
+    offlinePath: String,
+): GenericMediaItem {
+    val thumbUri = file.localThumbPath?.takeIf { it.isNotBlank() }?.let { toVaultFileUri(it) }
+    return GenericMediaItem(
+        mediaId = PlaybackOriginGate.vaultMediaId(file.fileId),
+        uri = toVaultFileUri(offlinePath),
+        metadata =
+            GenericMediaMetadata(
+                title = file.name,
+                artist = "Streamify Vault",
+                artworkUri = thumbUri,
+                description =
+                    if (file.mediaCategory == MediaCategory.VIDEO) MERGING_DATA_TYPE.VIDEO else null,
+            ),
+        customCacheKey = null,
+    )
+}
+
+private fun toVaultFileUri(path: String): String =
+    if (path.startsWith("file://") || path.startsWith("content://")) {
+        path
+    } else {
+        val normalized = path.replace('\\', '/')
+        if (normalized.startsWith("/")) "file://$normalized" else "file:///$normalized"
+    }

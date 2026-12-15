@@ -70,7 +70,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.maxrave.simpmusic.expect.ui.PlatformBackHandler
 import com.maxrave.simpmusic.expect.ui.VaultDropTargetEffect
+import com.maxrave.simpmusic.expect.ui.fileSaverResult
+import com.maxrave.simpmusic.expect.ui.rememberVaultFolderPicker
 import com.maxrave.simpmusic.expect.ui.rememberVaultSourcePicker
 import com.maxrave.simpmusic.ui.icon.Add
 import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
@@ -138,7 +141,34 @@ fun VaultWorkspaceScreen(
     val lastStatusMessage by viewModel.lastStatusMessage.collectAsStateWithLifecycle()
 
     val sourcePicker = rememberVaultSourcePicker { sources -> viewModel.enqueueUploads(sources) }
+    val folderPicker = rememberVaultFolderPicker { sources -> viewModel.enqueueUploads(sources) }
     VaultDropTargetEffect { sources -> viewModel.enqueueUploads(sources) }
+
+    // "Save a copy outside Streamify" queue: one save dialog per file, sequential.
+    // Cancelling a dialog aborts the rest of the queue.
+    var exportQueue by remember { mutableStateOf<List<VaultFile>>(emptyList()) }
+    val exportTarget = exportQueue.firstOrNull()
+    val exportSaver =
+        fileSaverResult(
+            fileName = exportTarget?.name ?: "vault_export",
+            mimeType = exportTarget?.mimeType ?: "application/octet-stream",
+        ) { destinationUri ->
+            val target = exportQueue.firstOrNull()
+            exportQueue =
+                if (destinationUri == null) {
+                    emptyList()
+                } else {
+                    exportQueue.drop(1)
+                }
+            if (destinationUri != null && target != null) {
+                viewModel.exportFile(target, destinationUri)
+            }
+        }
+    LaunchedEffect(exportTarget?.fileId) {
+        if (exportTarget != null) {
+            exportSaver.launch()
+        }
+    }
 
     var showCreateMenu by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
@@ -194,8 +224,35 @@ fun VaultWorkspaceScreen(
         }
     }
 
+    // Desktop pointer modifiers (slice 6): tracked from preview key events at the
+    // browser root; item clicks consult them for Ctrl+click toggle / Shift+click range.
+    var shiftHeld by remember { mutableStateOf(false) }
+    var ctrlHeld by remember { mutableStateOf(false) }
+
     val selectedCount = selectedFolderIds.size + selectedFileIds.size
     val inTrash = section == VaultWorkspaceSection.TRASH
+
+    // Back exits selection mode first (Drive parity); only an empty selection navigates back.
+    PlatformBackHandler(enabled = selectedCount > 0, onBack = viewModel::clearSelection)
+
+    // Selection summary: total size of selected files (+ folder count; folders carry no size).
+    val selectedSizeLabel =
+        remember(items, selectedFolderIds, selectedFileIds) {
+            val selectedFiles =
+                items
+                    .orEmpty()
+                    .filterIsInstance<VaultItem.File>()
+                    .map { it.file }
+                    .filter { it.fileId in selectedFileIds }
+            val parts = mutableListOf<String>()
+            if (selectedFiles.isNotEmpty()) {
+                parts += formatVaultBytes(selectedFiles.sumOf { it.sizeBytes })
+            }
+            if (selectedFolderIds.isNotEmpty()) {
+                parts += "${selectedFolderIds.size} folder(s)"
+            }
+            parts.joinToString(" · ").takeIf { it.isNotEmpty() }
+        }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -225,6 +282,13 @@ fun VaultWorkspaceScreen(
                             onClick = {
                                 showCreateMenu = false
                                 sourcePicker.launch()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Upload Folder") },
+                            onClick = {
+                                showCreateMenu = false
+                                folderPicker.launch()
                             },
                         )
                         DropdownMenuItem(
@@ -260,6 +324,10 @@ fun VaultWorkspaceScreen(
                         .weight(1f)
                         .fillMaxHeight()
                         .onPreviewKeyEvent { event ->
+                            when (event.key) {
+                                Key.ShiftLeft, Key.ShiftRight -> shiftHeld = event.type == KeyEventType.KeyDown
+                                Key.CtrlLeft, Key.CtrlRight, Key.MetaLeft, Key.MetaRight -> ctrlHeld = event.type == KeyEventType.KeyDown
+                            }
                             // Desktop shortcuts (#642): Ctrl/Cmd+F focus search, Ctrl/Cmd+A
                             // select-all-visible (only when not editing search text — otherwise
                             // it must keep its text-selection meaning), Esc clears selection.
@@ -305,19 +373,25 @@ fun VaultWorkspaceScreen(
                         ),
                     onVisibleFileIdsSettled = viewModel::onVisibleFileIdsSettled,
                     onItemClick = { item ->
-                        if (selectedCount > 0) {
-                            viewModel.toggleSelection(item)
-                        } else {
-                            when (item) {
-                                is VaultItem.Folder -> {
-                                    if (inTrash) {
-                                        viewModel.inspect(item)
-                                    } else {
-                                        viewModel.openFolder(item.folder)
+                        when {
+                            shiftHeld && selectedCount > 0 -> {
+                                viewModel.selectRange(item, items.orEmpty())
+                            }
+                            ctrlHeld || selectedCount > 0 -> {
+                                viewModel.toggleSelection(item)
+                            }
+                            else -> {
+                                when (item) {
+                                    is VaultItem.Folder -> {
+                                        if (inTrash) {
+                                            viewModel.inspect(item)
+                                        } else {
+                                            viewModel.openFolder(item.folder)
+                                        }
                                     }
-                                }
-                                is VaultItem.File -> {
-                                    viewModel.inspect(item)
+                                    is VaultItem.File -> {
+                                        viewModel.inspect(item)
+                                    }
                                 }
                             }
                         }
@@ -326,6 +400,7 @@ fun VaultWorkspaceScreen(
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                         viewModel.toggleSelection(item)
                     },
+                    onItemSecondaryClick = { item -> viewModel.inspect(item) },
                     onToggleStar = { item ->
                         viewModel.setStarred(
                             id = item.id,
@@ -345,6 +420,7 @@ fun VaultWorkspaceScreen(
                             sort = sort,
                             isGridMode = isGridMode,
                             selectedCount = selectedCount,
+                            selectedSizeLabel = selectedSizeLabel,
                             inTrash = inTrash,
                             breadcrumbs = breadcrumbs,
                             showInlineSectionChips = windowClass == AppWindowSizeClass.Compact,
@@ -381,6 +457,18 @@ fun VaultWorkspaceScreen(
                                 viewModel.restoreFromTrash(selectedFolderIds.toList(), selectedFileIds.toList())
                             },
                             onMoveSelection = { showMoveSheet = true },
+                            onExportSelection = {
+                                val files =
+                                    items
+                                        .orEmpty()
+                                        .filterIsInstance<VaultItem.File>()
+                                        .map { it.file }
+                                        .filter { it.fileId in selectedFileIds }
+                                if (files.isNotEmpty()) exportQueue = files
+                            },
+                            onDownloadSelection = { viewModel.enqueueDownloads(selectedFileIds.toList()) },
+                            onEvictSelection = { viewModel.evictOfflineCopy(selectedFileIds.toList()) },
+                            onSelectAllVisible = { viewModel.selectAllVisible(items.orEmpty()) },
                             onBreadcrumbClick = viewModel::navigateToBreadcrumb,
                         ),
                     modifier =
@@ -440,6 +528,7 @@ fun VaultWorkspaceScreen(
                     },
                     onDownloadOffline = { file -> viewModel.enqueueDownloads(listOf(file.fileId)) },
                     onEvictOfflineCopy = { file -> viewModel.evictOfflineCopy(listOf(file.fileId)) },
+                    onExport = { file -> exportQueue = listOf(file) },
                     onRename = { target -> renamingItem = target },
                     onMove = { target ->
                         moveInspectorItem = target
@@ -559,6 +648,7 @@ private fun VaultInspectorHost(
     onOpenInlinePreview: (VaultFile) -> Unit,
     onDownloadOffline: (VaultFile) -> Unit,
     onEvictOfflineCopy: (VaultFile) -> Unit,
+    onExport: (VaultFile) -> Unit,
     onRename: (VaultItem) -> Unit,
     onMove: (VaultItem) -> Unit,
     onTrash: (VaultItem) -> Unit,
@@ -579,6 +669,7 @@ private fun VaultInspectorHost(
                 onOpenInlinePreview = onOpenInlinePreview,
                 onDownloadOffline = onDownloadOffline,
                 onEvictOfflineCopy = onEvictOfflineCopy,
+                onExport = onExport,
                 onRename = onRename,
                 onMove = onMove,
                 onTrash = onTrash,
@@ -595,6 +686,7 @@ private fun VaultInspectorHost(
                 onOpenInlinePreview = onOpenInlinePreview,
                 onDownloadOffline = onDownloadOffline,
                 onEvictOfflineCopy = onEvictOfflineCopy,
+                onExport = onExport,
                 onRename = onRename,
                 onMove = onMove,
                 onTrash = onTrash,

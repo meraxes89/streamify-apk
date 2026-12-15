@@ -7,6 +7,7 @@ import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.RestoreOutcome
 import com.streamify.vault.api.TransferState
 import com.streamify.vault.api.VaultApi
+import com.streamify.vault.api.VaultFile
 import com.streamify.vault.api.VaultFolder
 import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.api.VaultItem
@@ -78,6 +79,10 @@ class VaultWorkspaceViewModel(
 
     private val _selectedFileIds = MutableStateFlow<Set<String>>(emptySet())
     val selectedFileIds: StateFlow<Set<String>> = _selectedFileIds.asStateFlow()
+
+    // Anchor for shift-range selection: the last item a plain click/long-press selected.
+    private val _selectionAnchorId = MutableStateFlow<String?>(null)
+    val selectionAnchorId: StateFlow<String?> = _selectionAnchorId.asStateFlow()
 
     private val _inspectedItem = MutableStateFlow<VaultItem?>(null)
     val inspectedItem: StateFlow<VaultItem?> = _inspectedItem.asStateFlow()
@@ -227,6 +232,9 @@ class VaultWorkspaceViewModel(
 
     fun setCategory(category: MediaCategory?) {
         _selectedCategory.value = category
+        // Category chips stay visible during selection; switching the pipeline to
+        // files-only search would otherwise leave phantom ids targeted by bulk actions.
+        clearSelection()
     }
 
     fun toggleGridMode() {
@@ -250,17 +258,53 @@ class VaultWorkspaceViewModel(
                 }
             }
         }
+        val nowSelected =
+            when (item) {
+                is VaultItem.Folder -> item.id in _selectedFolderIds.value
+                is VaultItem.File -> item.id in _selectedFileIds.value
+            }
+        if (nowSelected) {
+            _selectionAnchorId.value = item.id
+        }
     }
 
-    /** Selects every currently visible item (keyboard Ctrl/Cmd+A, #642). */
+    /**
+     * Shift-click range selection (desktop): selects the visible span between the
+     * anchor (last plain-selected item) and [target], unioned with the current
+     * selection. Falls back to a plain toggle when no anchor is visible.
+     */
+    fun selectRange(
+        target: VaultItem,
+        visibleItems: List<VaultItem>,
+    ) {
+        val anchorIndex = visibleItems.indexOfFirst { it.id == _selectionAnchorId.value }
+        val targetIndex = visibleItems.indexOfFirst { it.id == target.id }
+        if (anchorIndex < 0 || targetIndex < 0) {
+            toggleSelection(target)
+            return
+        }
+        val from = minOf(anchorIndex, targetIndex)
+        val to = maxOf(anchorIndex, targetIndex)
+        val range = visibleItems.subList(from, to + 1)
+        _selectedFolderIds.update { current ->
+            current + range.filterIsInstance<VaultItem.Folder>().map { it.id }
+        }
+        _selectedFileIds.update { current ->
+            current + range.filterIsInstance<VaultItem.File>().map { it.id }
+        }
+    }
+
+    /** Selects every currently visible item (keyboard Ctrl/Cmd+A, #642; selection-bar menu). */
     fun selectAllVisible(items: List<VaultItem>) {
         _selectedFolderIds.value = items.filterIsInstance<VaultItem.Folder>().map { it.id }.toSet()
         _selectedFileIds.value = items.filterIsInstance<VaultItem.File>().map { it.id }.toSet()
+        _selectionAnchorId.value = items.firstOrNull()?.id
     }
 
     fun clearSelection() {
         _selectedFolderIds.value = emptySet()
         _selectedFileIds.value = emptySet()
+        _selectionAnchorId.value = null
     }
 
     /**
@@ -380,6 +424,21 @@ class VaultWorkspaceViewModel(
         }
     }
 
+    /** Streams the decrypted file to a user-chosen destination (download outside Streamify). */
+    fun exportFile(
+        file: VaultFile,
+        destination: String,
+    ) {
+        viewModelScope.launch {
+            vaultApi
+                .exportFile(file.fileId, destination)
+                .onSuccess { emitStatus("Exported ${file.name}") }
+                .onFailure { err ->
+                    emitStatus(err.message ?: "Export failed")
+                }
+        }
+    }
+
     fun moveToTrash(
         folderIds: List<String>,
         fileIds: List<String>,
@@ -406,6 +465,7 @@ class VaultWorkspaceViewModel(
             vaultApi
                 .restoreFromTrash(folderIds, fileIds)
                 .onSuccess { outcomes ->
+                    clearSelection()
                     val rehomed = outcomes.filterIsInstance<RestoreOutcome.RehomedToRoot>()
                     val message =
                         when {
@@ -425,8 +485,12 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .emptyTrash()
-                .onSuccess { emitStatus("Trash emptied permanently") }
-                .onFailure { err -> emitStatus(err.message ?: "Failed to empty Trash") }
+                .onSuccess {
+                    clearSelection()
+                    emitStatus("Trash emptied permanently")
+                }.onFailure { err ->
+                    emitStatus(err.message ?: "Failed to empty Trash")
+                }
         }
     }
 

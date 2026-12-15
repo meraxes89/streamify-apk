@@ -1,6 +1,7 @@
 package com.streamify.vault.data.transfer
 
 import com.streamify.vault.api.InlinePreviewHandle
+import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.VaultError
 import com.streamify.vault.data.VaultLeaseRegistry
 import com.streamify.vault.data.crypto.FramedSubchunkCipher
@@ -115,15 +116,24 @@ class ThumbnailAndPreviewManager(
             db.vaultDatabaseQueries.getFileById(fileId).executeAsOneOrNull()
                 ?: return Result.failure(VaultError.Network("File not found in local catalog: $fileId"))
 
-        if (row.size_bytes > VaultCryptoConstants.INLINE_PREVIEW_MAX_BYTES) {
+        // 0-network offline cache hit if the file is already downloaded locally.
+        // A fully-downloaded IMAGE/DOCUMENT previews from the plaintext copy at any
+        // size (the 16 MiB cap only bounds chunk-0 ephemeral decryption below).
+        val cachedOffline =
+            row.local_offline_path?.takeIf {
+                row.is_offline_cached != 0L && it.isNotBlank() && fileStore.exists(it)
+            }
+        val previewableOffline =
+            cachedOffline != null &&
+                (row.media_category == MediaCategory.IMAGE.name || row.media_category == MediaCategory.DOCUMENT.name)
+
+        if (row.size_bytes > VaultCryptoConstants.INLINE_PREVIEW_MAX_BYTES && !previewableOffline) {
             return Result.failure(
                 VaultError.Network("Inline preview supports files up to 16 MiB; download offline instead"),
             )
         }
 
-        // 0-network offline cache hit if file is already downloaded locally
-        val cachedOffline = row.local_offline_path
-        if (row.is_offline_cached != 0L && !cachedOffline.isNullOrBlank() && fileStore.exists(cachedOffline)) {
+        if (cachedOffline != null) {
             leaseRegistry.acquirePreview(fileId)
             runCatching { metadata.touchFileOpened(fileId) }
             return Result.success(
@@ -131,6 +141,7 @@ class ThumbnailAndPreviewManager(
                     fileId = fileId,
                     mimeType = row.mime_type,
                     localPreviewPath = cachedOffline,
+                    fileName = row.name,
                 ),
             )
         }
@@ -182,6 +193,7 @@ class ThumbnailAndPreviewManager(
                     fileId = fileId,
                     mimeType = row.mime_type,
                     localPreviewPath = previewPath,
+                    fileName = row.name,
                 ),
             )
         } catch (err: VaultError) {

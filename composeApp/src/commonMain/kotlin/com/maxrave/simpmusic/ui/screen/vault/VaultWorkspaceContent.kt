@@ -47,6 +47,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -64,6 +68,7 @@ import com.maxrave.simpmusic.ui.icon.AddPhotoAlternate
 import com.maxrave.simpmusic.ui.icon.CheckCircle
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Delete
+import com.maxrave.simpmusic.ui.icon.Download
 import com.maxrave.simpmusic.ui.icon.DownloadForOffline
 import com.maxrave.simpmusic.ui.icon.Edit
 import com.maxrave.simpmusic.ui.icon.Memory
@@ -159,6 +164,7 @@ internal fun VaultItemBrowser(
     modifier: Modifier = Modifier,
     searchQuery: String = "",
     onClearSearch: () -> Unit = {},
+    onItemSecondaryClick: (VaultItem) -> Unit = {},
 ) {
     if (items == null) {
         VaultBrowserSkeleton(
@@ -248,6 +254,7 @@ internal fun VaultItemBrowser(
                         highlightQuery = searchQuery,
                         onClick = { onItemClick(item) },
                         onLongClick = { onItemLongClick(item) },
+                        onSecondaryClick = { onItemSecondaryClick(item) },
                         onToggleStar = { onToggleStar(item) },
                     )
                 }
@@ -298,6 +305,7 @@ internal fun VaultItemBrowser(
                         highlightQuery = searchQuery,
                         onClick = { onItemClick(item) },
                         onLongClick = { onItemLongClick(item) },
+                        onSecondaryClick = { onItemSecondaryClick(item) },
                         onToggleStar = { onToggleStar(item) },
                     )
                 }
@@ -389,6 +397,31 @@ private fun vaultItemSummary(item: VaultItem): String =
         }
     }
 
+/**
+ * Desktop secondary-click (right-click) inspect. CMP common `detectTapGestures`
+ * has no `onSecondaryClick` (deferred from #642), but raw pointer events expose
+ * buttons/pointer type in commonMain. Observes without consuming, so the
+ * co-located click/long-press handling is unaffected; mouse pointers only.
+ */
+private fun Modifier.vaultSecondaryClickInspect(
+    itemId: String,
+    onSecondaryClick: () -> Unit,
+): Modifier =
+    pointerInput(itemId) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull()
+                if (event.type == PointerEventType.Press &&
+                    change?.type == PointerType.Mouse &&
+                    event.buttons.isSecondaryPressed
+                ) {
+                    onSecondaryClick()
+                }
+            }
+        }
+    }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VaultGridCard(
@@ -397,6 +430,7 @@ private fun VaultGridCard(
     highlightQuery: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onSecondaryClick: () -> Unit,
     onToggleStar: () -> Unit,
 ) {
     val containerColor =
@@ -418,7 +452,8 @@ private fun VaultGridCard(
                 .fillMaxWidth()
                 .then(borderModifier)
                 .clip(RoundedCornerShape(20.dp))
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .vaultSecondaryClickInspect(item.id, onSecondaryClick),
         shape = RoundedCornerShape(20.dp),
         color = containerColor,
         tonalElevation = if (selected) 3.dp else 1.dp,
@@ -564,6 +599,7 @@ private fun VaultListRow(
     highlightQuery: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onSecondaryClick: () -> Unit,
     onToggleStar: () -> Unit,
 ) {
     Surface(
@@ -571,7 +607,8 @@ private fun VaultListRow(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .vaultSecondaryClickInspect(item.id, onSecondaryClick),
         shape = RoundedCornerShape(14.dp),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
@@ -701,6 +738,7 @@ internal fun VaultInspectorContent(
     onOpenInlinePreview: (VaultFile) -> Unit,
     onDownloadOffline: (VaultFile) -> Unit,
     onEvictOfflineCopy: (VaultFile) -> Unit,
+    onExport: (VaultFile) -> Unit,
     onRename: (VaultItem) -> Unit,
     onMove: (VaultItem) -> Unit,
     onTrash: (VaultItem) -> Unit,
@@ -871,7 +909,7 @@ internal fun VaultInspectorContent(
                                 Text("Download to Play")
                             }
                         }
-                    } else if (file.sizeBytes <= 16L * 1024L * 1024L &&
+                    } else if ((file.isOfflineCached || file.sizeBytes <= 16L * 1024L * 1024L) &&
                         (file.mediaCategory == MediaCategory.IMAGE || file.mediaCategory == MediaCategory.DOCUMENT)
                     ) {
                         Button(onClick = { onOpenInlinePreview(file) }, modifier = Modifier.fillMaxWidth()) {
@@ -891,12 +929,20 @@ internal fun VaultInspectorContent(
                         }
                     }
 
+                    OutlinedButton(onClick = { onExport(file) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(SimpIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Save a copy outside Streamify")
+                    }
+
                     OutlinedButton(onClick = { onRename(item) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(SimpIcons.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Rename")
                     }
-
+                    TextButton(onClick = { onMove(item) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Move")
+                    }
                     TextButton(onClick = { onTrash(item) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(SimpIcons.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))

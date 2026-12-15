@@ -68,12 +68,14 @@ import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
 import com.maxrave.simpmusic.ui.icon.CheckCircle
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Delete
+import com.maxrave.simpmusic.ui.icon.Download
 import com.maxrave.simpmusic.ui.icon.DownloadForOffline
 import com.maxrave.simpmusic.ui.icon.Error
 import com.maxrave.simpmusic.ui.icon.FormatListBulleted
 import com.maxrave.simpmusic.ui.icon.GridView
 import com.maxrave.simpmusic.ui.icon.History
 import com.maxrave.simpmusic.ui.icon.Home
+import com.maxrave.simpmusic.ui.icon.MoreVert
 import com.maxrave.simpmusic.ui.icon.Search
 import com.maxrave.simpmusic.ui.icon.Settings
 import com.maxrave.simpmusic.ui.icon.SimpIcons
@@ -100,6 +102,8 @@ internal data class VaultHeaderState(
     val sort: VaultSort,
     val isGridMode: Boolean,
     val selectedCount: Int,
+    /** Aggregate selected size/folder summary (e.g. "12 MB · 1 folder(s)"), null when unknown. */
+    val selectedSizeLabel: String?,
     val inTrash: Boolean,
     val breadcrumbs: List<VaultBreadcrumb>,
     val showInlineSectionChips: Boolean,
@@ -123,6 +127,10 @@ internal data class VaultHeaderActions(
     val onTrashSelection: () -> Unit,
     val onRestoreSelection: () -> Unit,
     val onMoveSelection: () -> Unit,
+    val onExportSelection: () -> Unit,
+    val onDownloadSelection: () -> Unit,
+    val onEvictSelection: () -> Unit,
+    val onSelectAllVisible: () -> Unit,
     val onBreadcrumbClick: (String?) -> Unit,
 )
 
@@ -139,6 +147,7 @@ internal fun VaultFloatingSearchHeader(
         sort,
         isGridMode,
         selectedCount,
+        selectedSizeLabel,
         inTrash,
         breadcrumbs,
         showInlineSectionChips,
@@ -161,6 +170,10 @@ internal fun VaultFloatingSearchHeader(
         onTrashSelection,
         onRestoreSelection,
         onMoveSelection,
+        onExportSelection,
+        onDownloadSelection,
+        onEvictSelection,
+        onSelectAllVisible,
         onBreadcrumbClick,
     ) = actions
     val useGlass = glassEnabled
@@ -173,6 +186,7 @@ internal fun VaultFloatingSearchHeader(
         if (selectedCount > 0) selectedFocusRequester.requestFocus()
     }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showSelectionMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -205,7 +219,12 @@ internal fun VaultFloatingSearchHeader(
                         Icon(SimpIcons.Close, contentDescription = "Clear selection")
                     }
                     Text(
-                        text = "$selectedCount selected",
+                        text =
+                            if (selectedSizeLabel != null) {
+                                "$selectedCount selected · $selectedSizeLabel"
+                            } else {
+                                "$selectedCount selected"
+                            },
                         style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.weight(1f).focusRequester(selectedFocusRequester).focusable(),
                     )
@@ -217,8 +236,44 @@ internal fun VaultFloatingSearchHeader(
                         TextButton(onClick = onMoveSelection) {
                             Text("Move")
                         }
+                        IconButton(onClick = onExportSelection) {
+                            Icon(SimpIcons.Download, contentDescription = "Save a copy outside Streamify")
+                        }
                         IconButton(onClick = onTrashSelection) {
                             Icon(SimpIcons.Delete, contentDescription = "Move to Trash")
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { showSelectionMenu = true }) {
+                            Icon(SimpIcons.MoreVert, contentDescription = "More selection actions")
+                        }
+                        DropdownMenu(
+                            expanded = showSelectionMenu,
+                            onDismissRequest = { showSelectionMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Select all visible") },
+                                onClick = {
+                                    showSelectionMenu = false
+                                    onSelectAllVisible()
+                                },
+                            )
+                            if (!inTrash) {
+                                DropdownMenuItem(
+                                    text = { Text("Download offline") },
+                                    onClick = {
+                                        showSelectionMenu = false
+                                        onDownloadSelection()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Remove offline copies") },
+                                    onClick = {
+                                        showSelectionMenu = false
+                                        onEvictSelection()
+                                    },
+                                )
+                            }
                         }
                     }
                 }

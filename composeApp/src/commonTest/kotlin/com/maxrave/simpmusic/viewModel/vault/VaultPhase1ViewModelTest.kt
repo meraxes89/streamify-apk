@@ -102,6 +102,8 @@ class VaultPhase1ViewModelTest {
         var restoreResult: Result<List<RestoreOutcome>> = Result.success(emptyList())
         var syncResult: Result<Unit> = Result.success(Unit)
         var moveResult: Result<Unit> = Result.success(Unit)
+        var exportResult: Result<Unit> = Result.success(Unit)
+        val exportedFiles = mutableListOf<Pair<String, String>>()
         val movedBatches = mutableListOf<Triple<List<String>, List<String>, String?>>()
         var folderItems: List<VaultItem> = emptyList()
         val searchQueries = mutableListOf<String>()
@@ -226,6 +228,14 @@ class VaultPhase1ViewModelTest {
         override suspend fun enqueueDownloads(fileIds: List<String>) = Result.success(emptyList<String>())
 
         override suspend fun evictOfflineCopy(fileIds: List<String>): Result<Int> = evictResult
+
+        override suspend fun exportFile(
+            fileId: String,
+            destination: String,
+        ): Result<Unit> {
+            exportedFiles += fileId to destination
+            return exportResult
+        }
 
         override suspend fun pauseTransfer(transferId: String) = Unit
 
@@ -374,6 +384,36 @@ class VaultPhase1ViewModelTest {
         }
 
     @Test
+    fun workspaceExportDelegatesToApiAndReportsStatus() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "notes.zip",
+                    sizeBytes = 10L,
+                    mimeType = "application/zip",
+                    mediaCategory = MediaCategory.ARCHIVE,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            vm.exportFile(file, "content://dest/notes.zip")
+            advanceUntilIdle()
+            assertEquals(listOf("file-1" to "content://dest/notes.zip"), api.exportedFiles)
+            assertEquals("Exported notes.zip", vm.lastStatusMessage.value)
+
+            api.exportResult = Result.failure(VaultError.Network("disk full"))
+            vm.exportFile(file, "content://dest/notes.zip")
+            advanceUntilIdle()
+            assertEquals("disk full", vm.lastStatusMessage.value)
+        }
+
+    @Test
     fun workspaceItemsAndQuotaStartNullWhileLoading() =
         runTest(testDispatcher) {
             val vm = VaultWorkspaceViewModel(FakeVaultApi())
@@ -431,6 +471,111 @@ class VaultPhase1ViewModelTest {
             advanceUntilIdle()
             assertEquals(setOf("file-1"), vm.selectedFileIds.value)
             assertEquals("Name taken", vm.lastStatusMessage.value)
+        }
+
+    @Test
+    fun workspaceSelectionClearsOnCategoryChangeRestoreAndEmptyTrash() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+            val folder = VaultFolder("f-a", null, "Movies", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "clip.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    state = VaultItemState.ACTIVE,
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            // Category chips stay visible during selection; switching must not strand phantom ids.
+            vm.toggleSelection(VaultItem.File(file))
+            vm.setCategory(MediaCategory.AUDIO)
+            assertTrue(vm.selectedFileIds.value.isEmpty())
+
+            // Successful restore clears (previously the bar survived with a stale count).
+            vm.toggleSelection(VaultItem.File(file))
+            vm.restoreFromTrash(emptyList(), listOf("file-1"))
+            advanceUntilIdle()
+            assertTrue(vm.selectedFileIds.value.isEmpty())
+
+            vm.toggleSelection(VaultItem.Folder(folder))
+            vm.emptyTrash()
+            advanceUntilIdle()
+            assertTrue(vm.selectedFolderIds.value.isEmpty())
+        }
+
+    @Test
+    fun workspaceSelectAllVisibleSelectsFoldersAndFiles() =
+        runTest(testDispatcher) {
+            val vm = VaultWorkspaceViewModel(FakeVaultApi())
+            val folder = VaultFolder("f-a", null, "Movies", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "clip.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    state = VaultItemState.ACTIVE,
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            vm.selectAllVisible(listOf(VaultItem.Folder(folder), VaultItem.File(file)))
+
+            assertEquals(setOf("f-a"), vm.selectedFolderIds.value)
+            assertEquals(setOf("file-1"), vm.selectedFileIds.value)
+        }
+
+    @Test
+    fun workspaceSelectRangeUsesAnchorAndFallsBackToToggle() =
+        runTest(testDispatcher) {
+            val vm = VaultWorkspaceViewModel(FakeVaultApi())
+
+            fun file(id: String) =
+                VaultFile(
+                    fileId = id,
+                    folderId = null,
+                    name = "$id.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            val a = VaultItem.File(file("a"))
+            val b = VaultItem.File(file("b"))
+            val c = VaultItem.File(file("c"))
+            val folder = VaultItem.Folder(VaultFolder("f-1", null, "Docs", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L))
+            val items = listOf(a, b, folder, c)
+
+            // No anchor yet: range selection falls back to a plain toggle of the target.
+            vm.selectRange(c, items)
+            assertEquals(setOf("c"), vm.selectedFileIds.value)
+
+            // Plain toggle sets the anchor; shift-range to c selects the whole span.
+            vm.clearSelection()
+            vm.toggleSelection(a)
+            vm.selectRange(c, items)
+            assertEquals(setOf("a", "b", "c"), vm.selectedFileIds.value)
+            assertEquals(setOf("f-1"), vm.selectedFolderIds.value)
+
+            // Anchor is unchanged by ranging: a shorter backwards range unions in.
+            vm.selectRange(b, items)
+            assertEquals(setOf("a", "b", "c"), vm.selectedFileIds.value)
         }
 
     @Test

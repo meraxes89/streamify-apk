@@ -759,6 +759,14 @@ class SharedViewModel(
                                 if (!originGate.isVaultPrivateMedia(activeId)) {
                                     com.streamify.sync.StreamifySyncEngine.flushActivePlaybackSession()
                                     playbackBrainObserver?.onPlaybackEnded()
+                                } else {
+                                    // Natural end of private playback: drop the eviction
+                                    // lease (lock/stop/catalog-play also release it) so the
+                                    // offline copy can be evicted again.
+                                    originGate.currentVaultFileId()?.let { vaultFileId ->
+                                        vaultApi?.releasePlaybackLease(vaultFileId)
+                                        originGate.enterCatalog()
+                                    }
                                 }
                                 val endPos = _timeline.value.total.coerceAtLeast(0L)
                                 _timeline.update {
@@ -1278,7 +1286,17 @@ class SharedViewModel(
 
     fun playVaultPrivateFile(file: com.streamify.vault.api.VaultFile) {
         viewModelScope.launch {
-            vaultQuarantineCoordinator?.launchVaultPrivateMedia(file, mediaPlayerHandler)
+            val coordinator = vaultQuarantineCoordinator
+            if (coordinator == null) {
+                makeToast("Vault playback unavailable")
+                return@launch
+            }
+            coordinator
+                .launchVaultPrivateMedia(file, mediaPlayerHandler)
+                .onFailure { err ->
+                    log("Vault private playback failed: ${err.message}", LogLevel.WARN)
+                    makeToast("${getString(Res.string.error)}: ${err.message ?: "Unable to play vault file"}")
+                }
         }
     }
 

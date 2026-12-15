@@ -141,6 +141,8 @@ data class InlinePreviewHandle(
     val fileId: String,
     val mimeType: String,
     val localPreviewPath: String,
+    /** Original vault filename, so exports keep it instead of an opaque id. */
+    val fileName: String = "",
 )
 
 @Serializable
@@ -150,6 +152,12 @@ data class VaultInputSource(
     val mimeType: String? = null,
     val sizeBytes: Long? = null,
     val lastModifiedMs: Long? = null,
+    /**
+     * Path relative to a picked folder root ("sub/dir/file.bin"), set only by
+     * folder picking/drag-and-drop. Null for flat multi-file picks. The upload
+     * engine recreates this directory structure in the vault.
+     */
+    val relativePath: String? = null,
 )
 
 @Serializable

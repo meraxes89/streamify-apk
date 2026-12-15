@@ -18,6 +18,7 @@ import com.streamify.vault.data.transfer.ThumbnailAndPreviewManager
 import com.streamify.vault.db.VaultDatabase
 import com.streamify.vault.spi.StorageGatewayPort
 import com.streamify.vault.spi.VaultCdnDownloadPort
+import com.streamify.vault.spi.VaultExportPort
 import com.streamify.vault.spi.VaultSqlDriverFactory
 import com.streamify.vault.spi.VaultTransferScheduler
 import org.koin.core.module.Module
@@ -136,6 +137,7 @@ val vaultStorageModule: Module =
                 previewManager = get(),
                 leaseRegistry = get(),
                 fileStore = get(),
+                exportPort = get<VaultExportPort>(),
             )
         }
     }
