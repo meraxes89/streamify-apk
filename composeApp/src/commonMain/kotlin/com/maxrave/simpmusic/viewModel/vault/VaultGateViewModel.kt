@@ -179,6 +179,20 @@ class VaultGateViewModel(
     companion object {
         const val MIN_PASSPHRASE_LENGTH = 8
 
+        /**
+         * Two distinct spot-check word indices for recovery confirmation (#642). Randomized
+         * per setup so the checked words are not predictable from the UI alone; falls back to
+         * (0, 0) for degenerate word counts, which cannot occur for a real 24-word phrase.
+         */
+        fun pickSpotCheckIndices(
+            wordCount: Int,
+            random: kotlin.random.Random = kotlin.random.Random,
+        ): Pair<Int, Int> {
+            if (wordCount < 2) return 0 to 0
+            val picked = (0 until wordCount).shuffled(random).take(2)
+            return picked[0] to picked[1]
+        }
+
         fun evaluatePassphraseStrength(passphrase: String): PassphraseStrength {
             if (passphrase.length < MIN_PASSPHRASE_LENGTH) return PassphraseStrength.TOO_SHORT
             var score = 0

@@ -445,6 +445,19 @@ class VaultPhase1ViewModelTest {
         }
 
     @Test
+    fun spotCheckIndicesAreDistinctAndInRange() {
+        // Deterministic seeds: every seed must yield two distinct in-range indices (#642).
+        for (seed in 0..50) {
+            val (a, b) = VaultGateViewModel.pickSpotCheckIndices(24, kotlin.random.Random(seed))
+            assertTrue(a in 0..23, "index A out of range for seed $seed: $a")
+            assertTrue(b in 0..23, "index B out of range for seed $seed: $b")
+            assertTrue(a != b, "indices collided for seed $seed: $a")
+        }
+        assertEquals(0 to 0, VaultGateViewModel.pickSpotCheckIndices(1))
+        assertEquals(0 to 0, VaultGateViewModel.pickSpotCheckIndices(0))
+    }
+
+    @Test
     fun previewViewModelOpensAndClosesLeaseCleanly() =
         runTest(testDispatcher) {
             val api = FakeVaultApi()
