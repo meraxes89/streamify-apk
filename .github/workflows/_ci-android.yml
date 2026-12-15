@@ -130,7 +130,7 @@ jobs:
           path: |
             androidApp/build/reports/tests/**
             composeApp/build/reports/tests/**
-            data/build/reports/tests/**
+            core/data/build/reports/tests/**
             core/media/media3/build/reports/tests/**
             streamify-modules/vault-ui/build/reports/tests/**
           if-no-files-found: ignore

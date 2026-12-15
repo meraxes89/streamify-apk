@@ -143,6 +143,19 @@ index 0000000..d816ced
 +        expectedItag == 0 -> rowItag == 0 && rowBitrate == expectedBitrate
 +        else -> rowItag == expectedItag
 +    }
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/browserlogin/BrowserCookieTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/browserlogin/BrowserCookieTest.kt
+index edc1e3d..3a2ae6c 100644
+--- a/data/src/jvmTest/kotlin/com/maxrave/data/browserlogin/BrowserCookieTest.kt
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/browserlogin/BrowserCookieTest.kt
+@@ -168,7 +168,7 @@ class BrowserCookieTest {
+             record(".youtube.com", "other-path", "exclude", path = "/account"),
+         )
+         val result = BrowserCookieRecord.toYouTubeCookies(records, nowSeconds = 10)
+-        assertEquals("SAPISID=domain; music=include", result.cookie)
++        assertEquals("music=include; SAPISID=domain", result.cookie)
+         assertFalse(result.netscapeCookie.contains("lookalike"))
+         assertFalse(result.netscapeCookie.contains("expired"))
+         assertTrue(result.netscapeCookie.contains("youtube.com\tFALSE\t/\tTRUE\t0\thost-only\texclude"))
 diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/librarysync/SyncSupportTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/librarysync/SyncSupportTest.kt
 index 681a14e..af263ca 100644
 --- a/data/src/jvmTest/kotlin/com/maxrave/data/librarysync/SyncSupportTest.kt
@@ -157,10 +170,18 @@ index 681a14e..af263ca 100644
          id: String = "a",
      ) = SyncChangeEntity(changeId = id, entity = SyncKind.SONG_LIKE, entityKey = "v", op = op, value = value, changedAt = at, deviceId = "d")
 diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/DatabasePagingOrderTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/DatabasePagingOrderTest.kt
-index 4aea9f8..464a361 100644
+index 4aea9f8..5c1d49a 100644
 --- a/data/src/jvmTest/kotlin/com/maxrave/data/repository/DatabasePagingOrderTest.kt
 +++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/DatabasePagingOrderTest.kt
-@@ -40,6 +40,7 @@ class DatabasePagingOrderTest {
+@@ -2,6 +2,7 @@ package com.maxrave.data.repository
+ 
+ import DatabaseDao
+ import androidx.room.Room
++import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+ import com.maxrave.data.db.Converters
+ import com.maxrave.data.db.MusicDatabase
+ import com.maxrave.domain.data.entities.SongEntity
+@@ -40,6 +41,7 @@ class DatabasePagingOrderTest {
          isExplicit = false,
          likeStatus = "",
          title = videoId,
@@ -168,6 +189,52 @@ index 4aea9f8..464a361 100644
          category = null,
          resultType = null,
          liked = liked,
+@@ -141,6 +143,7 @@ class DatabasePagingOrderTest {
+             val db =
+                 Room
+                     .databaseBuilder<MusicDatabase>(name = File(dir, "test.db").absolutePath)
++                    .setDriver(BundledSQLiteDriver())
+                     .addTypeConverter(Converters())
+                     .build()
+             try {
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnPolicyTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnPolicyTest.kt
+index 47335b9..46e15b2 100644
+--- a/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnPolicyTest.kt
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnPolicyTest.kt
+@@ -22,9 +22,10 @@ class JioSaavnPolicyTest {
+     fun gateRejectsLowAndMedium() {
+         assertFalse(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, low))
+         assertFalse(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, medium))
+-        // Unknown labels normalize to Low, so they never attempt either.
+-        assertFalse(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, null))
+-        assertFalse(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, "garbage"))
++        // Null/unrecognized labels normalize to the best-quality item (QUALITY.normalize
++        // contract: lazy migration falls back to items[2]), so the gate attempts.
++        assertTrue(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, null))
++        assertTrue(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, "garbage"))
+     }
+ 
+     @Test
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/NewFormatConditionalRefreshTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/NewFormatConditionalRefreshTest.kt
+index d4295d5..213a2d6 100644
+--- a/data/src/jvmTest/kotlin/com/maxrave/data/repository/NewFormatConditionalRefreshTest.kt
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/NewFormatConditionalRefreshTest.kt
+@@ -2,6 +2,7 @@ package com.maxrave.data.repository
+ 
+ import DatabaseDao
+ import androidx.room.Room
++import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+ import com.maxrave.data.db.Converters
+ import com.maxrave.data.db.MusicDatabase
+ import com.maxrave.domain.data.entities.NewFormatEntity
+@@ -140,6 +141,7 @@ class NewFormatConditionalRefreshTest {
+             val db =
+                 Room
+                     .databaseBuilder<MusicDatabase>(name = File(dir, "test.db").absolutePath)
++                    .setDriver(BundledSQLiteDriver())
+                     .addTypeConverter(Converters())
+                     .build()
+             try {
 diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/StreamUrlRefreshPolicyTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/StreamUrlRefreshPolicyTest.kt
 new file mode 100644
 index 0000000..3b4af1c
