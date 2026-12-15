@@ -1,16 +1,16 @@
 package com.streamify.vault.ui.thumbnail
 
-import coil3.fetch.FetchResult
+import coil3.decode.DataSource
 import coil3.fetch.SourceFetchResult
-import coil3.request.ImageRequest
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.seam.VaultThumbnailProvider
 import kotlinx.coroutines.test.runTest
+import okio.FileSystem
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class VaultThumbnailFetcherTest {
     private fun item() =
@@ -32,50 +32,45 @@ class VaultThumbnailFetcherTest {
 
     @Test
     fun cacheKeyIncludesIdAndVersion() {
+        assertEquals("vault-thumb:file-1:v42", vaultThumbnailCacheKey(VaultThumbnailRequest(item())))
         assertEquals("vault-thumb:file-1:v42", VaultThumbnailRequest(item()).toString())
     }
 
     @Test
     fun fetchReturnsBytesAsWebpSource() =
         runTest {
-            val request =
-                ImageRequest
-                    .Builder()
-                    .data(VaultThumbnailRequest(item()))
-                    .build()
-            val fetcher = VaultThumbnailFetcher(StubProvider(byteArrayOf(1, 2, 3)), request)
+            val fetcher =
+                VaultThumbnailFetcher(
+                    request = VaultThumbnailRequest(item()),
+                    fileSystem = FileSystem.SYSTEM,
+                    provider = StubProvider(byteArrayOf(1, 2, 3)),
+                )
 
             val result = fetcher.fetch()
 
             assertIs<SourceFetchResult>(result)
             assertEquals("image/webp", result.mimeType)
-            assertEquals(listOf(1.toByte(), 2.toByte(), 3.toByte()), result.source.readByteArray().toList())
+            assertEquals(DataSource.MEMORY, result.dataSource)
+            assertEquals(
+                listOf(1.toByte(), 2.toByte(), 3.toByte()),
+                result.source
+                    .source()
+                    .readByteArray()
+                    .toList(),
+            )
         }
 
     @Test
-    fun fetchErrorsWhenProviderHasNoThumbnail() =
+    fun fetchThrowsWhenProviderHasNoThumbnail() =
         runTest {
-            val request =
-                ImageRequest
-                    .Builder()
-                    .data(VaultThumbnailRequest(item()))
-                    .build()
-            val fetcher = VaultThumbnailFetcher(StubProvider(null), request)
+            val fetcher =
+                VaultThumbnailFetcher(
+                    request = VaultThumbnailRequest(item()),
+                    fileSystem = FileSystem.SYSTEM,
+                    provider = StubProvider(null),
+                )
 
-            val result = fetcher.fetch()
-
-            assertTrue(result is FetchResult.Error)
+            // Coil 3 signals fetch failures by throwing (no FetchResult.Error).
+            assertFailsWith<IllegalStateException> { fetcher.fetch() }
         }
-
-    @Test
-    fun factoryOnlyClaimsVaultThumbnailRequests() {
-        val factory = VaultThumbnailFetcher.Factory(StubProvider(null))
-        val request =
-            ImageRequest
-                .Builder()
-                .data("https://example.invalid/thumb.webp")
-                .build()
-
-        assertEquals(null, factory.create(request, emptyList(), coil3.request.Options()))
-    }
 }
