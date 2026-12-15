@@ -2,6 +2,7 @@ package com.streamify.vault.ui.util
 
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.ui.model.VaultUiSection
+import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 
 /** Mirrors composeApp's formatVaultBytes rounding (integer tenths/hundredths, no locale DSL). */
