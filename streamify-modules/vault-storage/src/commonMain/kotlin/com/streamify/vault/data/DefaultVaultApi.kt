@@ -329,6 +329,10 @@ class DefaultVaultApi(
 
     override fun observeFolderQuotaBreakdown(folderId: String?): Flow<VaultQuotaSnapshot> = catalog.observeFolderQuotaBreakdown(folderId)
 
+    override suspend fun getFileById(fileId: String): VaultFile? = catalog.getFileSnapshot(fileId)
+
+    override suspend fun getFolderById(folderId: String): VaultFolder? = catalog.getFolderSnapshot(folderId)
+
     override suspend fun createFolder(
         parentId: String?,
         name: String,

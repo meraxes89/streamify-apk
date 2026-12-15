@@ -38,6 +38,7 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.datetime)
                 implementation(libs.koin.core)
+                implementation(libs.androidx.lifecycle.runtimeCompose)
                 implementation(libs.coil.compose)
                 implementation(libs.okio)
                 implementation(compose.runtime)

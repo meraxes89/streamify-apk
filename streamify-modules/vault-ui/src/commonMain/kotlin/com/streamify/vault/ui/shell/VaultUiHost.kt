@@ -5,16 +5,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.ui.VaultUiScreen
@@ -26,6 +34,7 @@ import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiSection
 import com.streamify.vault.ui.model.VaultUiSort
 import com.streamify.vault.ui.seam.VaultThumbnailProvider
+import com.streamify.vault.ui.theme.VaultDimens
 import com.streamify.vault.ui.theme.VaultTheme
 import com.streamify.vault.ui.thumbnail.rememberVaultThumbnailLoader
 import com.streamify.vault.ui.transfers.VaultTransfersScreen
@@ -45,49 +54,95 @@ fun VaultUiHost(
     onOpenPreview: (VaultUiItem) -> Unit = {},
     onPlayItem: (VaultUiItem) -> Unit = {},
     onExportItems: (List<VaultUiItem>) -> Unit = {},
+    onVaultLocked: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val imageLoader = rememberVaultThumbnailLoader(thumbnailProvider)
+    LaunchedEffect(state.isLocked) {
+        if (state.isLocked) {
+            // Decrypted thumbnails must not survive a lock in the memory cache.
+            imageLoader.memoryCache?.clear()
+            onVaultLocked()
+        }
+    }
     VaultTheme {
-        VaultUiShell(
-            state = state,
-            onSectionSelected = viewModel::selectSection,
-            onToggleRailCollapsed = viewModel::toggleRailCollapsed,
-            onToggleStarred = viewModel::toggleStarred,
-            onOpenFolder = viewModel::openFolder,
-            onNavigateUp = viewModel::navigateToRoot,
-            onOpenPreview = onOpenPreview,
-            onPlayItem = onPlayItem,
-            onDownloadItem = viewModel::downloadItem,
-            onEvictItem = viewModel::evictItem,
-            onTrashItem = viewModel::trashItem,
-            onRestoreItem = viewModel::restoreItem,
-            onMoveItemTo = viewModel::moveItemTo,
-            onToggleGridMode = viewModel::toggleGridMode,
-            onZoomIn = viewModel::zoomIn,
-            onZoomOut = viewModel::zoomOut,
-            onToggleSelection = viewModel::toggleSelection,
-            onClearSelection = viewModel::clearSelection,
-            onSelectAllVisible = viewModel::selectAllVisible,
-            onStarSelection = viewModel::starSelection,
-            onDownloadSelection = viewModel::downloadSelection,
-            onExportItems = onExportItems,
-            onTrashSelection = viewModel::trashSelection,
-            onRestoreSelection = viewModel::restoreSelection,
-            onMoveSelectionTo = viewModel::moveSelectionTo,
-            onSearchTextChange = viewModel::setSearchText,
-            onCategorySelected = viewModel::setCategory,
-            onSortSelected = viewModel::setSort,
-            onOpenTransfers = { viewModel.setScreen(VaultUiScreen.TRANSFERS) },
-            onCloseTransfers = { viewModel.setScreen(VaultUiScreen.BROWSE) },
-            onPauseTransfer = viewModel::pauseTransfer,
-            onResumeTransfer = viewModel::resumeTransfer,
-            onCancelTransfer = viewModel::cancelTransfer,
-            onDropFiles = viewModel::importDroppedFiles,
-            imageLoader = imageLoader,
-            modifier = modifier,
-        )
+        Column(modifier = modifier.fillMaxSize()) {
+            state.errorMessage?.let { message ->
+                VaultErrorBanner(message = message, onDismiss = viewModel::clearError)
+            }
+            VaultUiShell(
+                state = state,
+                onSectionSelected = viewModel::selectSection,
+                onToggleRailCollapsed = viewModel::toggleRailCollapsed,
+                onToggleStarred = viewModel::toggleStarred,
+                onOpenFolder = viewModel::openFolder,
+                onNavigateUp = viewModel::navigateUp,
+                onOpenPreview = onOpenPreview,
+                onPlayItem = onPlayItem,
+                onDownloadItem = viewModel::downloadItem,
+                onEvictItem = viewModel::evictItem,
+                onTrashItem = viewModel::trashItem,
+                onRestoreItem = viewModel::restoreItem,
+                onMoveItemTo = viewModel::moveItemTo,
+                onToggleGridMode = viewModel::toggleGridMode,
+                onZoomIn = viewModel::zoomIn,
+                onZoomOut = viewModel::zoomOut,
+                onToggleSelection = viewModel::toggleSelection,
+                onSelectRangeTo = viewModel::selectRangeTo,
+                onClearSelection = viewModel::clearSelection,
+                onSelectAllVisible = viewModel::selectAllVisible,
+                onStarSelection = viewModel::starSelection,
+                onDownloadSelection = viewModel::downloadSelection,
+                onExportItems = onExportItems,
+                onTrashSelection = viewModel::trashSelection,
+                onRestoreSelection = viewModel::restoreSelection,
+                onMoveSelectionTo = viewModel::moveSelectionTo,
+                onSearchTextChange = viewModel::setSearchText,
+                onCategorySelected = viewModel::setCategory,
+                onSortSelected = viewModel::setSort,
+                onOpenTransfers = { viewModel.setScreen(VaultUiScreen.TRANSFERS) },
+                onCloseTransfers = { viewModel.setScreen(VaultUiScreen.BROWSE) },
+                onPauseTransfer = viewModel::pauseTransfer,
+                onResumeTransfer = viewModel::resumeTransfer,
+                onCancelTransfer = viewModel::cancelTransfer,
+                onDropFiles = viewModel::importDroppedFiles,
+                imageLoader = imageLoader,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VaultErrorBanner(
+    message: String,
+    onDismiss: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .padding(horizontal = VaultDimens.lg, vertical = VaultDimens.xs)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.semantics { contentDescription = "Dismiss error" },
+            ) {
+                Text(text = "Dismiss")
+            }
+        }
     }
 }
 
@@ -110,6 +165,7 @@ fun VaultUiShell(
     onZoomIn: () -> Unit = {},
     onZoomOut: () -> Unit = {},
     onToggleSelection: (VaultUiItem) -> Unit = {},
+    onSelectRangeTo: (VaultUiItem) -> Unit = {},
     onClearSelection: () -> Unit = {},
     onSelectAllVisible: () -> Unit = {},
     onStarSelection: () -> Unit = {},
@@ -173,6 +229,7 @@ fun VaultUiShell(
                             onZoomIn = onZoomIn,
                             onZoomOut = onZoomOut,
                             onToggleSelection = onToggleSelection,
+                            onSelectRangeTo = onSelectRangeTo,
                             onClearSelection = onClearSelection,
                             onSelectAllVisible = onSelectAllVisible,
                             onStarSelection = onStarSelection,

@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -63,7 +65,9 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -148,6 +152,16 @@ fun VaultFilesScreen(
     LaunchedEffect(state.section, state.folderId, state.searchText, state.category) {
         focusedIndex = 0
     }
+    LaunchedEffect(visibleItems.size) {
+        val last = (visibleItems.size - 1).coerceAtLeast(0)
+        if (focusedIndex > last) focusedIndex = last
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            shiftHeld = false
+            ctrlHeld = false
+        }
+    }
     LaunchedEffect(focusedIndex, state.isGridMode) {
         if (visibleItems.isNotEmpty()) {
             val target = focusedIndex.coerceIn(0, visibleItems.lastIndex)
@@ -163,7 +177,12 @@ fun VaultFilesScreen(
         modifier =
             modifier
                 .fillMaxSize()
-                .vaultDragDropImport(onDropFiles)
+                .onFocusChanged { focus ->
+                    if (!focus.isFocused) {
+                        shiftHeld = false
+                        ctrlHeld = false
+                    }
+                }.vaultDragDropImport(onDropFiles)
                 .onPreviewKeyEvent { event ->
                     when (event.key) {
                         Key.ShiftLeft, Key.ShiftRight -> shiftHeld = event.type == KeyEventType.KeyDown
@@ -231,7 +250,7 @@ fun VaultFilesScreen(
                                     val columns =
                                         gridState.layoutInfo.visibleItemsInfo
                                             .maxOfOrNull { it.spanIndex }
-                                            ?.plus(1) ?: 4
+                                            ?.plus(1) ?: 1
                                     handleVaultNavKey(
                                         event = event,
                                         columns = columns,
@@ -260,6 +279,7 @@ fun VaultFilesScreen(
                             VaultItemCell(
                                 item = item,
                                 selected = state.selection.isSelected(item),
+                                focused = index == focusedIndex,
                                 imageLoader = imageLoader,
                                 onToggleStarred = { onToggleStarred(item) },
                                 onClick = {
@@ -325,6 +345,7 @@ fun VaultFilesScreen(
                             VaultListRow(
                                 item = item,
                                 selected = state.selection.isSelected(item),
+                                focused = index == focusedIndex,
                                 imageLoader = imageLoader,
                                 onToggleStarred = { onToggleStarred(item) },
                                 onClick = {
@@ -370,14 +391,26 @@ fun VaultFilesScreen(
         VaultInspectorSheet(
             item = item,
             onDismiss = { inspectedItem = null },
-            onPlay = { onPlayItem(item) },
+            onPlay = {
+                inspectedItem = null
+                onPlayItem(item)
+            },
             onOpenPreview = {
                 inspectedItem = null
                 onOpenPreview(item)
             },
-            onDownloadOffline = { onDownloadItem(item) },
-            onEvictOffline = { onEvictItem(item) },
-            onExport = { onExportItems(listOf(item)) },
+            onDownloadOffline = {
+                inspectedItem = null
+                onDownloadItem(item)
+            },
+            onEvictOffline = {
+                inspectedItem = null
+                onEvictItem(item)
+            },
+            onExport = {
+                inspectedItem = null
+                onExportItems(listOf(item))
+            },
             onMove = { showInspectorMove = true },
             onTrash = {
                 inspectedItem = null
@@ -469,7 +502,10 @@ private fun VaultSelectionBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(VaultDimens.xxs),
         ) {
-            TextButton(onClick = onClearSelection) {
+            TextButton(
+                onClick = onClearSelection,
+                modifier = Modifier.semantics { contentDescription = "Clear selection" },
+            ) {
                 Text(text = "✕")
             }
             Text(
@@ -574,7 +610,10 @@ private fun VaultFilesHeader(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (folderName != null) {
-                    TextButton(onClick = onNavigateUp) {
+                    TextButton(
+                        onClick = onNavigateUp,
+                        modifier = Modifier.semantics { contentDescription = "Up one level" },
+                    ) {
                         Text(text = "‹")
                     }
                 }
@@ -655,6 +694,7 @@ private fun VaultFilesHeader(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

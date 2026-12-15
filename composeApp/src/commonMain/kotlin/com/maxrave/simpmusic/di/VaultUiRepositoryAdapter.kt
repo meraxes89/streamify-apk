@@ -18,7 +18,6 @@ import com.streamify.vault.ui.seam.VaultThumbnailProvider
 import com.streamify.vault.ui.seam.VaultUiRepository
 import com.streamify.vault.ui.seam.readVaultUiThumbBytes
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
@@ -167,15 +166,15 @@ class VaultThumbnailProviderAdapter(
     private val vaultApi: VaultApi,
 ) : VaultThumbnailProvider {
     override suspend fun thumbnailBytes(item: VaultUiItem): ByteArray? {
+        // Decrypted thumbs must never render while the vault is locked
+        // (auto-lock bypass found in review): the catalog is local-DB only,
+        // so this gate is what actually keeps locked content off screen.
+        if (vaultApi.observeUnlockState().value != VaultUnlockState.UNLOCKED) return null
         val localPath =
             item.localThumbPath
                 ?: run {
                     vaultApi.hydrateThumbnails(listOf(item.id))
-                    vaultApi
-                        .search("", null)
-                        .first()
-                        .firstOrNull { it.fileId == item.id }
-                        ?.localThumbPath
+                    vaultApi.getFileById(item.id)?.localThumbPath
                 }
         return localPath?.let { path -> readVaultUiThumbBytes(path) }
     }

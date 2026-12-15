@@ -108,17 +108,21 @@ fun VaultInspectorSheet(
                         }
                     }
                 }
-                if (item.isOfflineCached) {
+                // Folders cannot download/export as files — offering those
+                // actions only produced guaranteed engine failures.
+                if (!item.isFolder && item.isOfflineCached) {
                     OutlinedButton(onClick = onEvictOffline, modifier = Modifier.fillMaxWidth()) {
                         Text(text = "Remove Offline Download")
                     }
-                } else if (!isMedia) {
+                } else if (!item.isFolder && !isMedia) {
                     OutlinedButton(onClick = onDownloadOffline, modifier = Modifier.fillMaxWidth()) {
                         Text(text = "Download Offline")
                     }
                 }
-                OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) {
-                    Text(text = "Save a copy outside Streamify")
+                if (!item.isFolder) {
+                    OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) {
+                        Text(text = "Save a copy outside Streamify")
+                    }
                 }
                 TextButton(onClick = onMove, modifier = Modifier.fillMaxWidth()) {
                     Text(text = "Move")

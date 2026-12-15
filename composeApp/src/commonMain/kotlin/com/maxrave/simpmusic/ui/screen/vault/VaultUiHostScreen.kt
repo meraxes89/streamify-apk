@@ -13,13 +13,15 @@ import androidx.navigation.NavController
 import com.maxrave.simpmusic.di.VaultThumbnailProviderAdapter
 import com.maxrave.simpmusic.di.VaultUiRepositoryAdapter
 import com.maxrave.simpmusic.expect.ui.fileSaverResult
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultPreviewDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.streamify.vault.api.VaultApi
 import com.streamify.vault.ui.VaultUiHost
 import com.streamify.vault.ui.VaultUiViewModel
 import com.streamify.vault.ui.model.VaultUiItem
-import kotlinx.coroutines.flow.first
+import com.streamify.vault.ui.model.toVaultUiItem
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -34,6 +36,7 @@ import org.koin.compose.koinInject
 fun VaultUiHostScreen(
     navController: NavController,
     modifier: Modifier = Modifier,
+    initialFolderId: String? = null,
     sharedViewModel: SharedViewModel = koinInject(),
 ) {
     val vaultApi: VaultApi = koinInject()
@@ -43,6 +46,16 @@ fun VaultUiHostScreen(
         }
     DisposableEffect(viewModel) {
         onDispose { viewModel.onCleared() }
+    }
+    LaunchedEffect(initialFolderId) {
+        val folderId = initialFolderId ?: return@LaunchedEffect
+        vaultApi.getFolderById(folderId)?.let { folder ->
+            viewModel.openFolder(
+                com.streamify.vault.api.VaultItem
+                    .Folder(folder)
+                    .toVaultUiItem(),
+            )
+        }
     }
 
     var exportQueue by remember { mutableStateOf<List<VaultUiItem>>(emptyList()) }
@@ -82,14 +95,18 @@ fun VaultUiHostScreen(
         },
         onPlayItem = { item ->
             playScope.launch {
-                val file =
-                    vaultApi
-                        .search("", null)
-                        .first()
-                        .firstOrNull { it.fileId == item.id }
-                if (file != null) {
+                // Point lookup: a recent-100 search silently missed older files.
+                vaultApi.getFileById(item.id)?.let { file ->
                     sharedViewModel.playVaultPrivateFile(file)
                 }
+            }
+        },
+        onVaultLocked = {
+            navController.navigate(
+                VaultGateDestination(targetFolderId = viewModel.uiState.value.folderId),
+            ) {
+                launchSingleTop = true
+                popUpTo<VaultWorkspaceDestination> { inclusive = true }
             }
         },
         onExportItems = { files -> exportQueue = files },

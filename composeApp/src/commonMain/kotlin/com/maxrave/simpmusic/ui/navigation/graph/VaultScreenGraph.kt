@@ -31,12 +31,14 @@ fun NavGraphBuilder.vaultScreenGraph(navController: NavController) {
     }
     streamifyComposable<VaultWorkspaceDestination> { entry ->
         val data = entry.toRoute<VaultWorkspaceDestination>()
-        // RFC-008 phase 1: TeleDrive-based UI behind an opt-in flag (default off = existing UI).
+        // RFC-008: TeleDrive-based UI behind a flag (default on since phase 3.4 cutover;
+        // false falls back to the pre-TeleDrive workspace).
         val newUiEnabled by VaultUiFeatureFlags.vaultNewUiEnabled.collectAsStateWithLifecycle()
         if (newUiEnabled) {
             VaultUiHostScreen(
                 navController = navController,
                 modifier = Modifier.padding(LocalNavInnerPadding.current),
+                initialFolderId = data.folderId,
             )
         } else {
             VaultWorkspaceScreen(
