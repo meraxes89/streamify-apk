@@ -1147,10 +1147,10 @@ index 8a4276a..672b6e0 100644
      @Test
 diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverCommandsTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverCommandsTest.kt
 new file mode 100644
-index 0000000..71586b9
+index 0000000..8936757
 --- /dev/null
 +++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverCommandsTest.kt
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,80 @@
 +package com.maxrave.media3.exoplayer
 +
 +import androidx.media3.common.MediaItem
@@ -1212,8 +1212,9 @@ index 0000000..71586b9
 +
 +    @Test
 +    fun availableCommandsFollowSnapshotCapabilities() {
-+        val forwarder = RecordingForwarder()
-+        val player = EngineVirtualPlayer(dummyPlayer(), forwarder)
++        // RecordingForwarder is private to Media3SlotDriverLogicTest; this
++        // test asserts only on availableCommands, so the no-op forwarder fits.
++        val player = EngineVirtualPlayer(dummyPlayer(), noOpForwarder)
 +        val base = player.availableCommands
 +        assertTrue(base.contains(Player.COMMAND_PLAY_PAUSE))
 +        assertTrue(base.contains(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM))
