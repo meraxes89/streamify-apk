@@ -66,4 +66,4 @@ tests: [core/media/media3/src/test/, streamify-modules/playback-core/src/commonT
 
 - Add an attention-matrix test and an explicit limiter stage to the processor chain.
 
-<!-- doc-verified-against: dd2ea399d9ebee4c127cacccb5e562bf955e3b34 -->
+<!-- doc-verified-against: 769d0487f534e37279e9dad4834a08f546587f10 -->

@@ -70,4 +70,4 @@ tests: [streamify-modules/playback-session/src/commonTest/kotlin/com/streamify/p
 
 - Re-verify manifest permissions against current targetSdk.
 
-<!-- doc-verified-against: dd2ea399d9ebee4c127cacccb5e562bf955e3b34 -->
+<!-- doc-verified-against: 769d0487f534e37279e9dad4834a08f546587f10 -->
