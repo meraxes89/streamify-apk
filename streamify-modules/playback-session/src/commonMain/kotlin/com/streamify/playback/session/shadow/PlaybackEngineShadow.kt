@@ -192,7 +192,10 @@ class PlaybackEngineShadowComparator(
         ) {
             step(
                 EngineIntent.StreamPlanArrived(
-                    event = StreamPlanEvent.UpgradeCandidateLease(shadowLease(live)),
+                    // Stamped with the shadow's current epoch, like the real broker
+                    // (DefaultStreamResolutionBroker): shadowLease's epoch 0 would be
+                    // dropped by the engine's stale-epoch fence (PlaybackEngine.kt:360).
+                    event = StreamPlanEvent.UpgradeCandidateLease(shadowLease(live).copy(epoch = state.epoch)),
                     atMs = now,
                 ),
             )
