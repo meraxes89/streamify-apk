@@ -20,6 +20,7 @@ data class PendingSmallFileInput(
     val mediaCategory: MediaCategory,
     val localPath: String,
     val thumbnailWebpBytes: ByteArray? = null,
+    val preWrappedDekB64: String? = null,
 )
 
 data class PendingStandaloneThumbInput(
@@ -93,7 +94,12 @@ class PackfileArenaBuilder(
 
         // Pack small files together with their encrypted ~20 KB WebP thumbnails (if any)
         for (item in smallFiles) {
-            val (dek, wrappedDek) = keyringEngine.generateAndWrapDek(umk, item.fileId)
+            val (dek, wrappedDek) =
+                if (!item.preWrappedDekB64.isNullOrBlank()) {
+                    keyringEngine.unwrapDek(umk, item.preWrappedDekB64, item.fileId) to item.preWrappedDekB64
+                } else {
+                    keyringEngine.generateAndWrapDek(umk, item.fileId)
+                }
             try {
                 val thumbCipher =
                     item.thumbnailWebpBytes?.takeIf { it.isNotEmpty() }?.let { rawThumb ->

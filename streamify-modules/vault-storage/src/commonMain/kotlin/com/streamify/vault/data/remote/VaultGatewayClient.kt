@@ -1,6 +1,7 @@
 package com.streamify.vault.data.remote
 
 import com.streamify.vault.api.VaultError
+import com.streamify.vault.spi.ChunkUploadResult
 import com.streamify.vault.spi.PackItemDescriptor
 import com.streamify.vault.spi.SignedChunkUrl
 import com.streamify.vault.spi.StorageGatewayPort
@@ -140,6 +141,46 @@ class VaultGatewayClient(
             response.ensureSuccessOrThrow()
             val decoded: ChunkUploadResponseDto = response.body()
             decoded.remoteAssetId
+        }
+
+    override suspend fun uploadChunkStreaming(
+        accessToken: String,
+        fileId: String,
+        version: Int,
+        chunkIndex: Int,
+        plainSize: Int,
+        contentLength: Long,
+        blake3Hex: String,
+        attemptUlid: String,
+        streamWriter: suspend (ByteWriteChannel) -> Unit,
+    ): Result<ChunkUploadResult> =
+        runVaultCall {
+            val response =
+                httpClient.put("$cleanBaseUrl/v2/ingest/chunk") {
+                    header(HttpHeaders.Authorization, "Bearer $accessToken")
+                    header("x-vault-file-id", fileId)
+                    header("x-vault-version", version.toString())
+                    header("x-vault-chunk-index", chunkIndex.toString())
+                    header("x-vault-plain-size", plainSize.toString())
+                    header("x-vault-blake3", blake3Hex)
+                    header("x-vault-attempt", attemptUlid)
+                    setBody(
+                        object : OutgoingContent.WriteChannelContent() {
+                            override val contentType: ContentType = ContentType.Application.OctetStream
+                            override val contentLength: Long = contentLength
+
+                            override suspend fun writeTo(channel: ByteWriteChannel) {
+                                streamWriter(channel)
+                            }
+                        },
+                    )
+                }
+            response.ensureSuccessOrThrow()
+            val decoded: ChunkUploadResponseDto = response.body()
+            ChunkUploadResult(
+                remoteAssetId = decoded.remoteAssetId,
+                releasePk = decoded.releasePk,
+            )
         }
 
     /**
