@@ -91,6 +91,7 @@ jobs:
             :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
             :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest \
+            :streamify-playback-contract:jvmTest \
             :desktopApp:jvmMainClasses \
             --parallel --build-cache --configuration-cache --stacktrace
 
@@ -210,6 +211,7 @@ jobs:
             :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
             :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest \
+            :streamify-playback-contract:jvmTest \
             :desktopApp:jvmMainClasses \
             --parallel --build-cache --configuration-cache --stacktrace
 
@@ -327,6 +329,7 @@ jobs:
             :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
             :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest \
+            :streamify-playback-contract:jvmTest \
             :desktopApp:jvmMainClasses \
             --parallel --build-cache --configuration-cache --stacktrace
 
