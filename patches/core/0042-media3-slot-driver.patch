@@ -176,7 +176,7 @@ index 0000000..2a8ccf9
 +}
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/Media3SlotDriver.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/Media3SlotDriver.kt
 new file mode 100644
-index 0000000..9b925db
+index 0000000..22f161fd22bc
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/Media3SlotDriver.kt
 @@ -0,0 +1,545 @@
@@ -190,6 +190,7 @@ index 0000000..9b925db
 +import androidx.media3.common.MediaItem
 +import androidx.media3.common.PlaybackException
 +import androidx.media3.common.Player
++import androidx.media3.common.audio.SonicAudioProcessor
 +import androidx.media3.common.util.UnstableApi
 +import androidx.media3.exoplayer.DefaultLoadControl
 +import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -197,7 +198,6 @@ index 0000000..9b925db
 +import androidx.media3.exoplayer.audio.AudioSink
 +import androidx.media3.exoplayer.audio.DefaultAudioSink
 +import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
-+import androidx.media3.exoplayer.audio.SonicAudioProcessor
 +import androidx.media3.exoplayer.source.MediaSourceFactory
 +import com.maxrave.logger.Logger
 +import com.streamify.playback.contract.AudioOutputLease
