@@ -24,7 +24,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -71,6 +73,8 @@ import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiSection
 import com.streamify.vault.ui.model.VaultUiSort
 import com.streamify.vault.ui.model.vaultClickAction
+import com.streamify.vault.ui.shell.VaultGridScrollbar
+import com.streamify.vault.ui.shell.VaultListScrollbar
 import com.streamify.vault.ui.theme.VaultDimens
 import com.streamify.vault.ui.theme.vaultCategoryTone
 import com.streamify.vault.ui.thumbnail.VaultThumbnailRequest
@@ -124,6 +128,8 @@ fun VaultFilesScreen(
     var showMoveDialog by remember { mutableStateOf(false) }
     var inspectedItem by remember { mutableStateOf<VaultUiItem?>(null) }
     var showInspectorMove by remember { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
     // Desktop pointer parity (phase 3.1): held modifiers tracked from preview key
     // events (never consumed — search-field text selection keeps working).
     var shiftHeld by remember { mutableStateOf(false) }
@@ -186,65 +192,89 @@ fun VaultFilesScreen(
                 VaultFilesEmptyState(section = state.section, searchText = state.searchText)
             }
             state.isGridMode -> {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = ZOOM_MIN_SIZES[state.zoomIndex]),
-                    contentPadding = PaddingValues(VaultDimens.lg),
-                    horizontalArrangement = Arrangement.spacedBy(VaultDimens.md),
-                    verticalArrangement = Arrangement.spacedBy(VaultDimens.md),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(visibleItems, key = { it.id }) { item ->
-                        VaultItemCell(
-                            item = item,
-                            selected = state.selection.isSelected(item),
-                            imageLoader = imageLoader,
-                            onToggleStarred = { onToggleStarred(item) },
-                            onClick = {
-                                handleItemClick(
-                                    item = item,
-                                    state = state,
-                                    shiftHeld = shiftHeld,
-                                    ctrlHeld = ctrlHeld,
-                                    onToggleSelection = onToggleSelection,
-                                    onSelectRangeTo = onSelectRangeTo,
-                                    onOpenFolder = onOpenFolder,
-                                    onInspect = { inspectedItem = it },
-                                )
-                            },
-                            onLongClick = { onToggleSelection(item) },
-                            onSecondaryInspect = { inspectedItem = item },
-                        )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Adaptive(minSize = ZOOM_MIN_SIZES[state.zoomIndex]),
+                        contentPadding = PaddingValues(VaultDimens.lg),
+                        horizontalArrangement = Arrangement.spacedBy(VaultDimens.md),
+                        verticalArrangement = Arrangement.spacedBy(VaultDimens.md),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(
+                            visibleItems,
+                            key = { it.id },
+                            contentType = { if (it.isFolder) "folder" else "file" },
+                        ) { item ->
+                            VaultItemCell(
+                                item = item,
+                                selected = state.selection.isSelected(item),
+                                imageLoader = imageLoader,
+                                onToggleStarred = { onToggleStarred(item) },
+                                onClick = {
+                                    handleItemClick(
+                                        item = item,
+                                        state = state,
+                                        shiftHeld = shiftHeld,
+                                        ctrlHeld = ctrlHeld,
+                                        onToggleSelection = onToggleSelection,
+                                        onSelectRangeTo = onSelectRangeTo,
+                                        onOpenFolder = onOpenFolder,
+                                        onInspect = { inspectedItem = it },
+                                    )
+                                },
+                                onLongClick = { onToggleSelection(item) },
+                                onSecondaryInspect = { inspectedItem = item },
+                            )
+                        }
                     }
+                    VaultGridScrollbar(
+                        state = gridState,
+                        totalItems = visibleItems.size,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
                 }
             }
             else -> {
-                LazyColumn(
-                    contentPadding = PaddingValues(VaultDimens.lg),
-                    verticalArrangement = Arrangement.spacedBy(VaultDimens.sm),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(visibleItems, key = { it.id }) { item ->
-                        VaultListRow(
-                            item = item,
-                            selected = state.selection.isSelected(item),
-                            imageLoader = imageLoader,
-                            onToggleStarred = { onToggleStarred(item) },
-                            onClick = {
-                                handleItemClick(
-                                    item = item,
-                                    state = state,
-                                    shiftHeld = shiftHeld,
-                                    ctrlHeld = ctrlHeld,
-                                    onToggleSelection = onToggleSelection,
-                                    onSelectRangeTo = onSelectRangeTo,
-                                    onOpenFolder = onOpenFolder,
-                                    onInspect = { inspectedItem = it },
-                                )
-                            },
-                            onLongClick = { onToggleSelection(item) },
-                            onSecondaryInspect = { inspectedItem = item },
-                        )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(VaultDimens.lg),
+                        verticalArrangement = Arrangement.spacedBy(VaultDimens.sm),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(
+                            visibleItems,
+                            key = { it.id },
+                            contentType = { if (it.isFolder) "folder" else "file" },
+                        ) { item ->
+                            VaultListRow(
+                                item = item,
+                                selected = state.selection.isSelected(item),
+                                imageLoader = imageLoader,
+                                onToggleStarred = { onToggleStarred(item) },
+                                onClick = {
+                                    handleItemClick(
+                                        item = item,
+                                        state = state,
+                                        shiftHeld = shiftHeld,
+                                        ctrlHeld = ctrlHeld,
+                                        onToggleSelection = onToggleSelection,
+                                        onSelectRangeTo = onSelectRangeTo,
+                                        onOpenFolder = onOpenFolder,
+                                        onInspect = { inspectedItem = it },
+                                    )
+                                },
+                                onLongClick = { onToggleSelection(item) },
+                                onSecondaryInspect = { inspectedItem = item },
+                            )
+                        }
                     }
+                    VaultListScrollbar(
+                        state = listState,
+                        totalItems = visibleItems.size,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
                 }
             }
         }
