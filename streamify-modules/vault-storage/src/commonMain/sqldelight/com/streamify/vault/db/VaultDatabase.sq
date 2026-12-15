@@ -75,7 +75,7 @@ CREATE INDEX idx_local_files_user_state_opened
 CREATE INDEX idx_local_files_user_state_cat
     ON local_files(user_id, state, media_category);
 
-CREATE VIRTUAL TABLE local_files_fts USING fts5(
+CREATE VIRTUAL TABLE local_files_fts USING fts4(
     file_id,
     user_id,
     name,

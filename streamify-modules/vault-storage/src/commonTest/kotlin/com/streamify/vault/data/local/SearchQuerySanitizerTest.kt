@@ -8,7 +8,7 @@ class SearchQuerySanitizerTest {
     @Test
     fun punctuationInFilenameProducesSafePrefixMatchExpression() {
         val expr = VaultCatalogRepositoryImpl.toFts5MatchQuery("my-song_01.mp3")
-        assertEquals("\"my\"* \"song_01\"* \"mp3\"*", expr)
+        assertEquals("my* song_01* mp3*", expr)
     }
 
     @Test
