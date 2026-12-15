@@ -1,6 +1,7 @@
 package com.streamify.vault.ui.files
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,9 +15,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.ui.VaultUiState
@@ -48,16 +52,25 @@ import com.streamify.vault.ui.util.formatVaultUiBytes
 import com.streamify.vault.ui.util.vaultCategoryLabel
 import com.streamify.vault.ui.util.vaultSectionLabel
 
+/** Grid cell minimum sizes per zoom index (0 = largest cells, 4 = smallest). */
+private val ZOOM_MIN_SIZES: List<Dp> = listOf(176.dp, 148.dp, 124.dp, 104.dp, 88.dp)
+
 /**
- * Phase-1 files browser: sticky opaque header (search placeholder + sync line +
+ * Files browser: sticky opaque header (search placeholder + sync line +
  * breadcrumb + category chips in ONE `surfaceContainerHigh` surface, in layout
- * flow — never overlaying content) above a tonal grid. Category filtering is
- * local screen state until the phase-2 repository adapter owns queries.
+ * flow — never overlaying content) above a grid or list. Category filtering is
+ * screen-local until the phase-2 search slice wires VM state.
  */
 @Composable
 fun VaultFilesScreen(
     state: VaultUiState,
     onToggleStarred: (VaultUiItem) -> Unit,
+    onOpenFolder: (VaultUiItem) -> Unit = {},
+    onNavigateUp: () -> Unit = {},
+    onFileClick: (VaultUiItem) -> Unit = {},
+    onToggleGridMode: () -> Unit = {},
+    onZoomIn: () -> Unit = {},
+    onZoomOut: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var selectedCategory by remember { mutableStateOf<MediaCategory?>(null) }
@@ -73,9 +86,15 @@ fun VaultFilesScreen(
     Column(modifier = modifier.fillMaxSize()) {
         VaultFilesHeader(
             section = state.section,
+            folderName = state.folderName,
             syncLabel = state.syncLabel,
+            isGridMode = state.isGridMode,
             selectedCategory = selectedCategory,
             onCategorySelected = { selectedCategory = it },
+            onNavigateUp = onNavigateUp,
+            onToggleGridMode = onToggleGridMode,
+            onZoomIn = onZoomIn,
+            onZoomOut = onZoomOut,
         )
         when {
             state.isLoading -> {
@@ -86,9 +105,9 @@ fun VaultFilesScreen(
             visibleItems.isEmpty() -> {
                 VaultFilesEmptyState(section = state.section)
             }
-            else -> {
+            state.isGridMode -> {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 120.dp),
+                    columns = GridCells.Adaptive(minSize = ZOOM_MIN_SIZES[state.zoomIndex]),
                     contentPadding = PaddingValues(VaultDimens.lg),
                     horizontalArrangement = Arrangement.spacedBy(VaultDimens.md),
                     verticalArrangement = Arrangement.spacedBy(VaultDimens.md),
@@ -98,6 +117,26 @@ fun VaultFilesScreen(
                         VaultItemCell(
                             item = item,
                             onToggleStarred = { onToggleStarred(item) },
+                            onClick = {
+                                if (item.isFolder) onOpenFolder(item) else onFileClick(item)
+                            },
+                        )
+                    }
+                }
+            }
+            else -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(VaultDimens.lg),
+                    verticalArrangement = Arrangement.spacedBy(VaultDimens.sm),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(visibleItems, key = { it.id }) { item ->
+                        VaultListRow(
+                            item = item,
+                            onToggleStarred = { onToggleStarred(item) },
+                            onClick = {
+                                if (item.isFolder) onOpenFolder(item) else onFileClick(item)
+                            },
                         )
                     }
                 }
@@ -109,9 +148,15 @@ fun VaultFilesScreen(
 @Composable
 private fun VaultFilesHeader(
     section: VaultUiSection,
+    folderName: String?,
     syncLabel: String?,
+    isGridMode: Boolean,
     selectedCategory: MediaCategory?,
     onCategorySelected: (MediaCategory?) -> Unit,
+    onNavigateUp: () -> Unit,
+    onToggleGridMode: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -123,26 +168,42 @@ private fun VaultFilesHeader(
             modifier = Modifier.padding(horizontal = VaultDimens.lg, vertical = VaultDimens.sm),
             verticalArrangement = Arrangement.spacedBy(VaultDimens.sm),
         ) {
-            // Search pill placeholder (query wiring lands in phase 2 slice 2.5).
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(VaultDimens.minTouchTarget)
-                        .semantics { contentDescription = "Search Vault" },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = VaultDimens.lg),
-                    verticalAlignment = Alignment.CenterVertically,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (folderName != null) {
+                    TextButton(onClick = onNavigateUp) {
+                        Text(text = "‹")
+                    }
+                }
+                // Search pill placeholder (query wiring lands in slice 2.5).
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .height(VaultDimens.minTouchTarget)
+                            .semantics { contentDescription = "Search Vault" },
                 ) {
-                    Text(
-                        text = "Search Vault offline...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = VaultDimens.lg),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Search Vault offline...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                TextButton(onClick = onToggleGridMode) {
+                    Text(text = if (isGridMode) "List" else "Grid")
+                }
+                TextButton(onClick = onZoomOut) {
+                    Text(text = "−")
+                }
+                TextButton(onClick = onZoomIn) {
+                    Text(text = "+")
                 }
             }
             if (syncLabel != null) {
@@ -165,7 +226,7 @@ private fun VaultFilesHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = vaultSectionLabel(section),
+                    text = folderName ?: vaultSectionLabel(section),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -190,9 +251,11 @@ private fun VaultFilesHeader(
 private fun VaultItemCell(
     item: VaultUiItem,
     onToggleStarred: () -> Unit,
+    onClick: () -> Unit,
 ) {
     val tone = vaultCategoryTone(item.category, MaterialTheme.colorScheme)
     Surface(
+        onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
@@ -246,6 +309,74 @@ private fun VaultItemCell(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
+        }
+    }
+}
+
+@Composable
+private fun VaultListRow(
+    item: VaultUiItem,
+    onToggleStarred: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val tone = vaultCategoryTone(item.category, MaterialTheme.colorScheme)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = VaultDimens.md, vertical = VaultDimens.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(VaultDimens.md),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tone.container),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = vaultItemMonogram(item),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = tone.content,
+                    maxLines = 1,
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text =
+                        if (item.isFolder) {
+                            vaultCategoryLabel(item.category)
+                        } else {
+                            "${formatVaultUiBytes(item.sizeBytes)} · ${vaultCategoryLabel(item.category)}"
+                        },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            TextButton(onClick = onToggleStarred) {
+                Text(
+                    text = if (item.isStarred) "★" else "☆",
+                    style = MaterialTheme.typography.titleMedium,
+                    color =
+                        if (item.isStarred) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                )
+            }
         }
     }
 }

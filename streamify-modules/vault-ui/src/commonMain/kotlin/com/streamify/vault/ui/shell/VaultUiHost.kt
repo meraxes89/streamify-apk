@@ -33,6 +33,7 @@ import com.streamify.vault.ui.util.vaultSectionLabel
 @Composable
 fun VaultUiHost(
     viewModel: VaultUiViewModel,
+    onFileClick: (VaultUiItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -42,6 +43,12 @@ fun VaultUiHost(
             onSectionSelected = viewModel::selectSection,
             onToggleRailCollapsed = viewModel::toggleRailCollapsed,
             onToggleStarred = viewModel::toggleStarred,
+            onOpenFolder = viewModel::openFolder,
+            onNavigateUp = viewModel::navigateToRoot,
+            onFileClick = onFileClick,
+            onToggleGridMode = viewModel::toggleGridMode,
+            onZoomIn = viewModel::zoomIn,
+            onZoomOut = viewModel::zoomOut,
             modifier = modifier,
         )
     }
@@ -53,6 +60,12 @@ fun VaultUiShell(
     onSectionSelected: (VaultUiSection) -> Unit,
     onToggleRailCollapsed: () -> Unit,
     onToggleStarred: (VaultUiItem) -> Unit,
+    onOpenFolder: (VaultUiItem) -> Unit = {},
+    onNavigateUp: () -> Unit = {},
+    onFileClick: (VaultUiItem) -> Unit = {},
+    onToggleGridMode: () -> Unit = {},
+    onZoomIn: () -> Unit = {},
+    onZoomOut: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -75,6 +88,12 @@ fun VaultUiShell(
                     VaultFilesScreen(
                         state = state,
                         onToggleStarred = onToggleStarred,
+                        onOpenFolder = onOpenFolder,
+                        onNavigateUp = onNavigateUp,
+                        onFileClick = onFileClick,
+                        onToggleGridMode = onToggleGridMode,
+                        onZoomIn = onZoomIn,
+                        onZoomOut = onZoomOut,
                         modifier = Modifier.weight(1f),
                     )
                     if (!useRail) {

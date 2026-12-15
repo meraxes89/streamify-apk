@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 data class VaultUiState(
     val section: VaultUiSection = VaultUiSection.FILES,
     val folderId: String? = null,
+    val folderName: String? = null,
     val searchText: String = "",
     val category: MediaCategory? = null,
     val sort: VaultUiSort = VaultUiSort.NAME_ASC,
@@ -32,6 +33,10 @@ data class VaultUiState(
     val syncLabel: String? = null,
     /** Section-rail collapse (236dp ↔ 72dp); persisted by the host layer in phase 3. */
     val railCollapsed: Boolean = false,
+    /** Grid vs list presentation (phase 2.2). */
+    val isGridMode: Boolean = true,
+    /** Grid cell-density index 0 (largest cells) .. 4 (smallest); see VaultFilesScreen zoom table. */
+    val zoomIndex: Int = 2,
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
 ) {
@@ -83,7 +88,7 @@ class VaultUiViewModel(
 
     fun selectSection(section: VaultUiSection) {
         if (_uiState.value.section == section) return
-        _uiState.update { it.copy(section = section, folderId = null, isLoading = true) }
+        _uiState.update { it.copy(section = section, folderId = null, folderName = null, isLoading = true) }
         refreshItems()
     }
 
@@ -104,13 +109,25 @@ class VaultUiViewModel(
 
     fun openFolder(item: VaultUiItem) {
         if (!item.isFolder) return
-        _uiState.update { it.copy(folderId = item.id, isLoading = true) }
+        _uiState.update { it.copy(folderId = item.id, folderName = item.name, isLoading = true) }
         refreshItems()
     }
 
     fun navigateToRoot() {
-        _uiState.update { it.copy(folderId = null, isLoading = true) }
+        _uiState.update { it.copy(folderId = null, folderName = null, isLoading = true) }
         refreshItems()
+    }
+
+    fun toggleGridMode() {
+        _uiState.update { it.copy(isGridMode = !it.isGridMode) }
+    }
+
+    fun zoomIn() {
+        _uiState.update { it.copy(zoomIndex = (it.zoomIndex + 1).coerceAtMost(MAX_ZOOM_INDEX)) }
+    }
+
+    fun zoomOut() {
+        _uiState.update { it.copy(zoomIndex = (it.zoomIndex - 1).coerceAtLeast(0)) }
     }
 
     fun setRailCollapsed(collapsed: Boolean) {
@@ -215,5 +232,9 @@ class VaultUiViewModel(
                     _uiState.update { it.copy(items = items, isLoading = false) }
                 }
             }
+    }
+
+    private companion object {
+        const val MAX_ZOOM_INDEX = 4
     }
 }

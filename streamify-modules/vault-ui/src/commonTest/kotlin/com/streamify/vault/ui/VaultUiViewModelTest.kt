@@ -110,6 +110,39 @@ class VaultUiViewModelTest {
         }
 
     @Test
+    fun gridModeZoomAndFolderNavigation() =
+        runTest(testDispatcher) {
+            val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)
+            advanceUntilIdle()
+
+            assertTrue(vm.uiState.value.isGridMode)
+            vm.toggleGridMode()
+            assertFalse(vm.uiState.value.isGridMode)
+
+            assertEquals(2, vm.uiState.value.zoomIndex)
+            vm.zoomIn()
+            assertEquals(3, vm.uiState.value.zoomIndex)
+            repeat(5) { vm.zoomIn() }
+            assertEquals(4, vm.uiState.value.zoomIndex)
+            repeat(9) { vm.zoomOut() }
+            assertEquals(0, vm.uiState.value.zoomIndex)
+
+            val folder =
+                vm.uiState.value.items
+                    .single { it.isFolder }
+            vm.openFolder(folder)
+            advanceUntilIdle()
+            assertEquals("folder-trip", vm.uiState.value.folderId)
+            assertEquals("Trip 2026", vm.uiState.value.folderName)
+
+            vm.navigateToRoot()
+            advanceUntilIdle()
+            assertEquals(null, vm.uiState.value.folderId)
+            assertEquals(null, vm.uiState.value.folderName)
+            vm.onCleared()
+        }
+
+    @Test
     fun railCollapsedToggles() =
         runTest(testDispatcher) {
             val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)
