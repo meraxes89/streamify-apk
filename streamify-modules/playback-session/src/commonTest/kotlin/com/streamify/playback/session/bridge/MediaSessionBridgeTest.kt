@@ -46,13 +46,13 @@ class MediaSessionBridgeTest {
             MediaSystemEvent.AudioFocusChanged(AudioFocusState.GAINED), playing, now,
             pausedByTransientLoss = true,
         )
-        assertEquals(listOf(EngineIntent.Play(atMs = now)), resume)
+        assertEquals(listOf(BridgeAction.DispatchEngine(EngineIntent.Play(atMs = now))), resume)
 
         val unduck = MediaSessionBridge.mapMediaSystemEvent(
             MediaSystemEvent.AudioFocusChanged(AudioFocusState.GAINED), playing, now,
             duckedByFocus = true,
         )
-        assertEquals(listOf(EngineIntent.Duck(ducked = false, atMs = now)), unduck)
+        assertEquals(listOf(BridgeAction.DispatchEngine(EngineIntent.Duck(ducked = false, atMs = now))), unduck)
 
         val both = MediaSessionBridge.mapMediaSystemEvent(
             MediaSystemEvent.AudioFocusChanged(AudioFocusState.GAINED), playing, now,
@@ -61,8 +61,8 @@ class MediaSessionBridgeTest {
         )
         assertEquals(
             listOf(
-                EngineIntent.Duck(ducked = false, atMs = now),
-                EngineIntent.Play(atMs = now),
+                BridgeAction.DispatchEngine(EngineIntent.Duck(ducked = false, atMs = now)),
+                BridgeAction.DispatchEngine(EngineIntent.Play(atMs = now)),
             ),
             both,
         )
@@ -77,7 +77,7 @@ class MediaSessionBridgeTest {
     @Test
     fun transientLossesDuckOrPauseOnlyWhilePlaying() {
         assertEquals(
-            listOf(EngineIntent.Duck(ducked = true, atMs = now)),
+            listOf(BridgeAction.DispatchEngine(EngineIntent.Duck(ducked = true, atMs = now))),
             MediaSessionBridge.mapMediaSystemEvent(
                 MediaSystemEvent.AudioFocusChanged(AudioFocusState.LOSS_TRANSIENT_CAN_DUCK), playing, now,
             ),
@@ -89,7 +89,7 @@ class MediaSessionBridgeTest {
             ),
         )
         assertEquals(
-            listOf(EngineIntent.Pause(atMs = now)),
+            listOf(BridgeAction.DispatchEngine(EngineIntent.Pause(atMs = now))),
             MediaSessionBridge.mapMediaSystemEvent(
                 MediaSystemEvent.AudioFocusChanged(AudioFocusState.LOSS_TRANSIENT), playing, now,
             ),
@@ -105,13 +105,13 @@ class MediaSessionBridgeTest {
     @Test
     fun permanentLossAlwaysPauses() {
         assertEquals(
-            listOf(EngineIntent.FocusLost(atMs = now)),
+            listOf(BridgeAction.DispatchEngine(EngineIntent.FocusLost(atMs = now))),
             MediaSessionBridge.mapMediaSystemEvent(
                 MediaSystemEvent.AudioFocusChanged(AudioFocusState.LOSS_PERMANENT), playing, now,
             ),
         )
         assertEquals(
-            listOf(EngineIntent.FocusLost(atMs = now)),
+            listOf(BridgeAction.DispatchEngine(EngineIntent.FocusLost(atMs = now))),
             MediaSessionBridge.mapMediaSystemEvent(
                 MediaSystemEvent.AudioFocusChanged(AudioFocusState.LOSS_PERMANENT), paused, now,
             ),
@@ -124,7 +124,7 @@ class MediaSessionBridgeTest {
     fun becomingNoisyPausesOnlyWhilePlayingAndNeverResumesOnGain() {
         // Bluetooth disconnect / headphone unplug mid-play: pause.
         assertEquals(
-            listOf(EngineIntent.Pause(atMs = now)),
+            listOf(BridgeAction.DispatchEngine(EngineIntent.Pause(atMs = now))),
             MediaSessionBridge.mapMediaSystemEvent(MediaSystemEvent.AudioBecomingNoisy, playing, now),
         )
         // Already paused: nothing to do.
@@ -140,10 +140,10 @@ class MediaSessionBridgeTest {
         fun map(command: MediaTransportCommand, context: BridgeContext) =
             MediaSessionBridge.mapMediaSystemEvent(MediaSystemEvent.TransportCommand(command), context, now)
 
-        assertEquals(listOf(EngineIntent.Play(atMs = now)), map(MediaTransportCommand.PLAY, paused))
-        assertEquals(listOf(EngineIntent.Pause(atMs = now)), map(MediaTransportCommand.PAUSE, playing))
-        assertEquals(listOf(EngineIntent.Play(atMs = now)), map(MediaTransportCommand.PLAY_PAUSE, paused))
-        assertEquals(listOf(EngineIntent.Pause(atMs = now)), map(MediaTransportCommand.PLAY_PAUSE, playing))
+        assertEquals(listOf(BridgeAction.DispatchEngine(EngineIntent.Play(atMs = now))), map(MediaTransportCommand.PLAY, paused))
+        assertEquals(listOf(BridgeAction.DispatchEngine(EngineIntent.Pause(atMs = now))), map(MediaTransportCommand.PAUSE, playing))
+        assertEquals(listOf(BridgeAction.DispatchEngine(EngineIntent.Play(atMs = now))), map(MediaTransportCommand.PLAY_PAUSE, paused))
+        assertEquals(listOf(BridgeAction.DispatchEngine(EngineIntent.Pause(atMs = now))), map(MediaTransportCommand.PLAY_PAUSE, playing))
         assertEquals(
             listOf(BridgeAction.QueueOperation(QueueBridgeOperation.SkipToNext)),
             map(MediaTransportCommand.SKIP_NEXT, playing),
@@ -161,7 +161,7 @@ class MediaSessionBridgeTest {
     @Test
     fun seekShuffleRepeatAndArtworkMapToTheirActions() {
         assertEquals(
-            listOf(EngineIntent.Seek(positionMs = 42_000L, atMs = now)),
+            listOf(BridgeAction.DispatchEngine(EngineIntent.Seek(positionMs = 42_000L, atMs = now))),
             MediaSessionBridge.mapMediaSystemEvent(MediaSystemEvent.PositionSeekRequested(42_000L), playing, now),
         )
         assertEquals(
