@@ -9,4 +9,9 @@ interface VaultTransferScheduler {
     fun scheduleTransfer(transferId: String)
 
     fun cancelScheduledTransfer(transferId: String)
+
+    /**
+     * Kicks the single-dispatcher upload drain worker (`ExistingWorkPolicy.KEEP` unless [replace] = true).
+     */
+    fun scheduleDrain(replace: Boolean = false) {}
 }

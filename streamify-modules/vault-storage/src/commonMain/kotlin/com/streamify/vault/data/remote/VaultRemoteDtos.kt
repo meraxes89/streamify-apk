@@ -187,6 +187,13 @@ data class RemoteUploadReservationDto(
     @SerialName("file_id") val fileId: String,
     val version: Int,
     @SerialName("upload_expires_at") val uploadExpiresAt: String,
+    val status: String = "RESERVED",
+)
+
+@Serializable
+data class RemoteOrphanAssetDto(
+    @SerialName("release_pk") val releasePk: Long,
+    @SerialName("remote_asset_id") val remoteAssetId: String,
 )
 
 @Serializable

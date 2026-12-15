@@ -2,6 +2,8 @@ package com.streamify.vault.data.crypto
 
 import com.streamify.vault.api.VaultError
 import com.streamify.vault.spi.CryptoEnginePort
+import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.writeFully
 import okio.BufferedSink
 import okio.BufferedSource
 
@@ -126,6 +128,67 @@ class FramedSubchunkCipher(
             plainBlake3Hex = chunkHasher.digestHex(),
             subframeCount = subframeIdx,
         )
+    }
+
+    /**
+     * Zero-staging chunk encryption directly into a Ktor [ByteWriteChannel].
+     * Uses two alternating 1 MiB plaintext buffers (<= 2 MiB heap per active stream).
+     */
+    suspend fun encryptChunkToChannel(
+        fileId: String,
+        version: Int,
+        chunkIndex: Int,
+        totalFileChunks: Int,
+        dek: ByteArray,
+        plainSource: BufferedSource,
+        channel: ByteWriteChannel,
+    ) {
+        crypto.ensureInitialized()
+        val fileIdBytes = parseUuid16(fileId)
+        val isLastFileChunk = chunkIndex == totalFileChunks - 1
+        val maxSubframes = VaultCryptoConstants.CHUNK_SIZE_BYTES / VaultCryptoConstants.SUBFRAME_PLAIN_BYTES
+        var currBuf = ByteArray(VaultCryptoConstants.SUBFRAME_PLAIN_BYTES)
+        var nextBuf = ByteArray(VaultCryptoConstants.SUBFRAME_PLAIN_BYTES)
+        var totalPlain = 0
+        var subframeIdx = 0
+
+        val firstRead = readUpTo(plainSource, currBuf, currBuf.size)
+        if (firstRead == 0 && totalFileChunks == 1) {
+            val aad = buildAad(fileIdBytes, version, chunkIndex, 0, isEofFrame = true)
+            val nonce = deriveNonce(aad)
+            val cipher = crypto.aeadEncrypt(ByteArray(0), aad, nonce, dek)
+            channel.writeFully(cipher, 0, cipher.size)
+            return
+        }
+
+        var currentLen = firstRead
+        while (currentLen > 0) {
+            require(subframeIdx < maxSubframes) { "Chunk exceeds 64 MiB plaintext limit" }
+            val plainSlice = if (currentLen == currBuf.size) currBuf else currBuf.copyOf(currentLen)
+            totalPlain += currentLen
+            val nextLen =
+                if (totalPlain >= VaultCryptoConstants.CHUNK_SIZE_BYTES) {
+                    0
+                } else {
+                    readUpTo(
+                        plainSource,
+                        nextBuf,
+                        minOf(nextBuf.size, VaultCryptoConstants.CHUNK_SIZE_BYTES - totalPlain),
+                    )
+                }
+            val isChunkFinal = nextLen == 0
+            val isEofFrame = isLastFileChunk && isChunkFinal && plainSource.exhausted()
+            val aad = buildAad(fileIdBytes, version, chunkIndex, subframeIdx, isEofFrame)
+            val nonce = deriveNonce(aad)
+            val cipher = crypto.aeadEncrypt(plainSlice, aad, nonce, dek)
+            channel.writeFully(cipher, 0, cipher.size)
+            subframeIdx++
+
+            val tmp = currBuf
+            currBuf = nextBuf
+            nextBuf = tmp
+            currentLen = nextLen
+        }
     }
 
     suspend fun decryptChunkStream(

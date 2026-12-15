@@ -235,4 +235,101 @@ class SupabaseVaultMetadataClientTest {
             assertEquals(4096L, freed)
             assertEquals(4, capturedPaths.size)
         }
+
+    @Test
+    fun v31IdempotentReserveCommitWithBlake3AndAbort() =
+        runTest {
+            val capturedBodies = mutableMapOf<String, String>()
+            val engine =
+                MockEngine { req ->
+                    val path = req.url.encodedPath
+                    capturedBodies[path] =
+                        (req.body as? io.ktor.http.content.OutgoingContent.ByteArrayContent)
+                            ?.bytes()
+                            ?.decodeToString()
+                            .orEmpty()
+                    when {
+                        path.endsWith("/rpc/reserve_vault_upload") -> {
+                            respond(
+                                content =
+                                    """[{"file_id":"f-31","version":1,"upload_expires_at":"2026-12-17T00:00:00Z","status":"RESUMED"}]""",
+                                status = HttpStatusCode.OK,
+                                headers = jsonHeaders,
+                            )
+                        }
+
+                        path.endsWith("/rpc/commit_vault_file") -> {
+                            respond(
+                                content =
+                                    """
+                                    {
+                                      "file_id":"f-31",
+                                      "user_id":"user-123",
+                                      "folder_id":null,
+                                      "name":"big.mkv",
+                                      "version":1,
+                                      "size_bytes":5000000000,
+                                      "mime_type":"video/x-matroska",
+                                      "media_category":"VIDEO",
+                                      "crypto_version":1,
+                                      "chunk_size":67108864,
+                                      "chunk_count":75,
+                                      "frame_size":1048576,
+                                      "wrapped_dek_b64":"dek-31",
+                                      "blake3_hex":"deadbeef",
+                                      "is_starred":false,
+                                      "state":"ACTIVE",
+                                      "created_at":"2026-12-15T10:00:00Z",
+                                      "updated_at":"2026-12-15T10:05:00Z"
+                                    }
+                                    """.trimIndent(),
+                                status = HttpStatusCode.OK,
+                                headers = jsonHeaders,
+                            )
+                        }
+
+                        path.endsWith("/rpc/abort_vault_upload") -> {
+                            respond(
+                                content = "true",
+                                status = HttpStatusCode.OK,
+                                headers = jsonHeaders,
+                            )
+                        }
+
+                        else -> {
+                            respond("", HttpStatusCode.NoContent)
+                        }
+                    }
+                }
+
+            val client = testClient(engine = engine)
+            val resumed =
+                client
+                    .reserveVaultUpload(
+                        folderId = null,
+                        name = "big.mkv",
+                        sizeBytes = 5_000_000_000L,
+                        mimeType = "video/x-matroska",
+                        mediaCategory = MediaCategory.VIDEO,
+                        chunkSize = 67_108_864,
+                        chunkCount = 75,
+                        frameSize = 1_048_576,
+                        wrappedDekB64 = "dek-31",
+                        fileId = "f-31",
+                    ).getOrThrow()
+            assertEquals("RESUMED", resumed.status)
+
+            val committed = client.commitVaultFile(fileId = "f-31", blake3Hex = "deadbeef").getOrThrow()
+            assertEquals("deadbeef", committed.blake3Hex)
+            assertTrue(capturedBodies["/rest/v1/rpc/commit_vault_file"]?.contains("deadbeef") == true)
+
+            val aborted =
+                client
+                    .abortVaultUpload(
+                        fileId = "f-31",
+                        uploadedAssets = listOf(RemoteOrphanAssetDto(releasePk = 7L, remoteAssetId = "999")),
+                    ).getOrThrow()
+            assertTrue(aborted)
+            assertTrue(capturedBodies["/rest/v1/rpc/abort_vault_upload"]?.contains("999") == true)
+        }
 }

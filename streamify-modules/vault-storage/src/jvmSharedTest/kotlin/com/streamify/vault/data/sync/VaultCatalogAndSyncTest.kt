@@ -190,7 +190,13 @@ class VaultCatalogAndSyncTest {
                         thumbAssetId: String?,
                         thumbPackOffset: Long?,
                         thumbStoredSize: Int?,
+                        blake3Hex: String?,
                     ) = Result.failure<RemoteFileDto>(UnsupportedOperationException())
+
+                    override suspend fun abortVaultUpload(
+                        fileId: String,
+                        uploadedAssets: List<com.streamify.vault.data.remote.RemoteOrphanAssetDto>,
+                    ) = Result.success(true)
                 }
 
             val syncEngine = VaultDeltaSyncEngine(db, fakeMetadata, auth, json)

@@ -60,7 +60,7 @@ async function main() {
   fs.mkdirSync(DIST, { recursive: true });
 
   execSync(
-    `npx tsc -p tsconfig.build.json --outDir "${DIST}"`,
+    `./node_modules/.bin/tsc -p tsconfig.build.json --outDir "${DIST}"`,
     { cwd: ROOT, stdio: "inherit" },
   );
 
@@ -86,7 +86,12 @@ async function main() {
       { type: "plain_text", name: "VAULT_READ_ONLY", text: "0" },
       { type: "secret_text", name: "SUPABASE_SERVICE_ROLE_KEY", text: sbServiceKey },
       { type: "secret_text", name: "GH_VAULT_PAT", text: ghVaultPat },
+      { type: "durable_object_namespace", name: "SLOT_COORDINATOR", class_name: "ReleaseSlotCoordinator" },
     ],
+    migrations: {
+      new_tag: "v1",
+      new_sqlite_classes: ["ReleaseSlotCoordinator"],
+    },
   };
 
   form.append(

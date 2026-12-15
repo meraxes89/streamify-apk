@@ -55,4 +55,51 @@ class Blake3Test {
             RecoveryMnemonic.decode(tampered)
         }
     }
+
+    @Test
+    fun subtreeFoldingMatchesLinearHashAcrossPowersAndUnalignedTails() {
+        // Test power-of-two subtree sizes (e.g. 4 KiB = 4 BLAKE3 chunks, 8 KiB = 8 BLAKE3 chunks)
+        // across 2, 3, 4, 5, and 7 subtrees with both exact and unaligned tail sizes.
+        val subtreeBytes = 4 * 1024 // 4 BLAKE3 1 KiB chunks
+        val chunksPerSubtree = 4L
+        val testLengths =
+            listOf(
+                subtreeBytes + 1,
+                subtreeBytes * 2,
+                subtreeBytes * 2 + 513,
+                subtreeBytes * 3 + 1024,
+                subtreeBytes * 5 + 3999,
+                subtreeBytes * 7,
+            )
+
+        for (totalLen in testLengths) {
+            val fullData = specInput(totalLen)
+            val expectedHex = Blake3.hashHex(fullData)
+
+            val subtrees = mutableListOf<ByteArray>()
+            var offset = 0
+            var sliceIdx = 0
+            while (offset < totalLen) {
+                val end = minOf(offset + subtreeBytes, totalLen)
+                val hasher = Blake3.newHasher(startChunkCounter = sliceIdx * chunksPerSubtree)
+                hasher.update(fullData, offset, end - offset)
+                subtrees += hasher.digestSubtreeCv()
+                offset = end
+                sliceIdx++
+            }
+
+            val foldedHex = Blake3TreeFolder.fold64MiBSubtreesToRootHex(subtrees)
+            assertEquals(expectedHex, foldedHex, "Subtree fold mismatch for totalLen=$totalLen")
+        }
+    }
+
+    @Test
+    fun singleChunkSubtreeFolderReturnsRootDigestDirectly() {
+        val data = specInput(12_345)
+        val expectedHex = Blake3.hashHex(data)
+        val hasher = Blake3.newHasher(startChunkCounter = 0L)
+        hasher.update(data)
+        val folded = Blake3TreeFolder.fold64MiBSubtreesToRootHex(listOf(hasher.digest()))
+        assertEquals(expectedHex, folded)
+    }
 }

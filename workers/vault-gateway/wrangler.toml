@@ -10,3 +10,11 @@ SUPABASE_JWKS_URL = "https://dbgtvzgwixerhnwvhtil.supabase.co/auth/v1/.well-know
 RELEASE_ASSET_SOFT_CAP = "940"
 ACTIVE_SHARD_KEYS = "sireendrive1/streamify-vault-shard-01,sireendrive1/streamify-vault-shard-02,sireendrive1/streamify-vault-shard-03"
 VAULT_READ_ONLY = "0"
+
+[[durable_objects.bindings]]
+name = "SLOT_COORDINATOR"
+class_name = "ReleaseSlotCoordinator"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ReleaseSlotCoordinator"]

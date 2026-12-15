@@ -158,6 +158,17 @@ export class GitHubReleaseDriver implements StorageDriver {
     } as RequestInit);
 
     const rateRemaining = res.headers.get("x-ratelimit-remaining");
+    if (res.status === 422) {
+      const existing = await this.findExistingReleaseAsset(shard, releaseId, assetName, contentLength);
+      if (existing) {
+        return {
+          assetId: String(existing.id),
+          ghStatus: 200,
+          rateRemaining,
+        };
+      }
+    }
+
     if (!res.ok) {
       const errText = await res.text();
       throw new GitHubStorageError(
@@ -174,6 +185,21 @@ export class GitHubReleaseDriver implements StorageDriver {
       ghStatus: res.status,
       rateRemaining,
     };
+  }
+
+  private async findExistingReleaseAsset(
+    shard: ShardCredential,
+    releaseId: string,
+    assetName: string,
+    expectedSize: number,
+  ): Promise<{ id: number; name: string; size: number } | null> {
+    const listRes = await this.fetcher(
+      `https://api.github.com/repos/${shard.shard_key}/releases/${releaseId}/assets?per_page=100`,
+      { headers: this.apiHeaders(shard.token) },
+    );
+    if (!listRes.ok) return null;
+    const assets = (await listRes.json()) as Array<{ id: number; name: string; size: number }>;
+    return assets.find((a) => a.name === assetName && a.size === expectedSize) ?? null;
   }
 
   async resolveSignedAssetUrl(

@@ -114,7 +114,24 @@ CREATE TABLE local_transfers (
     total_chunks INTEGER NOT NULL,
     error_message TEXT,
     created_at_ms INTEGER NOT NULL,
-    updated_at_ms INTEGER NOT NULL
+    updated_at_ms INTEGER NOT NULL,
+    wrapped_dek_b64 TEXT NOT NULL DEFAULT '',
+    is_packfile_eligible INTEGER NOT NULL DEFAULT 0,
+    upload_stage TEXT NOT NULL DEFAULT 'QUEUED',
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    first_error_stage TEXT,
+    first_error_msg TEXT
+);
+
+CREATE TABLE local_upload_chunks (
+    file_id TEXT NOT NULL,
+    chunk_idx INTEGER NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    subtree_cv BLOB NOT NULL,
+    release_pk INTEGER NOT NULL,
+    remote_asset_id TEXT NOT NULL,
+    uploaded_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (file_id, chunk_idx)
 );
 
 CREATE TABLE local_preferences (
@@ -380,3 +397,71 @@ WHERE transfer_id = ?;
 
 deleteTransferById:
 DELETE FROM local_transfers WHERE transfer_id = ?;
+
+upsertTransferV31:
+INSERT OR REPLACE INTO local_transfers(
+    transfer_id, user_id, file_id, file_name, local_path, mime_type, target_folder_id,
+    direction, status, bytes_transferred, total_bytes, completed_chunks,
+    total_chunks, error_message, created_at_ms, updated_at_ms,
+    wrapped_dek_b64, is_packfile_eligible, upload_stage, retry_count,
+    first_error_stage, first_error_msg
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateTransferStage:
+UPDATE local_transfers
+SET upload_stage = ?, status = ?, updated_at_ms = ?
+WHERE transfer_id = ?;
+
+recordTransferError:
+UPDATE local_transfers
+SET status = ?,
+    upload_stage = ?,
+    error_message = ?,
+    first_error_stage = COALESCE(first_error_stage, ?),
+    first_error_msg = COALESCE(first_error_msg, ?),
+    retry_count = retry_count + 1,
+    updated_at_ms = ?
+WHERE transfer_id = ?;
+
+pollQueuedSmallUploads:
+SELECT * FROM local_transfers
+WHERE user_id = ?
+  AND direction = 'UPLOAD'
+  AND is_packfile_eligible = 1
+  AND status IN ('QUEUED', 'RUNNING')
+ORDER BY created_at_ms ASC;
+
+pollNextLargeUpload:
+SELECT * FROM local_transfers
+WHERE user_id = ?
+  AND direction = 'UPLOAD'
+  AND is_packfile_eligible = 0
+  AND status IN ('RUNNING', 'QUEUED')
+ORDER BY
+  CASE WHEN status = 'RUNNING' THEN 0 ELSE 1 END,
+  created_at_ms ASC
+LIMIT 1;
+
+hasPendingUploads:
+SELECT COUNT(*) FROM local_transfers
+WHERE user_id = ?
+  AND direction = 'UPLOAD'
+  AND status IN ('QUEUED', 'RUNNING');
+
+upsertLocalUploadChunk:
+INSERT OR REPLACE INTO local_upload_chunks(
+    file_id, chunk_idx, size_bytes, subtree_cv, release_pk, remote_asset_id, uploaded_at_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+getCompletedUploadChunkIndices:
+SELECT chunk_idx FROM local_upload_chunks
+WHERE file_id = ?
+ORDER BY chunk_idx ASC;
+
+getAllUploadChunksOrdered:
+SELECT * FROM local_upload_chunks
+WHERE file_id = ?
+ORDER BY chunk_idx ASC;
+
+deleteLocalUploadChunksForFile:
+DELETE FROM local_upload_chunks WHERE file_id = ?;
