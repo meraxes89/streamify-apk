@@ -1,5 +1,6 @@
 package com.streamify.vault.ui.model
 
+import androidx.compose.runtime.Immutable
 import com.streamify.vault.api.MediaCategory
 
 /** Vault workspace sections, in rail order. */
@@ -36,7 +37,9 @@ data class VaultUiQuery(
  * Presentation item fed to grid/list cells. Deliberately decoupled from the engine's
  * `VaultFile`/`VaultFolder`: the composeApp adapter maps engine rows onto this
  * shape so TeleDrive-derived components never see vault-storage types.
+ * All-stable fields, so cells can skip recomposition when the instance is unchanged.
  */
+@Immutable
 data class VaultUiItem(
     val id: String,
     val name: String,
@@ -72,6 +75,7 @@ enum class VaultUiTransferStatus {
     CANCELLED,
 }
 
+@Immutable
 data class VaultUiTransfer(
     val transferId: String,
     val fileId: String,
