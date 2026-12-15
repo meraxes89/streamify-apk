@@ -15,11 +15,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.ui.VaultUiState
 import com.streamify.vault.ui.VaultUiViewModel
 import com.streamify.vault.ui.files.VaultFilesScreen
 import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiSection
+import com.streamify.vault.ui.model.VaultUiSort
 import com.streamify.vault.ui.theme.VaultTheme
 import com.streamify.vault.ui.util.vaultSectionGlyph
 import com.streamify.vault.ui.util.vaultSectionLabel
@@ -59,6 +61,9 @@ fun VaultUiHost(
             onTrashSelection = viewModel::trashSelection,
             onRestoreSelection = viewModel::restoreSelection,
             onMoveSelectionTo = viewModel::moveSelectionTo,
+            onSearchTextChange = viewModel::setSearchText,
+            onCategorySelected = viewModel::setCategory,
+            onSortSelected = viewModel::setSort,
             modifier = modifier,
         )
     }
@@ -85,6 +90,9 @@ fun VaultUiShell(
     onTrashSelection: () -> Unit = {},
     onRestoreSelection: () -> Unit = {},
     onMoveSelectionTo: (String?) -> Unit = {},
+    onSearchTextChange: (String) -> Unit = {},
+    onCategorySelected: (MediaCategory?) -> Unit = {},
+    onSortSelected: (VaultUiSort) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -122,6 +130,9 @@ fun VaultUiShell(
                         onTrashSelection = onTrashSelection,
                         onRestoreSelection = onRestoreSelection,
                         onMoveSelectionTo = onMoveSelectionTo,
+                        onSearchTextChange = onSearchTextChange,
+                        onCategorySelected = onCategorySelected,
+                        onSortSelected = onSortSelected,
                         modifier = Modifier.weight(1f),
                     )
                     if (!useRail) {

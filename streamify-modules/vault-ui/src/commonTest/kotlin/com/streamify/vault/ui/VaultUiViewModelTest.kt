@@ -2,6 +2,7 @@ package com.streamify.vault.ui
 
 import com.streamify.vault.ui.fake.FakeVaultUiRepository
 import com.streamify.vault.ui.model.VaultUiSection
+import com.streamify.vault.ui.model.VaultUiSort
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -203,6 +204,22 @@ class VaultUiViewModelTest {
                 vm.uiState.value.items
                     .single()
             assertTrue(trashed.isTrashed)
+            vm.onCleared()
+        }
+
+    @Test
+    fun sortReordersItems() =
+        runTest(testDispatcher) {
+            val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)
+            advanceUntilIdle()
+
+            vm.setSort(VaultUiSort.SIZE_DESC)
+            advanceUntilIdle()
+
+            val first =
+                vm.uiState.value.items
+                    .first()
+            assertEquals("file-archive", first.id)
             vm.onCleared()
         }
 

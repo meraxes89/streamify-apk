@@ -26,11 +26,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -50,6 +55,7 @@ import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.ui.VaultUiState
 import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiSection
+import com.streamify.vault.ui.model.VaultUiSort
 import com.streamify.vault.ui.theme.VaultDimens
 import com.streamify.vault.ui.theme.vaultCategoryTone
 import com.streamify.vault.ui.util.formatVaultUiBytes
@@ -85,18 +91,13 @@ fun VaultFilesScreen(
     onTrashSelection: () -> Unit = {},
     onRestoreSelection: () -> Unit = {},
     onMoveSelectionTo: (String?) -> Unit = {},
+    onSearchTextChange: (String) -> Unit = {},
+    onCategorySelected: (MediaCategory?) -> Unit = {},
+    onSortSelected: (VaultUiSort) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var selectedCategory by remember { mutableStateOf<MediaCategory?>(null) }
     var showMoveDialog by remember { mutableStateOf(false) }
-    val visibleItems =
-        remember(state.items, selectedCategory) {
-            if (selectedCategory == null) {
-                state.items
-            } else {
-                state.items.filter { it.isFolder || it.category == selectedCategory }
-            }
-        }
+    val visibleItems = state.items
 
     Column(modifier = modifier.fillMaxSize()) {
         if (state.selection.isActive) {
@@ -120,8 +121,12 @@ fun VaultFilesScreen(
                 folderName = state.folderName,
                 syncLabel = state.syncLabel,
                 isGridMode = state.isGridMode,
-                selectedCategory = selectedCategory,
-                onCategorySelected = { selectedCategory = it },
+                searchText = state.searchText,
+                category = state.category,
+                sort = state.sort,
+                onSearchTextChange = onSearchTextChange,
+                onCategorySelected = onCategorySelected,
+                onSortSelected = onSortSelected,
                 onNavigateUp = onNavigateUp,
                 onToggleGridMode = onToggleGridMode,
                 onZoomIn = onZoomIn,
@@ -135,7 +140,7 @@ fun VaultFilesScreen(
                 }
             }
             visibleItems.isEmpty() -> {
-                VaultFilesEmptyState(section = state.section)
+                VaultFilesEmptyState(section = state.section, searchText = state.searchText)
             }
             state.isGridMode -> {
                 LazyVerticalGrid(
@@ -320,13 +325,18 @@ private fun VaultFilesHeader(
     folderName: String?,
     syncLabel: String?,
     isGridMode: Boolean,
-    selectedCategory: MediaCategory?,
+    searchText: String,
+    category: MediaCategory?,
+    sort: VaultUiSort,
+    onSearchTextChange: (String) -> Unit,
     onCategorySelected: (MediaCategory?) -> Unit,
+    onSortSelected: (VaultUiSort) -> Unit,
     onNavigateUp: () -> Unit,
     onToggleGridMode: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
 ) {
+    var showSortMenu by remember { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 3.dp,
@@ -343,26 +353,50 @@ private fun VaultFilesHeader(
                         Text(text = "‹")
                     }
                 }
-                // Search pill placeholder (query wiring lands in slice 2.5).
-                Surface(
+                OutlinedTextField(
+                    value = searchText,
+                    onValueChange = onSearchTextChange,
+                    placeholder = { Text(text = "Search Vault offline...") },
+                    singleLine = true,
                     shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    colors =
+                        TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
                     modifier =
                         Modifier
                             .weight(1f)
-                            .height(VaultDimens.minTouchTarget)
                             .semantics { contentDescription = "Search Vault" },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = VaultDimens.lg),
-                        verticalAlignment = Alignment.CenterVertically,
+                )
+                Box {
+                    TextButton(onClick = { showSortMenu = true }) {
+                        Text(text = "Sort")
+                    }
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false },
                     ) {
-                        Text(
-                            text = "Search Vault offline...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
+                        VaultUiSort.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text =
+                                            if (option == sort) {
+                                                vaultSortLabel(option) + " ✓"
+                                            } else {
+                                                vaultSortLabel(option)
+                                            },
+                                    )
+                                },
+                                onClick = {
+                                    showSortMenu = false
+                                    onSortSelected(option)
+                                },
+                            )
+                        }
                     }
                 }
                 TextButton(onClick = onToggleGridMode) {
@@ -404,17 +438,25 @@ private fun VaultFilesHeader(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(VaultDimens.sm),
             ) {
-                MediaCategory.entries.forEach { category ->
+                MediaCategory.entries.forEach { entry ->
                     FilterChip(
-                        selected = selectedCategory == category,
-                        onClick = { onCategorySelected(if (selectedCategory == category) null else category) },
-                        label = { Text(vaultCategoryLabel(category)) },
+                        selected = category == entry,
+                        onClick = { onCategorySelected(if (category == entry) null else entry) },
+                        label = { Text(vaultCategoryLabel(entry)) },
                     )
                 }
             }
         }
     }
 }
+
+private fun vaultSortLabel(sort: VaultUiSort): String =
+    when (sort) {
+        VaultUiSort.NAME_ASC -> "Name A–Z"
+        VaultUiSort.NAME_DESC -> "Name Z–A"
+        VaultUiSort.MODIFIED_DESC -> "Newest first"
+        VaultUiSort.SIZE_DESC -> "Largest first"
+    }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -580,14 +622,21 @@ private fun VaultListRow(
 }
 
 @Composable
-private fun VaultFilesEmptyState(section: VaultUiSection) {
+private fun VaultFilesEmptyState(
+    section: VaultUiSection,
+    searchText: String = "",
+) {
     val (title, body) =
-        when (section) {
-            VaultUiSection.FILES -> "No files here yet" to "Upload files or create an encrypted folder to get started."
-            VaultUiSection.RECENT -> "No recent files" to "Files you open or upload will show up here."
-            VaultUiSection.STARRED -> "No starred files yet" to "Star files to pin them here for quick access."
-            VaultUiSection.OFFLINE_READY -> "No offline files yet" to "Download files to make them available offline."
-            VaultUiSection.TRASH -> "Trash is empty" to "Trashed files stay here for 30 days before permanent deletion."
+        if (searchText.isNotBlank()) {
+            "No results for \"$searchText\"" to "Check the spelling or try a different search."
+        } else {
+            when (section) {
+                VaultUiSection.FILES -> "No files here yet" to "Upload files or create an encrypted folder to get started."
+                VaultUiSection.RECENT -> "No recent files" to "Files you open or upload will show up here."
+                VaultUiSection.STARRED -> "No starred files yet" to "Star files to pin them here for quick access."
+                VaultUiSection.OFFLINE_READY -> "No offline files yet" to "Download files to make them available offline."
+                VaultUiSection.TRASH -> "Trash is empty" to "Trashed files stay here for 30 days before permanent deletion."
+            }
         }
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
