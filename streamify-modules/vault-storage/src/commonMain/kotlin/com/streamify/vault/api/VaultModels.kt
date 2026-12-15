@@ -152,6 +152,12 @@ data class VaultInputSource(
     val mimeType: String? = null,
     val sizeBytes: Long? = null,
     val lastModifiedMs: Long? = null,
+    /**
+     * Path relative to a picked folder root ("sub/dir/file.bin"), set only by
+     * folder picking/drag-and-drop. Null for flat multi-file picks. The upload
+     * engine recreates this directory structure in the vault.
+     */
+    val relativePath: String? = null,
 )
 
 @Serializable

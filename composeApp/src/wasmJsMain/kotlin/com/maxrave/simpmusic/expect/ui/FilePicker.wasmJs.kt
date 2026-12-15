@@ -25,6 +25,16 @@ actual fun rememberVaultSourcePicker(onResult: (List<VaultInputSource>) -> Unit)
     }
 
 @Composable
+actual fun rememberVaultFolderPicker(onResult: (List<VaultInputSource>) -> Unit): FilePickerLauncher =
+    remember {
+        object : FilePickerLauncher {
+            override fun launch() {
+                onResult(emptyList())
+            }
+        }
+    }
+
+@Composable
 actual fun fileSaverResult(
     fileName: String,
     mimeType: String,

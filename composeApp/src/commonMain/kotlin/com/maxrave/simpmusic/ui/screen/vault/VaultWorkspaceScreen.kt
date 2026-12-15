@@ -73,6 +73,7 @@ import androidx.navigation.NavController
 import com.maxrave.simpmusic.expect.ui.PlatformBackHandler
 import com.maxrave.simpmusic.expect.ui.VaultDropTargetEffect
 import com.maxrave.simpmusic.expect.ui.fileSaverResult
+import com.maxrave.simpmusic.expect.ui.rememberVaultFolderPicker
 import com.maxrave.simpmusic.expect.ui.rememberVaultSourcePicker
 import com.maxrave.simpmusic.ui.icon.Add
 import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
@@ -140,6 +141,7 @@ fun VaultWorkspaceScreen(
     val lastStatusMessage by viewModel.lastStatusMessage.collectAsStateWithLifecycle()
 
     val sourcePicker = rememberVaultSourcePicker { sources -> viewModel.enqueueUploads(sources) }
+    val folderPicker = rememberVaultFolderPicker { sources -> viewModel.enqueueUploads(sources) }
     VaultDropTargetEffect { sources -> viewModel.enqueueUploads(sources) }
 
     // "Save a copy outside Streamify" queue: one save dialog per file, sequential.
@@ -275,6 +277,13 @@ fun VaultWorkspaceScreen(
                             onClick = {
                                 showCreateMenu = false
                                 sourcePicker.launch()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Upload Folder") },
+                            onClick = {
+                                showCreateMenu = false
+                                folderPicker.launch()
                             },
                         )
                         DropdownMenuItem(

@@ -21,6 +21,14 @@ expect fun filePickerResult(onResultUri: (String?) -> Unit): FilePickerLauncher
 @Composable
 expect fun rememberVaultSourcePicker(onResult: (List<VaultInputSource>) -> Unit): FilePickerLauncher
 
+/**
+ * Opens a directory chooser returning one [VaultInputSource] per contained file
+ * (recursive), each carrying a [VaultInputSource.relativePath] from the chosen
+ * root so the upload recreates the folder structure in the vault.
+ */
+@Composable
+expect fun rememberVaultFolderPicker(onResult: (List<VaultInputSource>) -> Unit): FilePickerLauncher
+
 @Composable
 expect fun fileSaverResult(
     fileName: String,

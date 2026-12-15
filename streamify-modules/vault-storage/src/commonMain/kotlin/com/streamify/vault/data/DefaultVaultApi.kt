@@ -12,6 +12,7 @@ import com.streamify.vault.api.VaultFile
 import com.streamify.vault.api.VaultFolder
 import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.api.VaultItem
+import com.streamify.vault.api.VaultItemState
 import com.streamify.vault.api.VaultLockEvent
 import com.streamify.vault.api.VaultLockReason
 import com.streamify.vault.api.VaultQuotaBreakdown
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
@@ -512,15 +514,91 @@ class DefaultVaultApi(
         targetFolderId: String?,
     ): Result<List<String>> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
+        if (sources.isEmpty()) return Result.success(emptyList())
         val umk =
             sessionKeyHolder.umkSnapshot()
                 ?: return Result.failure(VaultError.VaultLocked())
         return try {
-            transferManager.enqueueSourceUploads(sources, targetFolderId, umk)
+            enqueueUploadGroups(sources, targetFolderId, umk)
         } finally {
             umk.fill(0)
         }
     }
+
+    /**
+     * Folder-upload orchestration: sources carrying a relativePath are grouped by
+     * directory; each directory chain is created (get-or-create) under the target
+     * folder, names are de-duplicated per folder, and groups upload independently
+     * so one bad folder or file cannot sink the rest. Flat sources (no
+     * relativePath) keep the previous single-batch behavior.
+     */
+    private suspend fun enqueueUploadGroups(
+        sources: List<VaultInputSource>,
+        targetFolderId: String?,
+        umk: ByteArray,
+    ): Result<List<String>> {
+        val allTransferIds = mutableListOf<String>()
+        var firstError: VaultError? = null
+        for ((relativeDir, group) in sources.groupBy { vaultRelativeDir(it) }) {
+            try {
+                val folderId = resolveUploadFolder(relativeDir, targetFolderId).getOrThrow()
+                val deduped = dedupeVaultUploadNames(group, existingItemNames(folderId))
+                allTransferIds += transferManager.enqueueSourceUploads(deduped, folderId, umk).getOrThrow()
+            } catch (err: VaultError) {
+                if (firstError == null) firstError = err
+            } catch (t: Throwable) {
+                if (firstError == null) firstError = VaultError.Network(t.message ?: "Upload failed", t)
+            }
+        }
+        return if (allTransferIds.isNotEmpty()) {
+            Result.success(allTransferIds)
+        } else {
+            Result.failure(firstError ?: VaultError.Network("Upload failed"))
+        }
+    }
+
+    private suspend fun resolveUploadFolder(
+        relativeDir: String,
+        rootFolderId: String?,
+    ): Result<String?> {
+        var parentId = rootFolderId
+        for (segment in relativeDir.split('/').filter { it.isNotBlank() }) {
+            parentId = getOrCreateUploadFolder(parentId, segment).getOrThrow()
+        }
+        return Result.success(parentId)
+    }
+
+    private suspend fun getOrCreateUploadFolder(
+        parentId: String?,
+        name: String,
+    ): Result<String> {
+        val created = metadata.createFolder(parentId, name, null)
+        if (created.isSuccess) {
+            runCatching { syncEngine.syncNow() }
+            return Result.success(created.getOrThrow().folderId)
+        }
+        val err = created.exceptionOrNull()
+        if (err !is VaultError.NameConflict) {
+            return Result.failure(err ?: VaultError.Network("Folder creation failed"))
+        }
+        val existing =
+            metadata
+                .fetchAllActiveAndTrashedFolders()
+                .getOrThrow()
+                .firstOrNull { dto ->
+                    dto.parentId == parentId && dto.name == name && dto.state == VaultItemState.ACTIVE.name
+                }
+                ?: return Result.failure(err)
+        return Result.success(existing.folderId)
+    }
+
+    /** Names already visible in [folderId] locally (best-effort: catalog may lag a sync). */
+    private suspend fun existingItemNames(folderId: String?): Set<String> =
+        catalog
+            .observeFolder(folderId)
+            .first()
+            .map { it.name }
+            .toSet()
 
     override suspend fun enqueueDownloads(fileIds: List<String>): Result<List<String>> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
@@ -633,4 +711,56 @@ class DefaultVaultApi(
             return { origin.elapsedNow().inWholeMilliseconds }
         }
     }
+}
+
+/** Directory portion of a source's relative path ("" for flat picks); "." / ".." segments dropped. */
+internal fun vaultRelativeDir(source: VaultInputSource): String {
+    val relative =
+        source.relativePath
+            ?.replace('\\', '/')
+            ?.trim('/')
+            ?.takeIf { it.isNotBlank() }
+            ?: return ""
+    val segments = relative.split('/').filter { it.isNotBlank() && it != "." && it != ".." }
+    return segments.dropLast(1).joinToString("/")
+}
+
+/**
+ * Renames sources whose display name collides with [existingNames] (or an earlier
+ * source in the batch) to "name (n).ext". Without this, one duplicate inside a
+ * packfile arena aborts the whole commit transaction on the server unique index.
+ */
+internal fun dedupeVaultUploadNames(
+    sources: List<VaultInputSource>,
+    existingNames: Set<String>,
+): List<VaultInputSource> {
+    val taken = existingNames.toMutableSet()
+    return sources.map { source ->
+        val name = source.displayName?.takeIf { it.isNotBlank() } ?: return@map source
+        if (name !in taken) {
+            taken += name
+            source
+        } else {
+            var n = 1
+            var candidate = renamedDuplicateUploadName(name, n)
+            while (candidate in taken) {
+                n++
+                candidate = renamedDuplicateUploadName(name, n)
+            }
+            taken += candidate
+            source.copy(displayName = candidate)
+        }
+    }
+}
+
+private fun renamedDuplicateUploadName(
+    name: String,
+    n: Int,
+): String {
+    val suffix = " ($n)"
+    val dot = name.lastIndexOf('.')
+    val extension = if (dot > 0) name.substring(dot) else ""
+    val base = if (dot > 0) name.substring(0, dot) else name
+    val maxBase = (255 - suffix.length - extension.length).coerceAtLeast(1)
+    return base.take(maxBase) + suffix + extension
 }
