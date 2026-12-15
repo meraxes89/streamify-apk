@@ -17,8 +17,11 @@ import com.streamify.vault.ui.model.toVaultUiTransfer
 import com.streamify.vault.ui.seam.VaultThumbnailProvider
 import com.streamify.vault.ui.seam.VaultUiRepository
 import com.streamify.vault.ui.seam.readVaultUiThumbBytes
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /**
  * RFC-008 phase 2.1: production [VaultUiRepository] over the engine `VaultApi`.
@@ -53,16 +56,17 @@ class VaultUiRepositoryAdapter(
                     vaultApi.observeTrash()
                 }
             }
-        return base.map { items ->
-            var mapped = items.map { it.toVaultUiItem() }
-            if (query.searchText.isNotBlank()) {
-                mapped = mapped.filter { it.name.contains(query.searchText, ignoreCase = true) }
-            }
-            if (query.category != null) {
-                mapped = mapped.filter { it.isFolder || it.category == query.category }
-            }
-            mapped.sortedByDescending { it.isFolder }
-        }
+        return base
+            .map { items ->
+                var mapped = items.map { it.toVaultUiItem() }
+                if (query.searchText.isNotBlank()) {
+                    mapped = mapped.filter { it.name.contains(query.searchText, ignoreCase = true) }
+                }
+                if (query.category != null) {
+                    mapped = mapped.filter { it.isFolder || it.category == query.category }
+                }
+                mapped.sortedByDescending { it.isFolder }
+            }.flowOn(Dispatchers.Default)
     }
 
     override fun observeFolders(): Flow<List<VaultUiItem>> =
@@ -96,29 +100,29 @@ class VaultUiRepositoryAdapter(
         isFolder: Boolean,
         starred: Boolean,
     ) {
-        vaultApi.setStarred(itemId, isFolder, starred).getOrThrow()
+        withContext(Dispatchers.Default) { vaultApi.setStarred(itemId, isFolder, starred).getOrThrow() }
     }
 
     override suspend fun moveToTrash(
         folderIds: List<String>,
         fileIds: List<String>,
     ) {
-        vaultApi.moveToTrash(folderIds, fileIds).getOrThrow()
+        withContext(Dispatchers.Default) { vaultApi.moveToTrash(folderIds, fileIds).getOrThrow() }
     }
 
     override suspend fun restoreFromTrash(
         folderIds: List<String>,
         fileIds: List<String>,
     ) {
-        vaultApi.restoreFromTrash(folderIds, fileIds).getOrThrow()
+        withContext(Dispatchers.Default) { vaultApi.restoreFromTrash(folderIds, fileIds).getOrThrow() }
     }
 
     override suspend fun enqueueDownloads(fileIds: List<String>) {
-        vaultApi.enqueueDownloads(fileIds).getOrThrow()
+        withContext(Dispatchers.Default) { vaultApi.enqueueDownloads(fileIds).getOrThrow() }
     }
 
     override suspend fun evictOfflineCopy(fileIds: List<String>) {
-        vaultApi.evictOfflineCopy(fileIds).getOrThrow()
+        withContext(Dispatchers.Default) { vaultApi.evictOfflineCopy(fileIds).getOrThrow() }
     }
 
     override suspend fun moveItems(
@@ -126,31 +130,31 @@ class VaultUiRepositoryAdapter(
         fileIds: List<String>,
         targetFolderId: String?,
     ) {
-        vaultApi.moveItems(folderIds, fileIds, targetFolderId).getOrThrow()
+        withContext(Dispatchers.Default) { vaultApi.moveItems(folderIds, fileIds, targetFolderId).getOrThrow() }
     }
 
     override suspend fun pauseTransfer(transferId: String) {
-        vaultApi.pauseTransfer(transferId)
+        withContext(Dispatchers.Default) { vaultApi.pauseTransfer(transferId) }
     }
 
     override suspend fun resumeTransfer(transferId: String) {
-        vaultApi.resumeTransfer(transferId)
+        withContext(Dispatchers.Default) { vaultApi.resumeTransfer(transferId) }
     }
 
     override suspend fun cancelTransfer(transferId: String) {
-        vaultApi.cancelTransfer(transferId)
+        withContext(Dispatchers.Default) { vaultApi.cancelTransfer(transferId) }
     }
 
     override suspend fun exportFile(
         fileId: String,
         destination: String,
-    ): Result<Unit> = vaultApi.exportFile(fileId, destination)
+    ): Result<Unit> = withContext(Dispatchers.Default) { vaultApi.exportFile(fileId, destination) }
 
     override suspend fun importLocalFiles(
         paths: List<String>,
         targetFolderId: String?,
     ) {
-        vaultApi.enqueueUploads(paths, targetFolderId).getOrThrow()
+        withContext(Dispatchers.Default) { vaultApi.enqueueUploads(paths, targetFolderId).getOrThrow() }
     }
 
     private companion object {
@@ -173,7 +177,7 @@ class VaultThumbnailProviderAdapter(
         val localPath =
             item.localThumbPath
                 ?: run {
-                    vaultApi.hydrateThumbnails(listOf(item.id))
+                    withContext(Dispatchers.Default) { vaultApi.hydrateThumbnails(listOf(item.id)) }
                     vaultApi.getFileById(item.id)?.localThumbPath
                 }
         return localPath?.let { path -> readVaultUiThumbBytes(path) }
