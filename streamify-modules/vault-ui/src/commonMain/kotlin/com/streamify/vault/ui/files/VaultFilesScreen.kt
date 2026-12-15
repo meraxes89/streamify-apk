@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,8 +25,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +44,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -136,7 +142,22 @@ fun VaultFilesScreen(
     // events (never consumed — search-field text selection keeps working).
     var shiftHeld by remember { mutableStateOf(false) }
     var ctrlHeld by remember { mutableStateOf(false) }
+    var focusedIndex by remember { mutableIntStateOf(0) }
     val visibleItems = state.items
+
+    LaunchedEffect(state.section, state.folderId, state.searchText, state.category) {
+        focusedIndex = 0
+    }
+    LaunchedEffect(focusedIndex, state.isGridMode) {
+        if (visibleItems.isNotEmpty()) {
+            val target = focusedIndex.coerceIn(0, visibleItems.lastIndex)
+            if (state.isGridMode) {
+                gridState.scrollToItem(target)
+            } else {
+                listState.scrollToItem(target)
+            }
+        }
+    }
 
     Column(
         modifier =
@@ -202,13 +223,40 @@ fun VaultFilesScreen(
                         contentPadding = PaddingValues(VaultDimens.lg),
                         horizontalArrangement = Arrangement.spacedBy(VaultDimens.md),
                         verticalArrangement = Arrangement.spacedBy(VaultDimens.md),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .focusable()
+                                .onPreviewKeyEvent { event ->
+                                    val columns =
+                                        gridState.layoutInfo.visibleItemsInfo
+                                            .maxOfOrNull { it.spanIndex }
+                                            ?.plus(1) ?: 4
+                                    handleVaultNavKey(
+                                        event = event,
+                                        columns = columns,
+                                        itemCount = visibleItems.size,
+                                        focusedIndex = focusedIndex,
+                                        onMoveFocus = { focusedIndex = it },
+                                        onActivate = {
+                                            visibleItems.getOrNull(focusedIndex)?.let { item ->
+                                                handleItemClick(item, state, false, false, onToggleSelection, onSelectRangeTo, onOpenFolder) {
+                                                    inspectedItem =
+                                                        it
+                                                }
+                                            }
+                                        },
+                                        onToggleFocused = {
+                                            visibleItems.getOrNull(focusedIndex)?.let { onToggleSelection(it) }
+                                        },
+                                    )
+                                },
                     ) {
-                        items(
+                        itemsIndexed(
                             visibleItems,
-                            key = { it.id },
-                            contentType = { if (it.isFolder) "folder" else "file" },
-                        ) { item ->
+                            key = { _, item -> item.id },
+                            contentType = { _, item -> if (item.isFolder) "folder" else "file" },
+                        ) { index, item ->
                             VaultItemCell(
                                 item = item,
                                 selected = state.selection.isSelected(item),
@@ -244,13 +292,36 @@ fun VaultFilesScreen(
                         state = listState,
                         contentPadding = PaddingValues(VaultDimens.lg),
                         verticalArrangement = Arrangement.spacedBy(VaultDimens.sm),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .focusable()
+                                .onPreviewKeyEvent { event ->
+                                    handleVaultNavKey(
+                                        event = event,
+                                        columns = 1,
+                                        itemCount = visibleItems.size,
+                                        focusedIndex = focusedIndex,
+                                        onMoveFocus = { focusedIndex = it },
+                                        onActivate = {
+                                            visibleItems.getOrNull(focusedIndex)?.let { item ->
+                                                handleItemClick(item, state, false, false, onToggleSelection, onSelectRangeTo, onOpenFolder) {
+                                                    inspectedItem =
+                                                        it
+                                                }
+                                            }
+                                        },
+                                        onToggleFocused = {
+                                            visibleItems.getOrNull(focusedIndex)?.let { onToggleSelection(it) }
+                                        },
+                                    )
+                                },
                     ) {
-                        items(
+                        itemsIndexed(
                             visibleItems,
-                            key = { it.id },
-                            contentType = { if (it.isFolder) "folder" else "file" },
-                        ) { item ->
+                            key = { _, item -> item.id },
+                            contentType = { _, item -> if (item.isFolder) "folder" else "file" },
+                        ) { index, item ->
                             VaultListRow(
                                 item = item,
                                 selected = state.selection.isSelected(item),
@@ -556,13 +627,25 @@ private fun VaultFilesHeader(
                 TextButton(onClick = onOpenTransfers) {
                     Text(text = "Transfers")
                 }
-                TextButton(onClick = onToggleGridMode) {
+                TextButton(
+                    onClick = onToggleGridMode,
+                    modifier =
+                        Modifier.semantics {
+                            contentDescription = if (isGridMode) "Switch to list view" else "Switch to grid view"
+                        },
+                ) {
                     Text(text = if (isGridMode) "List" else "Grid")
                 }
-                TextButton(onClick = onZoomOut) {
+                TextButton(
+                    onClick = onZoomOut,
+                    modifier = Modifier.semantics { contentDescription = "Zoom out" },
+                ) {
                     Text(text = "−")
                 }
-                TextButton(onClick = onZoomIn) {
+                TextButton(
+                    onClick = onZoomIn,
+                    modifier = Modifier.semantics { contentDescription = "Zoom in" },
+                ) {
                     Text(text = "+")
                 }
             }
@@ -620,6 +703,7 @@ private fun vaultSortLabel(sort: VaultUiSort): String =
 private fun VaultItemCell(
     item: VaultUiItem,
     selected: Boolean,
+    focused: Boolean = false,
     imageLoader: ImageLoader?,
     onToggleStarred: () -> Unit,
     onClick: () -> Unit,
@@ -631,10 +715,10 @@ private fun VaultItemCell(
     val isHovered by interactionSource.collectIsHoveredAsState()
     val shape = RoundedCornerShape(20.dp)
     val borderModifier =
-        if (selected) {
-            Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
-        } else {
-            Modifier
+        when {
+            focused -> Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, shape)
+            selected -> Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
+            else -> Modifier
         }
     Surface(
         shape = shape,
@@ -692,7 +776,13 @@ private fun VaultItemCell(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onToggleStarred) {
+                TextButton(
+                    onClick = onToggleStarred,
+                    modifier =
+                        Modifier.semantics {
+                            contentDescription = if (item.isStarred) "Unstar ${item.name}" else "Star ${item.name}"
+                        },
+                ) {
                     Text(
                         text = if (item.isStarred) "★" else "☆",
                         style = MaterialTheme.typography.titleMedium,
@@ -720,6 +810,7 @@ private fun VaultItemCell(
 private fun VaultListRow(
     item: VaultUiItem,
     selected: Boolean,
+    focused: Boolean = false,
     imageLoader: ImageLoader?,
     onToggleStarred: () -> Unit,
     onClick: () -> Unit,
@@ -740,7 +831,13 @@ private fun VaultListRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .hoverable(interactionSource)
+                .then(
+                    if (focused) {
+                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp))
+                    } else {
+                        Modifier
+                    },
+                ).hoverable(interactionSource)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .vaultSecondaryClickInspect(item.id, onSecondaryInspect)
                 .semantics(mergeDescendants = true) {
@@ -792,7 +889,13 @@ private fun VaultListRow(
                     maxLines = 1,
                 )
             }
-            TextButton(onClick = onToggleStarred) {
+            TextButton(
+                onClick = onToggleStarred,
+                modifier =
+                    Modifier.semantics {
+                        contentDescription = if (item.isStarred) "Unstar ${item.name}" else "Star ${item.name}"
+                    },
+            ) {
                 Text(
                     text = if (item.isStarred) "★" else "☆",
                     style = MaterialTheme.typography.titleMedium,
@@ -904,3 +1007,54 @@ private fun Modifier.vaultSecondaryClickInspect(
             }
         }
     }
+
+/** Arrow/Home/End focus movement + Enter/Space activation for grid/list (phase 3.3). */
+private fun handleVaultNavKey(
+    event: KeyEvent,
+    columns: Int,
+    itemCount: Int,
+    focusedIndex: Int,
+    onMoveFocus: (Int) -> Unit,
+    onActivate: () -> Unit,
+    onToggleFocused: () -> Unit,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    val last = (itemCount - 1).coerceAtLeast(0)
+    return when (event.key) {
+        Key.DirectionDown -> {
+            onMoveFocus((focusedIndex + columns).coerceAtMost(last))
+            true
+        }
+        Key.DirectionUp -> {
+            onMoveFocus((focusedIndex - columns).coerceAtLeast(0))
+            true
+        }
+        Key.DirectionRight -> {
+            onMoveFocus((focusedIndex + 1).coerceAtMost(last))
+            true
+        }
+        Key.DirectionLeft -> {
+            onMoveFocus((focusedIndex - 1).coerceAtLeast(0))
+            true
+        }
+        Key.Home -> {
+            onMoveFocus(0)
+            true
+        }
+        Key.End -> {
+            onMoveFocus(last)
+            true
+        }
+        Key.Enter, Key.NumPadEnter -> {
+            onActivate()
+            true
+        }
+        Key.Space -> {
+            onToggleFocused()
+            true
+        }
+        else -> {
+            false
+        }
+    }
+}
