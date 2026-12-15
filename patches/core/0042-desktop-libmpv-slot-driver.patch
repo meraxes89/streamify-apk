@@ -555,10 +555,10 @@ index 0000000..9da2a7a
 +    MpvPlayer.create(audioOnly = true)?.let(::MpvSlotHandle)
 diff --git a/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt b/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt
 new file mode 100644
-index 0000000..b5fc6b3
+index 0000000..e588373
 --- /dev/null
 +++ b/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt
-@@ -0,0 +1,497 @@
+@@ -0,0 +1,499 @@
 +package com.simpmusic.media_jvm.mpv
 +
 +import com.maxrave.domain.data.player.AudioEffects
@@ -1021,8 +1021,10 @@ index 0000000..b5fc6b3
 +        assertEquals(320_000, quality?.bitrateBps)
 +        assertEquals(lease("m1", variant = "401").contentKey, quality?.key)
 +
-+        // Watch window elapses: the watched slot is released for good.
-+        host.dispatch(EngineIntent.WatchElapsed(atMs = host.now()))
++        // Watch window elapses: the watched slot is released for good. The runtime
++        // fires the armed OutgoingWatchTimer at commit+10s; the fake clock only
++        // advances per dispatch, so jump past the window end explicitly.
++        host.dispatch(EngineIntent.WatchElapsed(atMs = host.now() + 20_000L))
 +        assertTrue(oldHandle.released)
 +    }
 +
