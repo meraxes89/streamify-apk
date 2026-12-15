@@ -16,7 +16,7 @@ data class EpochId(
     }
 
     /** Next fence value; saturates at [Long.MAX_VALUE] instead of overflowing/throwing inside a reducer. */
-    fun next(): EpochId = EpochId((value + 1L).coerceAtMost(Long.MAX_VALUE))
+    fun next(): EpochId = if (value == Long.MAX_VALUE) this else EpochId(value + 1L)
 
     companion object {
         val INITIAL: EpochId = EpochId(0L)
