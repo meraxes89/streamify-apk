@@ -45,4 +45,4 @@ tests: [core/media/media-jvm/src/test/]
 - Use per-band `af-command` updates and add output hotplug observation.
 - Wire the slot driver behind `PlaybackEngineMode` (`LEGACY` vs `FSM_V2`) for the read-only Shadow-Mode verification, then cutover.
 
-<!-- doc-verified-against: df2bcc6e139ed1df21958b0f89766884dc7b5963 -->
+<!-- doc-verified-against: 1e72d799e72fa2f480a088240a800d296f973bca -->
