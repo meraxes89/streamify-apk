@@ -239,7 +239,23 @@ private fun VaultRailQuotaCard(quota: VaultUiQuota?) {
                 } else {
                     0f
                 }
-            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+            LinearProgressIndicator(
+                progress = { fraction },
+                color =
+                    if (fraction >= 0.9f) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (fraction >= 0.9f) {
+                Text(
+                    text = "Almost full — free space or empty the trash",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             quota.byCategoryBytes.entries
                 .filter { it.value > 0L }
                 .forEach { (category, bytes) ->

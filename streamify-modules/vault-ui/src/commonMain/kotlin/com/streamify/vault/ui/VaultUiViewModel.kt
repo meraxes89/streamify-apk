@@ -21,7 +21,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class VaultUiScreen {
+    BROWSE,
+    TRANSFERS,
+}
+
 data class VaultUiState(
+    val screen: VaultUiScreen = VaultUiScreen.BROWSE,
     val section: VaultUiSection = VaultUiSection.FILES,
     val folderId: String? = null,
     val folderName: String? = null,
@@ -92,6 +98,10 @@ class VaultUiViewModel(
                 _uiState.update { it.copy(folders = folders) }
             }
         }
+    }
+
+    fun setScreen(screen: VaultUiScreen) {
+        _uiState.update { it.copy(screen = screen) }
     }
 
     fun selectSection(section: VaultUiSection) {

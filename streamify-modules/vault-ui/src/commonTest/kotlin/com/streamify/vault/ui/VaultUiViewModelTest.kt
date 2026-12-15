@@ -224,6 +224,28 @@ class VaultUiViewModelTest {
         }
 
     @Test
+    fun transfersLoadAndControlsDelegate() =
+        runTest(testDispatcher) {
+            val repo = FakeVaultUiRepository()
+            val vm = VaultUiViewModel(repo, testDispatcher)
+            advanceUntilIdle()
+
+            assertEquals(3, vm.uiState.value.transfers.size)
+
+            vm.setScreen(VaultUiScreen.TRANSFERS)
+            assertEquals(VaultUiScreen.TRANSFERS, vm.uiState.value.screen)
+
+            vm.pauseTransfer("t-upload")
+            advanceUntilIdle()
+            assertEquals(listOf("pause:t-upload"), repo.transferControlCalls)
+            val paused =
+                vm.uiState.value.transfers
+                    .single { it.transferId == "t-upload" }
+            assertEquals(com.streamify.vault.ui.model.VaultUiTransferStatus.PAUSED, paused.status)
+            vm.onCleared()
+        }
+
+    @Test
     fun railCollapsedToggles() =
         runTest(testDispatcher) {
             val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)

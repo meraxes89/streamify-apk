@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.ui.VaultUiScreen
 import com.streamify.vault.ui.VaultUiState
 import com.streamify.vault.ui.VaultUiViewModel
 import com.streamify.vault.ui.fake.FakeVaultThumbnailProvider
@@ -27,6 +28,7 @@ import com.streamify.vault.ui.model.VaultUiSort
 import com.streamify.vault.ui.seam.VaultThumbnailProvider
 import com.streamify.vault.ui.theme.VaultTheme
 import com.streamify.vault.ui.thumbnail.rememberVaultThumbnailLoader
+import com.streamify.vault.ui.transfers.VaultTransfersScreen
 import com.streamify.vault.ui.util.vaultSectionGlyph
 import com.streamify.vault.ui.util.vaultSectionLabel
 
@@ -70,6 +72,11 @@ fun VaultUiHost(
             onSearchTextChange = viewModel::setSearchText,
             onCategorySelected = viewModel::setCategory,
             onSortSelected = viewModel::setSort,
+            onOpenTransfers = { viewModel.setScreen(VaultUiScreen.TRANSFERS) },
+            onCloseTransfers = { viewModel.setScreen(VaultUiScreen.BROWSE) },
+            onPauseTransfer = viewModel::pauseTransfer,
+            onResumeTransfer = viewModel::resumeTransfer,
+            onCancelTransfer = viewModel::cancelTransfer,
             imageLoader = imageLoader,
             modifier = modifier,
         )
@@ -100,6 +107,11 @@ fun VaultUiShell(
     onSearchTextChange: (String) -> Unit = {},
     onCategorySelected: (MediaCategory?) -> Unit = {},
     onSortSelected: (VaultUiSort) -> Unit = {},
+    onOpenTransfers: () -> Unit = {},
+    onCloseTransfers: () -> Unit = {},
+    onPauseTransfer: (String) -> Unit = {},
+    onResumeTransfer: (String) -> Unit = {},
+    onCancelTransfer: (String) -> Unit = {},
     imageLoader: ImageLoader? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -120,30 +132,42 @@ fun VaultUiShell(
                     )
                 }
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    VaultFilesScreen(
-                        state = state,
-                        onToggleStarred = onToggleStarred,
-                        onOpenFolder = onOpenFolder,
-                        onNavigateUp = onNavigateUp,
-                        onFileClick = onFileClick,
-                        onToggleGridMode = onToggleGridMode,
-                        onZoomIn = onZoomIn,
-                        onZoomOut = onZoomOut,
-                        onToggleSelection = onToggleSelection,
-                        onClearSelection = onClearSelection,
-                        onSelectAllVisible = onSelectAllVisible,
-                        onStarSelection = onStarSelection,
-                        onDownloadSelection = onDownloadSelection,
-                        onExportItems = onExportItems,
-                        onTrashSelection = onTrashSelection,
-                        onRestoreSelection = onRestoreSelection,
-                        onMoveSelectionTo = onMoveSelectionTo,
-                        onSearchTextChange = onSearchTextChange,
-                        onCategorySelected = onCategorySelected,
-                        onSortSelected = onSortSelected,
-                        imageLoader = imageLoader,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (state.screen == VaultUiScreen.TRANSFERS) {
+                        VaultTransfersScreen(
+                            transfers = state.transfers,
+                            onBack = onCloseTransfers,
+                            onPause = onPauseTransfer,
+                            onResume = onResumeTransfer,
+                            onCancel = onCancelTransfer,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        VaultFilesScreen(
+                            state = state,
+                            onToggleStarred = onToggleStarred,
+                            onOpenFolder = onOpenFolder,
+                            onNavigateUp = onNavigateUp,
+                            onFileClick = onFileClick,
+                            onToggleGridMode = onToggleGridMode,
+                            onZoomIn = onZoomIn,
+                            onZoomOut = onZoomOut,
+                            onToggleSelection = onToggleSelection,
+                            onClearSelection = onClearSelection,
+                            onSelectAllVisible = onSelectAllVisible,
+                            onStarSelection = onStarSelection,
+                            onDownloadSelection = onDownloadSelection,
+                            onExportItems = onExportItems,
+                            onTrashSelection = onTrashSelection,
+                            onRestoreSelection = onRestoreSelection,
+                            onMoveSelectionTo = onMoveSelectionTo,
+                            onSearchTextChange = onSearchTextChange,
+                            onCategorySelected = onCategorySelected,
+                            onSortSelected = onSortSelected,
+                            onOpenTransfers = onOpenTransfers,
+                            imageLoader = imageLoader,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     if (!useRail) {
                         VaultBottomBar(
                             section = state.section,

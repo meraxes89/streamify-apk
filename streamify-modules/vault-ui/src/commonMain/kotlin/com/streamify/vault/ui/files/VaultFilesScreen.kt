@@ -98,6 +98,7 @@ fun VaultFilesScreen(
     onSearchTextChange: (String) -> Unit = {},
     onCategorySelected: (MediaCategory?) -> Unit = {},
     onSortSelected: (VaultUiSort) -> Unit = {},
+    onOpenTransfers: () -> Unit = {},
     imageLoader: ImageLoader? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -132,6 +133,7 @@ fun VaultFilesScreen(
                 onSearchTextChange = onSearchTextChange,
                 onCategorySelected = onCategorySelected,
                 onSortSelected = onSortSelected,
+                onOpenTransfers = onOpenTransfers,
                 onNavigateUp = onNavigateUp,
                 onToggleGridMode = onToggleGridMode,
                 onZoomIn = onZoomIn,
@@ -338,6 +340,7 @@ private fun VaultFilesHeader(
     onSearchTextChange: (String) -> Unit,
     onCategorySelected: (MediaCategory?) -> Unit,
     onSortSelected: (VaultUiSort) -> Unit,
+    onOpenTransfers: () -> Unit,
     onNavigateUp: () -> Unit,
     onToggleGridMode: () -> Unit,
     onZoomIn: () -> Unit,
@@ -405,6 +408,9 @@ private fun VaultFilesHeader(
                             )
                         }
                     }
+                }
+                TextButton(onClick = onOpenTransfers) {
+                    Text(text = "Transfers")
                 }
                 TextButton(onClick = onToggleGridMode) {
                     Text(text = if (isGridMode) "List" else "Grid")

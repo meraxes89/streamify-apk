@@ -7,6 +7,7 @@ import com.streamify.vault.ui.model.VaultUiQuota
 import com.streamify.vault.ui.model.VaultUiSection
 import com.streamify.vault.ui.model.VaultUiSort
 import com.streamify.vault.ui.model.VaultUiTransfer
+import com.streamify.vault.ui.model.VaultUiTransferStatus
 import com.streamify.vault.ui.seam.VaultThumbnailProvider
 import com.streamify.vault.ui.seam.VaultUiRepository
 import kotlinx.coroutines.flow.Flow
@@ -31,7 +32,7 @@ class FakeVaultUiRepository : VaultUiRepository {
 
     private val itemsBySection =
         MutableStateFlow<Map<VaultUiSection, List<VaultUiItem>>>(sampleItems())
-    private val transfersFlow = MutableStateFlow<List<VaultUiTransfer>>(emptyList())
+    private val transfersFlow = MutableStateFlow(sampleTransfers())
 
     override fun observeItems(query: VaultUiQuery): Flow<List<VaultUiItem>> =
         itemsBySection.map { sections ->
@@ -125,14 +126,27 @@ class FakeVaultUiRepository : VaultUiRepository {
 
     override suspend fun pauseTransfer(transferId: String) {
         transferControlCalls += "pause:$transferId"
+        setTransferStatus(transferId, VaultUiTransferStatus.PAUSED)
     }
 
     override suspend fun resumeTransfer(transferId: String) {
         transferControlCalls += "resume:$transferId"
+        setTransferStatus(transferId, VaultUiTransferStatus.RUNNING)
     }
 
     override suspend fun cancelTransfer(transferId: String) {
         transferControlCalls += "cancel:$transferId"
+        setTransferStatus(transferId, VaultUiTransferStatus.CANCELLED)
+    }
+
+    private fun setTransferStatus(
+        transferId: String,
+        status: VaultUiTransferStatus,
+    ) {
+        transfersFlow.value =
+            transfersFlow.value.map { transfer ->
+                if (transfer.transferId == transferId) transfer.copy(status = status) else transfer
+            }
     }
 
     override suspend fun exportFile(
@@ -253,6 +267,38 @@ class FakeVaultUiRepository : VaultUiRepository {
             VaultUiSection.TRASH to listOf(trashed),
         )
     }
+
+    private fun sampleTransfers(): List<VaultUiTransfer> =
+        listOf(
+            VaultUiTransfer(
+                transferId = "t-upload",
+                fileId = "file-archive",
+                fileName = "photos-2025.zip",
+                isUpload = true,
+                status = VaultUiTransferStatus.RUNNING,
+                bytesTransferred = 256_000_000L,
+                totalBytes = 640_000_000L,
+            ),
+            VaultUiTransfer(
+                transferId = "t-download",
+                fileId = "file-song",
+                fileName = "drive-ambient.flac",
+                isUpload = false,
+                status = VaultUiTransferStatus.PAUSED,
+                bytesTransferred = 10_000_000L,
+                totalBytes = 31_000_000L,
+            ),
+            VaultUiTransfer(
+                transferId = "t-failed",
+                fileId = "file-beach",
+                fileName = "2026-07-18 beach.mp4",
+                isUpload = false,
+                status = VaultUiTransferStatus.FAILED,
+                bytesTransferred = 1_000_000L,
+                totalBytes = 5_500_000L,
+                errorMessage = "Network unavailable",
+            ),
+        )
 
     private fun sampleQuota() =
         VaultUiQuota(
