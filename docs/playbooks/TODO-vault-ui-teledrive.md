@@ -9,7 +9,7 @@ Architecture: new `:streamify-vault-ui` module (commonMain Compose; android + jv
 
 - [x] 1.1 Module skeleton (`streamify-modules/vault-ui`, settings registration) + this TODO.
 - [x] 1.2 Theme tokens: TeleDrive theme shell shape + Findex `Color.kt` tonal ladder (`VaultLight/DarkColorScheme`), `VaultDimens`, category tones derived from color roles. Plain `MaterialTheme` (no `MaterialExpressiveTheme` until CMP material3 parity is verified).
-- [ ] 1.3 Seams + fakes + `VaultUiViewModel` (plain class, injected dispatcher/scope): `VaultUiRepository`, `VaultThumbnailProvider`, `Fake*` implementations, UI models. VM tests.
+- [x] 1.3 Seams + fakes + `VaultUiViewModel` (plain class, injected dispatcher/scope): `VaultUiRepository`, `VaultThumbnailProvider`, `Fake*` implementations, UI models. VM tests.
 - [ ] 1.4 Shell: `VaultUiHost` (600dp rail↔bottom-bar), collapsible section rail 236↔72dp (persisted in VM state), placeholder Files screen with sticky opaque header stack (search + breadcrumbs + chips in one `surfaceContainerHigh` surface — the banner-mixing fix, structurally), grid cells with monogram thumb placeholders.
 - [ ] 1.5 composeApp wiring behind `VaultUiFeatureFlags.vaultNewUiEnabled` (default **false**): `VaultUiHostScreen` wrapper in `VaultScreenGraph` (old workspace untouched/fallback), fake repo until phase 2 adapters land.
 

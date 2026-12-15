@@ -1,0 +1,97 @@
+package com.streamify.vault.ui
+
+import com.streamify.vault.ui.fake.FakeVaultUiRepository
+import com.streamify.vault.ui.model.VaultUiSection
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class VaultUiViewModelTest {
+    private val testDispatcher = StandardTestDispatcher()
+
+    @BeforeTest
+    fun setUp() {
+        kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        kotlinx.coroutines.Dispatchers.resetMain()
+    }
+
+    @Test
+    fun initialStateLoadsFilesSectionQuotaAndSyncLabel() =
+        runTest(testDispatcher) {
+            val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)
+
+            advanceUntilIdle()
+
+            val state = vm.uiState.value
+            assertFalse(state.isLoading)
+            assertEquals(VaultUiSection.FILES, state.section)
+            assertTrue(state.items.isNotEmpty())
+            assertTrue(state.items.first().isFolder)
+            assertEquals(100_000_000_000L, state.quota?.totalBytes)
+            assertEquals("Synced 12:58", state.syncLabel)
+            vm.onCleared()
+        }
+
+    @Test
+    fun selectSectionSwapsItems() =
+        runTest(testDispatcher) {
+            val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)
+            advanceUntilIdle()
+
+            vm.selectSection(VaultUiSection.STARRED)
+            advanceUntilIdle()
+
+            val items = vm.uiState.value.items
+            assertEquals(VaultUiSection.STARRED, vm.uiState.value.section)
+            assertEquals(listOf("file-beach"), items.map { it.id })
+            assertTrue(items.single().isStarred)
+            vm.onCleared()
+        }
+
+    @Test
+    fun toggleStarredDelegatesAndUpdatesState() =
+        runTest(testDispatcher) {
+            val repo = FakeVaultUiRepository()
+            val vm = VaultUiViewModel(repo, testDispatcher)
+            advanceUntilIdle()
+
+            val beach =
+                vm.uiState.value.items
+                    .single { it.id == "file-beach" }
+            vm.toggleStarred(beach)
+            advanceUntilIdle()
+
+            assertEquals(listOf(Triple("file-beach", false, false)), repo.setStarredCalls)
+            assertFalse(
+                vm.uiState.value.items
+                    .single { it.id == "file-beach" }
+                    .isStarred,
+            )
+            vm.onCleared()
+        }
+
+    @Test
+    fun railCollapsedToggles() =
+        runTest(testDispatcher) {
+            val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)
+
+            assertFalse(vm.uiState.value.railCollapsed)
+            vm.toggleRailCollapsed()
+            assertTrue(vm.uiState.value.railCollapsed)
+            vm.setRailCollapsed(false)
+            assertFalse(vm.uiState.value.railCollapsed)
+            vm.onCleared()
+        }
+}
