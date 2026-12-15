@@ -1,5 +1,7 @@
 package com.maxrave.simpmusic.viewModel.vault
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.maxrave.simpmusic.di.VaultUiFeatureFlags
 import com.maxrave.simpmusic.ui.navigation.AppScreenPolicies
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
@@ -9,8 +11,12 @@ import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDesti
 import com.maxrave.simpmusic.ui.screen.vault.VaultPreviewKind
 import com.maxrave.simpmusic.ui.screen.vault.classifyVaultPreviewKind
 import com.maxrave.simpmusic.ui.screen.vault.formatVaultBytes
+import com.maxrave.simpmusic.ui.screen.vault.formatVaultDate
+import com.maxrave.simpmusic.ui.screen.vault.highlightVaultMatch
 import com.maxrave.simpmusic.ui.screen.vault.parseVaultColorHex
+import com.maxrave.simpmusic.ui.screen.vault.relativeVaultAge
 import com.maxrave.simpmusic.ui.screen.vault.summarizeTransfers
+import com.maxrave.simpmusic.ui.screen.vault.vaultFolderIconTint
 import com.streamify.vault.api.InlinePreviewHandle
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.RestoreOutcome
@@ -51,6 +57,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -524,6 +532,30 @@ class VaultPhase1ViewModelTest {
             assertNull(vm.previewHandle.value)
             assertEquals(listOf("doc-2"), api.closedPreviewIds)
         }
+
+    @Test
+    fun vaultFormattersDateAgeHighlightAndTint() {
+        val noonUtc = Instant.parse("2026-03-12T12:00:00Z").toEpochMilliseconds()
+        assertEquals("12 Mar 2026", formatVaultDate(noonUtc, TimeZone.UTC))
+
+        val now = Instant.parse("2026-03-15T12:00:00Z").toEpochMilliseconds()
+        assertEquals("today", relativeVaultAge(now, now))
+        assertEquals("1d ago", relativeVaultAge(now - 86_400_000L, now))
+        assertEquals("12d ago", relativeVaultAge(now - 12 * 86_400_000L, now))
+
+        val highlighted = highlightVaultMatch("Holiday Photo.jpg", "photo")
+        assertEquals("Holiday Photo.jpg", highlighted.text)
+        assertEquals(1, highlighted.spanStyles.size)
+        assertEquals(8, highlighted.spanStyles.single().start)
+        assertEquals(13, highlighted.spanStyles.single().end)
+        assertTrue(highlightVaultMatch("plain", "zzz").spanStyles.isEmpty())
+        assertTrue(highlightVaultMatch("plain", "").spanStyles.isEmpty())
+
+        // Pale yellow darkens, near-black lightens, mid-luminance blue is untouched (#642).
+        assertTrue(vaultFolderIconTint("#FBBC04", Color.White).luminance() < Color(0xFFFBBC04).luminance())
+        assertTrue(vaultFolderIconTint("#111111", Color.White).luminance() > Color(0xFF111111).luminance())
+        assertEquals(Color(0xFF4F86F7), vaultFolderIconTint("#4F86F7", Color.White))
+    }
 
     @Test
     fun previewViewModelOpensAndClosesLeaseCleanly() =

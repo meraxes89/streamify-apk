@@ -685,7 +685,7 @@ private fun VaultMoveFolderSheet(
                     Icon(
                         SimpIcons.Memory,
                         contentDescription = null,
-                        tint = parseVaultColorHex(folder.colorHex, MaterialTheme.colorScheme.primary),
+                        tint = vaultFolderIconTint(folder.colorHex, MaterialTheme.colorScheme.primary),
                         modifier = Modifier.size(20.dp),
                     )
                     Text(

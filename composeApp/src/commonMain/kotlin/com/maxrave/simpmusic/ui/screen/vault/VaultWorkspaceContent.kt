@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +29,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,11 +47,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.ui.icon.AddPhotoAlternate
 import com.maxrave.simpmusic.ui.icon.CheckCircle
@@ -73,6 +85,7 @@ import com.streamify.vault.api.VaultItem
 import com.streamify.vault.api.VaultItemState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.datetime.Clock
 
 internal fun vaultGridColumns(windowClass: AppWindowSizeClass): Int =
     when (windowClass) {
@@ -142,6 +155,7 @@ internal fun VaultItemBrowser(
     onVisibleFileIdsSettled: (List<String>) -> Unit,
     onItemClick: (VaultItem) -> Unit,
     onItemLongClick: (VaultItem) -> Unit,
+    onItemSecondaryClick: (VaultItem) -> Unit = {},
     onToggleStar: (VaultItem) -> Unit,
     modifier: Modifier = Modifier,
     searchQuery: String = "",
@@ -220,7 +234,11 @@ internal fun VaultItemBrowser(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
             ) {
-                items(items, key = { it.id }) { item ->
+                items(
+                    items,
+                    key = { it.id },
+                    contentType = { if (it is VaultItem.Folder) "folder" else "file" },
+                ) { item ->
                     val selected =
                         when (item) {
                             is VaultItem.Folder -> item.id in selectedFolderIds
@@ -229,23 +247,30 @@ internal fun VaultItemBrowser(
                     VaultGridCard(
                         item = item,
                         selected = selected,
+                        highlightQuery = searchQuery,
                         onClick = { onItemClick(item) },
                         onLongClick = { onItemLongClick(item) },
+                        onSecondaryClick = { onItemSecondaryClick(item) },
                         onToggleStar = { onToggleStar(item) },
                     )
                 }
             }
+            VerticalScrollBar(
+                scrollState = gridState,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
         }
     } else {
         val listState = rememberLazyListState()
         LaunchedEffect(listState, items) {
+            // Map by stable item key, not index (#642): indices shift during delta-sync inserts.
+            val fileIdsByKey =
+                items.mapNotNull { (it as? VaultItem.File)?.let { file -> file.id to file.file.fileId } }.toMap()
             snapshotFlow {
                 if (listState.isScrollInProgress) {
                     null
                 } else {
-                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
-                        (items.getOrNull(info.index) as? VaultItem.File)?.file?.fileId
-                    }
+                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> fileIdsByKey[info.key] }
                 }
             }.filterNotNull()
                 .distinctUntilChanged()
@@ -261,7 +286,11 @@ internal fun VaultItemBrowser(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
             ) {
-                items(items, key = { it.id }) { item ->
+                items(
+                    items,
+                    key = { it.id },
+                    contentType = { if (it is VaultItem.Folder) "folder" else "file" },
+                ) { item ->
                     val selected =
                         when (item) {
                             is VaultItem.Folder -> item.id in selectedFolderIds
@@ -270,8 +299,10 @@ internal fun VaultItemBrowser(
                     VaultListRow(
                         item = item,
                         selected = selected,
+                        highlightQuery = searchQuery,
                         onClick = { onItemClick(item) },
                         onLongClick = { onItemLongClick(item) },
+                        onSecondaryClick = { onItemSecondaryClick(item) },
                         onToggleStar = { onToggleStar(item) },
                     )
                 }
@@ -291,13 +322,14 @@ private fun ObserveVisibleGridFiles(
     onVisibleFileIdsSettled: (List<String>) -> Unit,
 ) {
     LaunchedEffect(gridState, items) {
+        // Map by stable item key, not index (#642): indices shift during delta-sync inserts.
+        val fileIdsByKey =
+            items.mapNotNull { (it as? VaultItem.File)?.let { file -> file.id to file.file.fileId } }.toMap()
         snapshotFlow {
             if (gridState.isScrollInProgress) {
                 null
             } else {
-                gridState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
-                    (items.getOrNull(info.index) as? VaultItem.File)?.file?.fileId
-                }
+                gridState.layoutInfo.visibleItemsInfo.mapNotNull { info -> fileIdsByKey[info.key] }
             }
         }.filterNotNull()
             .distinctUntilChanged()
@@ -307,13 +339,70 @@ private fun ObserveVisibleGridFiles(
     }
 }
 
+/**
+ * Thumbnail with category-icon placeholder/error (never a blank box) and a memory-cache key
+ * of fileId:version so a regenerated thumbnail at the same path cannot serve stale pixels.
+ * contentDescription is null: card semantics describe the item (see vaultItemSummary).
+ */
+@Composable
+private fun VaultThumbImage(
+    file: VaultFile,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalPlatformContext.current
+    val path = file.localThumbPath.orEmpty()
+    val request =
+        remember(path, file.fileId, file.version, context) {
+            ImageRequest
+                .Builder(context)
+                .data(path)
+                .memoryCacheKey("${file.fileId}:${file.version}")
+                .crossfade(150)
+                .build()
+        }
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        placeholder = rememberVectorPainter(categoryIcon(file.mediaCategory)),
+        error = rememberVectorPainter(categoryIcon(file.mediaCategory)),
+        modifier = modifier,
+    )
+}
+
+/** One-line TalkBack summary for a card ("photo.jpg, Images, 2 MB, offline, starred"). */
+private fun vaultItemSummary(item: VaultItem): String =
+    when (item) {
+        is VaultItem.Folder -> {
+            buildString {
+                append(item.name)
+                append(", folder")
+                if (item.isStarred) append(", starred")
+            }
+        }
+        is VaultItem.File -> {
+            val file = item.file
+            buildString {
+                append(file.name)
+                append(", ")
+                append(categoryDisplayName(file.mediaCategory))
+                append(", ")
+                append(formatVaultBytes(file.sizeBytes))
+                if (file.isOfflineCached) append(", offline")
+                if (file.isStarred) append(", starred")
+            }
+        }
+    }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VaultGridCard(
     item: VaultItem,
     selected: Boolean,
+    highlightQuery: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onSecondaryClick: () -> Unit,
     onToggleStar: () -> Unit,
 ) {
     val containerColor =
@@ -335,14 +424,18 @@ private fun VaultGridCard(
                 .fillMaxWidth()
                 .then(borderModifier)
                 .clip(RoundedCornerShape(20.dp))
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .pointerInput(item.id) {
+                    // Desktop right-click opens the inspector (#642 context-menu-lite).
+                    detectTapGestures(onSecondaryClick = { onSecondaryClick() })
+                },
         shape = RoundedCornerShape(20.dp),
         color = containerColor,
         tonalElevation = if (selected) 3.dp else 1.dp,
     ) {
         when (item) {
             is VaultItem.Folder -> {
-                val folderTint = parseVaultColorHex(item.folder.colorHex, MaterialTheme.colorScheme.primary)
+                val folderTint = vaultFolderIconTint(item.folder.colorHex, MaterialTheme.colorScheme.primary)
                 Column(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -371,17 +464,26 @@ private fun VaultGridCard(
                             )
                         }
                     }
-                    Text(
-                        text = item.name,
-                        style = typo().titleSmall.copy(fontWeight = FontWeight.Medium),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "Encrypted Folder",
-                        style = typo().labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(
+                        modifier =
+                            Modifier.semantics(mergeDescendants = true) {
+                                contentDescription = vaultItemSummary(item)
+                                if (selected) stateDescription = "Selected"
+                            },
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = highlightVaultMatch(item.name, highlightQuery),
+                            style = typo().titleSmall.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Encrypted Folder",
+                            style = typo().labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             is VaultItem.File -> {
@@ -400,12 +502,7 @@ private fun VaultGridCard(
                         contentAlignment = Alignment.Center,
                     ) {
                         if (!file.localThumbPath.isNullOrBlank()) {
-                            AsyncImage(
-                                model = file.localThumbPath,
-                                contentDescription = file.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            VaultThumbImage(file = file, modifier = Modifier.fillMaxSize())
                         } else {
                             Icon(
                                 categoryIcon(file.mediaCategory),
@@ -435,11 +532,17 @@ private fun VaultGridCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = file.name,
+                            text = highlightVaultMatch(file.name, highlightQuery),
                             style = typo().bodyMedium.copy(fontWeight = FontWeight.Medium),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .semantics {
+                                        contentDescription = vaultItemSummary(item)
+                                        if (selected) stateDescription = "Selected"
+                                    },
                         )
                         IconButton(onClick = onToggleStar, modifier = Modifier.size(26.dp)) {
                             Icon(
@@ -468,8 +571,10 @@ private fun VaultGridCard(
 private fun VaultListRow(
     item: VaultItem,
     selected: Boolean,
+    highlightQuery: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onSecondaryClick: () -> Unit,
     onToggleStar: () -> Unit,
 ) {
     Surface(
@@ -477,7 +582,10 @@ private fun VaultListRow(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .pointerInput(item.id) {
+                    detectTapGestures(onSecondaryClick = { onSecondaryClick() })
+                },
         shape = RoundedCornerShape(14.dp),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
@@ -488,7 +596,7 @@ private fun VaultListRow(
         ) {
             when (item) {
                 is VaultItem.Folder -> {
-                    val tint = parseVaultColorHex(item.folder.colorHex, MaterialTheme.colorScheme.primary)
+                    val tint = vaultFolderIconTint(item.folder.colorHex, MaterialTheme.colorScheme.primary)
                     Box(
                         modifier =
                             Modifier
@@ -499,9 +607,17 @@ private fun VaultListRow(
                     ) {
                         Icon(SimpIcons.Memory, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = vaultItemSummary(item)
+                                    if (selected) stateDescription = "Selected"
+                                },
+                    ) {
                         Text(
-                            item.name,
+                            highlightVaultMatch(item.name, highlightQuery),
                             style = typo().bodyMedium.copy(fontWeight = FontWeight.Medium),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -520,19 +636,22 @@ private fun VaultListRow(
                         contentAlignment = Alignment.Center,
                     ) {
                         if (!file.localThumbPath.isNullOrBlank()) {
-                            AsyncImage(
-                                model = file.localThumbPath,
-                                contentDescription = file.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            VaultThumbImage(file = file, modifier = Modifier.fillMaxSize())
                         } else {
                             Icon(categoryIcon(file.mediaCategory), contentDescription = null, modifier = Modifier.size(20.dp))
                         }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = vaultItemSummary(item)
+                                    if (selected) stateDescription = "Selected"
+                                },
+                    ) {
                         Text(
-                            file.name,
+                            highlightVaultMatch(file.name, highlightQuery),
                             style = typo().bodyMedium.copy(fontWeight = FontWeight.Medium),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -555,6 +674,36 @@ private fun VaultListRow(
             }
         }
     }
+}
+
+/** Shared Empty-Trash confirmation (workspace + settings had drifted copies, #642). */
+@Composable
+internal fun VaultEmptyTrashConfirmDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Empty Trash Permanently?") },
+        text = {
+            Text(
+                "All trashed files and folders will be cryptographically erased by destroying their wrapped DEKs and purging local offline copies. This cannot be undone.",
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            ) {
+                Text("Empty Trash")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable
@@ -583,7 +732,7 @@ internal fun VaultInspectorContent(
             Text(
                 text = "Inspector",
                 style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics { heading() },
             )
             IconButton(onClick = onClose) {
                 Icon(SimpIcons.Close, contentDescription = "Close inspector")
@@ -599,6 +748,24 @@ internal fun VaultInspectorContent(
                     style = typo().bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    text = "Created: ${formatVaultDate(folder.createdAtEpochMs)}",
+                    style = typo().bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "Modified: ${formatVaultDate(folder.updatedAtEpochMs)}",
+                    style = typo().bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                folder.trashedAtEpochMs?.let { trashedAt ->
+                    val nowMs = Clock.System.now().toEpochMilliseconds()
+                    Text(
+                        text = "Trashed: ${formatVaultDate(trashedAt)} (${relativeVaultAge(trashedAt, nowMs)})",
+                        style = typo().bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 HorizontalDivider()
                 if (folder.state == VaultItemState.TRASHED) {
                     Button(onClick = { onRestore(item) }, modifier = Modifier.fillMaxWidth()) {
@@ -635,12 +802,7 @@ internal fun VaultInspectorContent(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (!file.localThumbPath.isNullOrBlank()) {
-                        AsyncImage(
-                            model = file.localThumbPath,
-                            contentDescription = file.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        VaultThumbImage(file = file, modifier = Modifier.fillMaxSize())
                     } else {
                         Icon(categoryIcon(file.mediaCategory), contentDescription = null, modifier = Modifier.size(44.dp))
                     }
@@ -660,6 +822,20 @@ internal fun VaultInspectorContent(
                             "Chunks: ${file.chunkCount} (${if (file.sizeBytes < 4_194_304L) "Packfile Arena" else "64 MiB chunks"})",
                             style = typo().bodySmall,
                         )
+                        Text("Created: ${formatVaultDate(file.createdAtEpochMs)}", style = typo().bodySmall)
+                        Text("Modified: ${formatVaultDate(file.updatedAtEpochMs)}", style = typo().bodySmall)
+                        Text("Version: ${file.version}", style = typo().bodySmall)
+                        file.lastOpenedAtEpochMs?.let { lastOpened ->
+                            Text("Last opened: ${formatVaultDate(lastOpened)}", style = typo().bodySmall)
+                        }
+                        file.trashedAtEpochMs?.let { trashedAt ->
+                            val nowMs = Clock.System.now().toEpochMilliseconds()
+                            Text(
+                                text = "Trashed: ${formatVaultDate(trashedAt)} (${relativeVaultAge(trashedAt, nowMs)})",
+                                style = typo().bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(
                                 SimpIcons.CheckCircle,
@@ -684,6 +860,23 @@ internal fun VaultInspectorContent(
                                 Icon(SimpIcons.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("Play in Streamify")
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    SimpIcons.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Private playback — secure vault quarantine",
+                                    style = typo().labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         } else {
                             Button(onClick = { onDownloadOffline(file) }, modifier = Modifier.fillMaxWidth()) {
