@@ -552,7 +552,7 @@ index 0000000..9da2a7a
 +    MpvPlayer.create(audioOnly = true)?.let(::MpvSlotHandle)
 diff --git a/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt b/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt
 new file mode 100644
-index 0000000..c33b8be
+index 0000000..ede13c8
 --- /dev/null
 +++ b/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt
 @@ -0,0 +1,495 @@
@@ -677,7 +677,7 @@ index 0000000..c33b8be
 +    private class TestHost(
 +        val config: PlaybackEngineConfig = PlaybackEngineConfig(),
 +        dsp: LibMpvSlotDsp = LibMpvSlotDsp.NONE,
-+        factory: (Int) -> LibMpvSlotHandle? = { i -> FakeHandle(i).also { created += it } },
++        factory: ((Int) -> LibMpvSlotHandle?)? = null,
 +    ) {
 +        val created = mutableListOf<FakeHandle>()
 +        val reports = mutableListOf<EngineIntent>()
@@ -689,7 +689,7 @@ index 0000000..c33b8be
 +        val driver: LibMpvSlotDriver = LibMpvSlotDriver(
 +            scope = CoroutineScope(Dispatchers.Unconfined),
 +            config = config,
-+            handleFactory = factory,
++            handleFactory = factory ?: { i -> FakeHandle(i).also { created += it } },
 +            dsp = dsp,
 +            nowMs = { fakeNow },
 +            onReport = { intent ->
