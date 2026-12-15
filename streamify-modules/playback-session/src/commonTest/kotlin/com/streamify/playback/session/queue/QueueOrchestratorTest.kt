@@ -19,7 +19,7 @@ class QueueOrchestratorTest {
         val st = q.state.value
         assertEquals(listOf("a", "b", "c"), st.tracks.map { it.mediaId })
         assertEquals(1, st.currentIndex)
-        assertEquals(0L, st.epoch.value) // INITIAL, first mutation does not bump past it
+        assertEquals(1L, st.epoch.value) // INITIAL (0) bumped once by this first real mutation
     }
 
     @Test

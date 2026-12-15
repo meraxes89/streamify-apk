@@ -86,7 +86,7 @@ index 70f71ca..89a7579 100644
 +            }
 +
 +            override fun onSleepTick(remainingMs: Long) {
-+                _sleepTimerState.update { it.copy(timeRemaining = (remainingMs / 60_000L).toInt()) }
++                // No-op: sleepStart's loop stays the sole writer of _sleepTimerState (see there).
 +            }
 +        },
 +    )
@@ -106,12 +106,11 @@ index 70f71ca..89a7579 100644
          progressJob = Job()
          bufferedJob = Job()
          sleepTimerJob = Job()
-@@ -1026,7 +1083,19 @@ internal class MediaServiceHandlerImpl(
+@@ -1026,7 +1083,18 @@ internal class MediaServiceHandlerImpl(
                      val positionMs = player.currentPosition
                      _simpleMediaState.value = SimpleMediaState.Progress(positionMs)
                      if (TimeSource.Monotonic.markNow() >= nextPersistAt) {
 -                        mayBeSaveRecentPosition()
-+                        mayBeSaveRecentPosition(positionMs)
 +                        // S06 Phase 1C (issue #650): forward the sample to the session tracker
 +                        // on the SAME 5 s monotonic cadence — the tracker owns the cadence guard,
 +                        // so this is one emit per persist deadline, never per 50 ms tick.
@@ -127,39 +126,22 @@ index 70f71ca..89a7579 100644
                          nextPersistAt = TimeSource.Monotonic.markNow() + positionPersistIntervalMs.milliseconds
                          // Riding the existing 5s tick instead of adding one: the scrobble point is
                          // half the track or four minutes, so five seconds of granularity is plenty
-@@ -1299,9 +1368,15 @@ internal class MediaServiceHandlerImpl(
+@@ -1299,9 +1367,14 @@ internal class MediaServiceHandlerImpl(
                              it.copy(isDone = true, timeRemaining = 0)
                          }
                      } else {
-+                        // S06 Phase 1C (issue #650): the countdown side of the timer is delegated
-+                        // to the extracted PlaybackSessionTracker — driven strictly by
-+                        // PlaybackProgress on its 5 s monotonic cadence, so a paused player
-+                        // never burns the timer. The handler keeps the physical choreography:
-+                        // the fade, the tail, the pause, and this display state.
++                        // S06 Phase 1C (issue #650): this loop stays the sole owner of the sleep
++                        // countdown, its display state, the fade, the tail and the pause — arming
++                        // the tracker alongside it gave _sleepTimerState two writers (5 s tracker
++                        // ticks vs per-minute updates). Tracker sleep stays unit-tested, unarmed
++                        // here until a follow-up retires this loop's display writes.
                          _sleepTimerState.update {
                              it.copy(isDone = false, timeRemaining = minutes)
                          }
-+                        sessionTracker.armSleepTimer(minutes * 60_000L)
                          var count = minutes
                          while (count > 0) {
                              // The fade belongs inside the final minute, so shorten that wait by its length.
-@@ -1320,6 +1395,7 @@ internal class MediaServiceHandlerImpl(
-                         }
-                         player.pause()
-                         stoppedPlayback = true
-+                        sessionTracker.cancelSleepTimer()
-                         _sleepTimerState.update {
-                             it.copy(isDone = true, timeRemaining = 0)
-                         }
-@@ -1358,6 +1434,7 @@ internal class MediaServiceHandlerImpl(
- 
-     override fun sleepStop() {
-         sleepTimerJob?.cancel()
-+        sessionTracker.cancelSleepTimer()
-         _sleepTimerState.value = SleepTimerState(false, 0)
-     }
- 
-@@ -2448,11 +2525,13 @@ internal class MediaServiceHandlerImpl(
+@@ -2448,11 +2521,13 @@ internal class MediaServiceHandlerImpl(
       * Unlike [mayBeSaveRecentSong] this does NOT rewrite the whole saved queue, so it is
       * cheap enough to call every few seconds while a track plays uninterrupted. The saved
       * media id + position are what [mayBeRestoreQueue] reads to resume after a process kill.
@@ -175,7 +157,7 @@ index 70f71ca..89a7579 100644
          }
      }
  
-@@ -2717,6 +2796,10 @@ internal class MediaServiceHandlerImpl(
+@@ -2717,6 +2792,10 @@ internal class MediaServiceHandlerImpl(
              mayBeSaveRecentSong(true)
              mayBeSavePlaybackState()
  
@@ -186,7 +168,7 @@ index 70f71ca..89a7579 100644
              // Stop and release player
              player.removeListener(this)
  
-@@ -2855,26 +2938,31 @@ internal class MediaServiceHandlerImpl(
+@@ -2855,26 +2934,31 @@ internal class MediaServiceHandlerImpl(
          // (listening tracking, recent-song save, endless-queue refill) may fire.
          val isHotSwap = reason == PlayerConstants.MEDIA_ITEM_TRANSITION_REASON_HOT_SWAP
          if (!isHotSwap) {
@@ -217,19 +199,17 @@ index 70f71ca..89a7579 100644
 -        }
 -        Logger.w(TAG, "Smooth Switching Transition Current Position: ${player.currentPosition}")
          mayBeNormalizeVolume()
--        Logger.w(TAG, "REASON onMediaItemTransition: $reason")
-+        Logger(TAG, "REASON onMediaItemTransition: $reason")
+         Logger.w(TAG, "REASON onMediaItemTransition: $reason")
          Logger.d(TAG, "Media Item Transition Media Item: ${mediaItem?.metadata?.title}")
          if (mediaItem?.mediaId != _nowPlaying.value?.mediaId) {
              _nowPlaying.value = mediaItem
          }
          if (mediaItem?.mediaId != nowPlayingState.value.mediaItem.mediaId) {
--            Logger.w(TAG, "onMediaItemTransition: ${mediaItem?.mediaId}")
-+            Logger(TAG, "onMediaItemTransition: ${mediaItem?.mediaId}")
+             Logger.w(TAG, "onMediaItemTransition: ${mediaItem?.mediaId}")
              if (mediaItem != null) {
                  getDataOfNowPlayingState(mediaItem)
              } else {
-@@ -2909,6 +2997,16 @@ internal class MediaServiceHandlerImpl(
+@@ -2909,6 +2993,16 @@ internal class MediaServiceHandlerImpl(
          }
      }
  

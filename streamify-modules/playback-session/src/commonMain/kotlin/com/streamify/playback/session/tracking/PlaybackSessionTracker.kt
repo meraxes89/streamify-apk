@@ -57,11 +57,15 @@ interface SessionSideEffects {
  *   restart may fire. This is what retires the `MEDIA_ITEM_TRANSITION_REASON_HOT_SWAP`
  *   special-casing in `MediaServiceHandlerImpl.onMediaItemTransition`.
  */
+// Origin for the default monotonic clock. A single stored mark: `markNow().elapsedNow()` on a
+// fresh mark per call is always ~0 and would never reach the persist cadence.
+private val MONOTONIC_ORIGIN = TimeSource.Monotonic.markNow()
+
 @OptIn(ExperimentalTime::class)
 class PlaybackSessionTracker(
     private val effects: SessionSideEffects,
     /** Injection point so tests can drive time deterministically; monotonic by contract. */
-    private val monotonicClock: () -> Long = { TimeSource.Monotonic.markNow().elapsedNow().inWholeNanoseconds },
+    private val monotonicClock: () -> Long = { MONOTONIC_ORIGIN.elapsedNow().inWholeNanoseconds },
 ) {
     /** History/RPC persist cadence, matching the handler's 5 s position-persist deadline. */
     val persistCadence: Duration = CADENCE
