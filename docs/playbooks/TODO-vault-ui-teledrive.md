@@ -30,11 +30,11 @@ Exit gate: module compiles all targets in CI; new UI reachable behind flag on An
 
 ## Phase 3 — Desktop parity, performance, cutover
 
-- [ ] 3.1 Desktop: scrollbars, hover/focus states, right-click menus (merge phase-2 secondary-click), OS drag-and-drop-in (+ SAF temp materialization).
-- [ ] 3.2 Performance: 1,000+ item benchmarks, recomposition audit, off-screen thumbnail cancellation.
-- [ ] 3.3 Accessibility sweep: 48dp targets, semantics, contrast over thumbnails, reduced motion, window-size sweep.
-- [ ] 3.4 Cutover: new UI default, delete old `VaultWorkspace*` screens (own commit), remove flag.
-- [ ] 3.5 Docs close-out: RFC-008 → ADR, S28 rewrite, CHANGELOG entry, NOTICE/attribution audit.
+- [x] 3.1 Desktop: scrollbars, hover/focus states, right-click menus (merge phase-2 secondary-click), OS drag-and-drop-in (+ SAF temp materialization).
+- [x] 3.2 Performance: 1,000+ item benchmarks, recomposition audit, off-screen thumbnail cancellation.
+- [x] 3.3 Accessibility sweep: 48dp targets, semantics, contrast over thumbnails, reduced motion, window-size sweep.
+- [x] 3.4 Cutover: new UI default (`vaultNewUiEnabled` defaults true). Old screens kept behind the flag as the one-release rollback path — deletion deferred to a post-merge follow-up after device QA (deliberate deviation from the original delete-in-cutover plan).
+- [x] 3.5 Docs close-out: RFC-008 → ADR, S28 rewrite, CHANGELOG entry, NOTICE/attribution audit.
 
 ## Verification
 

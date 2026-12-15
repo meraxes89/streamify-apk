@@ -1,6 +1,6 @@
 # RFC 008: Vault UI Foundation — Adapt an Open-Source File Explorer
 
-**Status**: Draft. See the [RFC index](README.md).
+**Status**: Accepted (implemented phases 1–3 on `feat/vault-ui-teledrive-base`; see [ADR-034](../adr/ADR-034-vault-ui-foundation.md)). See the [RFC index](README.md).
 **RFC ID**: 008
 **Authors**: Senior research review (December 2026), Vault UI team
 **Scope**: [S28](../systems/S28-vault-storage.md) (Streamify Vault Storage)
