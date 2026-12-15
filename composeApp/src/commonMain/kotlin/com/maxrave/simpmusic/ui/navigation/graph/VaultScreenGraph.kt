@@ -1,9 +1,14 @@
 package com.maxrave.simpmusic.ui.navigation.graph
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.toRoute
+import com.maxrave.simpmusic.di.VaultUiFeatureFlags
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultPreviewDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultStorageSettingsDestination
@@ -11,6 +16,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDesti
 import com.maxrave.simpmusic.ui.screen.vault.VaultGateScreen
 import com.maxrave.simpmusic.ui.screen.vault.VaultPreviewScreen
 import com.maxrave.simpmusic.ui.screen.vault.VaultStorageSettingsScreen
+import com.maxrave.simpmusic.ui.screen.vault.VaultUiHostScreen
 import com.maxrave.simpmusic.ui.screen.vault.VaultWorkspaceScreen
 import com.streamify.navigation.streamifyComposable
 
@@ -25,11 +31,17 @@ fun NavGraphBuilder.vaultScreenGraph(navController: NavController) {
     }
     streamifyComposable<VaultWorkspaceDestination> { entry ->
         val data = entry.toRoute<VaultWorkspaceDestination>()
-        VaultWorkspaceScreen(
-            innerPadding = LocalNavInnerPadding.current,
-            navController = navController,
-            initialFolderId = data.folderId,
-        )
+        // RFC-008 phase 1: TeleDrive-based UI behind an opt-in flag (default off = existing UI).
+        val newUiEnabled by VaultUiFeatureFlags.vaultNewUiEnabled.collectAsStateWithLifecycle()
+        if (newUiEnabled) {
+            VaultUiHostScreen(modifier = Modifier.padding(LocalNavInnerPadding.current))
+        } else {
+            VaultWorkspaceScreen(
+                innerPadding = LocalNavInnerPadding.current,
+                navController = navController,
+                initialFolderId = data.folderId,
+            )
+        }
     }
     streamifyComposable<VaultPreviewDestination> { entry ->
         val data = entry.toRoute<VaultPreviewDestination>()

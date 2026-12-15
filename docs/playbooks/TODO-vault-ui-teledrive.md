@@ -11,7 +11,9 @@ Architecture: new `:streamify-vault-ui` module (commonMain Compose; android + jv
 - [x] 1.2 Theme tokens: TeleDrive theme shell shape + Findex `Color.kt` tonal ladder (`VaultLight/DarkColorScheme`), `VaultDimens`, category tones derived from color roles. Plain `MaterialTheme` (no `MaterialExpressiveTheme` until CMP material3 parity is verified).
 - [x] 1.3 Seams + fakes + `VaultUiViewModel` (plain class, injected dispatcher/scope): `VaultUiRepository`, `VaultThumbnailProvider`, `Fake*` implementations, UI models. VM tests.
 - [x] 1.4 Shell: `VaultUiHost` (600dp rail↔bottom-bar), collapsible section rail 236↔72dp (persisted in VM state), placeholder Files screen with sticky opaque header stack (search + breadcrumbs + chips in one `surfaceContainerHigh` surface — the banner-mixing fix, structurally), grid cells with monogram thumb placeholders.
-- [ ] 1.5 composeApp wiring behind `VaultUiFeatureFlags.vaultNewUiEnabled` (default **false**): `VaultUiHostScreen` wrapper in `VaultScreenGraph` (old workspace untouched/fallback), fake repo until phase 2 adapters land.
+- [x] 1.5 composeApp wiring behind `VaultUiFeatureFlags.vaultNewUiEnabled` (default **false**): `VaultUiHostScreen` wrapper in `VaultScreenGraph` (old workspace untouched/fallback), fake repo until phase 2 adapters land.
+
+**Phase 1 exit gate:** module skeleton + theme + seams/fakes/VM + shell + flag wiring landed as local commits on `feat/vault-ui-teledrive-base`. Old UI remains default; new UI renders fake data behind the flag. Phase 2 (real VaultApi adapter) starts only after go/no-go on the phase-1 build in CI (push required — held per instruction).
 
 Exit gate: module compiles all targets in CI; new UI reachable behind flag on Android + Desktop with fake data; old UI remains default.
 
