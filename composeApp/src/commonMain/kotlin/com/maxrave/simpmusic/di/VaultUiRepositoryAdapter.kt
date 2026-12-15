@@ -20,6 +20,8 @@ import com.streamify.vault.ui.model.toVaultUiTransfer
 import com.streamify.vault.ui.seam.VaultThumbnailProvider
 import com.streamify.vault.ui.seam.VaultUiRepository
 import com.streamify.vault.ui.seam.readVaultUiThumbBytes
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +30,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -255,11 +259,50 @@ class VaultUiRepositoryAdapter(
 class VaultThumbnailProviderAdapter(
     private val vaultApi: VaultApi,
 ) : VaultThumbnailProvider {
+    private val mutex = Mutex()
+    private val inFlight = mutableMapOf<String, CompletableDeferred<ByteArray?>>()
+    private val misses = mutableSetOf<String>()
+
     override suspend fun thumbnailBytes(item: VaultUiItem): ByteArray? {
         // Decrypted thumbs must never render while the vault is locked
         // (auto-lock bypass found in review): the catalog is local-DB only,
         // so this gate is what actually keeps locked content off screen.
         if (vaultApi.observeUnlockState().value != VaultUnlockState.UNLOCKED) return null
+        val key = "${item.id}:v${item.updatedAtEpochMs}"
+        if (mutex.withLock { key in misses }) return null
+        val (owned, deferred) =
+            mutex.withLock {
+                val existing = inFlight[key]
+                if (existing != null) {
+                    false to existing
+                } else {
+                    val created = CompletableDeferred<ByteArray?>()
+                    inFlight[key] = created
+                    true to created
+                }
+            }
+        if (!owned) return deferred.await()
+        try {
+            val result = loadThumbnail(item)
+            if (result == null) {
+                mutex.withLock { misses += key }
+            }
+            deferred.complete(result)
+            return result
+        } catch (e: CancellationException) {
+            deferred.completeExceptionally(e)
+            throw e
+        } catch (e: Throwable) {
+            deferred.completeExceptionally(e)
+            throw e
+        } finally {
+            mutex.withLock {
+                if (inFlight[key] === deferred) inFlight.remove(key)
+            }
+        }
+    }
+
+    private suspend fun loadThumbnail(item: VaultUiItem): ByteArray? {
         val localPath =
             item.localThumbPath
                 ?: run {

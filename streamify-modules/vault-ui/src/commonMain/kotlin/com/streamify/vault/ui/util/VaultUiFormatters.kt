@@ -64,3 +64,31 @@ fun vaultSectionGlyph(section: VaultUiSection): String =
         VaultUiSection.OFFLINE_READY -> "↓"
         VaultUiSection.TRASH -> "✕"
     }
+
+/**
+ * Basename-sanitizes a server-metadata file name for use as a save-dialog
+ * prefill: strips path separators and control chars, caps length. The user
+ * still confirms the dialog, so this is defense-in-depth, not a boundary.
+ */
+fun sanitizeVaultExportFileName(name: String): String {
+    val clean =
+        name
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .map { char -> if (char.isISOControl()) '_' else char }
+            .joinToString("")
+            .trim()
+            .take(128)
+    return clean.takeIf { it.isNotBlank() } ?: "vault_export"
+}
+
+/** Falls back to octet-stream unless [mime] is a well-formed `token/token`. */
+fun sanitizeVaultExportMimeType(mime: String?): String {
+    val normalized = mime?.trim()?.lowercase()
+    val token = "[a-z0-9.+\\-]+"
+    return if (normalized != null && Regex("$token/$token").matches(normalized)) {
+        normalized
+    } else {
+        "application/octet-stream"
+    }
+}

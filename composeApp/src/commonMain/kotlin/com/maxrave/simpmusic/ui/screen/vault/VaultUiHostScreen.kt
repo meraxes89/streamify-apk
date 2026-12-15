@@ -33,6 +33,8 @@ import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiSection
 import com.streamify.vault.ui.model.VaultUiSort
 import com.streamify.vault.ui.model.toVaultUiItem
+import com.streamify.vault.ui.util.sanitizeVaultExportFileName
+import com.streamify.vault.ui.util.sanitizeVaultExportMimeType
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -86,8 +88,8 @@ fun VaultUiHostScreen(
     val exportScope = rememberCoroutineScope()
     val exportSaver =
         fileSaverResult(
-            fileName = exportTarget?.name ?: "vault_export",
-            mimeType = exportTarget?.mimeType ?: "application/octet-stream",
+            fileName = sanitizeVaultExportFileName(exportTarget?.name ?: "vault_export"),
+            mimeType = sanitizeVaultExportMimeType(exportTarget?.mimeType),
         ) { destinationUri ->
             val target = exportQueue.firstOrNull()
             if (destinationUri == null) {

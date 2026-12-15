@@ -21,6 +21,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.streamify.vault.ui.theme.VaultDimens
 import com.streamify.vault.ui.util.VaultScrollbarThumb
@@ -88,9 +89,45 @@ private fun VaultScrollbarChrome(
             modifier
                 .width(VaultDimens.md)
                 .fillMaxHeight()
-                .semantics { contentDescription = "Scrollbar" },
+                .semantics {
+                    contentDescription = "Scrollbar"
+                    stateDescription = "Showing item ${firstVisibleIndex() + 1} of $totalItems"
+                }.pointerInput(totalItems) {
+                    awaitPointerEventScope {
+                        var startIndex = -1
+                        var startY = 0f
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: continue
+                            when (event.type) {
+                                PointerEventType.Press -> {
+                                    startIndex = firstVisibleIndex()
+                                    startY = change.position.y
+                                }
+                                PointerEventType.Move -> {
+                                    val trackHeightPx = size.height.toFloat()
+                                    if (change.pressed && startIndex >= 0 && trackHeightPx > 0f) {
+                                        val deltaFraction = (change.position.y - startY) / trackHeightPx
+                                        val target =
+                                            vaultScrollbarDragTargetIndex(
+                                                startIndex = startIndex,
+                                                dragDeltaFraction = deltaFraction,
+                                                totalItems = totalItems,
+                                            )
+                                        scrollToIndex(target)
+                                    }
+                                }
+                                PointerEventType.Release -> {
+                                    startIndex = -1
+                                }
+                                else -> {
+                                    Unit
+                                }
+                            }
+                        }
+                    }
+                },
     ) {
-        val trackHeightPx = constraints.maxHeight.toFloat()
         Box(
             modifier =
                 Modifier
@@ -99,41 +136,7 @@ private fun VaultScrollbarChrome(
                     .width(6.dp)
                     .height(maxHeight * thumb.sizeFraction)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))
-                    .pointerInput(totalItems) {
-                        awaitPointerEventScope {
-                            var startIndex = -1
-                            var startY = 0f
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull() ?: continue
-                                when (event.type) {
-                                    PointerEventType.Press -> {
-                                        startIndex = firstVisibleIndex()
-                                        startY = change.position.y
-                                    }
-                                    PointerEventType.Move -> {
-                                        if (change.pressed && startIndex >= 0 && trackHeightPx > 0f) {
-                                            val deltaFraction = (change.position.y - startY) / trackHeightPx
-                                            val target =
-                                                vaultScrollbarDragTargetIndex(
-                                                    startIndex = startIndex,
-                                                    dragDeltaFraction = deltaFraction,
-                                                    totalItems = totalItems,
-                                                )
-                                            scrollToIndex(target)
-                                        }
-                                    }
-                                    PointerEventType.Release -> {
-                                        startIndex = -1
-                                    }
-                                    else -> {
-                                        Unit
-                                    }
-                                }
-                            }
-                        }
-                    },
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
         )
     }
 }
