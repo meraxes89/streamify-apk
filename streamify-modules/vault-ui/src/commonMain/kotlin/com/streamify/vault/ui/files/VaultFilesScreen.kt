@@ -73,6 +73,7 @@ import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiSection
 import com.streamify.vault.ui.model.VaultUiSort
 import com.streamify.vault.ui.model.vaultClickAction
+import com.streamify.vault.ui.seam.vaultDragDropImport
 import com.streamify.vault.ui.shell.VaultGridScrollbar
 import com.streamify.vault.ui.shell.VaultListScrollbar
 import com.streamify.vault.ui.theme.VaultDimens
@@ -122,6 +123,7 @@ fun VaultFilesScreen(
     onCategorySelected: (MediaCategory?) -> Unit = {},
     onSortSelected: (VaultUiSort) -> Unit = {},
     onOpenTransfers: () -> Unit = {},
+    onDropFiles: (List<String>) -> Unit = {},
     imageLoader: ImageLoader? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -140,6 +142,7 @@ fun VaultFilesScreen(
         modifier =
             modifier
                 .fillMaxSize()
+                .vaultDragDropImport(onDropFiles)
                 .onPreviewKeyEvent { event ->
                     when (event.key) {
                         Key.ShiftLeft, Key.ShiftRight -> shiftHeld = event.type == KeyEventType.KeyDown

@@ -65,6 +65,12 @@ interface VaultUiRepository {
         fileId: String,
         destination: String,
     ): Result<Unit>
+
+    /** Imports local paths (drag-and-drop / picker) into [targetFolderId]. */
+    suspend fun importLocalFiles(
+        paths: List<String>,
+        targetFolderId: String?,
+    )
 }
 
 /**

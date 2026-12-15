@@ -246,6 +246,26 @@ class VaultUiViewModelTest {
         }
 
     @Test
+    fun droppedFilesImportIntoCurrentFolder() =
+        runTest(testDispatcher) {
+            val repo = FakeVaultUiRepository()
+            val vm = VaultUiViewModel(repo, testDispatcher)
+            advanceUntilIdle()
+
+            val folder =
+                vm.uiState.value.items
+                    .single { it.isFolder }
+            vm.openFolder(folder)
+            advanceUntilIdle()
+
+            vm.importDroppedFiles(listOf("/tmp/dropped.bin"))
+            advanceUntilIdle()
+
+            assertEquals(listOf(listOf("/tmp/dropped.bin") to "folder-trip"), repo.importedPaths)
+            vm.onCleared()
+        }
+
+    @Test
     fun railCollapsedToggles() =
         runTest(testDispatcher) {
             val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)

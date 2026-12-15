@@ -84,6 +84,7 @@ fun VaultUiHost(
             onPauseTransfer = viewModel::pauseTransfer,
             onResumeTransfer = viewModel::resumeTransfer,
             onCancelTransfer = viewModel::cancelTransfer,
+            onDropFiles = viewModel::importDroppedFiles,
             imageLoader = imageLoader,
             modifier = modifier,
         )
@@ -125,6 +126,7 @@ fun VaultUiShell(
     onPauseTransfer: (String) -> Unit = {},
     onResumeTransfer: (String) -> Unit = {},
     onCancelTransfer: (String) -> Unit = {},
+    onDropFiles: (List<String>) -> Unit = {},
     imageLoader: ImageLoader? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -183,6 +185,7 @@ fun VaultUiShell(
                             onCategorySelected = onCategorySelected,
                             onSortSelected = onSortSelected,
                             onOpenTransfers = onOpenTransfers,
+                            onDropFiles = onDropFiles,
                             imageLoader = imageLoader,
                             modifier = Modifier.weight(1f),
                         )

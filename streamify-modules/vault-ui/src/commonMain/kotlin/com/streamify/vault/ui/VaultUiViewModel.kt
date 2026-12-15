@@ -340,6 +340,15 @@ class VaultUiViewModel(
         }
     }
 
+    fun importDroppedFiles(paths: List<String>) {
+        if (paths.isEmpty()) return
+        val targetFolderId = _uiState.value.folderId
+        scope.launch {
+            runCatching { repository.importLocalFiles(paths, targetFolderId) }
+                .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
     fun pauseTransfer(transferId: String) {
         scope.launch { runCatching { repository.pauseTransfer(transferId) } }
     }

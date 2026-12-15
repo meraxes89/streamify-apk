@@ -144,6 +144,13 @@ class VaultUiRepositoryAdapter(
         destination: String,
     ): Result<Unit> = vaultApi.exportFile(fileId, destination)
 
+    override suspend fun importLocalFiles(
+        paths: List<String>,
+        targetFolderId: String?,
+    ) {
+        vaultApi.enqueueUploads(paths, targetFolderId).getOrThrow()
+    }
+
     private companion object {
         const val RECENT_LIMIT = 50
     }

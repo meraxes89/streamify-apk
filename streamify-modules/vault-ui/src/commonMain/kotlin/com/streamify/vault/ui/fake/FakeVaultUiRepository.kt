@@ -157,6 +157,15 @@ class FakeVaultUiRepository : VaultUiRepository {
         return Result.success(Unit)
     }
 
+    val importedPaths = mutableListOf<Pair<List<String>, String?>>()
+
+    override suspend fun importLocalFiles(
+        paths: List<String>,
+        targetFolderId: String?,
+    ) {
+        importedPaths += paths to targetFolderId
+    }
+
     private fun updateAllItems(transform: (VaultUiItem) -> VaultUiItem) {
         updateSections { _, items -> items.map(transform) }
     }
