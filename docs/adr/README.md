@@ -41,7 +41,8 @@ decision requires a new ADR that links back.
 | [ADR-031](ADR-031-saavn-issue-578-fixes.md) | Issue #578 fixes — paused/pre-READY swap races, badge settles, wiring tests | Accepted |
 | [ADR-032](ADR-032-persistent-player-pool-and-dsp-sink.md) | Persistent 2-player pool, upstream DSP AudioSink, and 48 kHz Bluetooth output | Accepted |
 | [ADR-033](ADR-033-vault-v3-storage-architecture.md) | Streamify Vault V3 zero-cost multi-tenant storage architecture | Accepted |
-| [ADR-034](ADR-034-vault-ui-foundation.md) | Vault UI foundation — TeleDrive `:ui` transplant into `:streamify-vault-ui` | Accepted |
+| [ADR-034](ADR-034-playback-contract-phase0-freeze.md) | Phase 0 playback contract freeze (`:streamify-playback-contract`) | Accepted |
+| [ADR-035](ADR-035-vault-ui-foundation.md) | Vault UI foundation — TeleDrive `:ui` transplant into `:streamify-vault-ui` | Accepted |
 
 ## Format
 

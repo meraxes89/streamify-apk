@@ -10,6 +10,8 @@ pluginManagement {
         eachPlugin {
             if (requested.id.id == "io.sentry.android.gradle") {
                 useModule("io.sentry:sentry-android-gradle-plugin:${requested.version}")
+            } else if (requested.id.id == "app.cash.sqldelight") {
+                useModule("app.cash.sqldelight:gradle-plugin:${requested.version}")
             }
         }
     }
@@ -115,6 +117,7 @@ if (streamifyDir.exists()) {
         ":streamify-search-core",
         ":streamify-vault-storage",
         ":streamify-vault-ui",
+        ":streamify-playback-contract",
     )
     project(":streamify-media-hal").projectDir = File(streamifyDir, "media-hal")
     project(":streamify-lyrics-slyr").projectDir = File(streamifyDir, "lyrics-slyr")
@@ -134,6 +137,7 @@ if (streamifyDir.exists()) {
     project(":streamify-search-core").projectDir = File(streamifyDir, "search-core")
     project(":streamify-vault-storage").projectDir = File(streamifyDir, "vault-storage")
     project(":streamify-vault-ui").projectDir = File(streamifyDir, "vault-ui")
+    project(":streamify-playback-contract").projectDir = File(streamifyDir, "playback-contract")
 }
 val sduiStudioDir = File(rootDir, "tools/sdui-studio")
 if (sduiStudioDir.exists()) {

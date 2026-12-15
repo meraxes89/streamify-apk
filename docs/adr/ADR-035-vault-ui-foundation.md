@@ -1,4 +1,4 @@
-# ADR-034: Vault UI Foundation — TeleDrive `:ui` Transplant into `:streamify-vault-ui`
+# ADR-035: Vault UI Foundation — TeleDrive `:ui` Transplant into `:streamify-vault-ui`
 
 * Status: Accepted
 * Date: 2026-12-15
