@@ -76,7 +76,7 @@ interface VaultMetadataPort {
         chunkCount: Int,
         frameSize: Int,
         wrappedDekB64: String,
-        blake3Hex: String,
+        blake3Hex: String = "",
         mediaMeta: JsonElement? = null,
         fileId: String? = null,
     ): Result<RemoteUploadReservationDto>
@@ -87,5 +87,11 @@ interface VaultMetadataPort {
         thumbAssetId: String? = null,
         thumbPackOffset: Long? = null,
         thumbStoredSize: Int? = null,
+        blake3Hex: String? = null,
     ): Result<RemoteFileDto>
+
+    suspend fun abortVaultUpload(
+        fileId: String,
+        uploadedAssets: List<RemoteOrphanAssetDto> = emptyList(),
+    ): Result<Boolean>
 }

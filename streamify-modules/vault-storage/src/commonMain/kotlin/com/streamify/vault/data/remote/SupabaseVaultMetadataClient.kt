@@ -305,6 +305,7 @@ class SupabaseVaultMetadataClient(
         thumbAssetId: String?,
         thumbPackOffset: Long?,
         thumbStoredSize: Int?,
+        blake3Hex: String?,
     ): Result<RemoteFileDto> =
         withAuth { _, token ->
             val payload =
@@ -314,8 +315,34 @@ class SupabaseVaultMetadataClient(
                     put("p_thumb_asset_id", thumbAssetId?.let { JsonPrimitive(it) } ?: JsonNull)
                     put("p_thumb_pack_offset", thumbPackOffset?.let { JsonPrimitive(it) } ?: JsonNull)
                     put("p_thumb_stored_size", thumbStoredSize?.let { JsonPrimitive(it) } ?: JsonNull)
+                    put("p_blake3_hex", blake3Hex?.let { JsonPrimitive(it) } ?: JsonNull)
                 }
             postRpc(token, "commit_vault_file", payload).body()
+        }
+
+    override suspend fun abortVaultUpload(
+        fileId: String,
+        uploadedAssets: List<RemoteOrphanAssetDto>,
+    ): Result<Boolean> =
+        withAuth { _, token ->
+            val payload =
+                buildJsonObject {
+                    put("p_file_id", fileId)
+                    put(
+                        "p_uploaded_assets",
+                        buildJsonArray {
+                            uploadedAssets.forEach { asset ->
+                                add(
+                                    buildJsonObject {
+                                        put("release_pk", asset.releasePk)
+                                        put("remote_asset_id", asset.remoteAssetId)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
+            postRpc(token, "abort_vault_upload", payload).body()
         }
 
     private suspend fun postRpc(

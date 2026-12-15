@@ -29,7 +29,7 @@ object Blake3 {
     internal const val PARENT = 1 shl 2
     internal const val ROOT = 1 shl 3
 
-    fun newHasher(): Blake3Hasher = Blake3Hasher()
+    fun newHasher(startChunkCounter: Long = 0L): Blake3Hasher = Blake3Hasher(startChunkCounter)
 
     fun hash(input: ByteArray): ByteArray {
         val hasher = Blake3Hasher()
@@ -135,10 +135,29 @@ object Blake3 {
         }
         return out
     }
+
+    internal fun bytesToWords(
+        bytes: ByteArray,
+        wordCount: Int = 8,
+    ): IntArray {
+        require(bytes.size >= wordCount * 4) { "Expected at least ${wordCount * 4} bytes, got ${bytes.size}" }
+        val out = IntArray(wordCount)
+        for (i in 0 until wordCount) {
+            val b = i * 4
+            out[i] =
+                (bytes[b].toInt() and 0xFF) or
+                ((bytes[b + 1].toInt() and 0xFF) shl 8) or
+                ((bytes[b + 2].toInt() and 0xFF) shl 16) or
+                ((bytes[b + 3].toInt() and 0xFF) shl 24)
+        }
+        return out
+    }
 }
 
-class Blake3Hasher {
-    private var chunkState = ChunkState(Blake3.IV.copyOf(), 0L)
+class Blake3Hasher(
+    private val startChunkCounter: Long = 0L,
+) {
+    private var chunkState = ChunkState(Blake3.IV.copyOf(), startChunkCounter)
     private val cvStack = ArrayDeque<IntArray>(54)
 
     fun update(
@@ -151,9 +170,10 @@ class Blake3Hasher {
         while (remaining > 0) {
             if (chunkState.len() == Blake3.CHUNK_LEN) {
                 val chunkCv = chunkState.output().chainingValue()
-                val totalChunks = chunkState.chunkCounter + 1L
-                addChunkChainingValue(chunkCv, totalChunks)
-                chunkState = ChunkState(Blake3.IV.copyOf(), totalChunks)
+                val nextGlobalCounter = chunkState.chunkCounter + 1L
+                val localCompleted = nextGlobalCounter - startChunkCounter
+                addChunkChainingValue(chunkCv, localCompleted)
+                chunkState = ChunkState(Blake3.IV.copyOf(), nextGlobalCounter)
             }
             val want = Blake3.CHUNK_LEN - chunkState.len()
             val take = minOf(want, remaining)
@@ -171,6 +191,21 @@ class Blake3Hasher {
             output = parentOutput(cvStack[parentNodesRemaining], output.chainingValue())
         }
         return output.rootOutputBytes()
+    }
+
+    /**
+     * Emits the non-root 32-byte Chaining Value (CV) for an aligned power-of-two subtree
+     * (e.g. a 64 MiB upload chunk = 65,536 BLAKE3 1 KiB chunks) without applying the ROOT flag.
+     * Used by [Blake3TreeFolder] when folding multiple chunk CVs into a single file root hash.
+     */
+    fun digestSubtreeCv(): ByteArray {
+        var output = chunkState.output()
+        var parentNodesRemaining = cvStack.size
+        while (parentNodesRemaining > 0) {
+            parentNodesRemaining--
+            output = parentOutput(cvStack[parentNodesRemaining], output.chainingValue())
+        }
+        return Blake3.wordsToBytes(output.chainingValue(), 8)
     }
 
     fun digestHex(): String = digest().toHexStringLower()
@@ -271,6 +306,68 @@ class Blake3Hasher {
             val words = Blake3.compress(inputChainingValue, blockBytes, 0, 0L, blockLen, flags or Blake3.ROOT)
             return Blake3.wordsToBytes(words, 8)
         }
+    }
+}
+
+/**
+ * Folds ordered 32-byte BLAKE3 subtree Chaining Values (one per power-of-two upload chunk,
+ * e.g. 64 MiB = 65,536 BLAKE3 1 KiB chunks) into the exact bit-identical flat BLAKE3 root hex digest.
+ *
+ * Contract:
+ * - When `subtreeCvs.size == 1`, `subtreeCvs[0]` MUST already be finalized with [Blake3Hasher.digest] (ROOT flag).
+ * - When `subtreeCvs.size >= 2`, every element `0..N-1` MUST be a non-root CV from [Blake3Hasher.digestSubtreeCv]
+ *   with `startChunkCounter = chunkIdx * 65_536L`.
+ */
+object Blake3TreeFolder {
+    const val CHUNKS_PER_64_MIB: Long = 65_536L
+
+    fun fold64MiBSubtreesToRootHex(subtreeCvs: List<ByteArray>): String {
+        require(subtreeCvs.isNotEmpty()) { "Cannot fold empty subtree CV list" }
+        if (subtreeCvs.size == 1) {
+            require(subtreeCvs[0].size == Blake3.OUT_LEN) { "Expected 32-byte root digest" }
+            return subtreeCvs[0].toHexStringLower()
+        }
+
+        val cvStack = ArrayDeque<IntArray>(54)
+        for (i in 0 until subtreeCvs.size - 1) {
+            var cv = Blake3.bytesToWords(subtreeCvs[i], 8)
+            var total = (i + 1).toLong()
+            while ((total and 1L) == 0L) {
+                cv = compressParent(cvStack.removeLast(), cv, isRoot = false).copyOf(8)
+                total = total ushr 1
+            }
+            cvStack.addLast(cv)
+        }
+
+        var rightCv = Blake3.bytesToWords(subtreeCvs.last(), 8)
+        for (idx in cvStack.size - 1 downTo 0) {
+            val isRoot = idx == 0
+            val outWords = compressParent(cvStack[idx], rightCv, isRoot = isRoot)
+            if (isRoot) {
+                return Blake3.wordsToBytes(outWords, 8).toHexStringLower()
+            }
+            rightCv = outWords.copyOf(8)
+        }
+        error("Unreachable: cvStack had ${cvStack.size} entries")
+    }
+
+    private fun compressParent(
+        leftCv: IntArray,
+        rightCv: IntArray,
+        isRoot: Boolean,
+    ): IntArray {
+        val block = ByteArray(Blake3.BLOCK_LEN)
+        Blake3.wordsToBytes(leftCv, 8).copyInto(block, 0)
+        Blake3.wordsToBytes(rightCv, 8).copyInto(block, 32)
+        val flags = if (isRoot) Blake3.PARENT or Blake3.ROOT else Blake3.PARENT
+        return Blake3.compress(
+            chainingValue = Blake3.IV,
+            blockBytes = block,
+            blockOffset = 0,
+            counter = 0L,
+            blockLen = Blake3.BLOCK_LEN,
+            flags = flags,
+        )
     }
 }
 
