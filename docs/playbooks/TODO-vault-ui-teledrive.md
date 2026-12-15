@@ -1,0 +1,41 @@
+# TODO — Vault UI TeleDrive adaptation (RFC-008)
+
+Branch: `feat/vault-ui-teledrive-base` (worktree `streamify-vault-ui-work`, off `main` @ `74a6c5f53` incl. merged #645). Local commits only — **do not push until told**.
+Rule: one slice per commit; `ktlint` on touched files; Gradle left to CI per AGENTS.md. Research clones (read-only audits, Dec 2026): TeleDrive @ `a1717e1d`, Findex @ `ae8602eb`, AdbFileManager @ `933e2e93` in the temp rpc-research dir. Licence out of scope for the transplant decision per direction; attribution/NOTICE still recorded in-module.
+
+Architecture: new `:streamify-vault-ui` module (commonMain Compose; android + jvm + wasm + ios targets like `sdui-compose`) → seam interfaces (`VaultUiRepository`, `VaultThumbnailProvider`) → implemented in `composeApp` over the existing `VaultApi`. Engine module untouched. Internal routing is VM-held state (no nav-compose dep in phase 1).
+
+## Phase 1 — Foundation transplant
+
+- [x] 1.1 Module skeleton (`streamify-modules/vault-ui`, settings registration) + this TODO.
+- [x] 1.2 Theme tokens: TeleDrive theme shell shape + Findex `Color.kt` tonal ladder (`VaultLight/DarkColorScheme`), `VaultDimens`, category tones derived from color roles. Plain `MaterialTheme` (no `MaterialExpressiveTheme` until CMP material3 parity is verified).
+- [ ] 1.3 Seams + fakes + `VaultUiViewModel` (plain class, injected dispatcher/scope): `VaultUiRepository`, `VaultThumbnailProvider`, `Fake*` implementations, UI models. VM tests.
+- [ ] 1.4 Shell: `VaultUiHost` (600dp rail↔bottom-bar), collapsible section rail 236↔72dp (persisted in VM state), placeholder Files screen with sticky opaque header stack (search + breadcrumbs + chips in one `surfaceContainerHigh` surface — the banner-mixing fix, structurally), grid cells with monogram thumb placeholders.
+- [ ] 1.5 composeApp wiring behind `VaultUiFeatureFlags.vaultNewUiEnabled` (default **false**): `VaultUiHostScreen` wrapper in `VaultScreenGraph` (old workspace untouched/fallback), fake repo until phase 2 adapters land.
+
+Exit gate: module compiles all targets in CI; new UI reachable behind flag on Android + Desktop with fake data; old UI remains default.
+
+## Phase 2 — Vault wiring & feature parity
+
+- [ ] 2.1 Real `VaultUiRepository` adapter over `VaultApi` (sections from catalog flows; list-based, no Paging3) + mappers.
+- [ ] 2.2 Files screen full: folders-first grid/list, zoom, breadcrumbs, fast-scroller decision.
+- [ ] 2.3 Shared selection controller (single implementation): long-press + drag-select + TeleDrive keyboard-collection; bulk actions incl. export queue and folder upload.
+- [ ] 2.4 Sections (Recent/Starred/Offline) + Trash screens over the new rail.
+- [ ] 2.5 Search + sort/filter; sticky opaque header finalized.
+- [ ] 2.6 Decrypted thumbnail Coil fetcher (versioned cache key) over `VaultThumbnailProvider`.
+- [ ] 2.7 Transfers screen + net-new quota card (used/limit + near-limit warning) + sync-status in header.
+- [ ] 2.8 Preview: take TeleDrive in-`:ui` document engine; media/PDF playback stays phase-2 (lease + quarantine) behind launcher seam.
+
+## Phase 3 — Desktop parity, performance, cutover
+
+- [ ] 3.1 Desktop: scrollbars, hover/focus states, right-click menus (merge phase-2 secondary-click), OS drag-and-drop-in (+ SAF temp materialization).
+- [ ] 3.2 Performance: 1,000+ item benchmarks, recomposition audit, off-screen thumbnail cancellation.
+- [ ] 3.3 Accessibility sweep: 48dp targets, semantics, contrast over thumbnails, reduced motion, window-size sweep.
+- [ ] 3.4 Cutover: new UI default, delete old `VaultWorkspace*` screens (own commit), remove flag.
+- [ ] 3.5 Docs close-out: RFC-008 → ADR, S28 rewrite, CHANGELOG entry, NOTICE/attribution audit.
+
+## Verification
+
+- `ktlint` clean on touched `.kt`/`.kts` per slice (pre-existing violations in untouched code excluded).
+- `python3 scripts/verify_docs.py` PASS after doc edits (S28 pin bumped in the same commit).
+- Gradle NOT run locally per AGENTS.md — CI gates compile/tests per lane after push.
