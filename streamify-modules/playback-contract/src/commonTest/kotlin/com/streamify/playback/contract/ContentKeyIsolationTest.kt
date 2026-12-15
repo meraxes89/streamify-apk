@@ -14,7 +14,9 @@ import kotlin.test.assertTrue
  * files) can never mix under one key.
  */
 class ContentKeyIsolationTest {
-    private const val TRACK = "dQw4w9WgXcQ"
+    private companion object {
+        const val TRACK = "dQw4w9WgXcQ"
+    }
 
     @Test
     fun canonicalProviderKeyShapesNeverCollide() {
