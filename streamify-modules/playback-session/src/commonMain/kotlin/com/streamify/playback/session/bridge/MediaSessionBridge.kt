@@ -44,8 +44,17 @@ sealed interface QueueBridgeOperation {
 
 /** Minimal live context a system event is mapped against. */
 data class BridgeContext(
-    /** Whether playback is currently active — needed only for the toggle command and ducking eligibility. */
+    /** Whether audio is currently rendering — needed only for the toggle command. */
     val isPlaying: Boolean,
+    /**
+     * Whether playback is armed (`playWhenReady`): true while buffering too.
+     * Focus/noisy gating keys on this, not [isPlaying] — a transient loss
+     * while buffering must still pause (or audio starts mid-call when the
+     * buffer fills), and PLAY_PAUSE while buffering means pause.
+     */
+    val playWhenReady: Boolean = isPlaying,
+    /** Current position for the >3 s seek-to-start convention on SKIP_PREVIOUS. */
+    val positionMs: Long = 0L,
 )
 
 /** Sink interfaces the app wires: the engine inbox, the queue orchestrator, the artwork loader. */
@@ -129,8 +138,8 @@ class MediaSessionBridge(
         when (event) {
             is MediaSystemEvent.AudioFocusChanged ->
                 when (event.focus) {
-                    AudioFocusState.LOSS_TRANSIENT_CAN_DUCK -> if (context.isPlaying) duckedByFocus = true
-                    AudioFocusState.LOSS_TRANSIENT -> if (context.isPlaying) pausedByTransientLoss = true
+                    AudioFocusState.LOSS_TRANSIENT_CAN_DUCK -> if (context.playWhenReady) duckedByFocus = true
+                    AudioFocusState.LOSS_TRANSIENT -> if (context.playWhenReady) pausedByTransientLoss = true
                     AudioFocusState.LOSS_PERMANENT -> {
                         pausedByTransientLoss = false
                         duckedByFocus = false
@@ -142,16 +151,27 @@ class MediaSessionBridge(
                 }
 
             MediaSystemEvent.AudioBecomingNoisy -> pausedByTransientLoss = false
-            is MediaSystemEvent.TransportCommand ->
-                if (event.command == MediaTransportCommand.PAUSE) {
-                    // A user pause means stay paused: a later GAIN must not resume.
-                    pausedByTransientLoss = false
-                }
+            is MediaSystemEvent.TransportCommand -> {
+                // Any command that RESOLVES to pause/stop is a user pause: a
+                // later GAIN must not auto-resume over it. This covers the
+                // headset/notification PLAY_PAUSE toggle (the common button),
+                // not just a literal PAUSE.
+                val resolvesToPause =
+                    when (event.command) {
+                        MediaTransportCommand.PAUSE, MediaTransportCommand.STOP -> true
+                        MediaTransportCommand.PLAY_PAUSE -> context.playWhenReady
+                        else -> false
+                    }
+                if (resolvesToPause) pausedByTransientLoss = false
+            }
             else -> Unit
         }
     }
 
     companion object {
+        /** Position beyond which SKIP_PREVIOUS restarts the track instead of skipping back. */
+        const val PREVIOUS_RESTART_THRESHOLD_MS: Long = 3_000L
+
         /**
          * The pure mapping, free of sinks so `commonTest` asserts the focus /
          * noisy-audio contract without Android. The stateful flags are inputs;
@@ -166,7 +186,7 @@ class MediaSessionBridge(
         ): List<BridgeAction> = when (event) {
             MediaSystemEvent.AudioBecomingNoisy ->
                 // Bluetooth disconnect / headphone unplug: pause, and never auto-resume.
-                if (context.isPlaying) {
+                if (context.playWhenReady) {
                     listOf(BridgeAction.DispatchEngine(EngineIntent.Pause(atMs = nowMs)))
                 } else {
                     emptyList()
@@ -178,7 +198,11 @@ class MediaSessionBridge(
             is MediaSystemEvent.TransportCommand -> mapTransport(event.command, context, nowMs)
 
             is MediaSystemEvent.PositionSeekRequested ->
-                listOf(BridgeAction.DispatchEngine(EngineIntent.Seek(positionMs = event.positionMs, atMs = nowMs)))
+                listOf(
+                    BridgeAction.DispatchEngine(
+                        EngineIntent.Seek(positionMs = event.positionMs.coerceAtLeast(0L), atMs = nowMs),
+                    ),
+                )
 
             is MediaSystemEvent.ShuffleModeRequested ->
                 listOf(BridgeAction.QueueOperation(QueueBridgeOperation.SetShuffle(event.enabled)))
@@ -211,14 +235,14 @@ class MediaSessionBridge(
             }
 
             AudioFocusState.LOSS_TRANSIENT_CAN_DUCK ->
-                if (context.isPlaying) {
+                if (context.playWhenReady) {
                     listOf(BridgeAction.DispatchEngine(EngineIntent.Duck(ducked = true, atMs = nowMs)))
                 } else {
                     emptyList()
                 }
 
             AudioFocusState.LOSS_TRANSIENT ->
-                if (context.isPlaying) {
+                if (context.playWhenReady) {
                     listOf(BridgeAction.DispatchEngine(EngineIntent.Pause(atMs = nowMs)))
                 } else {
                     emptyList()
@@ -240,9 +264,11 @@ class MediaSessionBridge(
                 listOf(BridgeAction.DispatchEngine(EngineIntent.Pause(atMs = nowMs)))
 
             MediaTransportCommand.PLAY_PAUSE ->
+                // Toggle on armed state, not rendering state: while buffering
+                // (playWhenReady, not yet isPlaying) the button means pause.
                 listOf(
                     BridgeAction.DispatchEngine(
-                        if (context.isPlaying) EngineIntent.Pause(atMs = nowMs) else EngineIntent.Play(atMs = nowMs),
+                        if (context.playWhenReady) EngineIntent.Pause(atMs = nowMs) else EngineIntent.Play(atMs = nowMs),
                     ),
                 )
 
@@ -250,10 +276,22 @@ class MediaSessionBridge(
                 listOf(BridgeAction.QueueOperation(QueueBridgeOperation.SkipToNext))
 
             MediaTransportCommand.SKIP_PREVIOUS ->
-                listOf(BridgeAction.QueueOperation(QueueBridgeOperation.SkipToPrevious))
+                // >3 s convention (legacy parity): restart the current track
+                // instead of skipping backwards in the queue.
+                if (context.positionMs > PREVIOUS_RESTART_THRESHOLD_MS) {
+                    listOf(BridgeAction.DispatchEngine(EngineIntent.Seek(positionMs = 0L, atMs = nowMs)))
+                } else {
+                    listOf(BridgeAction.QueueOperation(QueueBridgeOperation.SkipToPrevious))
+                }
 
             MediaTransportCommand.STOP ->
-                listOf(BridgeAction.QueueOperation(QueueBridgeOperation.Stop))
+                // Stop pauses the engine too (focus/flags cleared via
+                // updateFocusState) — a queue-only stop left audio armed and
+                // a later focus GAINED auto-played the stopped queue.
+                listOf(
+                    BridgeAction.DispatchEngine(EngineIntent.Pause(atMs = nowMs)),
+                    BridgeAction.QueueOperation(QueueBridgeOperation.Stop),
+                )
         }
     }
 }

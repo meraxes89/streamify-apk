@@ -32,13 +32,20 @@ import com.streamify.playback.session.queue.RepeatMode
  *    attention behaviour the FSM would have applied.
  */
 class AndroidMediaSessionBridge(
-    private val context: Context,
+    context: Context,
     private val bridge: MediaSessionBridge,
     /** Live playing state of whichever engine is active — evaluated per event. */
     private val isPlaying: () -> Boolean,
+    /** Live armed state (buffering counts) — evaluated per event. */
+    private val isPlayWhenReady: () -> Boolean = isPlaying,
+    /** Live position for the SKIP_PREVIOUS >3 s restart convention. */
+    private val positionMs: () -> Long = { 0L },
 ) {
+    /** Application context only: a long-lived bridge must never retain an Activity. */
+    private val appContext: Context = context.applicationContext
+
     private val audioManager =
-        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private var focusRequest: AudioFocusRequest? = null
     private var noisyRegistered = false
@@ -52,6 +59,12 @@ class AndroidMediaSessionBridge(
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> AudioFocusState.LOSS_TRANSIENT_CAN_DUCK
                 else -> null
             }
+        // Permanent loss drops our request: the next Play must re-request
+        // instead of playing over whoever took focus.
+        if (state == AudioFocusState.LOSS_PERMANENT) {
+            focusRequest?.let { runCatching { audioManager.abandonAudioFocusRequest(it) } }
+            focusRequest = null
+        }
         state?.let { emit(MediaSystemEvent.AudioFocusChanged(it)) }
     }
 
@@ -67,35 +80,60 @@ class AndroidMediaSessionBridge(
             }
         }
 
-    /** Request media audio focus and start observing noisy-output events. Idempotent. */
+    /**
+     * Starts observing noisy-output events. Idempotent. Focus is NOT requested
+     * here: an eager request at idle steals focus from other apps (and would
+     * duck them indefinitely) — focus is requested lazily by the first Play
+     * transport command via [ensureFocus], and abandoned on user pause/stop
+     * and permanent loss, mirroring the legacy per-play request lifecycle.
+     */
     fun start() {
-        if (focusRequest == null) {
-            val request =
-                AudioFocusRequest
-                    .Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(mediaAudioAttributes)
-                    // Ducking is an engine-level gain decision (EngineIntent.Duck), not a
-                    // driver pause: we must hear the CAN_DUCK loss to apply it.
-                    .setWillPauseWhenDucked(false)
-                    .setOnAudioFocusChangeListener(focusListener)
-                    .build()
-            audioManager.requestAudioFocus(request)
-            focusRequest = request
-        }
         if (!noisyRegistered) {
-            context.registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+            appContext.registerReceiver(
+                noisyReceiver,
+                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                Context.RECEIVER_NOT_EXPORTED,
+            )
             noisyRegistered = true
         }
     }
 
+    /**
+     * Requests (or reuses) media audio focus. Returns false only when the
+     * system refuses outright — the caller must then not start playback over
+     * whoever holds focus. `REQUEST_DELAYED` counts as accepted: playback
+     * starts and the listener will duck/pause when focus actually lands.
+     */
+    private fun ensureFocus(): Boolean {
+        if (focusRequest != null) return true
+        val request =
+            AudioFocusRequest
+                .Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(mediaAudioAttributes)
+                // Ducking is an engine-level gain decision (EngineIntent.Duck), not a
+                // driver pause: we must hear the CAN_DUCK loss to apply it.
+                .setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener(focusListener)
+                .build()
+        val result = audioManager.requestAudioFocus(request)
+        focusRequest =
+            request.takeIf {
+                result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED ||
+                    result == AudioManager.AUDIOFOCUS_REQUEST_DELAYED
+            }
+        return focusRequest != null
+    }
+
+    private fun abandonFocus() {
+        focusRequest?.let { runCatching { audioManager.abandonAudioFocusRequest(it) } }
+        focusRequest = null
+    }
+
     /** Abandon focus and stop observing. Safe to call repeatedly. */
     fun stop() {
-        focusRequest?.let {
-            audioManager.abandonAudioFocusRequest(it)
-            focusRequest = null
-        }
+        abandonFocus()
         if (noisyRegistered) {
-            runCatching { context.unregisterReceiver(noisyReceiver) }
+            runCatching { appContext.unregisterReceiver(noisyReceiver) }
             noisyRegistered = false
         }
         bridge.resetFocusState()
@@ -104,7 +142,16 @@ class AndroidMediaSessionBridge(
     // ── MediaSession transport command entry points ──
 
     fun onTransportCommand(command: MediaTransportCommand) {
+        // Play paths (re)request focus first and never play over a refusal;
+        // pause/stop paths abandon after emitting (legacy per-play lifecycle).
+        val willPlay =
+            command == MediaTransportCommand.PLAY ||
+                (command == MediaTransportCommand.PLAY_PAUSE && !isPlayWhenReady())
+        if (willPlay && !ensureFocus()) return
         emit(MediaSystemEvent.TransportCommand(command))
+        if (command == MediaTransportCommand.PAUSE || command == MediaTransportCommand.STOP) {
+            abandonFocus()
+        }
     }
 
     fun onSeekRequested(positionMs: Long) {
@@ -130,7 +177,14 @@ class AndroidMediaSessionBridge(
     }
 
     private fun emit(event: MediaSystemEvent) {
-        bridge.onSystemEvent(event, BridgeContext(isPlaying = isPlaying()))
+        bridge.onSystemEvent(
+            event,
+            BridgeContext(
+                isPlaying = isPlaying(),
+                playWhenReady = isPlayWhenReady(),
+                positionMs = positionMs(),
+            ),
+        )
     }
 
     private companion object {

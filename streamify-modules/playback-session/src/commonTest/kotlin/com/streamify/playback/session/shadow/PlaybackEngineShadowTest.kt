@@ -115,7 +115,7 @@ class PlaybackEngineShadowTest {
     }
 
     @Test
-    fun epochDriftIsReported() {
+    fun epochDriftBehindHealsByReloadAndAheadIsReportedOnce() {
         val collector = Collector()
         val shadow = comparator(collector)
 
@@ -123,15 +123,25 @@ class PlaybackEngineShadowTest {
         shadow.onLiveSnapshot(snapshot("track-1", playing = true, contentKey = key("track-1", "251")))
         assertTrue(collector.divergences.isEmpty())
 
-        // The legacy stack announces a second logical track (epoch 2) but the queue
-        // keeps playing track-1: the shadow's fence must flag the drift.
+        // The legacy fence advances to 2 while snapshots still show track-1
+        // (missed transition in the mirror): the shadow heals by reloading the
+        // mirrored track onto its own epoch-2 instance instead of reporting
+        // the same drift forever.
         shadow.onLiveDomainEvent(trackChangedEvent("track-2", epochValue = 2L, queueIndex = 1))
         shadow.onLiveSnapshot(snapshot("track-1", playing = true, contentKey = key("track-1", "251")))
+        assertEquals(EpochId(2L), shadow.state.epoch)
+        assertTrue(collector.divergences.isEmpty(), collector.divergences.joinToString { it.asLogLine() })
+
+        // The announced track-2 now actually appears: the shadow loads it (its
+        // fence runs one ahead of the live count) — reported exactly once even
+        // though the snapshot repeats.
+        shadow.onLiveSnapshot(snapshot("track-2", playing = true, contentKey = key("track-2", "251"), queueIndex = 1))
+        shadow.onLiveSnapshot(snapshot("track-2", playing = true, contentKey = key("track-2", "251"), queueIndex = 1))
 
         val epochDivergences = collector.divergences.filter { it.kind == ShadowDivergenceKind.EPOCH }
         assertEquals(1, epochDivergences.size)
         assertEquals("2", epochDivergences.single().live)
-        assertEquals("1", epochDivergences.single().shadow)
+        assertEquals("3", epochDivergences.single().shadow)
     }
 
     @Test
