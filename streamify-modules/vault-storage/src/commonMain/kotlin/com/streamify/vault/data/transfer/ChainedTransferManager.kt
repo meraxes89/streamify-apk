@@ -15,6 +15,7 @@ import com.streamify.vault.data.crypto.FramedSubchunkCipher
 import com.streamify.vault.data.crypto.VaultCryptoConstants
 import com.streamify.vault.data.crypto.VaultKeyringEngine
 import com.streamify.vault.data.remote.RemoteOrphanAssetDto
+import com.streamify.vault.data.remote.VaultGatewayClient
 import com.streamify.vault.data.remote.VaultMetadataPort
 import com.streamify.vault.data.sync.VaultDeltaSyncEngine
 import com.streamify.vault.db.Local_transfers
@@ -329,13 +330,13 @@ class ChainedTransferManager(
                     for (item in batch.manifest) {
                         val row = item.fileId?.let { transferMap[it]?.first } ?: continue
                         queries.recordTransferError(
-                            status = if (terminal) TransferStatus.FAILED.name else TransferStatus.QUEUED.name,
-                            upload_stage = if (terminal) "ABORTED" else "GATEWAY",
-                            error_message = errMsg,
-                            first_error_stage = "GATEWAY",
-                            first_error_msg = errMsg,
-                            updated_at_ms = nowMs(),
-                            transfer_id = row.transfer_id,
+                            if (terminal) TransferStatus.FAILED.name else TransferStatus.QUEUED.name,
+                            if (terminal) "ABORTED" else "GATEWAY",
+                            errMsg,
+                            "GATEWAY",
+                            errMsg,
+                            nowMs(),
+                            row.transfer_id,
                         )
                     }
                     return err
@@ -620,7 +621,7 @@ class ChainedTransferManager(
         val queries = db.vaultDatabaseQueries
         val localPath = row.local_path
         if (localPath.isNullOrBlank()) {
-            val err = VaultError.InvalidArgument("Missing local upload path")
+            val err = VaultError.InsufficientLocalSpace("Missing local upload path")
             abortTerminalUpload(queries, row, "RESERVE", err)
             return LargeUploadOutcome(completed = true)
         }
@@ -696,15 +697,14 @@ class ChainedTransferManager(
             // Legacy fallback if chunks were completed before local_upload_chunks existed
             if (completedSet.isEmpty() && row.completed_chunks > 0L) {
                 for (i in 0 until row.completed_chunks.toInt().coerceAtMost(totalChunks)) {
-                    completedSet.add(i)
+                    completedSet.add(i.toLong())
                 }
             }
-            val pendingIndices = (0 until totalChunks).filterNot { it in completedSet }
+            val pendingIndices = (0 until totalChunks).filterNot { it.toLong() in completedSet }
             val progressMutex = Mutex()
+            val uploadedSoFar = queries.getAllUploadChunksOrdered(row.file_id).executeAsList()
             var bytesDone =
-                queries
-                    .getAllUploadChunksOrdered(row.file_id)
-                    .executeAsList()
+                uploadedSoFar
                     .sumOf { it.size_bytes }
                     .coerceAtLeast(completedSet.size.toLong() * VaultCryptoConstants.CHUNK_SIZE_BYTES.toLong())
                     .coerceAtMost(row.total_bytes)
@@ -724,7 +724,7 @@ class ChainedTransferManager(
                     }
 
                     streamSemaphore.acquire()
-                    activeJobs +=
+                    activeJobs.add(
                         async(ioDispatcher) {
                             try {
                                 val digest =
@@ -774,11 +774,13 @@ class ChainedTransferManager(
                                         nowMs(),
                                         row.transfer_id,
                                     )
+                                    Unit
                                 }
                             } finally {
                                 streamSemaphore.release()
                             }
-                        }
+                        },
+                    )
                 }
                 activeJobs.awaitAll()
             }
@@ -917,9 +919,10 @@ class ChainedTransferManager(
     private fun isTerminalUploadError(err: Throwable): Boolean =
         when (err) {
             is VaultError.QuotaExceeded,
-            is VaultError.InvalidArgument,
-            is VaultError.Unauthorized,
+            is VaultError.NameConflict,
+            is VaultError.Unauthenticated,
             is VaultError.VaultLocked,
+            is VaultError.InsufficientLocalSpace,
             -> {
                 true
             }
@@ -939,13 +942,13 @@ class ChainedTransferManager(
     ) {
         val msg = err.message ?: "Terminal upload failure"
         queries.recordTransferError(
-            status = TransferStatus.FAILED.name,
-            upload_stage = "ABORTED",
-            error_message = msg,
-            first_error_stage = stage,
-            first_error_msg = msg,
-            updated_at_ms = nowMs(),
-            transfer_id = row.transfer_id,
+            TransferStatus.FAILED.name,
+            "ABORTED",
+            msg,
+            stage,
+            msg,
+            nowMs(),
+            row.transfer_id,
         )
         val uploadedAssets =
             queries
@@ -968,13 +971,13 @@ class ChainedTransferManager(
     ) {
         val msg = err.message ?: "Transient upload error"
         queries.recordTransferError(
-            status = TransferStatus.QUEUED.name,
-            upload_stage = stage,
-            error_message = msg,
-            first_error_stage = stage,
-            first_error_msg = msg,
-            updated_at_ms = nowMs(),
-            transfer_id = row.transfer_id,
+            TransferStatus.QUEUED.name,
+            stage,
+            msg,
+            stage,
+            msg,
+            nowMs(),
+            row.transfer_id,
         )
     }
 
