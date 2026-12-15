@@ -418,7 +418,7 @@ class VaultPhase1ViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                listOf(Triple(listOf("f-a"), listOf("file-1"), "target-folder")),
+                listOf(Triple<List<String>, List<String>, String?>(listOf("f-a"), listOf("file-1"), "target-folder")),
                 api.movedBatches,
             )
             assertTrue(vm.selectedFolderIds.value.isEmpty())
