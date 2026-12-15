@@ -1,5 +1,5 @@
 diff --git a/media/media3/build.gradle.kts b/media/media3/build.gradle.kts
-index 12d6476..866ce86 100644
+index 12d6476..d18fdbf 100644
 --- a/media/media3/build.gradle.kts
 +++ b/media/media3/build.gradle.kts
 @@ -48,6 +48,12 @@ dependencies {
@@ -27,7 +27,7 @@ index 12d6476..866ce86 100644
      // Koin
      implementation(platform(libs.koin.bom))
      implementation(libs.koin.core)
-@@ -93,4 +104,31 @@ dependencies {
+@@ -93,4 +104,37 @@ dependencies {
      } else {
          implementation(projects.castEmpty)
      }
@@ -45,15 +45,21 @@ index 12d6476..866ce86 100644
 +// the detached Configuration — because configuration cache cannot serialize
 +// script-object references in task actions; Gradle 9 also removed
 +// ResolvedConfiguration, so resolvedConfiguration.* no longer compiles.
-+val robolectricAndroidAll =
++// Separate detached configurations per version: two versions of the same
++// module in ONE configuration undergo conflict resolution and only the
++// newest survives (observed: dir held only the SDK 35 jar).
++val robolectricAndroidAll34 =
 +    configurations.detachedConfiguration(
 +        dependencies.create("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7"),
++    )
++val robolectricAndroidAll35 =
++    configurations.detachedConfiguration(
 +        dependencies.create("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7"),
 +    )
 +val robolectricOfflineDir = layout.buildDirectory.dir("generated/robolectric-offline")
 +val copyRobolectricAndroidAll =
 +    tasks.register<Copy>("copyRobolectricAndroidAll") {
-+        from(robolectricAndroidAll)
++        from(robolectricAndroidAll34, robolectricAndroidAll35)
 +        into(robolectricOfflineDir)
 +    }
 +tasks.withType<Test> {
