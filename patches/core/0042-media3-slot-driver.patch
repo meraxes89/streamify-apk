@@ -1075,10 +1075,10 @@ index 1a38339..80016e3 100644
          processor.flush()
 diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverLogicTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverLogicTest.kt
 new file mode 100644
-index 0000000..88b4f84
+index 0000000..f30f936
 --- /dev/null
 +++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverLogicTest.kt
-@@ -0,0 +1,290 @@
+@@ -0,0 +1,292 @@
 +package com.maxrave.media3.exoplayer
 +
 +import androidx.media3.common.MediaItem
@@ -1231,8 +1231,8 @@ index 0000000..88b4f84
 +    // ── EngineVirtualPlayer snapshot projection & forwarding ──
 +
 +    /** Minimal no-op Player delegate via JDK proxy (ForwardingPlayer needs a Player). */
-+    private fun dummyPlayer(): Player =
-+        Proxy.newProxyInstance(
++    private fun dummyPlayer(): Player {
++        val proxy = Proxy.newProxyInstance(
 +            Player::class.java.classLoader,
 +            arrayOf(Player::class.java),
 +        ) { _, method, _ ->
@@ -1249,6 +1249,8 @@ index 0000000..88b4f84
 +                else -> null
 +            }
 +        }
++        return proxy as Player
++    }
 +
 +    private class RecordingForwarder : EngineVirtualPlayer.CommandForwarder {
 +        val seeks = mutableListOf<Long>()

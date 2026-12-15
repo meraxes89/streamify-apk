@@ -143,6 +143,31 @@ index 0000000..d816ced
 +        expectedItag == 0 -> rowItag == 0 && rowBitrate == expectedBitrate
 +        else -> rowItag == expectedItag
 +    }
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/librarysync/SyncSupportTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/librarysync/SyncSupportTest.kt
+index 681a14e..af263ca 100644
+--- a/data/src/jvmTest/kotlin/com/maxrave/data/librarysync/SyncSupportTest.kt
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/librarysync/SyncSupportTest.kt
+@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
+ class SyncSupportTest {
+     private fun change(
+         at: Long,
+-        value: String = ON,
++        value: String? = ON,
+         op: String = SyncOp.SET,
+         id: String = "a",
+     ) = SyncChangeEntity(changeId = id, entity = SyncKind.SONG_LIKE, entityKey = "v", op = op, value = value, changedAt = at, deviceId = "d")
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/DatabasePagingOrderTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/DatabasePagingOrderTest.kt
+index 4aea9f8..464a361 100644
+--- a/data/src/jvmTest/kotlin/com/maxrave/data/repository/DatabasePagingOrderTest.kt
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/DatabasePagingOrderTest.kt
+@@ -40,6 +40,7 @@ class DatabasePagingOrderTest {
+         isExplicit = false,
+         likeStatus = "",
+         title = videoId,
++        videoType = "Song",
+         category = null,
+         resultType = null,
+         liked = liked,
 diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/StreamUrlRefreshPolicyTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/StreamUrlRefreshPolicyTest.kt
 new file mode 100644
 index 0000000..3b4af1c
