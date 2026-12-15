@@ -143,6 +143,41 @@ class VaultUiViewModelTest {
         }
 
     @Test
+    fun selectionTogglesRangesAndClearsOnSectionChange() =
+        runTest(testDispatcher) {
+            val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)
+            advanceUntilIdle()
+
+            val beach =
+                vm.uiState.value.items
+                    .single { it.id == "file-beach" }
+            val road =
+                vm.uiState.value.items
+                    .single { it.id == "file-road" }
+
+            vm.toggleSelection(beach)
+            var selection = vm.uiState.value.selection
+            assertEquals(setOf("file-beach"), selection.fileIds)
+            assertEquals("file-beach", selection.anchorId)
+
+            vm.selectRangeTo(road)
+            selection = vm.uiState.value.selection
+            assertEquals(setOf("file-beach", "file-road"), selection.fileIds)
+
+            vm.selectSection(VaultUiSection.RECENT)
+            advanceUntilIdle()
+            selection = vm.uiState.value.selection
+            assertTrue(selection.fileIds.isEmpty())
+
+            vm.toggleSelection(road)
+            vm.clearSelection()
+            selection = vm.uiState.value.selection
+            assertTrue(selection.fileIds.isEmpty())
+            assertEquals(null, selection.anchorId)
+            vm.onCleared()
+        }
+
+    @Test
     fun railCollapsedToggles() =
         runTest(testDispatcher) {
             val vm = VaultUiViewModel(FakeVaultUiRepository(), testDispatcher)

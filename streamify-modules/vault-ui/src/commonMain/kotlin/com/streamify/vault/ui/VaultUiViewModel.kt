@@ -1,6 +1,7 @@
 package com.streamify.vault.ui
 
 import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.ui.model.VaultSelectionState
 import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiQuery
 import com.streamify.vault.ui.model.VaultUiQuota
@@ -28,6 +29,8 @@ data class VaultUiState(
     val category: MediaCategory? = null,
     val sort: VaultUiSort = VaultUiSort.NAME_ASC,
     val items: List<VaultUiItem> = emptyList(),
+    val folders: List<VaultUiItem> = emptyList(),
+    val selection: VaultSelectionState = VaultSelectionState(),
     val transfers: List<VaultUiTransfer> = emptyList(),
     val quota: VaultUiQuota? = null,
     val syncLabel: String? = null,
@@ -84,11 +87,18 @@ class VaultUiViewModel(
                 _uiState.update { it.copy(transfers = transfers) }
             }
         }
+        scope.launch {
+            repository.observeFolders().collect { folders ->
+                _uiState.update { it.copy(folders = folders) }
+            }
+        }
     }
 
     fun selectSection(section: VaultUiSection) {
         if (_uiState.value.section == section) return
-        _uiState.update { it.copy(section = section, folderId = null, folderName = null, isLoading = true) }
+        _uiState.update {
+            it.copy(section = section, folderId = null, folderName = null, selection = VaultSelectionState(), isLoading = true)
+        }
         refreshItems()
     }
 
@@ -109,13 +119,91 @@ class VaultUiViewModel(
 
     fun openFolder(item: VaultUiItem) {
         if (!item.isFolder) return
-        _uiState.update { it.copy(folderId = item.id, folderName = item.name, isLoading = true) }
+        _uiState.update {
+            it.copy(folderId = item.id, folderName = item.name, selection = VaultSelectionState(), isLoading = true)
+        }
         refreshItems()
     }
 
     fun navigateToRoot() {
-        _uiState.update { it.copy(folderId = null, folderName = null, isLoading = true) }
+        _uiState.update {
+            it.copy(folderId = null, folderName = null, selection = VaultSelectionState(), isLoading = true)
+        }
         refreshItems()
+    }
+
+    fun toggleSelection(item: VaultUiItem) {
+        _uiState.update { it.copy(selection = it.selection.toggled(item)) }
+    }
+
+    fun selectRangeTo(target: VaultUiItem) {
+        _uiState.update { it.copy(selection = it.selection.ranged(target, it.items)) }
+    }
+
+    fun selectAllVisible() {
+        _uiState.update { it.copy(selection = it.selection.selectedAll(it.items)) }
+    }
+
+    fun clearSelection() {
+        _uiState.update { it.copy(selection = VaultSelectionState()) }
+    }
+
+    /** Stars every selected item, or unstars all when everything selected is already starred. */
+    fun starSelection() {
+        val state = _uiState.value
+        val selectedItems = state.items.filter { state.selection.isSelected(it) }
+        if (selectedItems.isEmpty()) return
+        val starred = selectedItems.any { !it.isStarred }
+        scope.launch {
+            runCatching {
+                selectedItems.forEach { repository.setStarred(it.id, it.isFolder, starred) }
+            }.onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun trashSelection() {
+        val selection = _uiState.value.selection
+        if (!selection.isActive) return
+        scope.launch {
+            runCatching { repository.moveToTrash(selection.folderIds.toList(), selection.fileIds.toList()) }
+                .onSuccess { clearSelection() }
+                .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun restoreSelection() {
+        val selection = _uiState.value.selection
+        if (!selection.isActive) return
+        scope.launch {
+            runCatching { repository.restoreFromTrash(selection.folderIds.toList(), selection.fileIds.toList()) }
+                .onSuccess { clearSelection() }
+                .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun downloadSelection() {
+        val fileIds =
+            _uiState.value.selection.fileIds
+                .toList()
+        enqueueDownloads(fileIds)
+    }
+
+    fun evictSelection() {
+        val fileIds =
+            _uiState.value.selection.fileIds
+                .toList()
+        evictOfflineCopy(fileIds)
+    }
+
+    fun moveSelectionTo(targetFolderId: String?) {
+        val selection = _uiState.value.selection
+        if (!selection.isActive) return
+        scope.launch {
+            runCatching {
+                repository.moveItems(selection.folderIds.toList(), selection.fileIds.toList(), targetFolderId)
+            }.onSuccess { clearSelection() }
+                .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
     }
 
     fun toggleGridMode() {

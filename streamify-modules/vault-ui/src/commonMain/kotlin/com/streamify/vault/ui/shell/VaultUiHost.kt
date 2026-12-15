@@ -34,6 +34,7 @@ import com.streamify.vault.ui.util.vaultSectionLabel
 fun VaultUiHost(
     viewModel: VaultUiViewModel,
     onFileClick: (VaultUiItem) -> Unit = {},
+    onExportItems: (List<VaultUiItem>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -49,6 +50,15 @@ fun VaultUiHost(
             onToggleGridMode = viewModel::toggleGridMode,
             onZoomIn = viewModel::zoomIn,
             onZoomOut = viewModel::zoomOut,
+            onToggleSelection = viewModel::toggleSelection,
+            onClearSelection = viewModel::clearSelection,
+            onSelectAllVisible = viewModel::selectAllVisible,
+            onStarSelection = viewModel::starSelection,
+            onDownloadSelection = viewModel::downloadSelection,
+            onExportItems = onExportItems,
+            onTrashSelection = viewModel::trashSelection,
+            onRestoreSelection = viewModel::restoreSelection,
+            onMoveSelectionTo = viewModel::moveSelectionTo,
             modifier = modifier,
         )
     }
@@ -66,6 +76,15 @@ fun VaultUiShell(
     onToggleGridMode: () -> Unit = {},
     onZoomIn: () -> Unit = {},
     onZoomOut: () -> Unit = {},
+    onToggleSelection: (VaultUiItem) -> Unit = {},
+    onClearSelection: () -> Unit = {},
+    onSelectAllVisible: () -> Unit = {},
+    onStarSelection: () -> Unit = {},
+    onDownloadSelection: () -> Unit = {},
+    onExportItems: (List<VaultUiItem>) -> Unit = {},
+    onTrashSelection: () -> Unit = {},
+    onRestoreSelection: () -> Unit = {},
+    onMoveSelectionTo: (String?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -94,6 +113,15 @@ fun VaultUiShell(
                         onToggleGridMode = onToggleGridMode,
                         onZoomIn = onZoomIn,
                         onZoomOut = onZoomOut,
+                        onToggleSelection = onToggleSelection,
+                        onClearSelection = onClearSelection,
+                        onSelectAllVisible = onSelectAllVisible,
+                        onStarSelection = onStarSelection,
+                        onDownloadSelection = onDownloadSelection,
+                        onExportItems = onExportItems,
+                        onTrashSelection = onTrashSelection,
+                        onRestoreSelection = onRestoreSelection,
+                        onMoveSelectionTo = onMoveSelectionTo,
                         modifier = Modifier.weight(1f),
                     )
                     if (!useRail) {

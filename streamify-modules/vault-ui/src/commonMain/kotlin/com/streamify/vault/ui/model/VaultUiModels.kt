@@ -43,6 +43,7 @@ data class VaultUiItem(
     val isFolder: Boolean,
     val category: MediaCategory,
     val sizeBytes: Long,
+    val mimeType: String = "application/octet-stream",
     val isStarred: Boolean = false,
     val isOfflineCached: Boolean = false,
     val isTrashed: Boolean = false,

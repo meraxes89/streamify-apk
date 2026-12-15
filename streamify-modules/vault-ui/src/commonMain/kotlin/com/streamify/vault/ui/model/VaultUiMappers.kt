@@ -33,6 +33,7 @@ fun VaultItem.toVaultUiItem(): VaultUiItem =
                 isFolder = false,
                 category = file.mediaCategory,
                 sizeBytes = file.sizeBytes,
+                mimeType = file.mimeType,
                 isStarred = file.isStarred,
                 isOfflineCached = file.isOfflineCached,
                 isTrashed = file.state == VaultItemState.TRASHED,

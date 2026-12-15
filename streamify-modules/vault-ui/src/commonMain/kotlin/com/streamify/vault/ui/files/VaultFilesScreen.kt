@@ -1,7 +1,9 @@
 package com.streamify.vault.ui.files
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -58,8 +62,9 @@ private val ZOOM_MIN_SIZES: List<Dp> = listOf(176.dp, 148.dp, 124.dp, 104.dp, 88
 /**
  * Files browser: sticky opaque header (search placeholder + sync line +
  * breadcrumb + category chips in ONE `surfaceContainerHigh` surface, in layout
- * flow — never overlaying content) above a grid or list. Category filtering is
- * screen-local until the phase-2 search slice wires VM state.
+ * flow — never overlaying content) above a grid or list. Long-press enters
+ * selection (single shared controller in the VM); the header swaps to the
+ * selection bar while active. Shift-range/secondary-click land in phase 3.1.
  */
 @Composable
 fun VaultFilesScreen(
@@ -71,9 +76,19 @@ fun VaultFilesScreen(
     onToggleGridMode: () -> Unit = {},
     onZoomIn: () -> Unit = {},
     onZoomOut: () -> Unit = {},
+    onToggleSelection: (VaultUiItem) -> Unit = {},
+    onClearSelection: () -> Unit = {},
+    onSelectAllVisible: () -> Unit = {},
+    onStarSelection: () -> Unit = {},
+    onDownloadSelection: () -> Unit = {},
+    onExportItems: (List<VaultUiItem>) -> Unit = {},
+    onTrashSelection: () -> Unit = {},
+    onRestoreSelection: () -> Unit = {},
+    onMoveSelectionTo: (String?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var selectedCategory by remember { mutableStateOf<MediaCategory?>(null) }
+    var showMoveDialog by remember { mutableStateOf(false) }
     val visibleItems =
         remember(state.items, selectedCategory) {
             if (selectedCategory == null) {
@@ -84,18 +99,35 @@ fun VaultFilesScreen(
         }
 
     Column(modifier = modifier.fillMaxSize()) {
-        VaultFilesHeader(
-            section = state.section,
-            folderName = state.folderName,
-            syncLabel = state.syncLabel,
-            isGridMode = state.isGridMode,
-            selectedCategory = selectedCategory,
-            onCategorySelected = { selectedCategory = it },
-            onNavigateUp = onNavigateUp,
-            onToggleGridMode = onToggleGridMode,
-            onZoomIn = onZoomIn,
-            onZoomOut = onZoomOut,
-        )
+        if (state.selection.isActive) {
+            VaultSelectionBar(
+                state = state,
+                onClearSelection = onClearSelection,
+                onSelectAllVisible = onSelectAllVisible,
+                onStarSelection = onStarSelection,
+                onDownloadSelection = onDownloadSelection,
+                onExportSelection = {
+                    val files = state.items.filter { state.selection.isSelected(it) && !it.isFolder }
+                    onExportItems(files)
+                },
+                onTrashSelection = onTrashSelection,
+                onRestoreSelection = onRestoreSelection,
+                onMoveSelection = { showMoveDialog = true },
+            )
+        } else {
+            VaultFilesHeader(
+                section = state.section,
+                folderName = state.folderName,
+                syncLabel = state.syncLabel,
+                isGridMode = state.isGridMode,
+                selectedCategory = selectedCategory,
+                onCategorySelected = { selectedCategory = it },
+                onNavigateUp = onNavigateUp,
+                onToggleGridMode = onToggleGridMode,
+                onZoomIn = onZoomIn,
+                onZoomOut = onZoomOut,
+            )
+        }
         when {
             state.isLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -116,10 +148,10 @@ fun VaultFilesScreen(
                     items(visibleItems, key = { it.id }) { item ->
                         VaultItemCell(
                             item = item,
+                            selected = state.selection.isSelected(item),
                             onToggleStarred = { onToggleStarred(item) },
-                            onClick = {
-                                if (item.isFolder) onOpenFolder(item) else onFileClick(item)
-                            },
+                            onClick = { handleItemClick(item, state, onToggleSelection, onOpenFolder, onFileClick) },
+                            onLongClick = { onToggleSelection(item) },
                         )
                     }
                 }
@@ -133,16 +165,153 @@ fun VaultFilesScreen(
                     items(visibleItems, key = { it.id }) { item ->
                         VaultListRow(
                             item = item,
+                            selected = state.selection.isSelected(item),
                             onToggleStarred = { onToggleStarred(item) },
-                            onClick = {
-                                if (item.isFolder) onOpenFolder(item) else onFileClick(item)
-                            },
+                            onClick = { handleItemClick(item, state, onToggleSelection, onOpenFolder, onFileClick) },
+                            onLongClick = { onToggleSelection(item) },
                         )
                     }
                 }
             }
         }
     }
+
+    if (showMoveDialog) {
+        VaultMoveDialog(
+            folders = state.folders,
+            selectedFolderIds = state.selection.folderIds,
+            onDismiss = { showMoveDialog = false },
+            onPick = { targetFolderId ->
+                showMoveDialog = false
+                onMoveSelectionTo(targetFolderId)
+            },
+        )
+    }
+}
+
+private fun handleItemClick(
+    item: VaultUiItem,
+    state: VaultUiState,
+    onToggleSelection: (VaultUiItem) -> Unit,
+    onOpenFolder: (VaultUiItem) -> Unit,
+    onFileClick: (VaultUiItem) -> Unit,
+) {
+    if (state.selection.isActive) {
+        onToggleSelection(item)
+    } else if (item.isFolder) {
+        onOpenFolder(item)
+    } else {
+        onFileClick(item)
+    }
+}
+
+@Composable
+private fun VaultSelectionBar(
+    state: VaultUiState,
+    onClearSelection: () -> Unit,
+    onSelectAllVisible: () -> Unit,
+    onStarSelection: () -> Unit,
+    onDownloadSelection: () -> Unit,
+    onExportSelection: () -> Unit,
+    onTrashSelection: () -> Unit,
+    onRestoreSelection: () -> Unit,
+    onMoveSelection: () -> Unit,
+) {
+    val inTrash = state.section == VaultUiSection.TRASH
+    val summary =
+        buildString {
+            append("${state.selection.count} selected")
+            val bytes = state.selection.selectedBytes(state.items)
+            if (bytes > 0L) {
+                append(" · ${formatVaultUiBytes(bytes)}")
+            }
+            if (state.selection.folderIds.isNotEmpty()) {
+                append(" · ${state.selection.folderIds.size} folder(s)")
+            }
+        }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 3.dp,
+        shadowElevation = 3.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = VaultDimens.sm, vertical = VaultDimens.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(VaultDimens.xxs),
+        ) {
+            TextButton(onClick = onClearSelection) {
+                Text(text = "✕")
+            }
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(onClick = onSelectAllVisible) {
+                Text(text = "All")
+            }
+            if (inTrash) {
+                TextButton(onClick = onRestoreSelection) {
+                    Text(text = "Restore")
+                }
+            } else {
+                TextButton(onClick = onMoveSelection) {
+                    Text(text = "Move")
+                }
+                TextButton(onClick = onStarSelection) {
+                    Text(text = "Star")
+                }
+                TextButton(onClick = onDownloadSelection) {
+                    Text(text = "Offline")
+                }
+                TextButton(onClick = onExportSelection) {
+                    Text(text = "Export")
+                }
+                TextButton(onClick = onTrashSelection) {
+                    Text(text = "Trash")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultMoveDialog(
+    folders: List<VaultUiItem>,
+    selectedFolderIds: Set<String>,
+    onDismiss: () -> Unit,
+    onPick: (String?) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = "Move to folder") },
+        text = {
+            Column {
+                TextButton(onClick = { onPick(null) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(text = "My Vault (root)")
+                }
+                folders
+                    .filter { it.id !in selectedFolderIds }
+                    .forEach { folder ->
+                        TextButton(
+                            onClick = { onPick(folder.id) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(text = folder.name)
+                        }
+                    }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Cancel")
+            }
+        },
+    )
 }
 
 @Composable
@@ -247,18 +416,42 @@ private fun VaultFilesHeader(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VaultItemCell(
     item: VaultUiItem,
+    selected: Boolean,
     onToggleStarred: () -> Unit,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val tone = vaultCategoryTone(item.category, MaterialTheme.colorScheme)
+    val shape = RoundedCornerShape(20.dp)
+    val borderModifier =
+        if (selected) {
+            Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
+        } else {
+            Modifier
+        }
     Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color =
+            if (selected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .then(borderModifier)
+                .clip(shape)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .semantics(mergeDescendants = true) {
+                    if (selected) {
+                        stateDescription = "Selected"
+                    }
+                },
     ) {
         Column(modifier = Modifier.padding(VaultDimens.md)) {
             Box(
@@ -313,18 +506,33 @@ private fun VaultItemCell(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VaultListRow(
     item: VaultUiItem,
+    selected: Boolean,
     onToggleStarred: () -> Unit,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val tone = vaultCategoryTone(item.category, MaterialTheme.colorScheme)
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
+        color =
+            if (selected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .semantics(mergeDescendants = true) {
+                    if (selected) {
+                        stateDescription = "Selected"
+                    }
+                },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = VaultDimens.md, vertical = VaultDimens.sm),
