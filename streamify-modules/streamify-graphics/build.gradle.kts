@@ -187,3 +187,30 @@ tasks.register<Test>("testSoftwareRasterFallback") {
     environment("LIBGL_ALWAYS_SOFTWARE", "1")
     shouldRunAfter("desktopTest")
 }
+
+// Robolectric offline runtime: ShaderProviderApi27Test pins SDK 27, whose
+// android-all jar Robolectric otherwise fetches at test runtime via its own
+// Maven fetcher — which fails in the sandboxed CI network
+// (MavenArtifactFetcher IOException). Resolve the exact instrumented
+// android-all for API 27 through Gradle instead (cached by setup-gradle).
+// Configuration.files only: Gradle 9 removed ResolvedConfiguration, so the
+// old resolvedConfiguration.* accessors no longer compile.
+val robolectricAndroidAll =
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:8.1.0-robolectric-4611349-i7"),
+    )
+tasks.withType<Test> {
+    systemProperty("robolectric.offline", "true")
+    // Deferred to execution: non-Robolectric test tasks (desktopTest) and
+    // non-test lanes must not pay the resolution/download cost.
+    doFirst {
+        systemProperty(
+            "robolectric.dependency.dir",
+            robolectricAndroidAll
+                .files
+                .first { it.name.startsWith("android-all") }
+                .parentFile
+                .absolutePath,
+        )
+    }
+}
