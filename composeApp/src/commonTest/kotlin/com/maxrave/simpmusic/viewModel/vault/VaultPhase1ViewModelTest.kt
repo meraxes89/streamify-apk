@@ -474,6 +474,70 @@ class VaultPhase1ViewModelTest {
         }
 
     @Test
+    fun workspaceSelectionClearsOnCategoryChangeRestoreAndEmptyTrash() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+            val folder = VaultFolder("f-a", null, "Movies", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "clip.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    state = VaultItemState.ACTIVE,
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            // Category chips stay visible during selection; switching must not strand phantom ids.
+            vm.toggleSelection(VaultItem.File(file))
+            vm.setCategory(MediaCategory.AUDIO)
+            assertTrue(vm.selectedFileIds.value.isEmpty())
+
+            // Successful restore clears (previously the bar survived with a stale count).
+            vm.toggleSelection(VaultItem.File(file))
+            vm.restoreFromTrash(emptyList(), listOf("file-1"))
+            advanceUntilIdle()
+            assertTrue(vm.selectedFileIds.value.isEmpty())
+
+            vm.toggleSelection(VaultItem.Folder(folder))
+            vm.emptyTrash()
+            advanceUntilIdle()
+            assertTrue(vm.selectedFolderIds.value.isEmpty())
+        }
+
+    @Test
+    fun workspaceSelectAllVisibleSelectsFoldersAndFiles() =
+        runTest(testDispatcher) {
+            val vm = VaultWorkspaceViewModel(FakeVaultApi())
+            val folder = VaultFolder("f-a", null, "Movies", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "clip.mp4",
+                    sizeBytes = 10L,
+                    mimeType = "video/mp4",
+                    mediaCategory = MediaCategory.VIDEO,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    state = VaultItemState.ACTIVE,
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            vm.selectAllVisible(listOf(VaultItem.Folder(folder), VaultItem.File(file)))
+
+            assertEquals(setOf("f-a"), vm.selectedFolderIds.value)
+            assertEquals(setOf("file-1"), vm.selectedFileIds.value)
+        }
+
+    @Test
     fun workspaceFoldersInReturnsOnlyFolders() =
         runTest(testDispatcher) {
             val api = FakeVaultApi()

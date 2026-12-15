@@ -228,6 +228,9 @@ class VaultWorkspaceViewModel(
 
     fun setCategory(category: MediaCategory?) {
         _selectedCategory.value = category
+        // Category chips stay visible during selection; switching the pipeline to
+        // files-only search would otherwise leave phantom ids targeted by bulk actions.
+        clearSelection()
     }
 
     fun toggleGridMode() {
@@ -422,6 +425,7 @@ class VaultWorkspaceViewModel(
             vaultApi
                 .restoreFromTrash(folderIds, fileIds)
                 .onSuccess { outcomes ->
+                    clearSelection()
                     val rehomed = outcomes.filterIsInstance<RestoreOutcome.RehomedToRoot>()
                     val message =
                         when {
@@ -441,8 +445,12 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .emptyTrash()
-                .onSuccess { emitStatus("Trash emptied permanently") }
-                .onFailure { err -> emitStatus(err.message ?: "Failed to empty Trash") }
+                .onSuccess {
+                    clearSelection()
+                    emitStatus("Trash emptied permanently")
+                }.onFailure { err ->
+                    emitStatus(err.message ?: "Failed to empty Trash")
+                }
         }
     }
 

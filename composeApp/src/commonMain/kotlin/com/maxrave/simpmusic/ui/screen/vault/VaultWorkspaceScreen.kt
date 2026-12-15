@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.maxrave.simpmusic.expect.ui.PlatformBackHandler
 import com.maxrave.simpmusic.expect.ui.VaultDropTargetEffect
 import com.maxrave.simpmusic.expect.ui.fileSaverResult
 import com.maxrave.simpmusic.expect.ui.rememberVaultSourcePicker
@@ -224,6 +225,28 @@ fun VaultWorkspaceScreen(
     val selectedCount = selectedFolderIds.size + selectedFileIds.size
     val inTrash = section == VaultWorkspaceSection.TRASH
 
+    // Back exits selection mode first (Drive parity); only an empty selection navigates back.
+    PlatformBackHandler(enabled = selectedCount > 0, onBack = viewModel::clearSelection)
+
+    // Selection summary: total size of selected files (+ folder count; folders carry no size).
+    val selectedSizeLabel =
+        remember(items, selectedFolderIds, selectedFileIds) {
+            val selectedFiles =
+                items
+                    .orEmpty()
+                    .filterIsInstance<VaultItem.File>()
+                    .map { it.file }
+                    .filter { it.fileId in selectedFileIds }
+            val parts = mutableListOf<String>()
+            if (selectedFiles.isNotEmpty()) {
+                parts += formatVaultBytes(selectedFiles.sumOf { it.sizeBytes })
+            }
+            if (selectedFolderIds.isNotEmpty()) {
+                parts += "${selectedFolderIds.size} folder(s)"
+            }
+            parts.joinToString(" · ").takeIf { it.isNotEmpty() }
+        }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -372,6 +395,7 @@ fun VaultWorkspaceScreen(
                             sort = sort,
                             isGridMode = isGridMode,
                             selectedCount = selectedCount,
+                            selectedSizeLabel = selectedSizeLabel,
                             inTrash = inTrash,
                             breadcrumbs = breadcrumbs,
                             showInlineSectionChips = windowClass == AppWindowSizeClass.Compact,
@@ -417,6 +441,9 @@ fun VaultWorkspaceScreen(
                                         .filter { it.fileId in selectedFileIds }
                                 if (files.isNotEmpty()) exportQueue = files
                             },
+                            onDownloadSelection = { viewModel.enqueueDownloads(selectedFileIds.toList()) },
+                            onEvictSelection = { viewModel.evictOfflineCopy(selectedFileIds.toList()) },
+                            onSelectAllVisible = { viewModel.selectAllVisible(items.orEmpty()) },
                             onBreadcrumbClick = viewModel::navigateToBreadcrumb,
                         ),
                     modifier =

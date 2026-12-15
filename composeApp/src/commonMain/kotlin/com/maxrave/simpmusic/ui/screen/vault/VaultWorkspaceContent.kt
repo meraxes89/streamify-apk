@@ -903,7 +903,9 @@ internal fun VaultInspectorContent(
                         Spacer(Modifier.width(8.dp))
                         Text("Rename")
                     }
-
+                    TextButton(onClick = { onMove(item) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Move")
+                    }
                     TextButton(onClick = { onTrash(item) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(SimpIcons.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))

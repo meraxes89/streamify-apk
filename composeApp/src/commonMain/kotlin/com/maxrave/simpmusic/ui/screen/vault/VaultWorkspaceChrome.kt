@@ -100,6 +100,8 @@ internal data class VaultHeaderState(
     val sort: VaultSort,
     val isGridMode: Boolean,
     val selectedCount: Int,
+    /** Aggregate selected size/folder summary (e.g. "12 MB · 1 folder(s)"), null when unknown. */
+    val selectedSizeLabel: String?,
     val inTrash: Boolean,
     val breadcrumbs: List<VaultBreadcrumb>,
     val showInlineSectionChips: Boolean,
@@ -124,6 +126,9 @@ internal data class VaultHeaderActions(
     val onRestoreSelection: () -> Unit,
     val onMoveSelection: () -> Unit,
     val onExportSelection: () -> Unit,
+    val onDownloadSelection: () -> Unit,
+    val onEvictSelection: () -> Unit,
+    val onSelectAllVisible: () -> Unit,
     val onBreadcrumbClick: (String?) -> Unit,
 )
 
@@ -140,6 +145,7 @@ internal fun VaultFloatingSearchHeader(
         sort,
         isGridMode,
         selectedCount,
+        selectedSizeLabel,
         inTrash,
         breadcrumbs,
         showInlineSectionChips,
@@ -163,6 +169,9 @@ internal fun VaultFloatingSearchHeader(
         onRestoreSelection,
         onMoveSelection,
         onExportSelection,
+        onDownloadSelection,
+        onEvictSelection,
+        onSelectAllVisible,
         onBreadcrumbClick,
     ) = actions
     val useGlass = glassEnabled
@@ -175,6 +184,7 @@ internal fun VaultFloatingSearchHeader(
         if (selectedCount > 0) selectedFocusRequester.requestFocus()
     }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showSelectionMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -207,7 +217,12 @@ internal fun VaultFloatingSearchHeader(
                         Icon(SimpIcons.Close, contentDescription = "Clear selection")
                     }
                     Text(
-                        text = "$selectedCount selected",
+                        text =
+                            if (selectedSizeLabel != null) {
+                                "$selectedCount selected · $selectedSizeLabel"
+                            } else {
+                                "$selectedCount selected"
+                            },
                         style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.weight(1f).focusRequester(selectedFocusRequester).focusable(),
                     )
@@ -224,6 +239,39 @@ internal fun VaultFloatingSearchHeader(
                         }
                         IconButton(onClick = onTrashSelection) {
                             Icon(SimpIcons.Delete, contentDescription = "Move to Trash")
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { showSelectionMenu = true }) {
+                            Icon(SimpIcons.MoreVert, contentDescription = "More selection actions")
+                        }
+                        DropdownMenu(
+                            expanded = showSelectionMenu,
+                            onDismissRequest = { showSelectionMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Select all visible") },
+                                onClick = {
+                                    showSelectionMenu = false
+                                    onSelectAllVisible()
+                                },
+                            )
+                            if (!inTrash) {
+                                DropdownMenuItem(
+                                    text = { Text("Download offline") },
+                                    onClick = {
+                                        showSelectionMenu = false
+                                        onDownloadSelection()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Remove offline copies") },
+                                    onClick = {
+                                        showSelectionMenu = false
+                                        onEvictSelection()
+                                    },
+                                )
+                            }
                         }
                     }
                 }
