@@ -8,6 +8,7 @@ export interface Env {
   ACTIVE_SHARD_KEYS: string;
   RELEASE_ASSET_SOFT_CAP?: string;
   VAULT_READ_ONLY?: string;
+  SLOT_COORDINATOR?: DurableObjectNamespace;
 }
 
 export interface ShardCredential {

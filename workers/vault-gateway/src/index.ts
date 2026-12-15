@@ -1,4 +1,5 @@
 import { JwtAuthError, verifySupabaseJwt } from "./auth/jwt";
+import { ReleaseSlotCoordinator, type SlotLease } from "./coordinator/release-slot-coordinator";
 import { GitHubReleaseDriver, GitHubStorageError } from "./drivers/github-release";
 import { SupabaseGatewayClient, SupabaseRpcError } from "./supabase/postgrest";
 import type {
@@ -122,6 +123,88 @@ function parseContentLength(request: Request): number | Response {
   return len;
 }
 
+async function withUploadSlot<T>(
+  env: Env,
+  pool: ShardCredential[],
+  driver: StorageDriver,
+  sb: SupabaseGatewayClient,
+  seed: string,
+  fn: (ctx: { shard: ShardCredential; releasePk: number; remoteReleaseId: string; releaseTag: string }) => Promise<T>,
+): Promise<T> {
+  if (env.SLOT_COORDINATOR) {
+    const stub = env.SLOT_COORDINATOR.get(env.SLOT_COORDINATOR.idFromName("global-v3-pool"));
+    const acqRes = await stub.fetch("https://slot-coordinator/acquire", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pool }),
+    });
+    if (acqRes.status === 503) {
+      throw new GitHubStorageError(429, "All org shards cooling down", null, acqRes.headers.get("retry-after") || "5");
+    }
+    if (!acqRes.ok) {
+      throw new Error(`Slot coordinator acquire failed (${acqRes.status})`);
+    }
+    const { lease } = (await acqRes.json()) as { lease: SlotLease | null };
+    if (!lease) {
+      throw new GitHubStorageError(429, "All org shards cooling down", null, "5");
+    }
+
+    const shard = findShard(pool, lease.shardKey);
+    try {
+      const result = await fn({
+        shard,
+        releasePk: lease.releasePk,
+        remoteReleaseId: lease.remoteReleaseId,
+        releaseTag: lease.tagName,
+      });
+      await stub.fetch("https://slot-coordinator/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slotId: lease.slotId }),
+      });
+      return result;
+    } catch (err) {
+      if (err instanceof GitHubStorageError) {
+        await stub.fetch("https://slot-coordinator/fail", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            slotId: lease.slotId,
+            status: err.status,
+            retryAfterSec: err.retryAfterSec,
+          }),
+        });
+      } else {
+        await stub.fetch("https://slot-coordinator/release", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slotId: lease.slotId }),
+        });
+      }
+      throw err;
+    }
+  }
+
+  // Fallback for environments/tests without Durable Object binding
+  const shard = pickShard(pool, seed);
+  await driver.ensurePrivateShard(shard);
+
+  const slot = await sb.getWritableRelease(shard.shard_key);
+  let releasePk = slot.release_pk;
+  let remoteReleaseId = slot.remote_release_id;
+  let releaseTag = slot.tag_name ?? slot.needs_new_tag ?? "-";
+
+  if (!releasePk || !remoteReleaseId) {
+    const newTag = slot.needs_new_tag!;
+    const ensured = await driver.ensureRelease(shard, newTag);
+    remoteReleaseId = ensured.releaseId;
+    releaseTag = ensured.tagName;
+    releasePk = await sb.registerStorageRelease(driver.driverId, shard.shard_key, remoteReleaseId, releaseTag);
+  }
+
+  return fn({ shard, releasePk, remoteReleaseId, releaseTag });
+}
+
 export function createGatewayHandler(deps: GatewayDeps = {}) {
   const fetcher: typeof fetch = deps.fetcher ?? ((input, init) => fetch(input, init));
   const driver: StorageDriver = deps.driver ?? new GitHubReleaseDriver(fetcher);
@@ -222,57 +305,52 @@ export function createGatewayHandler(deps: GatewayDeps = {}) {
             return jsonResponse({ error: "Missing or invalid chunk upload metadata" }, 400);
           }
 
-          const shard = pickShard(pool, `${user.sub}:${fileId}:${chunkIndex}`);
-          shardKey = shard.shard_key;
-          await driver.ensurePrivateShard(shard);
+          return await withUploadSlot(
+            env,
+            pool,
+            driver,
+            sb,
+            `${user.sub}:${fileId}:${chunkIndex}`,
+            async ({ shard, releasePk, remoteReleaseId, releaseTag: activeTag }) => {
+              shardKey = shard.shard_key;
+              releaseTag = activeTag;
 
-          const slot = await sb.getWritableRelease(shard.shard_key);
-          let releasePk = slot.release_pk;
-          let remoteReleaseId = slot.remote_release_id;
-          releaseTag = slot.tag_name ?? slot.needs_new_tag ?? "-";
+              const assetName = `${fileId}_${version}_${chunkIndex}_${attemptUlid}.bin`;
+              const uploaded = await driver.uploadAssetZeroCopy(
+                shard,
+                remoteReleaseId,
+                assetName,
+                contentLength,
+                request.body!,
+              );
+              ghStatus = uploaded.ghStatus;
+              rateRemaining = uploaded.rateRemaining;
 
-          if (!releasePk || !remoteReleaseId) {
-            const newTag = slot.needs_new_tag!;
-            const ensured = await driver.ensureRelease(shard, newTag);
-            remoteReleaseId = ensured.releaseId;
-            releaseTag = ensured.tagName;
-            releasePk = await sb.registerStorageRelease(driver.driverId, shard.shard_key, remoteReleaseId, releaseTag);
-          }
+              await sb.confirmChunkUpload({
+                userId: user.sub,
+                fileId,
+                version,
+                chunkIndex,
+                releasePk,
+                remoteAssetId: uploaded.assetId,
+                plainSize,
+                storedSize: contentLength,
+                blake3Hex,
+              });
 
-          const assetName = `${fileId}_${version}_${chunkIndex}_${attemptUlid}.bin`;
-          const uploaded = await driver.uploadAssetZeroCopy(
-            shard,
-            remoteReleaseId,
-            assetName,
-            contentLength,
-            request.body!,
-          );
-          ghStatus = uploaded.ghStatus;
-          rateRemaining = uploaded.rateRemaining;
-
-          await sb.confirmChunkUpload({
-            userId: user.sub,
-            fileId,
-            version,
-            chunkIndex,
-            releasePk,
-            remoteAssetId: uploaded.assetId,
-            plainSize,
-            storedSize: contentLength,
-            blake3Hex,
-          });
-
-          logRequest(201);
-          return jsonResponse(
-            {
-              file_id: fileId,
-              version,
-              chunk_index: chunkIndex,
-              release_pk: releasePk,
-              remote_asset_id: uploaded.assetId,
-              stored_size: contentLength,
+              logRequest(201);
+              return jsonResponse(
+                {
+                  file_id: fileId,
+                  version,
+                  chunk_index: chunkIndex,
+                  release_pk: releasePk,
+                  remote_asset_id: uploaded.assetId,
+                  stored_size: contentLength,
+                },
+                201,
+              );
             },
-            201,
           );
         }
 
@@ -301,43 +379,38 @@ export function createGatewayHandler(deps: GatewayDeps = {}) {
           }
 
           const attemptUlid = request.headers.get("x-vault-attempt") || crypto.randomUUID().slice(0, 8);
-          const shard = pickShard(pool, `${user.sub}:pack:${attemptUlid}`);
-          shardKey = shard.shard_key;
-          await driver.ensurePrivateShard(shard);
+          return await withUploadSlot(
+            env,
+            pool,
+            driver,
+            sb,
+            `${user.sub}:pack:${attemptUlid}`,
+            async ({ shard, releasePk, remoteReleaseId, releaseTag: activeTag }) => {
+              shardKey = shard.shard_key;
+              releaseTag = activeTag;
 
-          const slot = await sb.getWritableRelease(shard.shard_key);
-          let releasePk = slot.release_pk;
-          let remoteReleaseId = slot.remote_release_id;
-          releaseTag = slot.tag_name ?? slot.needs_new_tag ?? "-";
+              const assetName = `pack_${userHash}_${attemptUlid}.bin`;
+              const uploaded = await driver.uploadAssetZeroCopy(
+                shard,
+                remoteReleaseId,
+                assetName,
+                contentLength,
+                request.body!,
+              );
+              ghStatus = uploaded.ghStatus;
+              rateRemaining = uploaded.rateRemaining;
 
-          if (!releasePk || !remoteReleaseId) {
-            const newTag = slot.needs_new_tag!;
-            const ensured = await driver.ensureRelease(shard, newTag);
-            remoteReleaseId = ensured.releaseId;
-            releaseTag = ensured.tagName;
-            releasePk = await sb.registerStorageRelease(driver.driverId, shard.shard_key, remoteReleaseId, releaseTag);
-          }
+              const committed = await sb.commitPackArena({
+                userId: user.sub,
+                releasePk,
+                remoteAssetId: uploaded.assetId,
+                items,
+              });
 
-          const assetName = `pack_${userHash}_${attemptUlid}.bin`;
-          const uploaded = await driver.uploadAssetZeroCopy(
-            shard,
-            remoteReleaseId,
-            assetName,
-            contentLength,
-            request.body!,
+              logRequest(201);
+              return jsonResponse({ release_pk: releasePk, ...committed }, 201);
+            },
           );
-          ghStatus = uploaded.ghStatus;
-          rateRemaining = uploaded.rateRemaining;
-
-          const committed = await sb.commitPackArena({
-            userId: user.sub,
-            releasePk,
-            remoteAssetId: uploaded.assetId,
-            items,
-          });
-
-          logRequest(201);
-          return jsonResponse({ release_pk: releasePk, ...committed }, 201);
         }
 
         // ------------------------------------------------------------------
@@ -472,5 +545,7 @@ export function createGatewayHandler(deps: GatewayDeps = {}) {
     },
   };
 }
+
+export { ReleaseSlotCoordinator };
 
 export default createGatewayHandler();
