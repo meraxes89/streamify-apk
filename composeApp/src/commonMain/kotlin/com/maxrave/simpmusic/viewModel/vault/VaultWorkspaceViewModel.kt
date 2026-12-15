@@ -117,16 +117,18 @@ class VaultWorkspaceViewModel(
                 initialValue = VaultSyncStatus.Idle,
             )
 
-    val quotaSnapshot: StateFlow<VaultQuotaSnapshot> =
+    // Null = still loading (issue #642): the UI shows a skeleton instead of flashing
+    // "No files here yet" / "0 B of 0 B" while the first emission is in flight.
+    val quotaSnapshot: StateFlow<VaultQuotaSnapshot?> =
         _currentFolderId
             .flatMapLatest { folderId -> vaultApi.observeFolderQuotaBreakdown(folderId) }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = VaultQuotaSnapshot(),
+                initialValue = null,
             )
 
-    val items: StateFlow<List<VaultItem>> =
+    val items: StateFlow<List<VaultItem>?> =
         combine(
             _section,
             _currentFolderId,
@@ -165,7 +167,7 @@ class VaultWorkspaceViewModel(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = emptyList(),
+            initialValue = null,
         )
 
     fun setSection(section: VaultWorkspaceSection) {

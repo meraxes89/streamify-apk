@@ -383,7 +383,7 @@ internal fun VaultSyncStatusRow(
 @Composable
 internal fun VaultQuickAccessRail(
     activeSection: VaultWorkspaceSection,
-    quotaSnapshot: VaultQuotaSnapshot,
+    quotaSnapshot: VaultQuotaSnapshot?,
     onSelectSection: (VaultWorkspaceSection) -> Unit,
     onOpenStorageSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -490,9 +490,31 @@ private fun RailEntry(
 
 @Composable
 internal fun VaultSegmentedQuotaCard(
-    quota: VaultQuotaSnapshot,
+    quota: VaultQuotaSnapshot?,
     modifier: Modifier = Modifier,
 ) {
+    if (quota == null) {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(
+                    text = "Loading storage…",
+                    style = typo().labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        return
+    }
+
     val total = quota.quotaBytes.coerceAtLeast(1L).toFloat()
     val videoFrac = ((quota.activeByCategoryBytes[MediaCategory.VIDEO] ?: 0L) / total).coerceIn(0f, 1f)
     val audioFrac = ((quota.activeByCategoryBytes[MediaCategory.AUDIO] ?: 0L) / total).coerceIn(0f, 1f)

@@ -138,28 +138,31 @@ fun VaultStorageSettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                val quotaData = quota
+                if (quotaData != null) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = "Storage Breakdown",
-                            style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        )
-                        MediaCategory.entries.forEach { category ->
-                            val bytes = quota.activeByCategoryBytes[category] ?: 0L
-                            StorageBreakdownRow(categoryDisplayName(category), formatVaultBytes(bytes))
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Storage Breakdown",
+                                style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            MediaCategory.entries.forEach { category ->
+                                val bytes = quotaData.activeByCategoryBytes[category] ?: 0L
+                                StorageBreakdownRow(categoryDisplayName(category), formatVaultBytes(bytes))
+                            }
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            StorageBreakdownRow("In-Flight Uploads", formatVaultBytes(quotaData.inFlightBytes))
+                            StorageBreakdownRow("Trash", formatVaultBytes(quotaData.trashedBytes))
+                            StorageBreakdownRow("Cached Offline (This Device)", formatVaultBytes(quotaData.offlineCachedBytes))
+                            StorageBreakdownRow("Available Free", formatVaultBytes(quotaData.freeBytes))
                         }
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        StorageBreakdownRow("In-Flight Uploads", formatVaultBytes(quota.inFlightBytes))
-                        StorageBreakdownRow("Trash", formatVaultBytes(quota.trashedBytes))
-                        StorageBreakdownRow("Cached Offline (This Device)", formatVaultBytes(quota.offlineCachedBytes))
-                        StorageBreakdownRow("Available Free", formatVaultBytes(quota.freeBytes))
                     }
                 }
 
@@ -229,14 +232,14 @@ fun VaultStorageSettingsScreen(
                     }
                 }
 
-                if (quota.trashedBytes > 0L) {
+                if ((quota?.trashedBytes ?: 0L) > 0L) {
                     Button(
                         onClick = { showEmptyTrashConfirm = true },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        Text("Empty Trash (${formatVaultBytes(quota.trashedBytes)})")
+                        Text("Empty Trash (${formatVaultBytes(quota?.trashedBytes ?: 0L)})")
                     }
                 }
             }

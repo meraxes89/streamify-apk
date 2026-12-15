@@ -167,7 +167,7 @@ fun VaultWorkspaceScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             if (inTrash) {
-                if (items.isNotEmpty()) {
+                if (!items.isNullOrEmpty()) {
                     ExtendedFloatingActionButton(
                         onClick = { showEmptyTrashConfirm = true },
                         icon = { Icon(SimpIcons.Delete, contentDescription = null) },
@@ -228,6 +228,8 @@ fun VaultWorkspaceScreen(
                 val topContentPad = with(density) { headerHeightPx.toDp() }
                 VaultItemBrowser(
                     items = items,
+                    searchQuery = searchQuery,
+                    onClearSearch = { viewModel.setSearchQuery("") },
                     isGridMode = isGridMode,
                     windowClass = windowClass,
                     selectedFolderIds = selectedFolderIds,

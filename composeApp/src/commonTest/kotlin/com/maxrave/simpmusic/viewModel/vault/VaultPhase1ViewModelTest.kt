@@ -55,6 +55,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -349,6 +350,24 @@ class VaultPhase1ViewModelTest {
 
             vm.clearStatusMessage()
             assertNull(vm.lastStatusMessage.value)
+        }
+
+    @Test
+    fun workspaceItemsAndQuotaStartNullWhileLoading() =
+        runTest(testDispatcher) {
+            val vm = VaultWorkspaceViewModel(FakeVaultApi())
+
+            // Null (not empty/zero) is the loading signal the UI skeletons against (#642).
+            assertNull(vm.items.value)
+            assertNull(vm.quotaSnapshot.value)
+
+            val itemsJob = launch { vm.items.collect { } }
+            val quotaJob = launch { vm.quotaSnapshot.collect { } }
+            advanceUntilIdle()
+            assertEquals(emptyList(), vm.items.value)
+            assertNotNull(vm.quotaSnapshot.value)
+            itemsJob.cancel()
+            quotaJob.cancel()
         }
 
     @Test

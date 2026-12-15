@@ -74,10 +74,65 @@ import com.streamify.vault.api.VaultItemState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 
+internal fun vaultGridColumns(windowClass: AppWindowSizeClass): Int =
+    when (windowClass) {
+        AppWindowSizeClass.Compact -> 2
+        AppWindowSizeClass.Medium -> 3
+        AppWindowSizeClass.Expanded -> 4
+    }
+
+/** Placeholder rows shown while the first items emission is in flight (items == null). */
+@Composable
+private fun VaultBrowserSkeleton(
+    isGridMode: Boolean,
+    windowClass: AppWindowSizeClass,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.fillMaxSize()) {
+        if (isGridMode) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(vaultGridColumns(windowClass)),
+                contentPadding = contentPadding,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            ) {
+                items(12) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .height(168.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            ) {
+                items(10) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(64.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun VaultItemBrowser(
-    items: List<VaultItem>,
+    items: List<VaultItem>?,
     isGridMode: Boolean,
     windowClass: AppWindowSizeClass,
     selectedFolderIds: Set<String>,
@@ -89,7 +144,19 @@ internal fun VaultItemBrowser(
     onItemLongClick: (VaultItem) -> Unit,
     onToggleStar: (VaultItem) -> Unit,
     modifier: Modifier = Modifier,
+    searchQuery: String = "",
+    onClearSearch: () -> Unit = {},
 ) {
+    if (items == null) {
+        VaultBrowserSkeleton(
+            isGridMode = isGridMode,
+            windowClass = windowClass,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
     if (items.isEmpty()) {
         Box(
             modifier = modifier.fillMaxSize().padding(contentPadding),
@@ -105,17 +172,33 @@ internal fun VaultItemBrowser(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(40.dp),
                 )
-                Text(
-                    text = if (inTrash) "Trash is empty" else "No files here yet",
-                    style = typo().titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (!inTrash) {
+                if (searchQuery.isNotBlank()) {
                     Text(
-                        text = "Upload files or create an encrypted folder to get started.",
+                        text = "No results for \"$searchQuery\"",
+                        style = typo().titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Check the spelling or try a different search.",
                         style = typo().bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    TextButton(onClick = onClearSearch) {
+                        Text("Clear search")
+                    }
+                } else {
+                    Text(
+                        text = if (inTrash) "Trash is empty" else "No files here yet",
+                        style = typo().titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!inTrash) {
+                        Text(
+                            text = "Upload files or create an encrypted folder to get started.",
+                            style = typo().bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -126,12 +209,7 @@ internal fun VaultItemBrowser(
         val gridState = rememberLazyGridState()
         ObserveVisibleGridFiles(gridState, items, onVisibleFileIdsSettled)
 
-        val columns =
-            when (windowClass) {
-                AppWindowSizeClass.Compact -> 2
-                AppWindowSizeClass.Medium -> 3
-                AppWindowSizeClass.Expanded -> 4
-            }
+        val columns = vaultGridColumns(windowClass)
 
         Box(modifier = modifier.fillMaxSize()) {
             LazyVerticalGrid(
