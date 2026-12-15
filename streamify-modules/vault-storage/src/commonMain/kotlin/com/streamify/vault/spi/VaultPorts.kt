@@ -4,7 +4,8 @@ import com.streamify.vault.api.MediaCategory
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.readRemaining
-import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.io.readByteArray
 import okio.BufferedSink
 
@@ -141,25 +142,33 @@ interface StorageGatewayPort {
         blake3Hex: String,
         attemptUlid: String,
         streamWriter: suspend (ByteWriteChannel) -> Unit,
-    ): Result<ChunkUploadResult> {
-        val channel =
-            io.ktor.utils.io
-                .ByteChannel(autoFlush = true)
-        streamWriter(channel)
-        channel.close()
-        val packet = (channel as ByteReadChannel).readRemaining()
-        val bytes = packet.readByteArray()
-        return uploadChunk(
-            accessToken = accessToken,
-            fileId = fileId,
-            version = version,
-            chunkIndex = chunkIndex,
-            plainSize = plainSize,
-            blake3Hex = blake3Hex,
-            attemptUlid = attemptUlid,
-            cipherBytes = bytes,
-        ).map { assetId -> ChunkUploadResult(remoteAssetId = assetId, releasePk = 0L) }
-    }
+    ): Result<ChunkUploadResult> =
+        coroutineScope {
+            val channel =
+                io.ktor.utils.io
+                    .ByteChannel(autoFlush = true)
+            val writerJob =
+                launch {
+                    try {
+                        streamWriter(channel)
+                    } finally {
+                        channel.close()
+                    }
+                }
+            val packet = (channel as ByteReadChannel).readRemaining()
+            val bytes = packet.readByteArray()
+            writerJob.join()
+            uploadChunk(
+                accessToken = accessToken,
+                fileId = fileId,
+                version = version,
+                chunkIndex = chunkIndex,
+                plainSize = plainSize,
+                blake3Hex = blake3Hex,
+                attemptUlid = attemptUlid,
+                cipherBytes = bytes,
+            ).map { assetId -> ChunkUploadResult(remoteAssetId = assetId, releasePk = 0L) }
+        }
 
     suspend fun uploadPack(
         accessToken: String,
