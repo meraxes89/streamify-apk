@@ -192,25 +192,24 @@ tasks.register<Test>("testSoftwareRasterFallback") {
 // android-all jar Robolectric otherwise fetches at test runtime via its own
 // Maven fetcher — which fails in the sandboxed CI network
 // (MavenArtifactFetcher IOException). Resolve the exact instrumented
-// android-all for API 27 through Gradle instead (cached by setup-gradle).
-// Configuration.files only: Gradle 9 removed ResolvedConfiguration, so the
-// old resolvedConfiguration.* accessors no longer compile.
+// android-all for API 27 through Gradle and copy it into a flat offline dir
+// that robolectric.dependency.dir points at (cached by setup-gradle).
+// A Copy task wired via dependsOn — not a doFirst capturing the detached
+// Configuration — because configuration cache cannot serialize script-object
+// references captured in task actions (Gradle 9 removed
+// ResolvedConfiguration too, so resolvedConfiguration.* no longer compiles).
 val robolectricAndroidAll =
     configurations.detachedConfiguration(
         dependencies.create("org.robolectric:android-all-instrumented:8.1.0-robolectric-4611349-i7"),
     )
+val robolectricOfflineDir = layout.buildDirectory.dir("generated/robolectric-offline")
+val copyRobolectricAndroidAll =
+    tasks.register<Copy>("copyRobolectricAndroidAll") {
+        from(robolectricAndroidAll)
+        into(robolectricOfflineDir)
+    }
 tasks.withType<Test> {
     systemProperty("robolectric.offline", "true")
-    // Deferred to execution: non-Robolectric test tasks (desktopTest) and
-    // non-test lanes must not pay the resolution/download cost.
-    doFirst {
-        systemProperty(
-            "robolectric.dependency.dir",
-            robolectricAndroidAll
-                .files
-                .first { it.name.startsWith("android-all") }
-                .parentFile
-                .absolutePath,
-        )
-    }
+    systemProperty("robolectric.dependency.dir", robolectricOfflineDir.get().asFile.absolutePath)
+    dependsOn(copyRobolectricAndroidAll)
 }

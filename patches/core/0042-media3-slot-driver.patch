@@ -1,5 +1,5 @@
 diff --git a/media/media3/build.gradle.kts b/media/media3/build.gradle.kts
-index 12d6476..f1eef54 100644
+index 12d6476..866ce86 100644
 --- a/media/media3/build.gradle.kts
 +++ b/media/media3/build.gradle.kts
 @@ -48,6 +48,12 @@ dependencies {
@@ -27,7 +27,7 @@ index 12d6476..f1eef54 100644
      // Koin
      implementation(platform(libs.koin.bom))
      implementation(libs.koin.core)
-@@ -93,4 +104,24 @@ dependencies {
+@@ -93,4 +104,31 @@ dependencies {
      } else {
          implementation(projects.castEmpty)
      }
@@ -38,21 +38,28 @@ index 12d6476..f1eef54 100644
 +// Gradle (cached by setup-gradle) instead of Robolectric's runtime Maven
 +// fetcher, which fails in the sandboxed CI network. @Config(sdk=[34]) on
 +// Media3SlotDriverCommandsTest pins the matching android-all version.
++// Both SDK 34 (our @Config pin) and SDK 35 (what Robolectric 4.14.1 picks
++// from the manifest targetSdk when manifest=NONE is absent) are copied flat
++// into the offline dir, so LocalDependencyResolver finds whichever jar the
++// runner requests. A Copy task wired via dependsOn — not a doFirst capturing
++// the detached Configuration — because configuration cache cannot serialize
++// script-object references in task actions; Gradle 9 also removed
++// ResolvedConfiguration, so resolvedConfiguration.* no longer compiles.
 +val robolectricAndroidAll =
 +    configurations.detachedConfiguration(
 +        dependencies.create("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7"),
++        dependencies.create("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7"),
 +    )
++val robolectricOfflineDir = layout.buildDirectory.dir("generated/robolectric-offline")
++val copyRobolectricAndroidAll =
++    tasks.register<Copy>("copyRobolectricAndroidAll") {
++        from(robolectricAndroidAll)
++        into(robolectricOfflineDir)
++    }
 +tasks.withType<Test> {
 +    systemProperty("robolectric.offline", "true")
-+    // Deferred: Configuration.files (Gradle 9 removed ResolvedConfiguration,
-+    // so resolvedConfiguration.* no longer compiles); resolve only when a
-+    // test actually runs, not on every lane's configuration pass.
-+    doFirst {
-+        systemProperty(
-+            "robolectric.dependency.dir",
-+            robolectricAndroidAll.files.first { it.name.startsWith("android-all") }.parentFile.absolutePath,
-+        )
-+    }
++    systemProperty("robolectric.dependency.dir", robolectricOfflineDir.get().asFile.absolutePath)
++    dependsOn(copyRobolectricAndroidAll)
 +}
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/EngineVirtualPlayer.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/EngineVirtualPlayer.kt
 new file mode 100644
@@ -1147,7 +1154,7 @@ index 8a4276a..672b6e0 100644
      @Test
 diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverCommandsTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverCommandsTest.kt
 new file mode 100644
-index 0000000..8936757
+index 0000000..283b046
 --- /dev/null
 +++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverCommandsTest.kt
 @@ -0,0 +1,80 @@
@@ -1173,7 +1180,7 @@ index 0000000..8936757
 + */
 +@UnstableApi
 +@RunWith(RobolectricTestRunner::class)
-+@Config(sdk = [34])
++@Config(sdk = [34], manifest = Config.NONE)
 +class Media3SlotDriverCommandsTest {
 +    private fun dummyPlayer(): Player {
 +        val proxy =
