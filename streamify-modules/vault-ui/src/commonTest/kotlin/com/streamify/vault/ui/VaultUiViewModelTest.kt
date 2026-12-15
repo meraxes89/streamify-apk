@@ -221,10 +221,18 @@ class VaultUiViewModelTest {
             vm.setSort(VaultUiSort.SIZE_DESC)
             advanceUntilIdle()
 
+            // Folders-first is a stable partition over the sort in every
+            // section (production adapter parity): the folder leads, then
+            // the largest file.
             val first =
                 vm.uiState.value.items
                     .first()
-            assertEquals("file-archive", first.id)
+            assertTrue(first.isFolder)
+            assertEquals(
+                "file-archive",
+                vm.uiState.value.items[1]
+                    .id,
+            )
             vm.onCleared()
         }
 
