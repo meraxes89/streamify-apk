@@ -1,0 +1,63 @@
+diff --git a/media/media3/build.gradle.kts b/media/media3/build.gradle.kts
+index 12d6476..e402ecb 100644
+--- a/media/media3/build.gradle.kts
++++ b/media/media3/build.gradle.kts
+@@ -60,6 +60,12 @@ dependencies {
+     // settings include always registers :streamify-playback-contract.
+     implementation(projects.streamifyPlaybackContract)
+ 
++    // S06 Phase 2B (#657): the runtime PlaybackEngineMode toggle — the factory
++    // below resolves the PlaybackEngineModeProvider from :streamify-playback-session
++    // (LEGACY by default) to select between CrossfadeExoPlayerAdapter and the
++    // Media3SlotDriver + PlaybackEngine path.
++    implementation(projects.streamifyPlaybackSession)
++
+     // Koin
+     implementation(platform(libs.koin.bom))
+     implementation(libs.koin.core)
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index 003acfd..6a9bae8 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -99,6 +99,9 @@ import com.maxrave.media3.service.mediasourcefactory.LiveStreamDetectedException
+ import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
+ import com.maxrave.media3.service.mediasourcefactory.liveStreamDataSourceFactory
+ import com.maxrave.media3.utils.CoilBitmapLoader
++import com.streamify.playback.session.mode.LegacyPlaybackEngineModeProvider
++import com.streamify.playback.session.mode.PlaybackEngineMode
++import com.streamify.playback.session.mode.PlaybackEngineModeProvider
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.SupervisorJob
+@@ -120,6 +123,9 @@ import org.simpmusic.cast.wrapWithCastPlayer
+ import java.net.Proxy
+ import kotlin.time.Duration.Companion.seconds
+ 
++/** Log tag for the Phase 2B PlaybackEngineMode selection (#657). */
++private const val PLAYBACK_ENGINE_MODE_TAG = "PlaybackEngineMode"
++
+ /**
+  * Required repository first initialization
+  */
+@@ -255,6 +261,21 @@ private val mediaServiceModule =
+         }
+ 
+         single<MediaPlayerInterface> {
++            // S06 Phase 2B (#657): runtime PlaybackEngineMode toggle. The provider is
++            // optional by construction — hosts that never register one (unit tests,
++            // other platforms) resolve LEGACY, so this wiring is safe dark.
++            val playbackEngineMode: PlaybackEngineMode =
++                getOrNull<PlaybackEngineModeProvider>()?.currentMode()
++                    ?: LegacyPlaybackEngineModeProvider.currentMode()
++            if (playbackEngineMode == PlaybackEngineMode.FSM_V2) {
++                // RFC-009 Phase 2A's Media3SlotDriver + PlaybackEngine construct here
++                // once it lands; until then an explicit log line keeps the flag
++                // observable and the legacy adapter serves as a safe fallback.
++                android.util.Log.w(
++                    PLAYBACK_ENGINE_MODE_TAG,
++                    "PlaybackEngineMode.FSM_V2 requested; Media3SlotDriver (Phase 2A) is not wired yet — staying on LEGACY",
++                )
++            }
+             CrossfadeExoPlayerAdapter(
+                 context = androidContext(),
+                 coroutineScope = get(named(SERVICE_SCOPE)),

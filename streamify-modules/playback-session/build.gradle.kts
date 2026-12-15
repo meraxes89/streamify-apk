@@ -33,12 +33,23 @@ kotlin {
                 implementation(libs.kotlin.stdlib)
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(project(":streamify-playback-contract"))
+                // #657 Phase 2B: the media-session bridge and the read-only Shadow Mode
+                // comparator feed/inspect the Phase 1B Mealy engine (EngineIntent,
+                // PlaybackEngine, ActivePlaybackQuality).
+                api(project(":streamify-playback-core"))
             }
         }
         commonTest {
             dependencies {
                 implementation(libs.kotlin.test)
                 implementation(libs.kotlinx.coroutines.test)
+            }
+        }
+        androidMain {
+            dependencies {
+                // #657: Koin registration of the PlaybackEngineModeProvider + Android shell.
+                implementation(libs.koin.core)
+                implementation(libs.koin.android)
             }
         }
     }

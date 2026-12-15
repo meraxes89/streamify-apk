@@ -162,6 +162,10 @@ kotlin {
             api(projects.streamifySupabase)
             api(projects.streamifyVaultStorage)
             api(projects.streamifyVaultUi)
+            // S06 Phase 2B (#657): the media-session bridge / PlaybackEngineMode provider
+            // the Android app registers (playbackSessionAndroidModule) and the Shadow
+            // Mode comparator Debug/Nightly runs observe.
+            api(projects.streamifyPlaybackSession)
             api(projects.streamifyModules.streamifyGraphics)
             api(projects.streamifyAmazonCatalog)
             api(projects.streamifyHomeBrain)
