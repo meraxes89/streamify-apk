@@ -1,5 +1,5 @@
 diff --git a/media/media3/build.gradle.kts b/media/media3/build.gradle.kts
-index 12d6476..69df821 100644
+index 12d6476..e90c780 100644
 --- a/media/media3/build.gradle.kts
 +++ b/media/media3/build.gradle.kts
 @@ -48,6 +48,12 @@ dependencies {
@@ -27,6 +27,28 @@ index 12d6476..69df821 100644
      // Koin
      implementation(platform(libs.koin.bom))
      implementation(libs.koin.core)
+@@ -93,4 +104,19 @@ dependencies {
+     } else {
+         implementation(projects.castEmpty)
+     }
+-}
+\ No newline at end of file
++}
++// Robolectric offline runtime (#663): resolve the SDK-34 android-all jar via
++// Gradle (cached by setup-gradle) instead of Robolectric's runtime Maven
++// fetcher, which fails in the sandboxed CI network. @Config(sdk=[34]) on
++// Media3SlotDriverCommandsTest pins the matching android-all version.
++val robolectricAndroidAll =
++    configurations.detachedConfiguration(
++        dependencies.create("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7"),
++    )
++tasks.withType<Test> {
++    systemProperty("robolectric.offline", "true")
++    systemProperty(
++        "robolectric.dependency.dir",
++        robolectricAndroidAll.resolvedConfiguration.files.first().parentFile.absolutePath,
++    )
++}
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/EngineVirtualPlayer.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/EngineVirtualPlayer.kt
 new file mode 100644
 index 0000000..b5c0211
@@ -1118,12 +1140,97 @@ index 8a4276a..672b6e0 100644
      }
  
      @Test
+diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverCommandsTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverCommandsTest.kt
+new file mode 100644
+index 0000000..71586b9
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverCommandsTest.kt
+@@ -0,0 +1,79 @@
++package com.maxrave.media3.exoplayer
++
++import androidx.media3.common.MediaItem
++import androidx.media3.common.MediaMetadata
++import androidx.media3.common.Player
++import androidx.media3.common.util.UnstableApi
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import java.lang.reflect.Proxy
++import kotlin.test.Test
++import kotlin.test.assertTrue
++
++/**
++ * `Player.Commands` static-init touches `android.util.SparseBooleanArray`,
++ * which the plain JVM stub android.jar rejects ("not mocked") — this one
++ * assertion group therefore runs under Robolectric (offline android-all via
++ * Gradle resolution, see media3 build.gradle.kts), while the pure-logic
++ * suite in `Media3SlotDriverLogicTest` stays framework-free.
++ */
++@UnstableApi
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class Media3SlotDriverCommandsTest {
++    private fun dummyPlayer(): Player {
++        val proxy =
++            Proxy.newProxyInstance(
++                Player::class.java.classLoader,
++                arrayOf(Player::class.java),
++            ) { _, method, _ ->
++                when (method.name) {
++                    "getCurrentMediaItem" -> null
++                    "getMediaMetadata" -> MediaMetadata.EMPTY
++                    "getCurrentPosition", "getDuration", "getBufferedPosition" -> 0L
++                    "getBufferedPercentage" -> 0
++                    "getPlayWhenReady" -> false
++                    "isPlaying" -> false
++                    "getPlaybackState" -> Player.STATE_IDLE
++                    "getAvailableCommands" -> Player.Commands.EMPTY
++                    "hasNextMediaItem", "hasPreviousMediaItem" -> false
++                    else -> null
++                }
++            }
++        return proxy as Player
++    }
++
++    private val noOpForwarder =
++        object : EngineVirtualPlayer.CommandForwarder {
++            override fun seekTo(positionMs: Long) = Unit
++
++            override fun play() = Unit
++
++            override fun pause() = Unit
++
++            override fun skipNext() = Unit
++
++            override fun skipPrevious() = Unit
++        }
++
++    @Test
++    fun availableCommandsFollowSnapshotCapabilities() {
++        val forwarder = RecordingForwarder()
++        val player = EngineVirtualPlayer(dummyPlayer(), forwarder)
++        val base = player.availableCommands
++        assertTrue(base.contains(Player.COMMAND_PLAY_PAUSE))
++        assertTrue(base.contains(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM))
++        assertTrue(!base.contains(Player.COMMAND_SEEK_TO_NEXT))
++        player.publish(
++            EngineVirtualPlayer.VirtualPlayerSnapshot(
++                mediaItem = MediaItem.Builder().setMediaId("t1").build(),
++                hasNext = true,
++                hasPrevious = true,
++            ),
++        )
++        val extended = player.availableCommands
++        assertTrue(extended.contains(Player.COMMAND_SEEK_TO_NEXT))
++        assertTrue(extended.contains(Player.COMMAND_SEEK_TO_PREVIOUS))
++    }
++}
 diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverLogicTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverLogicTest.kt
 new file mode 100644
-index 0000000..5f9f50e
+index 0000000..7334883
 --- /dev/null
 +++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverLogicTest.kt
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,274 @@
 +package com.maxrave.media3.exoplayer
 +
 +import androidx.media3.common.C
@@ -1140,8 +1247,6 @@ index 0000000..5f9f50e
 +import com.streamify.playback.contract.StreamLease
 +import com.streamify.playback.contract.StreamProvider
 +import java.lang.reflect.Proxy
-+import org.junit.runner.RunWith
-+import org.robolectric.RobolectricTestRunner
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
 +import kotlin.test.assertTrue
@@ -1155,7 +1260,6 @@ index 0000000..5f9f50e
 + * ExoPlayer build path stays untested here and is covered by CI compile).
 + */
 +@UnstableApi
-+@RunWith(RobolectricTestRunner::class)
 +class Media3SlotDriverLogicTest {
 +    private fun lease(
 +        mediaId: String,
@@ -1400,23 +1504,4 @@ index 0000000..5f9f50e
 +        assertEquals(1, forwarder.prevs)
 +    }
 +
-+    @Test
-+    fun availableCommandsFollowSnapshotCapabilities() {
-+        val forwarder = RecordingForwarder()
-+        val player = EngineVirtualPlayer(dummyPlayer(), forwarder)
-+        val base = player.availableCommands
-+        assertTrue(base.contains(Player.COMMAND_PLAY_PAUSE))
-+        assertTrue(base.contains(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM))
-+        assertTrue(!base.contains(Player.COMMAND_SEEK_TO_NEXT))
-+        player.publish(
-+            EngineVirtualPlayer.VirtualPlayerSnapshot(
-+                mediaItem = MediaItem.Builder().setMediaId("t1").build(),
-+                hasNext = true,
-+                hasPrevious = true,
-+            ),
-+        )
-+        val extended = player.availableCommands
-+        assertTrue(extended.contains(Player.COMMAND_SEEK_TO_NEXT))
-+        assertTrue(extended.contains(Player.COMMAND_SEEK_TO_PREVIOUS))
-+    }
 +}
