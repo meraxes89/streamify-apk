@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -97,6 +98,7 @@ fun VaultWorkspaceScreen(
     val density = LocalDensity.current
     val hazeState = rememberHazeState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val searchFocusRequester = remember { FocusRequester() }
 
     val section by viewModel.section.collectAsStateWithLifecycle()
     val breadcrumbs by viewModel.breadcrumbs.collectAsStateWithLifecycle()
@@ -283,40 +285,49 @@ fun VaultWorkspaceScreen(
                 )
 
                 VaultFloatingSearchHeader(
-                    hazeState = hazeState,
-                    searchQuery = searchQuery,
-                    selectedCategory = selectedCategory,
-                    sort = sort,
-                    isGridMode = isGridMode,
-                    selectedCount = selectedCount,
-                    inTrash = inTrash,
-                    breadcrumbs = breadcrumbs,
-                    showInlineSectionChips = windowClass == AppWindowSizeClass.Compact,
-                    activeSection = section,
-                    syncStatus = syncStatus,
-                    onSelectSection = viewModel::setSection,
-                    onBack = {
-                        if (breadcrumbs.size > 1 && section == VaultWorkspaceSection.HOME) {
-                            viewModel.navigateToBreadcrumb(breadcrumbs[breadcrumbs.lastIndex - 1].folderId)
-                        } else {
-                            navController.popBackStack()
-                        }
-                    },
-                    onSearchChange = viewModel::setSearchQuery,
-                    onCategorySelect = viewModel::setCategory,
-                    onSortChange = viewModel::setSort,
-                    onToggleGrid = viewModel::toggleGridMode,
-                    onSyncNow = viewModel::triggerSync,
-                    onLockVault = viewModel::lockVault,
-                    onClearSelection = viewModel::clearSelection,
-                    onTrashSelection = {
-                        viewModel.moveToTrash(selectedFolderIds.toList(), selectedFileIds.toList())
-                    },
-                    onRestoreSelection = {
-                        viewModel.restoreFromTrash(selectedFolderIds.toList(), selectedFileIds.toList())
-                    },
-                    onMoveSelection = { showMoveSheet = true },
-                    onBreadcrumbClick = viewModel::navigateToBreadcrumb,
+                    state =
+                        VaultHeaderState(
+                            hazeState = hazeState,
+                            searchQuery = searchQuery,
+                            selectedCategory = selectedCategory,
+                            sort = sort,
+                            isGridMode = isGridMode,
+                            selectedCount = selectedCount,
+                            inTrash = inTrash,
+                            breadcrumbs = breadcrumbs,
+                            showInlineSectionChips = windowClass == AppWindowSizeClass.Compact,
+                            activeSection = section,
+                            syncStatus = syncStatus,
+                            resultCount = if (searchQuery.isBlank()) null else items?.size,
+                            glassEnabled = rememberVaultUseGlass(),
+                            searchFocusRequester = searchFocusRequester,
+                        ),
+                    actions =
+                        VaultHeaderActions(
+                            onSelectSection = viewModel::setSection,
+                            onBack = {
+                                if (breadcrumbs.size > 1 && section == VaultWorkspaceSection.HOME) {
+                                    viewModel.navigateToBreadcrumb(breadcrumbs[breadcrumbs.lastIndex - 1].folderId)
+                                } else {
+                                    navController.popBackStack()
+                                }
+                            },
+                            onSearchChange = viewModel::setSearchQuery,
+                            onCategorySelect = viewModel::setCategory,
+                            onSortChange = viewModel::setSort,
+                            onToggleGrid = viewModel::toggleGridMode,
+                            onSyncNow = viewModel::triggerSync,
+                            onLockVault = viewModel::lockVault,
+                            onClearSelection = viewModel::clearSelection,
+                            onTrashSelection = {
+                                viewModel.moveToTrash(selectedFolderIds.toList(), selectedFileIds.toList())
+                            },
+                            onRestoreSelection = {
+                                viewModel.restoreFromTrash(selectedFolderIds.toList(), selectedFileIds.toList())
+                            },
+                            onMoveSelection = { showMoveSheet = true },
+                            onBreadcrumbClick = viewModel::navigateToBreadcrumb,
+                        ),
                     modifier =
                         Modifier
                             .align(Alignment.TopCenter)
