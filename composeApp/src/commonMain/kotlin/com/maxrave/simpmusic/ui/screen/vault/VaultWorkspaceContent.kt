@@ -4,7 +4,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -40,13 +40,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -83,7 +83,7 @@ import com.streamify.vault.api.VaultItem
 import com.streamify.vault.api.VaultItemState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 
 internal fun vaultGridColumns(windowClass: AppWindowSizeClass): Int =
     when (windowClass) {
@@ -155,7 +155,6 @@ internal fun VaultItemBrowser(
     onVisibleFileIdsSettled: (List<String>) -> Unit,
     onItemClick: (VaultItem) -> Unit,
     onItemLongClick: (VaultItem) -> Unit,
-    onItemSecondaryClick: (VaultItem) -> Unit = {},
     onToggleStar: (VaultItem) -> Unit,
     modifier: Modifier = Modifier,
     searchQuery: String = "",
@@ -249,7 +248,6 @@ internal fun VaultItemBrowser(
                         highlightQuery = searchQuery,
                         onClick = { onItemClick(item) },
                         onLongClick = { onItemLongClick(item) },
-                        onSecondaryClick = { onItemSecondaryClick(item) },
                         onToggleStar = { onToggleStar(item) },
                     )
                 }
@@ -300,7 +298,6 @@ internal fun VaultItemBrowser(
                         highlightQuery = searchQuery,
                         onClick = { onItemClick(item) },
                         onLongClick = { onItemLongClick(item) },
-                        onSecondaryClick = { onItemSecondaryClick(item) },
                         onToggleStar = { onToggleStar(item) },
                     )
                 }
@@ -400,7 +397,6 @@ private fun VaultGridCard(
     highlightQuery: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onSecondaryClick: () -> Unit,
     onToggleStar: () -> Unit,
 ) {
     val containerColor =
@@ -422,11 +418,7 @@ private fun VaultGridCard(
                 .fillMaxWidth()
                 .then(borderModifier)
                 .clip(RoundedCornerShape(20.dp))
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                .pointerInput(item.id) {
-                    // Desktop right-click opens the inspector (#642 context-menu-lite).
-                    detectTapGestures(onSecondaryClick = { onSecondaryClick() })
-                },
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(20.dp),
         color = containerColor,
         tonalElevation = if (selected) 3.dp else 1.dp,
@@ -572,7 +564,6 @@ private fun VaultListRow(
     highlightQuery: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onSecondaryClick: () -> Unit,
     onToggleStar: () -> Unit,
 ) {
     Surface(
@@ -580,10 +571,7 @@ private fun VaultListRow(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                .pointerInput(item.id) {
-                    detectTapGestures(onSecondaryClick = { onSecondaryClick() })
-                },
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(14.dp),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
     ) {

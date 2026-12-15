@@ -10,6 +10,7 @@ import androidx.compose.ui.text.withStyle
 import com.streamify.vault.api.MediaCategory
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 
 internal fun formatVaultBytes(bytes: Long): String {

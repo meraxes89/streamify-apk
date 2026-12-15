@@ -21,7 +21,7 @@ Rule: one slice per commit. Full Gradle build is left to CI per AGENTS.md; `ktli
 
 ## P2 — desktop depth & differentiation
 
-- [x] 11. Desktop: grid scrollbar; keyboard shortcuts (Ctrl/Cmd+F focus search, Ctrl+A select-all-visible, Esc clear selection); secondary-click opens inspector. — `833c5d4ce`, `46051f3ce`
+- [x] 11. Desktop: grid scrollbar; keyboard shortcuts (Ctrl/Cmd+F focus search, Ctrl+A select-all-visible, Esc clear selection). (Secondary-click inspect was cut: CMP common `detectTapGestures` has no `onSecondaryClick`.) — `833c5d4ce`, `46051f3ce`
 - [x] 12. Trust cues: private-playback/quarantine badge in inspector; quota-full guidance. — `833c5d4ce`, `b3967eb0c`
 - [x] 13. `@Preview` suite for stateless Vault components (light/dark/font-scale) following existing repo preview pattern. — previews commit
 

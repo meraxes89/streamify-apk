@@ -1,7 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.vault
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.haptic.HapticFeedbackType
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -204,13 +203,11 @@ fun VaultGateScreen(
                     // Stable polite live region: mounted before text appears so TalkBack
                     // announces the error instead of silently inserting it (#642).
                     Box(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                        AnimatedVisibility(visible = errorMessage != null) {
-                            errorMessage?.let { msg ->
-                                VaultGateErrorBanner(
-                                    message = msg,
-                                    onDismiss = { viewModel.clearError() },
-                                )
-                            }
+                        errorMessage?.let { msg ->
+                            VaultGateErrorBanner(
+                                message = msg,
+                                onDismiss = { viewModel.clearError() },
+                            )
                         }
                     }
 
