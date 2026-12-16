@@ -114,6 +114,9 @@ class ConnectPlayerThreadTest {
             durationMs: Long?,
             sourceContext: String,
             sourceId: String?,
+            trackTitle: String?,
+            artistName: String?,
+            artworkUrl: String?,
         ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
     }
 

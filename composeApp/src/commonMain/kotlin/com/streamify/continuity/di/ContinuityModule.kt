@@ -51,6 +51,7 @@ val continuityModule = module {
             originGate = getOrNull(),
             listenTogetherRepository = getOrNull(),
             mediaPlayerHandler = getOrNull(),
+            rpcExecutor = getOrNull(),
         )
     }
 }

@@ -92,6 +92,16 @@ class NtpClockFilter(
 
     fun currentServerTimeMs(nowLocalMs: Long): Long = nowLocalMs + bestOffsetMs
 
+    /**
+     * Seeds clock offset from HTTP `Date` / RPC `server_time_ms` when no low-RTT
+     * WebSocket NTP sample has been recorded yet.
+     */
+    fun seedOffsetMs(offsetMs: Long) {
+        if (samples.isEmpty()) {
+            bestOffsetMs = offsetMs
+        }
+    }
+
     fun reset() {
         samples.clear()
         bestOffsetMs = 0L

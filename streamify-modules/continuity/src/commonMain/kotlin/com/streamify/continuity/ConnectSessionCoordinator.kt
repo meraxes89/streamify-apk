@@ -56,6 +56,9 @@ interface ConnectTransportPort {
         durationMs: Long?,
         sourceContext: String,
         sourceId: String?,
+        trackTitle: String? = null,
+        artistName: String? = null,
+        artworkUrl: String? = null,
     ): HandoffClaimOutcome
 }
 
@@ -282,8 +285,9 @@ class ConnectSessionCoordinator(
         val intentId = idGenerator()
         val now = nowServerMs()
         val targetPos = cur.computePlayheadMs(now)
-        val currentTrackId = cur.windowTracks.firstOrNull { it.queueItemId == cur.currentQueueItemId }?.trackId
-            ?: cur.windowTracks.firstOrNull()?.trackId
+        val currentTrack = cur.windowTracks.firstOrNull { it.queueItemId == cur.currentQueueItemId }
+            ?: cur.windowTracks.firstOrNull()
+        val currentTrackId = currentTrack?.trackId
 
         _state.value = cur.copy(role = ConnectRole.HANDOFF_PENDING)
         transport.broadcast(
@@ -307,9 +311,12 @@ class ConnectSessionCoordinator(
                 deviceId = cur.selfDeviceId,
                 trackId = currentTrackId,
                 positionMs = targetPos,
-                durationMs = cur.durationMs.takeIf { it > 0L },
+                durationMs = currentTrack?.durationMs?.takeIf { it > 0L } ?: cur.durationMs.takeIf { it > 0L },
                 sourceContext = cur.sourceContext,
                 sourceId = cur.sourceId,
+                trackTitle = currentTrack?.title?.takeIf { it.isNotBlank() },
+                artistName = currentTrack?.artist?.takeIf { it.isNotBlank() },
+                artworkUrl = currentTrack?.artworkUrl,
             )
             when (outcome) {
                 is HandoffClaimOutcome.Won -> {
@@ -367,6 +374,7 @@ class ConnectSessionCoordinator(
                 val cmd = runCatching { json.decodeFromJsonElement<ConnectCommand>(payload) }.getOrNull() ?: return
                 if (cmd.targetDeviceId != cur.selfDeviceId) return
                 if (!arbitrator.shouldAcceptInbound(cmd, cur.handoffEpoch)) return
+                applyAuthoritativeQueueCommandIfNeeded(cmd)
                 val token = arbitrator.nextCausalMutationToken()
                 _effects.tryEmit(ContinuityEffect.ApplyInboundCommand(cmd, token))
             }
@@ -473,9 +481,23 @@ class ConnectSessionCoordinator(
         volumePct: Int,
         currentQueueItemId: String?,
         lastCmdId: String? = null,
+        shuffleEnabled: Boolean = _state.value.shuffleEnabled,
+        repeatMode: ConnectRepeatMode = _state.value.repeatMode,
+        currentTrack: ConnectQueueWindowItem? = null,
     ) {
         val cur = _state.value
         if (cur.role != ConnectRole.ACTIVE_SPEAKER) return
+        val effectiveQueueItemId = if (currentTrack != null) {
+            val existing = queueEngine.orderedItems().firstOrNull { it.trackId == currentTrack.trackId }
+            if (existing != null) {
+                existing.queueItemId
+            } else {
+                queueEngine.insert(currentTrack)
+                currentTrack.queueItemId
+            }
+        } else {
+            currentQueueItemId ?: cur.currentQueueItemId
+        }
         val nextSeq = cur.stateSeq + 1L
         val next = cur.copy(
             stateSeq = nextSeq,
@@ -485,14 +507,51 @@ class ConnectSessionCoordinator(
             anchorServerMs = nowServerMs(),
             durationMs = durationMs,
             volumePct = volumePct.coerceIn(0, 100),
-            currentQueueItemId = currentQueueItemId ?: cur.currentQueueItemId,
+            currentQueueItemId = effectiveQueueItemId,
+            shuffleEnabled = shuffleEnabled,
+            repeatMode = repeatMode,
             queueVersion = queueEngine.version,
             queueHash = queueEngine.queueHash(),
-            windowTracks = queueEngine.windowAround(currentQueueItemId ?: cur.currentQueueItemId),
+            windowTracks = queueEngine.windowAround(effectiveQueueItemId),
         )
         _state.value = next
         lastConfirmedState = next
         broadcastStateSync(lastCmdId = lastCmdId)
+    }
+
+    private fun applyAuthoritativeQueueCommandIfNeeded(cmd: ConnectCommand) {
+        val mutated = when (cmd.type) {
+            ConnectCommandType.QUEUE_INSERT -> {
+                cmd.items.forEach { queueEngine.insert(it) }
+                cmd.items.isNotEmpty()
+            }
+            ConnectCommandType.QUEUE_MOVE -> {
+                val qid = cmd.queueItemId
+                val sk = cmd.sortKey
+                qid != null && sk != null && queueEngine.move(qid, sk) != null
+            }
+            ConnectCommandType.QUEUE_DELETE -> {
+                val qid = cmd.queueItemId
+                qid != null && queueEngine.delete(qid) != null
+            }
+            ConnectCommandType.SET_QUEUE -> {
+                queueEngine.replaceAll(cmd.items)
+                true
+            }
+            else -> false
+        }
+        if (!mutated) return
+        val cur = _state.value
+        val nextSeq = cur.stateSeq + 1L
+        val next = cur.copy(
+            stateSeq = nextSeq,
+            queueVersion = queueEngine.version,
+            queueHash = queueEngine.queueHash(),
+            windowTracks = queueEngine.windowAround(cur.currentQueueItemId),
+        )
+        _state.value = next
+        lastConfirmedState = next
+        broadcastStateSync(lastCmdId = cmd.cmdId)
     }
 
     private fun handleInboundStateSync(sync: ConnectStateSync) {

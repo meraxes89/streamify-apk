@@ -28,6 +28,20 @@ class SupabaseRealtimeClientTest {
     }
 
     @Test
+    fun ntpClockFilterSeedOffsetYieldsToRecordedNtpSample() {
+        val filter = NtpClockFilter(maxSamples = 4)
+        filter.seedOffsetMs(420L)
+        assertEquals(420L, filter.bestOffsetMs)
+        assertEquals(1420L, filter.currentServerTimeMs(1000L))
+
+        filter.recordSample(t1LocalSentMs = 2000L, t2ServerMs = 2055L, t3ServerMs = 2055L, t4LocalRecvMs = 2010L)
+        assertEquals(50L, filter.bestOffsetMs)
+        // Once an NTP sample exists, seedOffsetMs does not clobber it.
+        filter.seedOffsetMs(999L)
+        assertEquals(50L, filter.bestOffsetMs)
+    }
+
+    @Test
     fun heartbeatWatchdogTearsDownZombieSocketAfterFourSeconds() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         var connectCount = 0

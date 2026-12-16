@@ -2,6 +2,8 @@ package com.streamify.continuity.bridge
 
 import com.maxrave.domain.data.player.GenericMediaItem
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+import com.maxrave.domain.mediaservice.handler.PlayerEvent
+import com.maxrave.domain.mediaservice.handler.RepeatState
 import com.maxrave.domain.repository.ListenTogetherRepository
 import com.streamify.continuity.ConnectRole
 import com.streamify.continuity.ConnectSessionCoordinator
@@ -20,6 +22,7 @@ import com.streamify.supabase.realtime.RealtimeEvent
 import com.streamify.supabase.realtime.SupabaseRealtimeClient
 import com.streamify.supabase.v5.PlaneCPresenceClient
 import com.streamify.supabase.v5.RpcResult
+import com.streamify.supabase.v5.SupabaseRpcExecutor
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +65,8 @@ interface ConnectPlayerPort {
     fun skipPrev()
     fun setVolumePercent(volumePct: Int)
     fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean)
+    fun setShuffle(enabled: Boolean) = Unit
+    fun setRepeat(mode: ConnectRepeatMode) = Unit
 }
 
 class MediaPlayerHandlerConnectPort(
@@ -107,6 +112,29 @@ class MediaPlayerHandlerConnectPort(
     override fun setVolumePercent(volumePct: Int) {
         portScope.launch {
             handler.player.volume = (volumePct.coerceIn(0, 100) / 100f)
+        }
+    }
+
+    override fun setShuffle(enabled: Boolean) {
+        portScope.launch {
+            if (handler.controlState.value.isShuffle != enabled) {
+                handler.onPlayerEvent(PlayerEvent.Shuffle)
+            }
+        }
+    }
+
+    override fun setRepeat(mode: ConnectRepeatMode) {
+        portScope.launch {
+            val target = when (mode) {
+                ConnectRepeatMode.OFF -> RepeatState.None
+                ConnectRepeatMode.ALL -> RepeatState.All
+                ConnectRepeatMode.ONE -> RepeatState.One
+            }
+            var steps = 0
+            while (handler.controlState.value.repeatState != target && steps < 3) {
+                handler.onPlayerEvent(PlayerEvent.Repeat)
+                steps++
+            }
         }
     }
 
@@ -162,6 +190,9 @@ class SupabaseConnectTransport(
         durationMs: Long?,
         sourceContext: String,
         sourceId: String?,
+        trackTitle: String?,
+        artistName: String?,
+        artworkUrl: String?,
     ): HandoffClaimOutcome {
         return when (
             val res = presenceClient.claimActivePlaybackEpoch(
@@ -174,6 +205,9 @@ class SupabaseConnectTransport(
                 durationMs = durationMs,
                 sourceContext = sourceContext,
                 sourceId = sourceId,
+                trackTitle = trackTitle,
+                artistName = artistName,
+                artworkUrl = artworkUrl,
             )
         ) {
             is RpcResult.Ok -> {
@@ -209,6 +243,7 @@ class ConnectPlaybackBridge(
     private val originGate: PlaybackOriginGate? = null,
     private val listenTogetherRepository: ListenTogetherRepository? = null,
     private val mediaPlayerHandler: MediaPlayerHandler? = null,
+    private val rpcExecutor: SupabaseRpcExecutor? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     // Player-touching jobs (effects, handler observers) run here, not on [dispatcher]:
     // Media3 players are confined to their application thread, and reading
@@ -232,6 +267,15 @@ class ConnectPlaybackBridge(
         if (started) return
         started = true
         coordinator.initialize(selfDeviceId)
+
+        rpcExecutor?.let { exec ->
+            realtimeClient.clockFilter.seedOffsetMs(exec.estimatedClockOffsetMs.value)
+            jobs += scope.launch {
+                exec.estimatedClockOffsetMs.collect { offset ->
+                    realtimeClient.clockFilter.seedOffsetMs(offset)
+                }
+            }
+        }
 
         // 1. Quarantine air-gap: VAULT_PRIVATE or ListenTogether detaches S29 before serialization.
         if (originGate != null || listenTogetherRepository != null) {
@@ -294,9 +338,9 @@ class ConnectPlaybackBridge(
         mediaPlayerHandler?.let { handler ->
             jobs += scope.launch(mainDispatcher) {
                 handler.controlState
-                    .map { it.isPlaying }
+                    .map { Triple(it.isPlaying, it.isShuffle, it.repeatState.toConnectRepeatMode()) }
                     .distinctUntilChanged()
-                    .collect { isPlaying ->
+                    .collect { (isPlaying, isShuffle, repeatMode) ->
                         if (activeCausalToken != 0L) {
                             activeCausalToken = 0L
                             return@collect
@@ -312,6 +356,8 @@ class ConnectPlaybackBridge(
                                 durationMs = dur,
                                 volumePct = vol,
                                 currentQueueItemId = coordinator.state.value.currentQueueItemId,
+                                shuffleEnabled = isShuffle,
+                                repeatMode = repeatMode,
                             )
                         }
                     }
@@ -323,27 +369,67 @@ class ConnectPlaybackBridge(
                     .distinctUntilChanged()
                     .collect { (videoId, title) ->
                         if (videoId == null || coordinator.state.value.role == ConnectRole.QUARANTINED) return@collect
-                        if (coordinator.state.value.role == ConnectRole.IDLE) {
-                            val item = ConnectQueueWindowItem(
-                                queueItemId = FractionalQueueEngine.generateUuidV7(Clock.System.now().toEpochMilliseconds()),
-                                sortKey = FractionalQueueEngine.keyBetween(null, null),
-                                trackId = videoId,
-                                title = title.orEmpty(),
-                                artist = handler.nowPlayingState.value.songEntity?.artistName?.joinToString(", ").orEmpty(),
-                                artworkUrl = handler.nowPlayingState.value.songEntity?.thumbnails,
-                                durationMs = (handler.nowPlayingState.value.songEntity?.durationSeconds ?: 0) * 1000L,
-                            )
-                            coordinator.becomeActiveSpeaker(
-                                epoch = coordinator.state.value.handoffEpoch.coerceAtLeast(1L),
-                                track = item,
-                                isPlaying = handler.controlState.value.isPlaying,
-                                positionMs = handler.getProgress().coerceAtLeast(0L),
-                            )
-                            announcePresence(selfDeviceId)
+                        val song = handler.nowPlayingState.value.songEntity
+                        val item = ConnectQueueWindowItem(
+                            queueItemId = FractionalQueueEngine.generateUuidV7(Clock.System.now().toEpochMilliseconds()),
+                            sortKey = FractionalQueueEngine.keyBetween(null, null),
+                            trackId = videoId,
+                            title = title.orEmpty(),
+                            artist = song?.artistName?.joinToString(", ").orEmpty(),
+                            artworkUrl = song?.thumbnails,
+                            durationMs = (song?.durationSeconds ?: 0) * 1000L,
+                        )
+                        when (coordinator.state.value.role) {
+                            ConnectRole.IDLE -> {
+                                coordinator.becomeActiveSpeaker(
+                                    epoch = coordinator.state.value.handoffEpoch.coerceAtLeast(1L),
+                                    track = item,
+                                    isPlaying = handler.controlState.value.isPlaying,
+                                    positionMs = handler.getProgress().coerceAtLeast(0L),
+                                )
+                                announcePresence(selfDeviceId)
+                            }
+                            ConnectRole.ACTIVE_SPEAKER -> {
+                                val control = handler.controlState.value
+                                val dur = handler.getPlayerDuration().takeIf { it > 0L } ?: item.durationMs
+                                val pos = handler.getProgress().coerceAtLeast(0L)
+                                val vol = (handler.player.volume * 100f).toInt().coerceIn(0, 100)
+                                coordinator.publishLocalPlayerState(
+                                    isPlaying = control.isPlaying,
+                                    isBuffering = false,
+                                    positionMs = pos,
+                                    durationMs = dur,
+                                    volumePct = vol,
+                                    currentQueueItemId = item.queueItemId,
+                                    shuffleEnabled = control.isShuffle,
+                                    repeatMode = control.repeatState.toConnectRepeatMode(),
+                                    currentTrack = item,
+                                )
+                            }
+                            else -> Unit
                         }
                     }
             }
         }
+    }
+
+    /**
+     * Publishes a local seek discontinuity when this device is [ConnectRole.ACTIVE_SPEAKER].
+     */
+    fun onLocalSeek(positionMs: Long) {
+        if (coordinator.state.value.role != ConnectRole.ACTIVE_SPEAKER) return
+        val handler = mediaPlayerHandler
+        val control = handler?.controlState?.value
+        coordinator.publishLocalPlayerState(
+            isPlaying = control?.isPlaying ?: coordinator.state.value.isPlaying,
+            isBuffering = false,
+            positionMs = positionMs.coerceAtLeast(0L),
+            durationMs = coordinator.state.value.durationMs,
+            volumePct = coordinator.state.value.volumePct,
+            currentQueueItemId = coordinator.state.value.currentQueueItemId,
+            shuffleEnabled = control?.isShuffle ?: coordinator.state.value.shuffleEnabled,
+            repeatMode = control?.repeatState?.toConnectRepeatMode() ?: coordinator.state.value.repeatMode,
+        )
     }
 
     fun stop() {
@@ -364,10 +450,16 @@ class ConnectPlaybackBridge(
                     ConnectCommandType.SKIP_NEXT -> playerPort.skipNext()
                     ConnectCommandType.SKIP_PREV -> playerPort.skipPrev()
                     ConnectCommandType.SET_VOLUME -> cmd.volumePct?.let { playerPort.setVolumePercent(it) }
+                    ConnectCommandType.SET_SHUFFLE -> cmd.shuffleEnabled?.let { playerPort.setShuffle(it) }
+                    ConnectCommandType.SET_REPEAT -> cmd.repeatMode?.let { playerPort.setRepeat(it) }
                     ConnectCommandType.PLAY_TRACK -> cmd.trackId?.let {
                         playerPort.loadTrackAndPlay(it, cmd.positionMs ?: 0L, mutedPreBuffer = false)
                     }
-                    else -> Unit
+                    ConnectCommandType.QUEUE_INSERT,
+                    ConnectCommandType.QUEUE_MOVE,
+                    ConnectCommandType.QUEUE_DELETE,
+                    ConnectCommandType.SET_QUEUE,
+                    -> return
                 }
                 val handler = mediaPlayerHandler
                 coordinator.publishLocalPlayerState(
@@ -378,6 +470,8 @@ class ConnectPlaybackBridge(
                     volumePct = cmd.volumePct ?: coordinator.state.value.volumePct,
                     currentQueueItemId = coordinator.state.value.currentQueueItemId,
                     lastCmdId = cmd.cmdId,
+                    shuffleEnabled = cmd.shuffleEnabled ?: coordinator.state.value.shuffleEnabled,
+                    repeatMode = cmd.repeatMode ?: coordinator.state.value.repeatMode,
                 )
             }
             is ContinuityEffect.PreMuteForHandoff -> {
@@ -458,3 +552,10 @@ class ConnectPlaybackBridge(
         _onlineDevices.value = map.values.toList()
     }
 }
+
+private fun RepeatState.toConnectRepeatMode(): ConnectRepeatMode =
+    when (this) {
+        RepeatState.None -> ConnectRepeatMode.OFF
+        RepeatState.All -> ConnectRepeatMode.ALL
+        RepeatState.One -> ConnectRepeatMode.ONE
+    }

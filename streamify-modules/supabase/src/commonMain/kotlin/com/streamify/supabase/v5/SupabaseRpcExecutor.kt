@@ -95,6 +95,7 @@ open class SupabaseRpcExecutor(
 ) {
     private val _deviceRevokedEvents = MutableSharedFlow<DeviceRevokedEvent>(extraBufferCapacity = 4)
     val deviceRevokedEvents: SharedFlow<DeviceRevokedEvent> = _deviceRevokedEvents.asSharedFlow()
+    val estimatedClockOffsetMs: StateFlow<Long> get() = skewEstimator.estimatedOffsetMs
     private val refreshMutex = Mutex()
 
     open suspend fun <T> invoke(
