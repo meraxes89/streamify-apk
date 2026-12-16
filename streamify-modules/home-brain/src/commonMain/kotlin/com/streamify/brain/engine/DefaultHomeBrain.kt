@@ -27,6 +27,8 @@ import com.streamify.brain.candidate.DefaultIdentityResolver
 import com.streamify.brain.candidate.DiscoveryRingBuffer
 import com.streamify.brain.candidate.HarvestedPool
 import com.streamify.brain.candidate.ResolveAndVetoKernel
+import com.streamify.brain.candidate.ThumbnailColorimetry
+import com.streamify.brain.candidate.VibePropagationKernel
 import com.streamify.brain.composer.ShelfComposer
 import com.streamify.brain.composer.ViewportLockMerger
 import com.streamify.brain.config.HomeBrainConfig
@@ -161,6 +163,8 @@ class DefaultHomeBrain(
     )
     @Volatile
     private var affectFeatureCache: Map<TrackKey, AudioFeatures> = emptyMap()
+    @Volatile
+    private var thumbnailColorimetryCache: Map<TrackKey, ThumbnailColorimetry> = emptyMap()
     @Volatile
     private var loadedPriorAsset: PublicPriorAsset? = null
     @Volatile
@@ -1382,7 +1386,7 @@ class DefaultHomeBrain(
             quickPicksShelf = effectivePolicy.quickPicksShelf,
         )
 
-        val mergedTracks = resolveAndVeto.resolveAndFilterTracks(
+        val rawMergedTracks = resolveAndVeto.resolveAndFilterTracks(
             pool = pool,
             taste = taste,
             recentExposures = exposures,
@@ -1391,7 +1395,7 @@ class DefaultHomeBrain(
             priorAsset = loadedPriorAsset,
         )
         val updatedFeatureCache = LinkedHashMap(affectFeatureCache)
-        for (merged in mergedTracks) {
+        for (merged in rawMergedTracks) {
             val features = merged.primary.audioFeatures ?: continue
             updatedFeatureCache.remove(features.trackKey)
             updatedFeatureCache[features.trackKey] = features
@@ -1401,6 +1405,31 @@ class DefaultHomeBrain(
             updatedFeatureCache.remove(eldest)
         }
         affectFeatureCache = updatedFeatureCache
+
+        val seedFeaturesByTrackId = HashMap<String, AudioFeatures>(updatedFeatureCache.size + pool.audioFeatures.size)
+        for ((k, v) in updatedFeatureCache) seedFeaturesByTrackId[k.value] = v
+        for ((k, v) in pool.audioFeatures) seedFeaturesByTrackId[k.value] = v
+        val colorimetrySnapshot = thumbnailColorimetryCache
+        val mergedTracks = rawMergedTracks.map { merged ->
+            val track = merged.primary
+            val buffered = discoveryRingBuffer.get(track.trackKey)
+            val colorimetry = colorimetrySnapshot[track.trackKey]
+            if (buffered != null || (track.audioFeatures == null && (colorimetry != null || track.durationSeconds != null))) {
+                val synthesized = VibePropagationKernel.synthesize(
+                    candidate = track,
+                    buffered = buffered,
+                    seedFeaturesByTrackId = seedFeaturesByTrackId,
+                    thumbnailColorimetry = colorimetry,
+                )
+                if (synthesized != null && synthesized != track.audioFeatures) {
+                    merged.copy(primary = track.copy(audioFeatures = synthesized))
+                } else {
+                    merged
+                }
+            } else {
+                merged
+            }
+        }
         val filteredArtists = resolveAndVeto.filterArtists(
             artists = pool.artists,
             taste = taste,
@@ -2034,6 +2063,17 @@ class DefaultHomeBrain(
                 }
             }.onFailure { if (it is CancellationException) throw it }
         }
+    }
+
+    fun recordThumbnailColorimetry(trackKey: TrackKey, luma: Float, warmthSat: Float) {
+        val next = LinkedHashMap(thumbnailColorimetryCache)
+        next.remove(trackKey)
+        next[trackKey] = ThumbnailColorimetry(luma.coerceIn(0f, 1f), warmthSat.coerceIn(0f, 1f))
+        while (next.size > AFFECT_FEATURE_CACHE_SIZE) {
+            val eldest = next.keys.firstOrNull() ?: break
+            next.remove(eldest)
+        }
+        thumbnailColorimetryCache = next
     }
 
     private fun affectContextKey(): String {
