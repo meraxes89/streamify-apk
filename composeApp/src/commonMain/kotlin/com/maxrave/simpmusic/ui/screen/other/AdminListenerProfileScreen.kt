@@ -39,7 +39,6 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -1373,20 +1372,22 @@ private fun AdminListenerWindowSelector(
     windowDays: Int,
     onWindowChange: (Int) -> Unit,
 ) {
+    // ButtonGroup's content lambda is not composable in material3 1.5.0, so
+    // resolve the labels first and feed them to the DSL items.
+    val windowLabels =
+        AdminListenerDetailUiState.ACTIVITY_WINDOW_OPTIONS.map { days ->
+            days to stringResource(Res.string.admin_window_days, days)
+        }
     ButtonGroup(
         overflowIndicator = { state -> ButtonGroupDefaults.OverflowIndicator(state) },
         modifier = Modifier.fillMaxWidth(),
     ) {
-        AdminListenerDetailUiState.ACTIVITY_WINDOW_OPTIONS.forEach { days ->
-            ToggleButton(
+        windowLabels.forEach { (days, label) ->
+            toggleableItem(
                 checked = days == windowDays,
+                label = label,
                 onCheckedChange = { checked -> if (checked) onWindowChange(days) },
-            ) {
-                Text(
-                    text = stringResource(Res.string.admin_window_days, days),
-                    style = typo().labelMedium,
-                )
-            }
+            )
         }
     }
 }

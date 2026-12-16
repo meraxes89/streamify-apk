@@ -1675,7 +1675,6 @@ private fun AdminListenerRow(
 }
 
 @Composable
-@Composable
 internal fun AdminOutlinedImage(
     shape: androidx.compose.ui.graphics.Shape,
     modifier: Modifier = Modifier,
@@ -1696,6 +1695,7 @@ internal fun AdminOutlinedImage(
     }
 }
 
+@Composable
 internal fun AdminAvatar(user: UserProfile, size: androidx.compose.ui.unit.Dp) {
     if (user.avatarUrl.isNotBlank()) {
         val context = LocalPlatformContext.current
