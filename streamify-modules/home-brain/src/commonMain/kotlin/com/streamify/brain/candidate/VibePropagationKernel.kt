@@ -22,10 +22,10 @@ internal object VibePropagationKernel {
     private const val HOP_DECAY = 0.68
     private const val RANK_DECAY = 0.96
 
-    private val CALM_TOKENS = listOf("slowed", "reverb", "ambient", "sleep", "lofi", "lo-fi")
-    private val ACOUSTIC_TOKENS = listOf("acoustic", "unplugged", "stripped", "piano version", "cover")
-    private val HIGH_ENERGY_TOKENS = listOf("sped up", "nightcore", "phonk", "remix", "club", "vip", "hardstyle")
-    private val LIVE_SESSION_TOKENS = listOf("live at", "live from", "concert", "session")
+    private val CALM_REGEX = Regex("\\b(?:slowed|reverb|ambient|sleep|lofi|lo-fi)\\b")
+    private val ACOUSTIC_REGEX = Regex("\\b(?:acoustic|unplugged|stripped|piano version|cover)\\b")
+    private val HIGH_ENERGY_REGEX = Regex("\\b(?:sped up|nightcore|phonk|remix|club|vip|hardstyle)\\b")
+    private val LIVE_SESSION_REGEX = Regex("\\b(?:live at|live from|concert|session)\\b")
 
     fun synthesize(
         candidate: CandidateItem,
@@ -93,8 +93,9 @@ internal object VibePropagationKernel {
             candidate.albumName?.let { append(' ').append(it.lowercase()) }
         }
         var lexicalHit = false
+        val isCalm = CALM_REGEX.containsMatchIn(text)
 
-        if (CALM_TOKENS.any { it in text }) {
+        if (isCalm) {
             lexicalHit = true
             if (bpm != null) {
                 bpm = (bpm * 0.82).roundToInt().coerceIn(30, 240)
@@ -105,7 +106,7 @@ internal object VibePropagationKernel {
             energy = ((energy ?: 0.50f) - 0.22f).coerceIn(0.05f, 0.95f)
             valence = ((valence ?: 0.45f) - 0.10f).coerceIn(0.05f, 0.95f)
         }
-        if (ACOUSTIC_TOKENS.any { it in text }) {
+        if (ACOUSTIC_REGEX.containsMatchIn(text)) {
             lexicalHit = true
             if (bpm != null) {
                 bpm = (bpm * 0.92).roundToInt().coerceIn(30, 240)
@@ -114,7 +115,7 @@ internal object VibePropagationKernel {
             loudnessDb = (loudnessDb ?: -9.0f) - 2.5f
             if (valence == null) valence = 0.48f
         }
-        if (HIGH_ENERGY_TOKENS.any { it in text }) {
+        if (!isCalm && HIGH_ENERGY_REGEX.containsMatchIn(text)) {
             lexicalHit = true
             if (bpm != null) {
                 bpm = (bpm * 1.18).roundToInt().coerceIn(30, 260)
@@ -126,7 +127,7 @@ internal object VibePropagationKernel {
             loudnessDb = (loudnessDb ?: -7.0f) + 2.0f
             valence = ((valence ?: 0.50f) + 0.12f).coerceIn(0.05f, 0.95f)
         }
-        if (LIVE_SESSION_TOKENS.any { it in text }) {
+        if (LIVE_SESSION_REGEX.containsMatchIn(text)) {
             lexicalHit = true
             energy = ((energy ?: 0.55f) + 0.08f).coerceIn(0.05f, 0.98f)
             valence = ((valence ?: 0.50f) + 0.05f).coerceIn(0.05f, 0.95f)
@@ -172,7 +173,7 @@ internal object VibePropagationKernel {
             keyScale = existing?.keyScale,
             loudnessDb = loudnessDb,
             videoType = existing?.videoType ?: candidate.videoType,
-            isLive = existing?.isLive ?: candidate.isLive,
+            isLive = (existing?.isLive == true) || candidate.isLive,
             energy = energy,
             valence = valence,
             tempoBand = if (tempoBand != TempoBand.UNKNOWN) tempoBand else TempoBand.fromBpm(bpm),

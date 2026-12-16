@@ -811,18 +811,20 @@ internal class ShelfComposer {
             identityResolver?.canonicalArtistKeys(item.candidate.artistIds, item.candidate.artistNames)
                 ?: item.candidate.artistIds.map { "id:${it.value}" }.toSet()
 
+        val hasNonFamiliarPool = (pools[SlotPool.DISCOVERY]?.size ?: 0) + (pools[SlotPool.FRESHNESS]?.size ?: 0) > 0
+        val effectiveForbidFamiliarBackfill = forbidFamiliarBackfill && hasNonFamiliarPool
         for (desiredPool in slotOrder) {
             if (selected.size >= target) break
             val cascade = buildList {
                 add(desiredPool)
                 rulesByPool[desiredPool]?.backfillOrder?.forEach { pool ->
-                    if (forbidFamiliarBackfill && desiredPool != SlotPool.FAMILIAR && pool == SlotPool.FAMILIAR) {
+                    if (effectiveForbidFamiliarBackfill && desiredPool != SlotPool.FAMILIAR && pool == SlotPool.FAMILIAR) {
                         return@forEach
                     }
                     if (pool !in this) add(pool)
                 }
                 SlotPool.entries.forEach { pool ->
-                    if (forbidFamiliarBackfill && desiredPool != SlotPool.FAMILIAR && pool == SlotPool.FAMILIAR) {
+                    if (effectiveForbidFamiliarBackfill && desiredPool != SlotPool.FAMILIAR && pool == SlotPool.FAMILIAR) {
                         return@forEach
                     }
                     if (pool !in this) add(pool)
@@ -1245,6 +1247,7 @@ internal class ShelfComposer {
         }
         val out = ArrayList<HomeShelf.MicroVibeShelf>(maxShelves)
         val usedTracks = HashSet<TrackKey>()
+        val usedShelfIds = HashSet<String>()
         val sortedGroups = discoveryBySeed.entries
             .filter { (_, list) -> list.count { it.candidate.sourcePool != SlotPool.FAMILIAR } >= 3 }
             .sortedByDescending { (_, list) -> list.take(5).sumOf { it.score } }
@@ -1271,10 +1274,16 @@ internal class ShelfComposer {
             ).take(itemsPerShelf)
             if (combined.size < 3) continue
             combined.forEach { usedTracks.add(it.candidate.trackKey) }
-            val slug = seedLabel.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+            val slug = seedLabel.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "seed" }
+            val hashSuffix = seedLabel.hashCode().toUInt().toString(16)
+            var shelfId = "micro_vibe_${slug}_$hashSuffix"
+            if (!usedShelfIds.add(shelfId)) {
+                shelfId = "${shelfId}_${out.size}"
+                usedShelfIds.add(shelfId)
+            }
             out.add(
                 HomeShelf.MicroVibeShelf(
-                    id = "micro_vibe_$slug",
+                    id = shelfId,
                     title = "More like $seedLabel",
                     items = combined,
                     seedTitle = seedLabel,

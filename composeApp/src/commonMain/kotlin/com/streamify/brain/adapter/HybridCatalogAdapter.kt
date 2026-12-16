@@ -235,7 +235,9 @@ class HybridCatalogAdapter(
         limit: Int,
     ): ProviderOutcome<List<CandidateItem>> {
         val raw = artistId.value.trim()
-        if (raw.isBlank()) return ProviderOutcome.Ok(emptyList())
+        if (raw.isBlank() || (!raw.startsWith("RDEM") && !raw.startsWith("UC"))) {
+            return ProviderOutcome.Ok(emptyList())
+        }
         val radioId = if (raw.startsWith("RDEM")) raw else "RDEM${raw.removePrefix("UC")}"
         return when (
             val res = awaitResource(
@@ -275,10 +277,18 @@ class HybridCatalogAdapter(
         trackBKey: TrackKey,
         limit: Int,
     ): ProviderOutcome<List<CandidateItem>> {
-        val primaryQuery = "\"${trackATitle.trim()}\" \"${trackBTitle.trim()}\""
-        val fallbackQuery = "\"${artistA.trim()}\" \"${artistB.trim()}\""
+        val primaryQuery = if (trackATitle.isNotBlank() && trackBTitle.isNotBlank()) {
+            "\"${trackATitle.trim()}\" \"${trackBTitle.trim()}\""
+        } else {
+            ""
+        }
+        val fallbackQuery = if (artistA.isNotBlank() && artistB.isNotBlank()) {
+            "\"${artistA.trim()}\" \"${artistB.trim()}\""
+        } else {
+            ""
+        }
         suspend fun findFirstPlaylistBrowseId(query: String): String? {
-            if (query.replace("\"", "").isBlank()) return null
+            if (query.isBlank()) return null
             val res = awaitResource("playlistSearch", searchRepository.getSearchDataPlaylist(query))
             if (res !is ProviderOutcome.Ok) return null
             return res.data.firstOrNull { it.browseId.isNotBlank() }?.browseId
@@ -303,9 +313,9 @@ class HybridCatalogAdapter(
                         t.title.equals(trackATitle, ignoreCase = true) ||
                         t.title.equals(trackBTitle, ignoreCase = true)
                 }
-                val centerIndices = if (matchedIndices.isNotEmpty()) matchedIndices else listOf(0)
+                if (matchedIndices.isEmpty()) return ProviderOutcome.Ok(emptyList())
                 val neighborSet = LinkedHashSet<Track>()
-                for (center in centerIndices) {
+                for (center in matchedIndices) {
                     val start = (center - 5).coerceAtLeast(0)
                     val end = (center + 5).coerceAtMost(tracks.lastIndex)
                     for (i in start..end) {

@@ -197,4 +197,33 @@ class Phase4SpatialShelfContractsTest {
             "Expected fresh_unseen (8.5) to outrank 1x unclicked impressed_1x (10.0 * 0.82 = 8.2)",
         )
     }
+
+    @Test
+    fun microVibeNonAsciiSeedsDoNotCollideAndOfflineDormantFallbackWorks() {
+        val tracks = listOf(
+            ranked("jp_1", "a1", SlotPool.DISCOVERY, score = 5.0, originLabel = "夜に駆ける"),
+            ranked("jp_2", "a2", SlotPool.DISCOVERY, score = 4.9, originLabel = "夜に駆ける"),
+            ranked("jp_3", "a3", SlotPool.DISCOVERY, score = 4.8, originLabel = "夜に駆ける"),
+            ranked("kr_1", "a4", SlotPool.DISCOVERY, score = 4.7, originLabel = "아무노래"),
+            ranked("kr_2", "a5", SlotPool.DISCOVERY, score = 4.6, originLabel = "아무노래"),
+            ranked("kr_3", "a6", SlotPool.DISCOVERY, score = 4.5, originLabel = "아무노래"),
+        )
+        val shelves = composeWith(
+            tracks = tracks,
+            config = HomeBrainConfig(quickPicksShelf = HomeBrainConfig().quickPicksShelf.copy(targetCount = 1)),
+        )
+        val microIds = shelves.filterIsInstance<HomeShelf.MicroVibeShelf>().map { it.id }
+        assertTrue(microIds.size == 2 && microIds.distinct().size == 2, "Non-ASCII MicroVibeShelf IDs must be unique: $microIds")
+
+        val dormantOnly = (1..5).map { i ->
+            ranked("dorm_$i", "ad_$i", SlotPool.FAMILIAR, score = 5.0 - i * 0.1, recencyEpochMs = nowMs - 40 * dayMs)
+        }
+        val offlineQp = ShelfComposer().composeQuickPicks(
+            ranked = dormantOnly,
+            spec = HomeBrainConfig().quickPicksShelf.copy(targetCount = 5),
+            identityResolver = DefaultIdentityResolver(),
+            forbidFamiliarBackfill = true,
+        )
+        assertTrue(offlineQp.size == 5, "Offline Quick Picks must fall back to Dormant Gems when Discovery is empty")
+    }
 }

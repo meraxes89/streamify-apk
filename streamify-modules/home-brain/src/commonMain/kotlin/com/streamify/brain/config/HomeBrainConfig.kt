@@ -520,10 +520,22 @@ data class HomeBrainConfig(
                 maxKindShare = speedDialShelf.maxKindShare
                     .takeIf { it.isFinite() }?.coerceIn(0.0f, 1.0f) ?: defaults.speedDialShelf.maxKindShare,
             ),
+            spatialShelves = spatialShelves.copy(
+                activeNowVetoMinutes = spatialShelves.activeNowVetoMinutes.coerceIn(0, 120),
+                dormantGemMinDays = spatialShelves.dormantGemMinDays.coerceIn(1, 365),
+                quickPicksTrackVetoHours = spatialShelves.quickPicksTrackVetoHours.coerceIn(0, 168),
+                quickPicksArtistVetoHours = spatialShelves.quickPicksArtistVetoHours.coerceIn(0, 72),
+                quickPicksMaxIgnoredImpressionsToday = spatialShelves.quickPicksMaxIgnoredImpressionsToday.coerceIn(1, 20),
+                jumpBackInMinMinutes = spatialShelves.jumpBackInMinMinutes.coerceIn(0, 180),
+                jumpBackInMaxHours = spatialShelves.jumpBackInMaxHours.coerceIn(1, 336),
+                microVibeMaxShelves = spatialShelves.microVibeMaxShelves.coerceIn(0, 5),
+                microVibeItemsPerShelf = spatialShelves.microVibeItemsPerShelf.coerceIn(1, 30),
+                speedDialDormantGemSlots = spatialShelves.speedDialDormantGemSlots.coerceIn(0, 9),
+            ),
         )
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION: Int = 1
+        const val CURRENT_SCHEMA_VERSION: Int = 2
     }
 }

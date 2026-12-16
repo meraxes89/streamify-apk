@@ -4,7 +4,10 @@ import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.SlotPool
 import com.streamify.brain.api.TrackKey
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlin.concurrent.Volatile
 import kotlin.math.exp
 
 @Serializable
@@ -68,37 +71,66 @@ data class DiscoveryRingBufferSnapshot(
 internal class DiscoveryRingBuffer(
     val maxCapacity: Int = DEFAULT_MAX_CAPACITY,
 ) {
+    private val lock = Mutex()
     private val entriesByKey = LinkedHashMap<TrackKey, BufferedCandidate>()
+    @Volatile
+    private var snapshotMap: Map<TrackKey, BufferedCandidate> = emptyMap()
+    @Volatile
     var updatedAtEpochMs: Long = 0L
         private set
+    @Volatile
+    private var restoredFromCache: Boolean = false
 
-    fun size(): Int = entriesByKey.size
+    private fun publishSnapshotLocked() {
+        snapshotMap = entriesByKey.toMap()
+    }
 
-    fun entries(): List<BufferedCandidate> = entriesByKey.values.toList()
+    fun size(): Int = snapshotMap.size
 
-    fun get(trackKey: TrackKey): BufferedCandidate? = entriesByKey[trackKey]
+    fun entries(): List<BufferedCandidate> = snapshotMap.values.toList()
 
-    fun candidates(): List<CandidateItem> = entriesByKey.values.map { it.track }
+    fun get(trackKey: TrackKey): BufferedCandidate? = snapshotMap[trackKey]
+
+    fun candidates(): List<CandidateItem> = snapshotMap.values.map { it.track }
 
     fun unplayedCount(
         localHistoryKeys: Set<TrackKey>,
         vetoedKeys: Set<TrackKey>,
-    ): Int = entriesByKey.keys.count { it !in localHistoryKeys && it !in vetoedKeys }
+    ): Int = snapshotMap.keys.count { it !in localHistoryKeys && it !in vetoedKeys }
 
-    fun restore(snapshot: DiscoveryRingBufferSnapshot) {
-        entriesByKey.clear()
-        for (entry in snapshot.entries.take(maxCapacity)) {
-            entriesByKey[entry.track.trackKey] = entry
+    suspend fun restoreIfNeeded(snapshot: DiscoveryRingBufferSnapshot) {
+        if (restoredFromCache || snapshot.entries.isEmpty()) return
+        lock.withLock {
+            if (restoredFromCache) return@withLock
+            for (entry in snapshot.entries.take(maxCapacity)) {
+                if (entry.track.trackKey !in entriesByKey) {
+                    entriesByKey[entry.track.trackKey] = entry
+                }
+            }
+            updatedAtEpochMs = maxOf(updatedAtEpochMs, snapshot.updatedAtEpochMs)
+            restoredFromCache = true
+            publishSnapshotLocked()
         }
-        updatedAtEpochMs = snapshot.updatedAtEpochMs
+    }
+
+    suspend fun restore(snapshot: DiscoveryRingBufferSnapshot) {
+        lock.withLock {
+            entriesByKey.clear()
+            for (entry in snapshot.entries.take(maxCapacity)) {
+                entriesByKey[entry.track.trackKey] = entry
+            }
+            updatedAtEpochMs = snapshot.updatedAtEpochMs
+            restoredFromCache = true
+            publishSnapshotLocked()
+        }
     }
 
     fun snapshot(nowEpochMs: Long): DiscoveryRingBufferSnapshot = DiscoveryRingBufferSnapshot(
         updatedAtEpochMs = maxOf(updatedAtEpochMs, nowEpochMs),
-        entries = entriesByKey.values.toList(),
+        entries = snapshotMap.values.toList(),
     )
 
-    fun upsertAll(
+    suspend fun upsertAll(
         items: List<CandidateItem>,
         sourceType: HarvestSource,
         seedTrackId: String,
@@ -107,14 +139,15 @@ internal class DiscoveryRingBuffer(
         nowEpochMs: Long,
         localHistoryKeys: Set<TrackKey> = emptySet(),
         vetoedKeys: Set<TrackKey> = emptySet(),
-    ) {
+    ): Int = lock.withLock {
+        var addedOrUpdated = 0
         items.forEachIndexed { idx, raw ->
             if (raw.trackKey in localHistoryKeys || raw.trackKey in vetoedKeys) return@forEachIndexed
             val normalized = raw.copy(
                 sourcePool = SlotPool.DISCOVERY,
                 originTag = if (raw.originTag == OriginTag.GENRE_MIX) OriginTag.GENRE_MIX else OriginTag.RELATED_ARTIST_TOP,
             )
-            upsert(
+            upsertLocked(
                 track = normalized,
                 edge = ProvenanceEdge(
                     seedTrackId = seedTrackId,
@@ -126,11 +159,25 @@ internal class DiscoveryRingBuffer(
                 ),
                 nowEpochMs = nowEpochMs,
             )
+            addedOrUpdated++
         }
-        evictIfNeeded(localHistoryKeys = localHistoryKeys, vetoedKeys = vetoedKeys, nowEpochMs = nowEpochMs)
+        evictIfNeededLocked(localHistoryKeys = localHistoryKeys, vetoedKeys = vetoedKeys, nowEpochMs = nowEpochMs)
+        publishSnapshotLocked()
+        addedOrUpdated
     }
 
-    fun upsert(
+    suspend fun upsert(
+        track: CandidateItem,
+        edge: ProvenanceEdge,
+        nowEpochMs: Long,
+    ) {
+        lock.withLock {
+            upsertLocked(track, edge, nowEpochMs)
+            publishSnapshotLocked()
+        }
+    }
+
+    private fun upsertLocked(
         track: CandidateItem,
         edge: ProvenanceEdge,
         nowEpochMs: Long,
@@ -172,15 +219,29 @@ internal class DiscoveryRingBuffer(
         updatedAtEpochMs = maxOf(updatedAtEpochMs, nowEpochMs)
     }
 
-    fun recordImpression(trackKey: TrackKey, nowEpochMs: Long) {
-        val existing = entriesByKey[trackKey] ?: return
-        entriesByKey[trackKey] = existing.copy(
-            lastImpressedMs = nowEpochMs,
-            impressionCount = existing.impressionCount + 1,
-        )
+    suspend fun recordImpression(trackKey: TrackKey, nowEpochMs: Long) {
+        lock.withLock {
+            val existing = entriesByKey[trackKey] ?: return@withLock
+            entriesByKey[trackKey] = existing.copy(
+                lastImpressedMs = nowEpochMs,
+                impressionCount = existing.impressionCount + 1,
+            )
+            publishSnapshotLocked()
+        }
     }
 
-    fun evictIfNeeded(
+    suspend fun evictIfNeeded(
+        localHistoryKeys: Set<TrackKey>,
+        vetoedKeys: Set<TrackKey>,
+        nowEpochMs: Long,
+    ) {
+        lock.withLock {
+            evictIfNeededLocked(localHistoryKeys, vetoedKeys, nowEpochMs)
+            publishSnapshotLocked()
+        }
+    }
+
+    private fun evictIfNeededLocked(
         localHistoryKeys: Set<TrackKey>,
         vetoedKeys: Set<TrackKey>,
         nowEpochMs: Long,

@@ -50,6 +50,8 @@ import simpmusic.composeapp.generated.resources.brain_reason_steady_flow
 import simpmusic.composeapp.generated.resources.brain_reason_top_song
 import simpmusic.composeapp.generated.resources.brain_reason_trending_in
 import simpmusic.composeapp.generated.resources.brain_shelf_genre_mixes
+import simpmusic.composeapp.generated.resources.brain_shelf_jump_back_in
+import simpmusic.composeapp.generated.resources.brain_shelf_micro_vibe_fmt
 import simpmusic.composeapp.generated.resources.brain_shelf_new_releases
 import simpmusic.composeapp.generated.resources.brain_shelf_personal_playlists
 import simpmusic.composeapp.generated.resources.brain_shelf_regional_charts
@@ -200,7 +202,18 @@ fun localizedBrainShelfTitle(
     "genre_mixes" -> stringResource(Res.string.brain_shelf_genre_mixes)
     "regional_charts" -> stringResource(Res.string.brain_shelf_regional_charts)
     "personal_playlists" -> stringResource(Res.string.brain_shelf_personal_playlists)
+    "jump_back_in" -> stringResource(Res.string.brain_shelf_jump_back_in)
     else -> fallbackTitle
+}
+
+@Composable
+fun localizedMicroVibeShelfTitle(
+    seedTitle: String?,
+    fallbackTitle: String,
+): String = if (!seedTitle.isNullOrBlank()) {
+    stringResource(Res.string.brain_shelf_micro_vibe_fmt, seedTitle)
+} else {
+    fallbackTitle
 }
 
 fun formatBrainScore(value: Double): String {

@@ -82,4 +82,24 @@ class VibePropagationKernelTest {
         assertEquals(TempoBand.FAST, phonkFeat.tempoBand)
         assertTrue((phonkFeat.energy ?: 0f) > 0.70f)
     }
+
+    @Test
+    fun wordBoundaryPreventsSubstringFalsePositivesAndCalmBeatsRemix() {
+        val falsePos = testCandidate("fp_1", title = "Undercover Sleepless Clubhouse", pool = SlotPool.DISCOVERY)
+        val fpFeat = VibePropagationKernel.synthesize(
+            candidate = falsePos,
+            buffered = null,
+            seedFeaturesByTrackId = emptyMap(),
+        )
+        assertTrue(fpFeat == null, "Expected no lexical false positives on Undercover/Sleepless/Clubhouse")
+
+        val slowedRemix = testCandidate("sr_1", title = "Waves (Slowed + Reverb Remix)", pool = SlotPool.DISCOVERY)
+        val srFeat = VibePropagationKernel.synthesize(
+            candidate = slowedRemix,
+            buffered = null,
+            seedFeaturesByTrackId = emptyMap(),
+        )
+        assertNotNull(srFeat)
+        assertEquals(TempoBand.SLOW, srFeat.tempoBand, "Calm slowed/reverb must take priority over generic remix")
+    }
 }

@@ -27,7 +27,7 @@ class DiscoveryRingBufferAndSeedingTest {
     private val dayMs = 86_400_000L
 
     @Test
-    fun ringBufferEvictsHistoryThenHighImpressionsThenLowestTriangulation() {
+    fun ringBufferEvictsHistoryThenHighImpressionsThenLowestTriangulation() = runTest {
         val buffer = DiscoveryRingBuffer(maxCapacity = 3)
         buffer.upsert(
             track = testCandidate("played_in_hist", pool = SlotPool.DISCOVERY),

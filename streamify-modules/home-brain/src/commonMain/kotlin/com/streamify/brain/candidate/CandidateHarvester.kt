@@ -137,8 +137,8 @@ internal class CandidateHarvester(
         }
         if (cachedPool != null) {
             cachedPool.discoveryRingBuffer?.let { snap ->
-                if (ringBuffer != null && ringBuffer.size() == 0 && snap.entries.isNotEmpty()) {
-                    ringBuffer.restore(snap)
+                if (ringBuffer != null) {
+                    ringBuffer.restoreIfNeeded(snap)
                 }
             }
             for (c in cachedPool.candidates) {
@@ -598,7 +598,7 @@ internal class CandidateHarvester(
                     )
                 }
             }
-            if (radioTracks.isNotEmpty() && seedTracks.isNotEmpty()) {
+            if (radioTracks.isNotEmpty() && seedTracks.size == 1) {
                 ringBuffer.upsertAll(
                     items = radioTracks,
                     sourceType = HarvestSource.RDAMVM_HOP1,
@@ -610,7 +610,6 @@ internal class CandidateHarvester(
                     vetoedKeys = taste.vetoedTracks,
                 )
             }
-            remoteCandidates.addAll(ringBuffer.candidates())
         }
 
         val ytmSections = ytmDef?.await()?.unwrap(degraded).orEmpty()
@@ -704,8 +703,9 @@ internal class CandidateHarvester(
             }.onFailure { if (it is CancellationException) throw it }
         }
 
+        val ringCandidates = ringBuffer?.candidates().orEmpty()
         HarvestedPool(
-            candidates = localPool.candidates + enrichedRemote,
+            candidates = (localPool.candidates + enrichedRemote + ringCandidates).distinctBy { it.trackKey },
             artists = (localPool.artists + remoteArtists).distinctBy { it.artistId },
             mixes = mixes,
             chart = chart,
@@ -729,14 +729,14 @@ internal class CandidateHarvester(
         vetoedKeys: Set<TrackKey>,
         config: HomeBrainConfig,
         triggerHop2: Boolean,
-    ) {
+    ): Boolean {
         val now = clock.nowEpochMs()
         val hop1 = runWithTimeout("catalog.positiveHop1(${seedTrackId.value})", config.timeouts.trackRadioMs) {
             catalog.fetchTrackRadioWithContinuation(seedTrackId, limit = 25)
         }.unwrap(mutableListOf()).orEmpty()
-        if (hop1.isEmpty()) return
+        if (hop1.isEmpty()) return false
 
-        ringBuffer.upsertAll(
+        var added = ringBuffer.upsertAll(
             items = hop1.map { it.copy(originLabel = it.originLabel ?: seedTitle.ifBlank { null }) },
             sourceType = HarvestSource.RDAMVM_HOP1,
             seedTrackId = seedTrackId.value,
@@ -753,12 +753,12 @@ internal class CandidateHarvester(
                 .drop(6)
                 .take(7)
                 .firstOrNull { it.trackKey !in localHistoryKeys && it.trackKey !in vetoedKeys }
-                ?: return
+                ?: return added > 0
             val hop2 = runWithTimeout("catalog.positiveHop2(${hop2Seed.trackKey.value})", config.timeouts.trackRadioMs) {
                 catalog.fetchTrackRadioWithContinuation(hop2Seed.trackKey, limit = 15)
             }.unwrap(mutableListOf()).orEmpty()
             if (hop2.isNotEmpty()) {
-                ringBuffer.upsertAll(
+                added += ringBuffer.upsertAll(
                     items = hop2.map { it.copy(originLabel = it.originLabel ?: seedTitle.ifBlank { hop2Seed.title }) },
                     sourceType = HarvestSource.RDAMVM_HOP2,
                     seedTrackId = hop2Seed.trackKey.value,
@@ -770,6 +770,7 @@ internal class CandidateHarvester(
                 )
             }
         }
+        return added > 0
     }
 
     suspend fun harvestCoOccurrencePair(
@@ -784,7 +785,7 @@ internal class CandidateHarvester(
         localHistoryKeys: Set<TrackKey>,
         vetoedKeys: Set<TrackKey>,
         config: HomeBrainConfig,
-    ) {
+    ): Boolean {
         val neighbors = runWithTimeout("catalog.coOccurrence", config.timeouts.trackRadioMs) {
             catalog.fetchCommunityPlaylistCoOccurrence(
                 trackATitle = trackATitle,
@@ -796,8 +797,8 @@ internal class CandidateHarvester(
                 limit = 15,
             )
         }.unwrap(mutableListOf()).orEmpty()
-        if (neighbors.isEmpty()) return
-        ringBuffer.upsertAll(
+        if (neighbors.isEmpty()) return false
+        return ringBuffer.upsertAll(
             items = neighbors,
             sourceType = HarvestSource.CO_OCCURRENCE_PLAYLIST,
             seedTrackId = trackAKey.value,
@@ -806,7 +807,7 @@ internal class CandidateHarvester(
             nowEpochMs = clock.nowEpochMs(),
             localHistoryKeys = localHistoryKeys,
             vetoedKeys = vetoedKeys,
-        )
+        ) > 0
     }
 
     internal fun selectPersonaSeeds(

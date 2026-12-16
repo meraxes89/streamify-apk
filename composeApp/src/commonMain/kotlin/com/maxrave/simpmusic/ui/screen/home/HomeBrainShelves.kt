@@ -115,6 +115,7 @@ import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.HomeViewModel
 import com.streamify.brain.adapter.formatBrainScore
 import com.streamify.brain.adapter.localizedBrainShelfTitle
+import com.streamify.brain.adapter.localizedMicroVibeShelfTitle
 import com.streamify.brain.adapter.localizedDisplayLabel
 import com.streamify.brain.adapter.toDomainContent
 import com.streamify.brain.adapter.toDomainHomeItem
@@ -260,7 +261,7 @@ fun HomeBrainShelfRow(
 
         is HomeShelf.MicroVibeShelf -> RankedTrackCarouselBrainShelf(
             shelfId = shelf.id,
-            title = shelf.title,
+            title = localizedMicroVibeShelfTitle(shelf.seedTitle, shelf.title),
             items = shelf.items,
             showDebugScores = showDebugScores,
             navController = navController,
