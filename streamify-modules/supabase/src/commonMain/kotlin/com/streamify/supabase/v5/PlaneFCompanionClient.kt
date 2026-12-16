@@ -184,19 +184,163 @@ data class AdminFleetOverviewResponseDto(
 @Serializable
 data class AdminListenerDeviceDto(
     @SerialName("device_id") val deviceId: String = "",
+    @SerialName("device_name") val deviceName: String? = null,
     @SerialName("platform") val platform: String = "unknown",
     @SerialName("app_version") val appVersion: String = "unknown",
     @SerialName("version_code") val versionCode: Int = 0,
     @SerialName("build_flavor") val buildFlavor: String = "standard",
     @SerialName("git_sha") val gitSha: String = "",
+    @SerialName("device_model") val deviceModel: String? = null,
+    @SerialName("os_version") val osVersion: String? = null,
+    @SerialName("architecture") val architecture: String? = null,
+    @SerialName("first_seen_at") val firstSeenAt: String? = null,
     @SerialName("last_active_at") val lastActiveAt: String? = null,
     @SerialName("is_revoked") val isRevoked: Boolean = false,
+    @SerialName("revoked_at") val revokedAt: String? = null,
+    @SerialName("revoke_reason") val revokeReason: String? = null,
 )
 
 @Serializable
 data class AdminListenerDevicesResponseDto(
     @SerialName("user_id") val userId: String = "",
     @SerialName("devices") val devices: List<AdminListenerDeviceDto> = emptyList(),
+)
+
+/** One day of `get_admin_listener_activity` (from `user_listening_daily`). */
+@Serializable
+data class AdminListenerActivityDayDto(
+    @SerialName("date") val date: String = "",
+    @SerialName("plays") val plays: Long = 0L,
+    @SerialName("listening_seconds") val listeningSeconds: Long = 0L,
+    @SerialName("distinct_tracks") val distinctTracks: Int = 0,
+)
+
+@Serializable
+data class AdminListenerActivityTotalsDto(
+    @SerialName("plays") val plays: Long = 0L,
+    @SerialName("listening_seconds") val listeningSeconds: Long = 0L,
+    @SerialName("active_days") val activeDays: Int = 0,
+)
+
+@Serializable
+data class AdminListenerBusiestDayDto(
+    @SerialName("date") val date: String = "",
+    @SerialName("plays") val plays: Long = 0L,
+    @SerialName("listening_seconds") val listeningSeconds: Long = 0L,
+)
+
+/** `get_admin_listener_activity` response wrapper. */
+@Serializable
+data class AdminListenerActivityResponseDto(
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("computed_at") val computedAt: String? = null,
+    @SerialName("window_days") val windowDays: Int = 30,
+    @SerialName("activity") val activity: List<AdminListenerActivityDayDto> = emptyList(),
+    @SerialName("totals") val totals: AdminListenerActivityTotalsDto = AdminListenerActivityTotalsDto(),
+    @SerialName("busiest_day") val busiestDay: AdminListenerBusiestDayDto? = null,
+)
+
+/** One row of `get_admin_listener_history` (denormalized history snapshot). */
+@Serializable
+data class AdminListenerHistoryRowDto(
+    @SerialName("client_event_id") val clientEventId: String = "",
+    @SerialName("track_id") val trackId: String = "",
+    @SerialName("title") val title: String = "",
+    @SerialName("artist_name") val artistName: String = "",
+    @SerialName("artwork_url") val artworkUrl: String? = null,
+    @SerialName("duration_sec") val durationSec: Int? = null,
+    @SerialName("listened_duration_sec") val listenedDurationSec: Long = 0L,
+    @SerialName("played_at") val playedAt: String? = null,
+    @SerialName("play_counted") val playCounted: Boolean = false,
+    @SerialName("source_context") val sourceContext: String? = null,
+)
+
+/** `get_admin_listener_history` response wrapper. */
+@Serializable
+data class AdminListenerHistoryResponseDto(
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("computed_at") val computedAt: String? = null,
+    @SerialName("total_count") val totalCount: Long = 0L,
+    @SerialName("items") val items: List<AdminListenerHistoryRowDto> = emptyList(),
+)
+
+/** One row of `get_admin_listener_top` tracks (this listener only). */
+@Serializable
+data class AdminListenerTopTrackDto(
+    @SerialName("track_id") val trackId: String = "",
+    @SerialName("title") val title: String = "",
+    @SerialName("artist_name") val artistName: String = "",
+    @SerialName("thumb_url") val thumbUrl: String? = null,
+    @SerialName("duration_sec") val durationSec: Int? = null,
+    @SerialName("metadata_authority") val metadataAuthority: Int = 0,
+    @SerialName("play_count") val playCount: Long = 0L,
+    @SerialName("total_listened_sec") val totalListenedSec: Long = 0L,
+    @SerialName("last_played_at") val lastPlayedAt: String? = null,
+)
+
+/** One row of `get_admin_listener_top` artists (this listener only). */
+@Serializable
+data class AdminListenerTopArtistDto(
+    @SerialName("artist_name") val artistName: String = "",
+    @SerialName("play_count") val playCount: Long = 0L,
+    @SerialName("total_listened_sec") val totalListenedSec: Long = 0L,
+    @SerialName("thumb_url") val thumbUrl: String? = null,
+)
+
+/** `get_admin_listener_top` response wrapper. */
+@Serializable
+data class AdminListenerTopResponseDto(
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("computed_at") val computedAt: String? = null,
+    @SerialName("window_days") val windowDays: Int = 30,
+    @SerialName("tracks") val tracks: List<AdminListenerTopTrackDto> = emptyList(),
+    @SerialName("artists") val artists: List<AdminListenerTopArtistDto> = emptyList(),
+)
+
+@Serializable
+data class AdminListenerFavoriteTypeCountDto(
+    @SerialName("item_type") val itemType: String = "",
+    @SerialName("count") val count: Long = 0L,
+)
+
+@Serializable
+data class AdminListenerPlaylistSummaryDto(
+    @SerialName("id") val id: String = "",
+    @SerialName("name") val name: String = "",
+    @SerialName("track_count") val trackCount: Long = 0L,
+    @SerialName("is_public") val isPublic: Boolean = false,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+/** `get_admin_listener_library` response wrapper (counts + summaries only). */
+@Serializable
+data class AdminListenerLibraryResponseDto(
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("computed_at") val computedAt: String? = null,
+    @SerialName("likes_count") val likesCount: Long = 0L,
+    @SerialName("favorites_by_type") val favoritesByType: List<AdminListenerFavoriteTypeCountDto> = emptyList(),
+    @SerialName("library_tracks_count") val libraryTracksCount: Long = 0L,
+    @SerialName("podcasts_in_progress") val podcastsInProgress: Long = 0L,
+    @SerialName("playlists") val playlists: List<AdminListenerPlaylistSummaryDto> = emptyList(),
+)
+
+/** `get_admin_listener_presence` response wrapper (live lease snapshot). */
+@Serializable
+data class AdminListenerPresenceResponseDto(
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("computed_at") val computedAt: String? = null,
+    @SerialName("is_live") val isLive: Boolean = false,
+    @SerialName("device_id") val deviceId: String? = null,
+    @SerialName("device_name") val deviceName: String? = null,
+    @SerialName("platform") val platform: String? = null,
+    @SerialName("track_id") val trackId: String? = null,
+    @SerialName("track_title") val trackTitle: String? = null,
+    @SerialName("artist_name") val artistName: String? = null,
+    @SerialName("artwork_url") val artworkUrl: String? = null,
+    @SerialName("position_ms") val positionMs: Long? = null,
+    @SerialName("duration_ms") val durationMs: Long? = null,
+    @SerialName("is_playing") val isPlaying: Boolean = false,
+    @SerialName("captured_at") val capturedAt: String? = null,
 )
 
 /**
@@ -313,6 +457,67 @@ class PlaneFCompanionClient(
         }
         return executor.invoke("get_admin_listener_devices", json.encodeToString(body)) { root ->
             json.decodeFromJsonElement<AdminListenerDevicesResponseDto>(root)
+        }
+    }
+
+    suspend fun getAdminListenerActivity(
+        userId: String,
+        windowDays: Int = 30,
+    ): RpcResult<AdminListenerActivityResponseDto> {
+        val body = buildJsonObject {
+            put("p_user_id", userId)
+            put("p_days", windowDays)
+        }
+        return executor.invoke("get_admin_listener_activity", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<AdminListenerActivityResponseDto>(root)
+        }
+    }
+
+    suspend fun getAdminListenerHistory(
+        userId: String,
+        limit: Int = 50,
+        offset: Int = 0,
+    ): RpcResult<AdminListenerHistoryResponseDto> {
+        val body = buildJsonObject {
+            put("p_user_id", userId)
+            put("p_limit", limit)
+            put("p_offset", offset)
+        }
+        return executor.invoke("get_admin_listener_history", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<AdminListenerHistoryResponseDto>(root)
+        }
+    }
+
+    suspend fun getAdminListenerTop(
+        userId: String,
+        limit: Int = 10,
+        windowDays: Int = 30,
+    ): RpcResult<AdminListenerTopResponseDto> {
+        val body = buildJsonObject {
+            put("p_user_id", userId)
+            put("p_limit", limit)
+            put("p_window_days", windowDays)
+        }
+        return executor.invoke("get_admin_listener_top", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<AdminListenerTopResponseDto>(root)
+        }
+    }
+
+    suspend fun getAdminListenerLibrary(userId: String): RpcResult<AdminListenerLibraryResponseDto> {
+        val body = buildJsonObject {
+            put("p_user_id", userId)
+        }
+        return executor.invoke("get_admin_listener_library", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<AdminListenerLibraryResponseDto>(root)
+        }
+    }
+
+    suspend fun getAdminListenerPresence(userId: String): RpcResult<AdminListenerPresenceResponseDto> {
+        val body = buildJsonObject {
+            put("p_user_id", userId)
+        }
+        return executor.invoke("get_admin_listener_presence", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<AdminListenerPresenceResponseDto>(root)
         }
     }
 

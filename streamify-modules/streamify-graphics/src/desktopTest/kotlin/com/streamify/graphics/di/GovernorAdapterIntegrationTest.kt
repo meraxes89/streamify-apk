@@ -1,5 +1,6 @@
 package com.streamify.graphics.di
 
+import com.streamify.graphics.SkikoComposeTestRuntime
 import com.streamify.graphics.api.SovereignGraphicsEngine
 import com.streamify.graphics.api.SovereignGraphicsEngineLocator
 import com.streamify.graphics.engine.AcrylicScrimGlassEngine
@@ -37,7 +38,7 @@ import org.koin.mp.KoinPlatform
  *    onTierChanged -> SovereignGraphicsEngineLocator.reset() wiring),
  *  * the Koin graph stays resolvable through every transition.
  */
-class GovernorAdapterIntegrationTest {
+class GovernorAdapterIntegrationTest : SkikoComposeTestRuntime() {
 
     @BeforeTest
     fun setUp() {

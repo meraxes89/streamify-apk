@@ -18,6 +18,7 @@ android {
 
     namespace = "com.maxrave.simpmusic"
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.streamify.app"

@@ -1,5 +1,6 @@
 package com.streamify.graphics.engine
 
+import com.streamify.graphics.SkikoComposeTestRuntime
 import com.streamify.graphics.engine.adapter.ShaderTierLadder
 import com.streamify.graphics.governor.CapabilityProbe
 import com.streamify.graphics.governor.RenderTier
@@ -17,7 +18,7 @@ import kotlin.test.assertNotNull
  * degrade gracefully to Tier 4 (Safe) or Tier 3 (Legacy) without throwing
  * unhandled exceptions or crashing the rendering pipeline.
  */
-class ShaderFailureFallbackTest {
+class ShaderFailureFallbackTest : SkikoComposeTestRuntime() {
 
     @Test
     fun failedShaderCompileDegradesToFixedFunctionCapability() {

@@ -26,7 +26,15 @@ plugins {
 kotlin {
     android {
         namespace = "com.streamify.graphics"
-        compileSdk = 37
+        // compileSdk 37.1: compose 1.13 AAR metadata requires it. The KMP android
+        // library extension has no compileSdkMinor property; minor API level is
+        // set through the compileSdk spec block instead.
+        compileSdk {
+            version =
+                release(37) {
+                    minorApiLevel = 1
+                }
+        }
         // Tier floor per docs/gpu/: acrylic-scrim fallback must cover API 26+
         // (Vivo 1712 ships Android 8.1 / API 27 and pins Tier 3).
         minSdk = 26
