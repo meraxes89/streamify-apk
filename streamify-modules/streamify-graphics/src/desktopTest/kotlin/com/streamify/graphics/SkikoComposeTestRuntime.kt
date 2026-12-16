@@ -18,7 +18,7 @@ import org.junit.BeforeClass
  * safe.
  */
 @OptIn(InternalComposeUiApi::class)
-internal open class SkikoComposeTestRuntime {
+open class SkikoComposeTestRuntime {
     companion object {
         @JvmStatic
         @BeforeClass
