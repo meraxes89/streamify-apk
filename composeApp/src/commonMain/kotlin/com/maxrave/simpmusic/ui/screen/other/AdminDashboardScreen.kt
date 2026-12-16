@@ -400,7 +400,7 @@ private fun adminFreshnessSubtitle(overview: AdminSectionState<AdminDashboardSta
         }
     }
 
-private fun formatTimeOfDay(isoInstant: String): String = runCatching {
+internal fun formatTimeOfDay(isoInstant: String): String = runCatching {
     val local = Instant.parse(isoInstant).toLocalDateTime(TimeZone.currentSystemDefault())
     local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0')
 }.getOrDefault("")

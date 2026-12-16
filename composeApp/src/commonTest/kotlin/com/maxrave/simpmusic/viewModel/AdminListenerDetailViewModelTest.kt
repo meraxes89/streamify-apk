@@ -49,6 +49,9 @@ class AdminListenerDetailViewModelTest {
         val calls = mutableListOf<Pair<String, String>>()
         var listenerDevices: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(DEVICES_JSON)) }
         var activity: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(ACTIVITY_JSON)) }
+        var top: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(TOP_JSON)) }
+        var library: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(LIBRARY_JSON)) }
+        var presence: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(PRESENCE_LIVE_JSON)) }
         var history: (offset: Int) -> RpcResult<JsonObject> = { offset ->
             RpcResult.Ok(parse(if (offset == 0) HISTORY_PAGE1_JSON else HISTORY_PAGE2_JSON))
         }
@@ -63,6 +66,9 @@ class AdminListenerDetailViewModelTest {
             val result = when (rpcName) {
                 "get_admin_listener_devices" -> listenerDevices()
                 "get_admin_listener_activity" -> activity()
+                "get_admin_listener_top" -> top()
+                "get_admin_listener_library" -> library()
+                "get_admin_listener_presence" -> presence()
                 else -> history(Regex(""""p_offset"\s*:\s*(\d+)""").find(bodyJson)?.groupValues?.get(1)?.toIntOrNull() ?: 0)
             }
             return when (result) {
@@ -89,6 +95,18 @@ class AdminListenerDetailViewModelTest {
 
             const val HISTORY_PAGE2_JSON =
                 """{"user_id":"u-ada","computed_at":"2026-12-16T10:00:00Z","total_count":3,"items":[{"client_event_id":"e3","track_id":"t3","title":"Song Three","artist_name":"Artist C","artwork_url":"https://img/3.jpg","duration_sec":187,"listened_duration_sec":187,"played_at":"2026-12-15T22:00:00Z","play_counted":true,"source_context":"playlist"}]}"""
+
+            const val TOP_JSON =
+                """{"user_id":"u-ada","computed_at":"2026-12-16T10:00:00Z","window_days":30,"tracks":[{"track_id":"t1","title":"Song One","artist_name":"Artist A","thumb_url":null,"duration_sec":214,"metadata_authority":83,"play_count":41,"total_listened_sec":8200,"last_played_at":"2026-12-16T09:00:00Z"}],"artists":[{"artist_name":"Artist A","play_count":41,"total_listened_sec":8200,"thumb_url":null}]}"""
+
+            const val LIBRARY_JSON =
+                """{"user_id":"u-ada","computed_at":"2026-12-16T10:00:00Z","likes_count":17,"favorites_by_type":[{"item_type":"artist","count":5},{"item_type":"album","count":2}],"library_tracks_count":120,"podcasts_in_progress":3,"playlists":[{"id":"p1","name":"Morning","track_count":25,"is_public":true,"updated_at":"2026-12-10T10:00:00Z"}]}"""
+
+            const val PRESENCE_LIVE_JSON =
+                """{"user_id":"u-ada","computed_at":"2026-12-16T10:00:00Z","is_live":true,"device_id":"d1","device_name":"Pixel 9","platform":"android","track_id":"t1","track_title":"Song One","artist_name":"Artist A","artwork_url":null,"position_ms":61000,"duration_ms":214000,"is_playing":true,"captured_at":"2026-12-16T09:59:30Z"}"""
+
+            const val PRESENCE_IDLE_JSON =
+                """{"user_id":"u-ada","computed_at":"2026-12-16T10:00:00Z","is_live":false}"""
         }
     }
 
@@ -106,6 +124,8 @@ class AdminListenerDetailViewModelTest {
         profile: UserProfile? = listenerAda,
         profileLoaderCalls: MutableList<String> = mutableListOf(),
         roleSetter: suspend (String, Boolean) -> Result<Boolean> = { _, _ -> Result.success(true) },
+        auditEntries: List<com.streamify.supabase.AdminAuditLogEntryDto> = emptyList(),
+        auditLog: MutableList<Pair<String, String>> = mutableListOf(),
         currentUserId: String? = "u-admin-self",
     ): AdminListenerDetailViewModel = AdminListenerDetailViewModel(
         planeF = PlaneFCompanionClient(executor),
@@ -115,6 +135,8 @@ class AdminListenerDetailViewModelTest {
             Result.success(profile)
         },
         roleSetter = roleSetter,
+        auditLoader = { Result.success(auditEntries) },
+        auditLogger = { action, targetId -> auditLog += action to targetId },
         currentUserIdProvider = { currentUserId },
     )
 
@@ -420,5 +442,108 @@ class AdminListenerDetailViewModelTest {
         advanceUntilIdle()
 
         assertTrue(vm.uiState.value.forbidden)
+    }
+
+    @Test
+    fun topLoadsAndWindowChangeReloads() = runTest(testDispatcher) {
+        val executor = FakeExecutor()
+        val vm = viewModel(executor = executor)
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+
+        val top = vm.uiState.value.top as AdminSectionState.Content
+        assertEquals(1, top.data.tracks.size)
+        assertEquals(41L, top.data.tracks.single().playCount)
+        assertEquals("Artist A", top.data.artists.single().artistName)
+        assertEquals(30, vm.uiState.value.topWindowDays)
+
+        vm.setTopWindowDays(7)
+        advanceUntilIdle()
+
+        assertEquals(7, vm.uiState.value.topWindowDays)
+        assertTrue(
+            executor.calls.any {
+                it.first == "get_admin_listener_top" && it.second.contains("\"p_window_days\":7")
+            },
+        )
+    }
+
+    @Test
+    fun topForbiddenMapsToForbidden() = runTest(testDispatcher) {
+        val executor = FakeExecutor().apply {
+            top = {
+                RpcResult.TerminalError("HTTP_403", """{"code":"42501","message":"admin privileges required"}""")
+            }
+        }
+        val vm = viewModel(executor = executor)
+
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.forbidden)
+    }
+
+    @Test
+    fun libraryAndPresenceLoad() = runTest(testDispatcher) {
+        val vm = viewModel()
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+
+        val library = vm.uiState.value.library as AdminSectionState.Content
+        assertEquals(17L, library.data.likesCount)
+        assertEquals(120L, library.data.libraryTracksCount)
+        assertEquals("Morning", library.data.playlists.single().name)
+
+        val presence = vm.uiState.value.presence as AdminSectionState.Content
+        assertTrue(presence.data.isLive)
+        assertEquals("Song One", presence.data.trackTitle)
+    }
+
+    @Test
+    fun presenceIdleWhenNoLiveLease() = runTest(testDispatcher) {
+        val executor = FakeExecutor().apply {
+            presence = { RpcResult.Ok(parse(PRESENCE_IDLE_JSON)) }
+        }
+        val vm = viewModel(executor = executor)
+
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+
+        val presence = vm.uiState.value.presence as AdminSectionState.Content
+        assertFalse(presence.data.isLive)
+    }
+
+    @Test
+    fun auditTrailLoadsEntries() = runTest(testDispatcher) {
+        val entries = listOf(
+            com.streamify.supabase.AdminAuditLogEntryDto(
+                id = 7L,
+                actorId = "u-root",
+                action = "admin_promoted",
+                targetId = "u-ada",
+                createdAt = "2026-12-10T10:00:00Z",
+            ),
+        )
+        val vm = viewModel(auditEntries = entries)
+
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+
+        val trail = vm.uiState.value.auditTrail as AdminSectionState.Content
+        assertEquals(1, trail.data.size)
+        assertEquals("admin_promoted", trail.data.single().action)
+    }
+
+    @Test
+    fun profileViewIsLoggedOncePerUser() = runTest(testDispatcher) {
+        val auditLog = mutableListOf<Pair<String, String>>()
+        val vm = viewModel(auditLog = auditLog)
+
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+
+        assertEquals(listOf("listener_profile_viewed" to "u-ada"), auditLog)
     }
 }

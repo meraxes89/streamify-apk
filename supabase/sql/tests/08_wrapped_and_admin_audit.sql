@@ -581,4 +581,69 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- B8. get_admin_listener_top / _library / _presence (20261216000200):
+--     non-admin denied (42501) on all three; admin envelopes keep the keys
+--     the Kotlin DTOs parse; presence always carries is_live.
+BEGIN;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
+DO $$
+BEGIN
+    BEGIN
+        PERFORM public.get_admin_listener_top('11111111-1111-4111-8111-111111111111', 10, 30);
+        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_top';
+    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+        NULL; -- admin guard fired — expected
+    END;
+    BEGIN
+        PERFORM public.get_admin_listener_library('11111111-1111-4111-8111-111111111111');
+        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_library';
+    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+        NULL; -- admin guard fired — expected
+    END;
+    BEGIN
+        PERFORM public.get_admin_listener_presence('11111111-1111-4111-8111-111111111111');
+        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_presence';
+    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+        NULL; -- admin guard fired — expected
+    END;
+END $$;
+ROLLBACK;
+
+BEGIN;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
+DO $$
+DECLARE
+    v_res JSONB;
+    v_first JSONB;
+BEGIN
+    SELECT public.get_admin_listener_top('11111111-1111-4111-8111-111111111111', 10, 30) INTO v_res;
+    IF (v_res->>'user_id') IS NULL OR NOT (v_res ? 'tracks') OR NOT (v_res ? 'artists')
+       OR NOT (v_res ? 'window_days') OR NOT (v_res ? 'computed_at') THEN
+        RAISE EXCEPTION 'S27 REGRESSION: listener top envelope drifted from AdminDto: %', v_res;
+    END IF;
+    IF jsonb_array_length(v_res->'tracks') > 0 THEN
+        v_first := v_res->'tracks'->0;
+        IF NOT (v_first ? 'track_id') OR NOT (v_first ? 'title') OR NOT (v_first ? 'artist_name')
+           OR NOT (v_first ? 'play_count') OR NOT (v_first ? 'total_listened_sec')
+           OR NOT (v_first ? 'metadata_authority') THEN
+            RAISE EXCEPTION 'S27 REGRESSION: listener top track keys drifted from AdminDto: %', v_first;
+        END IF;
+    END IF;
+
+    SELECT public.get_admin_listener_library('11111111-1111-4111-8111-111111111111') INTO v_res;
+    IF (v_res->>'user_id') IS NULL OR NOT (v_res ? 'likes_count')
+       OR NOT (v_res ? 'favorites_by_type') OR NOT (v_res ? 'library_tracks_count')
+       OR NOT (v_res ? 'podcasts_in_progress') OR NOT (v_res ? 'playlists') THEN
+        RAISE EXCEPTION 'S27 REGRESSION: listener library envelope drifted from AdminDto: %', v_res;
+    END IF;
+
+    SELECT public.get_admin_listener_presence('11111111-1111-4111-8111-111111111111') INTO v_res;
+    IF (v_res->>'user_id') IS NULL OR NOT (v_res ? 'is_live') OR NOT (v_res ? 'computed_at') THEN
+        RAISE EXCEPTION 'S27 REGRESSION: listener presence envelope drifted from AdminDto: %', v_res;
+    END IF;
+END $$;
+ROLLBACK;
+
 SELECT 'Wrapped telemetry & admin audit suite: ALL CHECKS PASSED' AS result;

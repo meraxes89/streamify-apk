@@ -343,4 +343,94 @@ class AdminDtoTest {
         assertEquals("50", historyBody["p_offset"]?.jsonPrimitive?.content)
         assertEquals("50", historyBody["p_limit"]?.jsonPrimitive?.content)
     }
+
+    @Test
+    fun clientSendsTopLibraryPresenceParamsAndDecodes() = runTest {
+        val executor = FakeExecutor(
+            mapOf(
+                "get_admin_listener_top" to """{
+                    "user_id": "u-ada",
+                    "computed_at": "2026-12-16T10:00:00Z",
+                    "window_days": 7,
+                    "tracks": [{
+                        "track_id": "t1",
+                        "title": "Song One",
+                        "artist_name": "Artist A",
+                        "thumb_url": null,
+                        "duration_sec": 214,
+                        "metadata_authority": 83,
+                        "play_count": 41,
+                        "total_listened_sec": 8200,
+                        "last_played_at": "2026-12-16T09:00:00Z"
+                    }],
+                    "artists": [{
+                        "artist_name": "Artist A",
+                        "play_count": 41,
+                        "total_listened_sec": 8200,
+                        "thumb_url": null
+                    }]
+                }""",
+                "get_admin_listener_library" to """{
+                    "user_id": "u-ada",
+                    "computed_at": "2026-12-16T10:00:00Z",
+                    "likes_count": 17,
+                    "favorites_by_type": [{"item_type": "artist", "count": 5}],
+                    "library_tracks_count": 120,
+                    "podcasts_in_progress": 3,
+                    "playlists": [{
+                        "id": "p1",
+                        "name": "Morning",
+                        "track_count": 25,
+                        "is_public": true,
+                        "updated_at": "2026-12-10T10:00:00Z"
+                    }]
+                }""",
+                "get_admin_listener_presence" to """{
+                    "user_id": "u-ada",
+                    "computed_at": "2026-12-16T10:00:00Z",
+                    "is_live": true,
+                    "device_name": "Pixel 9",
+                    "platform": "android",
+                    "track_title": "Song One",
+                    "artist_name": "Artist A",
+                    "position_ms": 61000,
+                    "duration_ms": 214000,
+                    "is_playing": true,
+                    "captured_at": "2026-12-16T09:59:30Z"
+                }""",
+            ),
+        )
+        val client = PlaneFCompanionClient(executor)
+
+        val top = client.getAdminListenerTop("u-ada", limit = 10, windowDays = 7)
+        assertTrue(top is RpcResult.Ok)
+        val topData = (top as RpcResult.Ok).data
+        assertEquals(7, topData.windowDays)
+        assertEquals(41L, topData.tracks.single().playCount)
+        assertEquals(83, topData.tracks.single().metadataAuthority)
+        assertEquals("Artist A", topData.artists.single().artistName)
+        val topBody = SupabaseRpcExecutor.DefaultJson
+            .parseToJsonElement(executor.calls.single { it.first == "get_admin_listener_top" }.second)
+            .jsonObject
+        assertEquals("u-ada", topBody["p_user_id"]?.jsonPrimitive?.content)
+        assertEquals("10", topBody["p_limit"]?.jsonPrimitive?.content)
+        assertEquals("7", topBody["p_window_days"]?.jsonPrimitive?.content)
+
+        val library = client.getAdminListenerLibrary("u-ada")
+        assertTrue(library is RpcResult.Ok)
+        val libraryData = (library as RpcResult.Ok).data
+        assertEquals(17L, libraryData.likesCount)
+        assertEquals(5L, libraryData.favoritesByType.single().count)
+        assertEquals("Morning", libraryData.playlists.single().name)
+        assertEquals(25L, libraryData.playlists.single().trackCount)
+        assertTrue(libraryData.playlists.single().isPublic)
+
+        val presence = client.getAdminListenerPresence("u-ada")
+        assertTrue(presence is RpcResult.Ok)
+        val presenceData = (presence as RpcResult.Ok).data
+        assertTrue(presenceData.isLive)
+        assertEquals("Song One", presenceData.trackTitle)
+        assertEquals(61000L, presenceData.positionMs)
+        assertNull(presenceData.artworkUrl)
+    }
 }

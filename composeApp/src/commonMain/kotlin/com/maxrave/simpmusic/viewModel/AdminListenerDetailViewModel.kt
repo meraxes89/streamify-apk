@@ -3,12 +3,16 @@ package com.maxrave.simpmusic.viewModel
 import androidx.lifecycle.viewModelScope
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import com.streamify.supabase.AdminAuditLogEntryDto
 import com.streamify.supabase.SupabaseAdminClient
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.AdminListenerActivityResponseDto
 import com.streamify.supabase.v5.AdminListenerDeviceDto
 import com.streamify.supabase.v5.AdminListenerHistoryRowDto
+import com.streamify.supabase.v5.AdminListenerLibraryResponseDto
+import com.streamify.supabase.v5.AdminListenerPresenceResponseDto
+import com.streamify.supabase.v5.AdminListenerTopResponseDto
 import com.streamify.supabase.v5.PlaneFCompanionClient
 import com.streamify.supabase.v5.RpcResult
 import kotlinx.coroutines.CancellationException
@@ -38,6 +42,11 @@ data class AdminListenerDetailUiState(
     val history: AdminSectionState<AdminListenerHistoryContent> = AdminSectionState.Loading,
     val historyLoadingMore: Boolean = false,
     val historyLoadMoreFailed: Boolean = false,
+    val top: AdminSectionState<AdminListenerTopResponseDto> = AdminSectionState.Loading,
+    val topWindowDays: Int = DEFAULT_TOP_WINDOW_DAYS,
+    val library: AdminSectionState<AdminListenerLibraryResponseDto> = AdminSectionState.Loading,
+    val presence: AdminSectionState<AdminListenerPresenceResponseDto> = AdminSectionState.Loading,
+    val auditTrail: AdminSectionState<List<AdminAuditLogEntryDto>> = AdminSectionState.Loading,
     val devices: AdminSectionState<List<AdminListenerDeviceDto>> = AdminSectionState.Loading,
     val showAllDevices: Boolean = false,
     val pendingRoleChange: PendingRoleChange? = null,
@@ -47,6 +56,8 @@ data class AdminListenerDetailUiState(
     companion object {
         const val DEVICES_PREVIEW_COUNT: Int = 5
         const val DEFAULT_ACTIVITY_WINDOW_DAYS: Int = 30
+        const val DEFAULT_TOP_WINDOW_DAYS: Int = 30
+        const val TOP_TRACKS_LIMIT: Int = 10
         const val HISTORY_PAGE_SIZE: Int = 50
         val ACTIVITY_WINDOW_OPTIONS: List<Int> = listOf(7, 30, 90)
     }
@@ -69,6 +80,10 @@ class AdminListenerDetailViewModel(
         { userId -> SupabaseAdminClient.getUserById(userId) },
     private val roleSetter: suspend (userId: String, isAdmin: Boolean) -> Result<Boolean> =
         { userId, isAdmin -> SupabaseAdminClient.setUserAdminRole(userId, isAdmin) },
+    private val auditLoader: suspend (userId: String) -> Result<List<AdminAuditLogEntryDto>> =
+        { userId -> SupabaseAdminClient.getAuditTrailForUser(userId) },
+    private val auditLogger: suspend (action: String, targetId: String) -> Unit =
+        { action, targetId -> planeF.logAdminAction(action, targetId) },
     private val currentUserIdProvider: () -> String? = { SupabaseClient.currentUser.value?.id },
 ) : BaseViewModel() {
 
@@ -89,6 +104,10 @@ class AdminListenerDetailViewModel(
                 history = AdminSectionState.Loading,
                 historyLoadingMore = false,
                 historyLoadMoreFailed = false,
+                top = AdminSectionState.Loading,
+                library = AdminSectionState.Loading,
+                presence = AdminSectionState.Loading,
+                auditTrail = AdminSectionState.Loading,
                 devices = AdminSectionState.Loading,
                 showAllDevices = false,
                 pendingRoleChange = null,
@@ -101,7 +120,22 @@ class AdminListenerDetailViewModel(
         viewModelScope.launch { loadProfile(userId) }
         viewModelScope.launch { loadActivity(userId, _uiState.value.activityWindowDays) }
         viewModelScope.launch { loadHistory(userId, offset = 0, append = false) }
+        viewModelScope.launch { loadTop(userId, _uiState.value.topWindowDays) }
+        viewModelScope.launch { loadLibrary(userId) }
+        viewModelScope.launch { loadPresence(userId) }
+        viewModelScope.launch { loadAuditTrail(userId) }
         viewModelScope.launch { loadDevices(userId) }
+        // Viewing a listener is itself an auditable admin action; best-effort
+        // and never allowed to block or fail the screen.
+        viewModelScope.launch {
+            try {
+                auditLogger("listener_profile_viewed", userId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(TAG, "Profile view audit log failed", e)
+            }
+        }
     }
 
     fun refresh() {
@@ -113,6 +147,10 @@ class AdminListenerDetailViewModel(
                 loadProfile(state.userId)
                 loadActivity(state.userId, state.activityWindowDays)
                 loadHistory(state.userId, offset = 0, append = false)
+                loadTop(state.userId, state.topWindowDays)
+                loadLibrary(state.userId)
+                loadPresence(state.userId)
+                loadAuditTrail(state.userId)
                 loadDevices(state.userId)
             } finally {
                 _uiState.update { it.copy(isRefreshing = false) }
@@ -162,6 +200,40 @@ class AdminListenerDetailViewModel(
         viewModelScope.launch {
             loadHistory(current.userId, offset = content.data.items.size, append = true)
         }
+    }
+
+    fun setTopWindowDays(days: Int) {
+        if (days == _uiState.value.topWindowDays && _uiState.value.top is AdminSectionState.Content) {
+            return
+        }
+        _uiState.update { it.copy(topWindowDays = days) }
+        val userId = _uiState.value.userId
+        if (userId.isEmpty() || _uiState.value.forbidden) return
+        viewModelScope.launch { loadTop(userId, days) }
+    }
+
+    fun retryTop() {
+        val state = _uiState.value
+        if (state.forbidden || state.userId.isEmpty()) return
+        viewModelScope.launch { loadTop(state.userId, state.topWindowDays) }
+    }
+
+    fun retryLibrary() {
+        val state = _uiState.value
+        if (state.forbidden || state.userId.isEmpty()) return
+        viewModelScope.launch { loadLibrary(state.userId) }
+    }
+
+    fun retryPresence() {
+        val state = _uiState.value
+        if (state.forbidden || state.userId.isEmpty()) return
+        viewModelScope.launch { loadPresence(state.userId) }
+    }
+
+    fun retryAuditTrail() {
+        val state = _uiState.value
+        if (state.forbidden || state.userId.isEmpty()) return
+        viewModelScope.launch { loadAuditTrail(state.userId) }
     }
 
     fun setShowAllDevices(showAll: Boolean) {
@@ -456,6 +528,143 @@ class AdminListenerDetailViewModel(
                     )
             }
         }
+    }
+
+    private sealed interface RpcSectionOutcome<out T> {
+        data class Ok<T>(val data: T, val durationMs: Long) : RpcSectionOutcome<T>
+        data object Forbidden : RpcSectionOutcome<Nothing>
+        data class Failed(val kind: AdminErrorKind) : RpcSectionOutcome<Nothing>
+    }
+
+    private suspend fun <T> runRpcSection(fetch: suspend () -> RpcResult<T>): RpcSectionOutcome<T> {
+        val mark = TimeSource.Monotonic.markNow()
+        return try {
+            when (val result = fetch()) {
+                is RpcResult.Ok -> RpcSectionOutcome.Ok(result.data, mark.elapsedNow().inWholeMilliseconds)
+                else ->
+                    if (result.isForbiddenFailure()) {
+                        RpcSectionOutcome.Forbidden
+                    } else {
+                        RpcSectionOutcome.Failed(result.toErrorKind())
+                    }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(TAG, "Section load failed", e)
+            RpcSectionOutcome.Failed(AdminErrorKind.Offline)
+        }
+    }
+
+    private suspend fun loadTop(userId: String, windowDays: Int) {
+        when (val outcome = runRpcSection {
+            planeF.getAdminListenerTop(userId, AdminListenerDetailUiState.TOP_TRACKS_LIMIT, windowDays)
+        }) {
+            is RpcSectionOutcome.Ok -> {
+                if (_uiState.value.userId != userId) return
+                _uiState.update {
+                    it.copy(top = AdminSectionState.Content(outcome.data, outcome.durationMs))
+                }
+            }
+            RpcSectionOutcome.Forbidden -> _uiState.update { it.copy(forbidden = true) }
+            is RpcSectionOutcome.Failed -> {
+                if (_uiState.value.userId != userId) return
+                _uiState.update { state ->
+                    val current = state.top
+                    if (current is AdminSectionState.Content) {
+                        state.copy(top = current.copy(isStaleRefresh = true))
+                    } else {
+                        state.copy(top = AdminSectionState.Error(outcome.kind))
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadLibrary(userId: String) {
+        when (val outcome = runRpcSection { planeF.getAdminListenerLibrary(userId) }) {
+            is RpcSectionOutcome.Ok -> {
+                if (_uiState.value.userId != userId) return
+                _uiState.update {
+                    it.copy(library = AdminSectionState.Content(outcome.data, outcome.durationMs))
+                }
+            }
+            RpcSectionOutcome.Forbidden -> _uiState.update { it.copy(forbidden = true) }
+            is RpcSectionOutcome.Failed -> {
+                if (_uiState.value.userId != userId) return
+                _uiState.update { state ->
+                    val current = state.library
+                    if (current is AdminSectionState.Content) {
+                        state.copy(library = current.copy(isStaleRefresh = true))
+                    } else {
+                        state.copy(library = AdminSectionState.Error(outcome.kind))
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadPresence(userId: String) {
+        when (val outcome = runRpcSection { planeF.getAdminListenerPresence(userId) }) {
+            is RpcSectionOutcome.Ok -> {
+                if (_uiState.value.userId != userId) return
+                _uiState.update {
+                    it.copy(presence = AdminSectionState.Content(outcome.data, outcome.durationMs))
+                }
+            }
+            RpcSectionOutcome.Forbidden -> _uiState.update { it.copy(forbidden = true) }
+            is RpcSectionOutcome.Failed -> {
+                if (_uiState.value.userId != userId) return
+                _uiState.update { state ->
+                    val current = state.presence
+                    if (current is AdminSectionState.Content) {
+                        state.copy(presence = current.copy(isStaleRefresh = true))
+                    } else {
+                        state.copy(presence = AdminSectionState.Error(outcome.kind))
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadAuditTrail(userId: String) {
+        val mark = TimeSource.Monotonic.markNow()
+        val result = try {
+            auditLoader(userId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(TAG, "Audit trail load failed", e)
+            Result.failure(e)
+        }
+        if (_uiState.value.userId != userId) return
+        result.fold(
+            onSuccess = { entries ->
+                _uiState.update {
+                    it.copy(
+                        auditTrail = AdminSectionState.Content(
+                            data = entries,
+                            requestDurationMs = mark.elapsedNow().inWholeMilliseconds,
+                        ),
+                    )
+                }
+            },
+            onFailure = { error ->
+                if (error.message?.contains("Admin privileges required", ignoreCase = true) == true) {
+                    _uiState.update { it.copy(forbidden = true) }
+                    return@fold
+                }
+                val kind = error.toDetailErrorKind()
+                _uiState.update { state ->
+                    val current = state.auditTrail
+                    if (current is AdminSectionState.Content) {
+                        state.copy(auditTrail = current.copy(isStaleRefresh = true))
+                    } else {
+                        state.copy(auditTrail = AdminSectionState.Error(kind))
+                    }
+                }
+            },
+        )
     }
 
     private fun Throwable.toDetailErrorKind(): AdminErrorKind {

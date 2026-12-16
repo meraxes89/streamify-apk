@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +73,7 @@ import coil3.request.crossfade
 import androidx.navigation.NavController
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.CalendarToday
+import com.maxrave.simpmusic.ui.icon.CheckCircle
 import com.maxrave.simpmusic.ui.icon.Error
 import com.maxrave.simpmusic.ui.icon.Headphones
 import com.maxrave.simpmusic.ui.icon.History
@@ -98,6 +100,11 @@ import com.streamify.navigation.MotionResolver
 import com.streamify.supabase.v5.AdminListenerDeviceDto
 import com.streamify.supabase.v5.AdminListenerActivityDayDto
 import com.streamify.supabase.v5.AdminListenerHistoryRowDto
+import com.streamify.supabase.v5.AdminListenerLibraryResponseDto
+import com.streamify.supabase.v5.AdminListenerPresenceResponseDto
+import com.streamify.supabase.v5.AdminListenerTopResponseDto
+import com.streamify.supabase.v5.AdminListenerTopTrackDto
+import com.maxrave.simpmusic.viewModel.AdminListenerHistoryContent
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -126,6 +133,29 @@ import simpmusic.composeapp.generated.resources.admin_listener_busiest_day
 import simpmusic.composeapp.generated.resources.admin_listener_activity_summary
 import simpmusic.composeapp.generated.resources.admin_listener_activity_listened_label
 import simpmusic.composeapp.generated.resources.admin_listener_activity_heading
+import simpmusic.composeapp.generated.resources.admin_verified
+import simpmusic.composeapp.generated.resources.admin_tab_top_tracks
+import simpmusic.composeapp.generated.resources.admin_plays_count
+import simpmusic.composeapp.generated.resources.admin_no_duration
+import simpmusic.composeapp.generated.resources.admin_loading
+import simpmusic.composeapp.generated.resources.admin_listener_top_empty
+import simpmusic.composeapp.generated.resources.admin_listener_top_artists_heading
+import simpmusic.composeapp.generated.resources.admin_listener_public_account
+import simpmusic.composeapp.generated.resources.admin_listener_private_account
+import simpmusic.composeapp.generated.resources.admin_listener_podcasts_in_progress_label
+import simpmusic.composeapp.generated.resources.admin_listener_playlists_label
+import simpmusic.composeapp.generated.resources.admin_listener_listening_now
+import simpmusic.composeapp.generated.resources.admin_listener_likes_label
+import simpmusic.composeapp.generated.resources.admin_listener_library_tracks_label
+import simpmusic.composeapp.generated.resources.admin_listener_library_heading
+import simpmusic.composeapp.generated.resources.admin_listener_favorites_label
+import simpmusic.composeapp.generated.resources.admin_listener_audit_viewed
+import simpmusic.composeapp.generated.resources.admin_listener_audit_removed
+import simpmusic.composeapp.generated.resources.admin_listener_audit_promoted
+import simpmusic.composeapp.generated.resources.admin_listener_audit_heading
+import simpmusic.composeapp.generated.resources.admin_listener_audit_empty
+import simpmusic.composeapp.generated.resources.admin_listener_and_more
+import simpmusic.composeapp.generated.resources.admin_last_played
 import simpmusic.composeapp.generated.resources.admin_listener_activity_empty
 import simpmusic.composeapp.generated.resources.admin_hide_daily_values
 import simpmusic.composeapp.generated.resources.admin_listener_account_section
@@ -143,9 +173,7 @@ import simpmusic.composeapp.generated.resources.admin_listener_metric_devices
 import simpmusic.composeapp.generated.resources.admin_listener_not_found_body
 import simpmusic.composeapp.generated.resources.admin_listener_not_found_title
 import simpmusic.composeapp.generated.resources.admin_listener_overview_section
-import simpmusic.composeapp.generated.resources.admin_listener_private_account
 import simpmusic.composeapp.generated.resources.admin_listener_profile_title
-import simpmusic.composeapp.generated.resources.admin_listener_public_account
 import simpmusic.composeapp.generated.resources.admin_listener_show_all_devices
 import simpmusic.composeapp.generated.resources.admin_listener_show_fewer_devices
 import simpmusic.composeapp.generated.resources.admin_listener_user_id_label
@@ -230,6 +258,7 @@ fun AdminListenerProfileScreen(
     }
 
     val profile = (state.profile as? AdminSectionState.Content)?.data
+    val presenceLive = (state.presence as? AdminSectionState.Content)?.data?.takeIf { it.isLive }
     Scaffold(
         modifier = Modifier.fillMaxSize().padding(paddingValues),
         containerColor = MaterialTheme.colorScheme.background,
@@ -320,6 +349,9 @@ fun AdminListenerProfileScreen(
                         is AdminSectionState.Content -> {
                             val user = section.data
                             item { AdminListenerHeaderCard(user = user) }
+                            presenceLive?.let { presence ->
+                                item { AdminListenerPresenceSection(presence = presence) }
+                            }
                             item {
                                 AdminSectionHeading(stringResource(Res.string.admin_listener_overview_section))
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -347,6 +379,16 @@ fun AdminListenerProfileScreen(
                                 )
                             }
                             item {
+                                AdminSectionHeading(stringResource(Res.string.admin_tab_top_tracks))
+                                Spacer(modifier = Modifier.height(12.dp))
+                                AdminListenerTopSection(
+                                    top = state.top,
+                                    windowDays = state.topWindowDays,
+                                    onWindowChange = viewModel::setTopWindowDays,
+                                    onRetry = viewModel::retryTop,
+                                )
+                            }
+                            item {
                                 AdminSectionHeading(stringResource(Res.string.admin_listener_devices_heading))
                                 Spacer(modifier = Modifier.height(12.dp))
                                 AdminListenerDevicesSection(
@@ -354,6 +396,22 @@ fun AdminListenerProfileScreen(
                                     showAll = state.showAllDevices,
                                     onShowAllChange = viewModel::setShowAllDevices,
                                     onRetry = viewModel::retryDevices,
+                                )
+                            }
+                            item {
+                                AdminSectionHeading(stringResource(Res.string.admin_listener_library_heading))
+                                Spacer(modifier = Modifier.height(12.dp))
+                                AdminListenerLibrarySection(
+                                    library = state.library,
+                                    onRetry = viewModel::retryLibrary,
+                                )
+                            }
+                            item {
+                                AdminSectionHeading(stringResource(Res.string.admin_listener_audit_heading))
+                                Spacer(modifier = Modifier.height(12.dp))
+                                AdminListenerAuditSection(
+                                    auditTrail = state.auditTrail,
+                                    onRetry = viewModel::retryAuditTrail,
                                 )
                             }
                             item {
@@ -835,23 +893,7 @@ private fun AdminListenerActivitySection(
     onRetry: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ButtonGroup(
-            overflowIndicator = { state -> ButtonGroupDefaults.OverflowIndicator(state) },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            AdminListenerDetailUiState.ACTIVITY_WINDOW_OPTIONS.forEach { days ->
-                ToggleButton(
-                    checked = days == windowDays,
-                    onCheckedChange = { checked -> if (checked) onWindowChange(days) },
-                    modifier = Modifier.animateWidth(),
-                ) {
-                    Text(
-                        text = stringResource(Res.string.admin_window_days, days),
-                        style = typo().labelMedium,
-                    )
-                }
-            }
-        }
+        AdminListenerWindowSelector(windowDays = windowDays, onWindowChange = onWindowChange)
 
         when (activity) {
             is AdminSectionState.Loading -> {
@@ -1315,6 +1357,560 @@ private fun AdminListenerHistoryRow(row: AdminListenerHistoryRowDto) {
                         style = typo().labelSmall,
                         color = MaterialTheme.colorScheme.error,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminListenerWindowSelector(
+    windowDays: Int,
+    onWindowChange: (Int) -> Unit,
+) {
+    ButtonGroup(
+        overflowIndicator = { state -> ButtonGroupDefaults.OverflowIndicator(state) },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        AdminListenerDetailUiState.ACTIVITY_WINDOW_OPTIONS.forEach { days ->
+            ToggleButton(
+                checked = days == windowDays,
+                onCheckedChange = { checked -> if (checked) onWindowChange(days) },
+                modifier = Modifier.animateWidth(),
+            ) {
+                Text(
+                    text = stringResource(Res.string.admin_window_days, days),
+                    style = typo().labelMedium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminListenerPresenceSection(presence: AdminListenerPresenceResponseDto) {
+    val context = LocalPlatformContext.current
+    val density = LocalDensity.current
+    val coverPx = with(density) { 48.dp.roundToPx() }
+    val request = remember(presence.trackId, presence.artworkUrl, coverPx, context) {
+        ImageRequest.Builder(context)
+            .data(presence.artworkUrl)
+            .size(coverPx, coverPx)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .diskCacheKey(presence.artworkUrl)
+            .crossfade(true)
+            .build()
+    }
+    val positionText = presence.positionMs?.let { formatListeningTime(it / 1000) }
+    val durationText = presence.durationMs?.takeIf { it > 0 }?.let { formatListeningTime(it / 1000) }
+    val progressText = listOfNotNull(positionText, durationText).joinToString(" / ")
+    val captured = presence.capturedAt?.takeIf { it.isNotBlank() }?.let { relativeAgoLabel(it) }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = AdminCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+                Text(
+                    text = stringResource(Res.string.admin_listener_listening_now),
+                    style = typo().titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (captured != null) {
+                    Text(
+                        text = captured,
+                        style = typo().bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (!presence.artworkUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = presence.trackTitle?.takeIf { it.isNotBlank() } ?: "—",
+                        style = typo().titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = presence.artistName?.takeIf { it.isNotBlank() } ?: "—",
+                        style = typo().bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    if (progressText.isNotBlank()) {
+                        Text(
+                            text = progressText,
+                            style = typo().labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+            }
+            presence.durationMs?.takeIf { it > 0 }?.let { durationMs ->
+                val fraction = ((presence.positionMs ?: 0L).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                Spacer(modifier = Modifier.height(12.dp))
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                )
+            }
+            val deviceText = listOfNotNull(
+                presence.deviceName?.takeIf { it.isNotBlank() },
+                presence.platform?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (deviceText.isNotBlank()) {
+                Text(
+                    text = deviceText,
+                    style = typo().labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminListenerTopSection(
+    top: AdminSectionState<AdminListenerTopResponseDto>,
+    windowDays: Int,
+    onWindowChange: (Int) -> Unit,
+    onRetry: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AdminListenerWindowSelector(windowDays = windowDays, onWindowChange = onWindowChange)
+
+        when (top) {
+            is AdminSectionState.Loading -> {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    repeat(5) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(72.dp)
+                                .clip(AdminCardShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        )
+                    }
+                }
+            }
+            is AdminSectionState.Error -> {
+                AdminSectionErrorCard(
+                    title = stringResource(Res.string.admin_tab_top_tracks),
+                    kind = top.kind,
+                    retryLabel = stringResource(Res.string.admin_retry),
+                    onRetry = onRetry,
+                )
+            }
+            is AdminSectionState.Content -> {
+                val data = top.data
+                if (data.tracks.isEmpty() && data.artists.isEmpty()) {
+                    Text(
+                        text = stringResource(Res.string.admin_listener_top_empty),
+                        style = typo().bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    if (data.tracks.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = AdminCardShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Column {
+                                data.tracks.forEachIndexed { index, track ->
+                                    AdminListenerTopTrackRow(track = track)
+                                    if (index < data.tracks.lastIndex) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (data.artists.isNotEmpty()) {
+                        Text(
+                            text = stringResource(Res.string.admin_listener_top_artists_heading),
+                            style = typo().titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = AdminCardShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Column {
+                                data.artists.forEachIndexed { index, artist ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Text(
+                                            text = artist.artistName,
+                                            style = typo().titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                text = org.jetbrains.compose.resources.pluralStringResource(
+                                                    Res.plurals.admin_plays_count,
+                                                    artist.playCount.toInt(),
+                                                    formatCount(artist.playCount),
+                                                ),
+                                                style = typo().bodySmall.copy(fontFeatureSettings = "tnum"),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = formatListeningTime(artist.totalListenedSec),
+                                                style = typo().bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    if (index < data.artists.lastIndex) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminListenerTopTrackRow(track: AdminListenerTopTrackDto) {
+    val context = LocalPlatformContext.current
+    val density = LocalDensity.current
+    val coverPx = with(density) { 48.dp.roundToPx() }
+    val request = remember(track.trackId, track.thumbUrl, coverPx, context) {
+        ImageRequest.Builder(context)
+            .data(track.thumbUrl)
+            .size(coverPx, coverPx)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .diskCacheKey(track.thumbUrl)
+            .crossfade(true)
+            .build()
+    }
+    val lastPlayed = track.lastPlayedAt?.takeIf { it.isNotBlank() }?.let { relativeAgoLabel(it) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (!track.thumbUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(8.dp)),
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = typo().titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            Text(
+                text = track.artistName,
+                style = typo().bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                if (track.metadataAuthority >= 50) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = stringResource(Res.string.admin_verified),
+                            style = typo().labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                val durationSec = track.durationSec
+                if (durationSec == null || durationSec <= 0) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.Error,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = stringResource(Res.string.admin_no_duration),
+                            style = typo().labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                if (lastPlayed != null) {
+                    Text(
+                        text = stringResource(Res.string.admin_last_played, lastPlayed),
+                        style = typo().labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = org.jetbrains.compose.resources.pluralStringResource(
+                    Res.plurals.admin_plays_count,
+                    track.playCount.toInt(),
+                    formatCount(track.playCount),
+                ),
+                style = typo().titleSmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = formatListeningTime(track.totalListenedSec),
+                style = typo().bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdminListenerLibrarySection(
+    library: AdminSectionState<AdminListenerLibraryResponseDto>,
+    onRetry: () -> Unit,
+) {
+    when (library) {
+        is AdminSectionState.Loading -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+                    .clip(AdminCardShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            )
+        }
+        is AdminSectionState.Error -> {
+            AdminSectionErrorCard(
+                title = stringResource(Res.string.admin_listener_library_heading),
+                kind = library.kind,
+                retryLabel = stringResource(Res.string.admin_retry),
+                onRetry = onRetry,
+            )
+        }
+        is AdminSectionState.Content -> {
+            val data = library.data
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = AdminCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    AdminDetailRow(
+                        label = stringResource(Res.string.admin_listener_likes_label),
+                        value = formatCount(data.likesCount),
+                    )
+                    val favoritesTotal = data.favoritesByType.sumOf { it.count }
+                    AdminDetailRow(
+                        label = stringResource(Res.string.admin_listener_favorites_label),
+                        value = formatCount(favoritesTotal),
+                    )
+                    data.favoritesByType.forEach { favorite ->
+                        AdminDetailRow(
+                            label = favorite.itemType.replaceFirstChar { it.uppercase() },
+                            value = formatCount(favorite.count),
+                        )
+                    }
+                    AdminDetailRow(
+                        label = stringResource(Res.string.admin_listener_library_tracks_label),
+                        value = formatCount(data.libraryTracksCount),
+                    )
+                    AdminDetailRow(
+                        label = stringResource(Res.string.admin_listener_podcasts_in_progress_label),
+                        value = formatCount(data.podcastsInProgress),
+                    )
+                    if (data.playlists.isNotEmpty()) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                        Text(
+                            text = stringResource(Res.string.admin_listener_playlists_label),
+                            style = typo().titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                        data.playlists.take(10).forEach { playlist ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = playlist.name,
+                                        style = typo().bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (playlist.isPublic) {
+                                                Res.string.admin_listener_public_account
+                                            } else {
+                                                Res.string.admin_listener_private_account
+                                            },
+                                        ),
+                                        style = typo().labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    text = formatCount(playlist.trackCount),
+                                    style = typo().bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        if (data.playlists.size > 10) {
+                            Text(
+                                text = stringResource(
+                                    Res.string.admin_listener_and_more,
+                                    data.playlists.size - 10,
+                                ),
+                                style = typo().bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminListenerAuditSection(
+    auditTrail: AdminSectionState<List<com.streamify.supabase.AdminAuditLogEntryDto>>,
+    onRetry: () -> Unit,
+) {
+    when (auditTrail) {
+        is AdminSectionState.Loading -> {
+            Text(
+                text = stringResource(Res.string.admin_loading),
+                style = typo().bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is AdminSectionState.Error -> {
+            AdminSectionErrorCard(
+                title = stringResource(Res.string.admin_listener_audit_heading),
+                kind = auditTrail.kind,
+                retryLabel = stringResource(Res.string.admin_retry),
+                onRetry = onRetry,
+            )
+        }
+        is AdminSectionState.Content -> {
+            val entries = auditTrail.data
+            if (entries.isEmpty()) {
+                Text(
+                    text = stringResource(Res.string.admin_listener_audit_empty),
+                    style = typo().bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                return
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = AdminCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    entries.forEach { entry ->
+                        val label = when (entry.action) {
+                            "admin_promoted" -> stringResource(Res.string.admin_listener_audit_promoted)
+                            "admin_removed" -> stringResource(Res.string.admin_listener_audit_removed)
+                            "listener_profile_viewed" -> stringResource(Res.string.admin_listener_audit_viewed)
+                            else -> entry.action
+                        }
+                        val dateText = entry.createdAt?.let { raw ->
+                            val date = runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()
+                            val day = date?.let { formatChartDay(it) } ?: raw.take(10)
+                            "$day · ${formatTimeOfDay(raw)}"
+                        } ?: "—"
+                        AdminDetailRow(label = label, value = dateText)
+                    }
                 }
             }
         }
