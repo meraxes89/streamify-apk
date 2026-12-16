@@ -84,6 +84,7 @@ import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.Smartphone
 import com.maxrave.simpmusic.ui.icon.UnfoldLess
 import com.maxrave.simpmusic.ui.icon.UnfoldMore
+import com.maxrave.simpmusic.ui.component.CenterLoadingBox
 import com.maxrave.simpmusic.ui.screen.home.analytics.formatChartDay
 import com.maxrave.simpmusic.ui.screen.home.analytics.formatChartDayShort
 import com.maxrave.simpmusic.ui.screen.home.analytics.formatPlayedAt
@@ -137,7 +138,6 @@ import simpmusic.composeapp.generated.resources.admin_verified
 import simpmusic.composeapp.generated.resources.admin_tab_top_tracks
 import simpmusic.composeapp.generated.resources.admin_plays_count
 import simpmusic.composeapp.generated.resources.admin_no_duration
-import simpmusic.composeapp.generated.resources.admin_loading
 import simpmusic.composeapp.generated.resources.admin_listener_top_empty
 import simpmusic.composeapp.generated.resources.admin_listener_top_artists_heading
 import simpmusic.composeapp.generated.resources.admin_listener_public_account
@@ -167,7 +167,6 @@ import simpmusic.composeapp.generated.resources.admin_listener_device_os_label
 import simpmusic.composeapp.generated.resources.admin_listener_device_revoked
 import simpmusic.composeapp.generated.resources.admin_listener_devices_empty
 import simpmusic.composeapp.generated.resources.admin_listener_devices_heading
-import simpmusic.composeapp.generated.resources.admin_listener_devices_loading
 import simpmusic.composeapp.generated.resources.admin_listener_devices_showing
 import simpmusic.composeapp.generated.resources.admin_listener_metric_devices
 import simpmusic.composeapp.generated.resources.admin_listener_not_found_body
@@ -234,7 +233,7 @@ fun AdminListenerProfileScreen(
         val result = snackbarHostState.showSnackbar(
             message = announcementText,
             actionLabel = if (event is AdminEvent.RolePromoted) undoLabel else null,
-            duration = SnackbarDuration.Short,
+            duration = SnackbarDuration.Long,
         )
         if (result == SnackbarResult.ActionPerformed && event is AdminEvent.RolePromoted) {
             viewModel.undoRoleChange(event.userId, event.name)
@@ -589,11 +588,13 @@ private fun AdminListenerDevicesSection(
 ) {
     when (devices) {
         is AdminSectionState.Loading -> {
-            Text(
-                text = stringResource(Res.string.admin_listener_devices_loading),
-                style = typo().bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(96.dp),
+            ) {
+                CenterLoadingBox(modifier = Modifier.fillMaxSize())
+            }
         }
         is AdminSectionState.Error -> {
             AdminSectionErrorCard(
@@ -1285,14 +1286,17 @@ private fun AdminListenerHistoryRow(row: AdminListenerHistoryRowDto) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (!row.artworkUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp)),
-            )
+            AdminOutlinedImage(
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+            ) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
         Column(modifier = Modifier.weight(1f)) {
@@ -1442,14 +1446,17 @@ private fun AdminListenerPresenceSection(presence: AdminListenerPresenceResponse
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (!presence.artworkUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = request,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(8.dp)),
-                    )
+                    AdminOutlinedImage(
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+                    ) {
+                        AsyncImage(
+                            model = request,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -1644,14 +1651,17 @@ private fun AdminListenerTopTrackRow(track: AdminListenerTopTrackDto) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (!track.thumbUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp)),
-            )
+            AdminOutlinedImage(
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+            ) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
         Column(modifier = Modifier.weight(1f)) {
@@ -1866,11 +1876,13 @@ private fun AdminListenerAuditSection(
 ) {
     when (auditTrail) {
         is AdminSectionState.Loading -> {
-            Text(
-                text = stringResource(Res.string.admin_loading),
-                style = typo().bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(72.dp),
+            ) {
+                CenterLoadingBox(modifier = Modifier.fillMaxSize())
+            }
         }
         is AdminSectionState.Error -> {
             AdminSectionErrorCard(

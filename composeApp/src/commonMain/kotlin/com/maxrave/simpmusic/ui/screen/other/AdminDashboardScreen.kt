@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -175,7 +176,7 @@ fun AdminDashboardScreen(
         val result = snackbarHostState.showSnackbar(
             message = announcementText,
             actionLabel = if (event is AdminEvent.RolePromoted) undoLabel else null,
-            duration = SnackbarDuration.Short,
+            duration = SnackbarDuration.Long,
         )
         if (result == SnackbarResult.ActionPerformed && event is AdminEvent.RolePromoted) {
             viewModel.undoRoleChange(event.userId, event.name)
@@ -669,20 +670,22 @@ private fun AdminVersionFleetSection(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            val countsText = stringResource(
+                                Res.string.admin_fleet_counts,
+                                formatCount(row.activeDevices24h.toLong()),
+                                formatCount(row.onlineUsers5m.toLong()),
+                                formatCount(row.totalRegisteredDevices),
+                            )
                             LinearProgressIndicator(
                                 progress = { fraction },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp)),
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .semantics { contentDescription = countsText },
                             )
                             Text(
-                                text = stringResource(
-                                    Res.string.admin_fleet_counts,
-                                    formatCount(row.activeDevices24h.toLong()),
-                                    formatCount(row.onlineUsers5m.toLong()),
-                                    formatCount(row.totalRegisteredDevices),
-                                ),
+                                text = countsText,
                                 style = typo().bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -715,6 +718,8 @@ private fun AdminTrendChart(trend: List<com.streamify.supabase.v5.AdminTrendDayD
         }
     }
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val expandedText = stringResource(Res.string.admin_state_expanded)
+    val collapsedText = stringResource(Res.string.admin_state_collapsed)
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -813,7 +818,14 @@ private fun AdminTrendChart(trend: List<com.streamify.supabase.v5.AdminTrendDayD
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .clickable { expanded = !expanded },
+                    .toggleable(
+                        value = expanded,
+                        role = Role.Button,
+                        onValueChange = { expanded = it },
+                    )
+                    .semantics {
+                        stateDescription = if (expanded) expandedText else collapsedText
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -1279,14 +1291,17 @@ private fun AdminTopTrackRow(track: AdminTopTrackDto) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (!track.thumbUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(AdminInnerShape),
-            )
+            AdminOutlinedImage(
+                shape = AdminInnerShape,
+                modifier = Modifier.size(48.dp).clip(AdminInnerShape),
+            ) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
         Column(modifier = Modifier.weight(1f)) {
@@ -1608,7 +1623,8 @@ private fun AdminListenerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {}
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1664,6 +1680,27 @@ private fun AdminListenerRow(
 }
 
 @Composable
+@Composable
+internal fun AdminOutlinedImage(
+    shape: androidx.compose.ui.graphics.Shape,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val outlineColor = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
+        androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.1f)
+    } else {
+        androidx.compose.ui.graphics.Color.White.copy(alpha = 0.1f)
+    }
+    Box(modifier = modifier) {
+        content()
+        Box(
+            Modifier
+                .matchParentSize()
+                .border(1.dp, outlineColor, shape),
+        )
+    }
+}
+
 internal fun AdminAvatar(user: UserProfile, size: androidx.compose.ui.unit.Dp) {
     if (user.avatarUrl.isNotBlank()) {
         val context = LocalPlatformContext.current
@@ -1678,12 +1715,17 @@ internal fun AdminAvatar(user: UserProfile, size: androidx.compose.ui.unit.Dp) {
                 .crossfade(true)
                 .build()
         }
-        AsyncImage(
-            model = request,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        AdminOutlinedImage(
+            shape = CircleShape,
             modifier = Modifier.size(size).clip(CircleShape),
-        )
+        ) {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     } else {
         val initials = user.displayName.trim().split(Regex("\\s+"))
             .take(2)
@@ -1739,7 +1781,7 @@ internal fun AdminDetailRow(
             text = label,
             style = typo().bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(132.dp),
+            modifier = Modifier.weight(0.35f),
         )
         Text(
             text = value,
@@ -2111,11 +2153,9 @@ private fun AdminDiagnosticsTab(
                                         value = formatCount(affect.cravingTraps.size.toLong()),
                                     )
                                     if (affect.cravingTraps.isNotEmpty()) {
-                                        Text(
-                                            text = affect.cravingTraps.joinToString { it.trackKey.value },
-                                            style = typo().bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(start = 144.dp, bottom = 4.dp),
+                                        AdminDetailRow(
+                                            label = "",
+                                            value = affect.cravingTraps.joinToString { it.trackKey.value },
                                         )
                                     }
                                     AdminDetailRow(
@@ -2123,11 +2163,9 @@ private fun AdminDiagnosticsTab(
                                         value = formatCount(affect.safeHarbors.size.toLong()),
                                     )
                                     if (affect.safeHarbors.isNotEmpty()) {
-                                        Text(
-                                            text = affect.safeHarbors.joinToString { it.trackKey.value },
-                                            style = typo().bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(start = 144.dp),
+                                        AdminDetailRow(
+                                            label = "",
+                                            value = affect.safeHarbors.joinToString { it.trackKey.value },
                                         )
                                     }
                                 }

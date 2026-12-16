@@ -57,6 +57,19 @@ class AdminSourceGuardTest {
     }
 
     @Test
+    fun promotionUndoSnackbarMustNotExpireOnShortDuration() {
+        // The Undo action is the only reversal path for a promotion; a Short
+        // snackbar (~4s) can expire before a screen-reader user reaches it.
+        for (path in adminFiles.take(2)) {
+            val source = repoFile(path)
+            assertFalse(
+                source.contains("SnackbarDuration.Short"),
+                "$path must use SnackbarDuration.Long when an Undo action is offered",
+            )
+        }
+    }
+
+    @Test
     fun listenerProfileCopyComesFromStringResources() {
         val screen = repoFile(adminFiles[1])
         val localizedCalls = Regex("stringResource\\(").findAll(screen).count()
