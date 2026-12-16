@@ -24,8 +24,11 @@ import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.candidate.CandidateHarvester
 import com.streamify.brain.candidate.DefaultIdentityResolver
+import com.streamify.brain.candidate.DiscoveryRingBuffer
 import com.streamify.brain.candidate.HarvestedPool
 import com.streamify.brain.candidate.ResolveAndVetoKernel
+import com.streamify.brain.candidate.ThumbnailColorimetry
+import com.streamify.brain.candidate.VibePropagationKernel
 import com.streamify.brain.composer.ShelfComposer
 import com.streamify.brain.composer.ViewportLockMerger
 import com.streamify.brain.config.HomeBrainConfig
@@ -158,8 +161,8 @@ class DefaultHomeBrain(
         nowProvider = { clock.nowEpochMs() },
         store = affectStore,
     )
-    @Volatile
-    private var affectFeatureCache: Map<TrackKey, AudioFeatures> = emptyMap()
+    private val affectFeatureCacheState = MutableStateFlow<Map<TrackKey, AudioFeatures>>(emptyMap())
+    private val thumbnailColorimetryCacheState = MutableStateFlow<Map<TrackKey, ThumbnailColorimetry>>(emptyMap())
     @Volatile
     private var loadedPriorAsset: PublicPriorAsset? = null
     @Volatile
@@ -198,6 +201,13 @@ class DefaultHomeBrain(
     private var pillar2State = Pillar2PersistedState()
     private val sessionSteering = SessionSteeringController()
     private val trustRepair = TrustRepairEngine(sessionSteering)
+    internal val discoveryRingBuffer = DiscoveryRingBuffer()
+    @Volatile
+    private var lastPositiveHarvestMs: Long = 0L
+    @Volatile
+    private var lastFinishedArtistPair: Pair<TrackKey, ArtistId>? = null
+    @Volatile
+    private var coOccurrenceHarvestedInSession: Boolean = false
     private val _trustRepairDirective = MutableStateFlow<TrustRepairDirective?>(null)
     val trustRepairDirective: StateFlow<TrustRepairDirective?> = _trustRepairDirective.asStateFlow()
     private var browsingStalled = false
@@ -457,6 +467,7 @@ class DefaultHomeBrain(
                 taste = taste,
                 config = config,
                 includeCachedRemote = !forceRemote,
+                ringBuffer = discoveryRingBuffer,
             )
             if (localPool.audioFeatures.isNotEmpty()) {
                 defaultTasteCore.enrichAcousticsAndGraph(localPool.audioFeatures, emptyMap())
@@ -507,6 +518,8 @@ class DefaultHomeBrain(
                 isYouTubeLoggedIn = isLoggedIn,
                 config = config,
                 sessionContext = sessionContext,
+                ringBuffer = discoveryRingBuffer,
+                localHourOfDay = hour,
             )
             if (closed) return@withLock
             val newRemoteFeatures = remotePool.audioFeatures - localPool.audioFeatures.keys
@@ -692,6 +705,9 @@ class DefaultHomeBrain(
                     )
                 attributionLedger.recordImpression(event.trackKey, resolvedToken, now)
                 if (isExamined) {
+                    if (event.shelfId == config.quickPicksShelf.id) {
+                        discoveryRingBuffer.recordImpression(event.trackKey, now)
+                    }
                     recordPropensityIdempotent(
                         PropensityRecord(
                             token = resolvedToken,
@@ -805,6 +821,21 @@ class DefaultHomeBrain(
                         consecutiveSameTrackLoopIndex = event.consecutiveSameTrackLoopIndex,
                     ),
                 )
+                if (!event.isPrivateSession) {
+                    val completion = if (event.durationMs > 0L) {
+                        event.playedMs.toDouble() / event.durationMs.toDouble()
+                    } else {
+                        1.0
+                    }
+                    if (completion >= 0.85 || event.seekBackCount > 0) {
+                        maybeTriggerBackgroundHarvest(
+                            trackKey = event.trackKey,
+                            artistId = event.artistIds.firstOrNull(),
+                            nowEpochMs = now,
+                            isPlaybackFinish = true,
+                        )
+                    }
+                }
             }
 
             is HomeEvent.TrackSkipped -> {
@@ -870,6 +901,21 @@ class DefaultHomeBrain(
                         consecutiveSameTrackLoopIndex = event.consecutiveSameTrackLoopIndex,
                     ),
                 )
+                if (!event.isPrivateSession) {
+                    val completion = if (event.durationMs > 0L) {
+                        event.playedMs.toDouble() / event.durationMs.toDouble()
+                    } else {
+                        1.0
+                    }
+                    if (completion >= 0.85 || event.seekBackCount > 0) {
+                        maybeTriggerBackgroundHarvest(
+                            trackKey = event.trackKey,
+                            artistId = event.artistIds.firstOrNull(),
+                            nowEpochMs = now,
+                            isPlaybackFinish = true,
+                        )
+                    }
+                }
             }
 
             is HomeEvent.QueuePromoted -> {
@@ -924,6 +970,14 @@ class DefaultHomeBrain(
                         isLiked = event.isLiked,
                     ),
                 )
+                if (event.isLiked) {
+                    maybeTriggerBackgroundHarvest(
+                        trackKey = event.trackKey,
+                        artistId = event.artistIds.firstOrNull(),
+                        nowEpochMs = now,
+                        isPlaybackFinish = false,
+                    )
+                }
             }
 
             is HomeEvent.PlaylistAdded -> {
@@ -1124,7 +1178,7 @@ class DefaultHomeBrain(
                     pillar2State = pillar2Pipeline.flushSession(
                         state = pillar2State,
                         familiarTracks = famTracks,
-                        allFeatures = affectFeatureCache.mapKeys { it.key.value },
+                        allFeatures = affectFeatureCacheState.value.mapKeys { it.key.value },
                         config = config.pillar2,
                     )
                 }
@@ -1336,7 +1390,7 @@ class DefaultHomeBrain(
             quickPicksShelf = effectivePolicy.quickPicksShelf,
         )
 
-        val mergedTracks = resolveAndVeto.resolveAndFilterTracks(
+        val rawMergedTracks = resolveAndVeto.resolveAndFilterTracks(
             pool = pool,
             taste = taste,
             recentExposures = exposures,
@@ -1344,17 +1398,44 @@ class DefaultHomeBrain(
             fatiguePolicy = effectiveConfig.fatigue,
             priorAsset = loadedPriorAsset,
         )
-        val updatedFeatureCache = LinkedHashMap(affectFeatureCache)
-        for (merged in mergedTracks) {
-            val features = merged.primary.audioFeatures ?: continue
-            updatedFeatureCache.remove(features.trackKey)
-            updatedFeatureCache[features.trackKey] = features
+        val updatedFeatureCache = affectFeatureCacheState.updateAndGet { current ->
+            val next = LinkedHashMap(current)
+            for (merged in rawMergedTracks) {
+                val features = merged.primary.audioFeatures ?: continue
+                next.remove(features.trackKey)
+                next[features.trackKey] = features
+            }
+            while (next.size > AFFECT_FEATURE_CACHE_SIZE) {
+                val eldest = next.keys.firstOrNull() ?: break
+                next.remove(eldest)
+            }
+            next
         }
-        while (updatedFeatureCache.size > AFFECT_FEATURE_CACHE_SIZE) {
-            val eldest = updatedFeatureCache.keys.firstOrNull() ?: break
-            updatedFeatureCache.remove(eldest)
+
+        val seedFeaturesByTrackId = HashMap<String, AudioFeatures>(updatedFeatureCache.size + pool.audioFeatures.size)
+        for ((k, v) in updatedFeatureCache) seedFeaturesByTrackId[k.value] = v
+        for ((k, v) in pool.audioFeatures) seedFeaturesByTrackId[k.value] = v
+        val colorimetrySnapshot = thumbnailColorimetryCacheState.value
+        val mergedTracks = rawMergedTracks.map { merged ->
+            val track = merged.primary
+            val buffered = discoveryRingBuffer.get(track.trackKey)
+            val colorimetry = colorimetrySnapshot[track.trackKey]
+            if (buffered != null || (track.audioFeatures == null && (colorimetry != null || track.durationSeconds != null))) {
+                val synthesized = VibePropagationKernel.synthesize(
+                    candidate = track,
+                    buffered = buffered,
+                    seedFeaturesByTrackId = seedFeaturesByTrackId,
+                    thumbnailColorimetry = colorimetry,
+                )
+                if (synthesized != null && synthesized != track.audioFeatures) {
+                    merged.copy(primary = track.copy(audioFeatures = synthesized))
+                } else {
+                    merged
+                }
+            } else {
+                merged
+            }
         }
-        affectFeatureCache = updatedFeatureCache
         val filteredArtists = resolveAndVeto.filterArtists(
             artists = pool.artists,
             taste = taste,
@@ -1421,7 +1502,7 @@ class DefaultHomeBrain(
         } else {
             emptySet()
         }
-        val activeTrackFeat = sessionContext?.activeAnchorTracks?.firstOrNull()?.let { affectFeatureCache[it] }
+        val activeTrackFeat = sessionContext?.activeAnchorTracks?.firstOrNull()?.let { affectFeatureCacheState.value[it] }
         val meamMults = if (mergedTracks.isNotEmpty()) {
             val map = HashMap<String, Double>()
             for (m in mergedTracks) {
@@ -1501,6 +1582,13 @@ class DefaultHomeBrain(
             null
         }
 
+        val unclickedImpressions = HashMap<TrackKey, Int>()
+        for (entry in discoveryRingBuffer.entries()) {
+            val lastImpressed = entry.lastImpressedMs ?: continue
+            if (entry.impressionCount > 0 && (now - lastImpressed) >= 600_000L) {
+                unclickedImpressions[entry.track.trackKey] = entry.impressionCount
+            }
+        }
         val shelves = shelfComposer.compose(
             rankedTracks = rankedTracks,
             artists = filteredArtists,
@@ -1527,6 +1615,9 @@ class DefaultHomeBrain(
             speedDialRotationSeed = speedDialRotationSeed,
             feedChoiceBudget = choiceBudget,
             framingKey = framingKey,
+            exposures = exposures,
+            nowPlayingTrackKey = null,
+            unclickedImpressionsByTrack = unclickedImpressions,
         )
 
         val guardedShelves = if (
@@ -1772,7 +1863,7 @@ class DefaultHomeBrain(
             contextContract = currentContextReadContract(),
             linguisticProfile = pillar1State.userLinguisticProfile,
             familiarTracks = famKeys,
-            allFeatures = affectFeatureCache.mapKeys { it.key.value },
+            allFeatures = affectFeatureCacheState.value.mapKeys { it.key.value },
             circadianMeanBpm = snap.globalAcousticProfile.preferredBpmCenter?.toFloat(),
             circadianMeanLoudnessDb = snap.globalAcousticProfile.preferredLoudnessDb?.toFloat(),
             localHourOfDay = hour,
@@ -1794,7 +1885,7 @@ class DefaultHomeBrain(
             if (config.pillar2.enabled) {
                 val snap = defaultTasteCore.snapshot.value
                 val famKeys = snap.trackScores.filterValues { it > 0.0 }.keys
-                val featMap = affectFeatureCache.mapKeys { it.key.value }
+                val featMap = affectFeatureCacheState.value.mapKeys { it.key.value }
                 if (signal is Signal.Impressed) {
                     pillar2State = pillar2State.copy(
                         lifecycleLedger = pillar2State.lifecycleLedger.recordImpression(
@@ -1877,7 +1968,7 @@ class DefaultHomeBrain(
         val prevAmbush = affectEngine.pillar3AffectHooks(signal.atEpochMs).recentMeamAmbushTrackId
         affectEngine.ingest(
             signal = signal,
-            features = trackKey?.let { affectFeatureCache[it] },
+            features = trackKey?.let { affectFeatureCacheState.value[it] },
             contextKey = affectContextKey(),
             sessionContext = lastSessionContext,
             interpreted = latestInterpreted,
@@ -1926,6 +2017,122 @@ class DefaultHomeBrain(
                     else -> Unit
                 }
             }
+        }
+    }
+
+    private fun maybeTriggerBackgroundHarvest(
+        trackKey: TrackKey,
+        artistId: ArtistId?,
+        nowEpochMs: Long,
+        isPlaybackFinish: Boolean,
+    ) {
+        if (closed) return
+        val prevPair = if (isPlaybackFinish) lastFinishedArtistPair else null
+        if (isPlaybackFinish && artistId != null) {
+            lastFinishedArtistPair = trackKey to artistId
+        }
+        val shouldCoOccur = isPlaybackFinish &&
+            !coOccurrenceHarvestedInSession &&
+            prevPair != null &&
+            artistId != null &&
+            prevPair.second != artistId &&
+            prevPair.first != trackKey
+        val debounceElapsed = (nowEpochMs - lastPositiveHarvestMs) >= 180_000L
+        if (!debounceElapsed && !shouldCoOccur) return
+        val taste = defaultTasteCore.snapshot.value
+        val localKeys = taste.trackScores.keys
+        val triggerHop2 = ((nowEpochMs xor trackKey.value.hashCode().toLong()) and 3L) == 0L
+        brainScope.launch(computeDispatcher) {
+            runCatching {
+                val metaByKey = HashMap<TrackKey, Pair<String, String>>()
+                lastHarvestedPool?.let { pool ->
+                    for (c in pool.candidates) {
+                        val a = c.artistNames.firstOrNull().orEmpty()
+                        if (c.title.isNotBlank()) metaByKey[c.trackKey] = c.title to a
+                    }
+                    for (h in pool.historyRecords) {
+                        val a = h.artistNames.firstOrNull().orEmpty()
+                        if (h.title.isNotBlank()) metaByKey[h.trackKey] = h.title to a
+                    }
+                }
+                if (trackKey !in metaByKey || (prevPair != null && prevPair.first !in metaByKey)) {
+                    val recentHist = runCatching { library.history(50) }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrDefault(emptyList())
+                    for (h in recentHist) {
+                        val a = h.artistNames.firstOrNull().orEmpty()
+                        if (h.title.isNotBlank() && h.trackKey !in metaByKey) metaByKey[h.trackKey] = h.title to a
+                    }
+                }
+
+                var updatedBuffer = false
+                if (debounceElapsed) {
+                    val seedTitle = metaByKey[trackKey]?.first.orEmpty()
+                    val added = harvester.harvestPositiveSignal(
+                        seedTrackId = trackKey,
+                        seedTitle = seedTitle,
+                        clusterId = 1,
+                        ringBuffer = discoveryRingBuffer,
+                        localHistoryKeys = localKeys,
+                        vetoedKeys = taste.vetoedTracks,
+                        config = config,
+                        triggerHop2 = triggerHop2,
+                    )
+                    if (added) {
+                        lastPositiveHarvestMs = clock.nowEpochMs()
+                        updatedBuffer = true
+                    }
+                }
+                if (shouldCoOccur && prevPair != null) {
+                    val metaA = metaByKey[prevPair.first]
+                    val metaB = metaByKey[trackKey]
+                    if (metaA != null && metaB != null && metaA.first.isNotBlank() && metaB.first.isNotBlank()) {
+                        val added = harvester.harvestCoOccurrencePair(
+                            trackATitle = metaA.first,
+                            artistA = metaA.second,
+                            trackBTitle = metaB.first,
+                            artistB = metaB.second,
+                            trackAKey = prevPair.first,
+                            trackBKey = trackKey,
+                            clusterId = 1,
+                            ringBuffer = discoveryRingBuffer,
+                            localHistoryKeys = localKeys,
+                            vetoedKeys = taste.vetoedTracks,
+                            config = config,
+                        )
+                        if (added) {
+                            coOccurrenceHarvestedInSession = true
+                            updatedBuffer = true
+                        }
+                    }
+                }
+                if (updatedBuffer) {
+                    val now = clock.nowEpochMs()
+                    val existingCache = candidateCache.read(config.remoteCandidateCacheTtlMs, now)
+                    candidateCache.write(
+                        (existingCache ?: com.streamify.brain.spi.CachedCandidatePool(
+                            cachedAtEpochMs = now,
+                            regionCode = lastRegionCode,
+                        )).copy(
+                            cachedAtEpochMs = now,
+                            discoveryRingBuffer = discoveryRingBuffer.snapshot(now),
+                        ),
+                    )
+                }
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+    }
+
+    fun recordThumbnailColorimetry(trackKey: TrackKey, luma: Float, warmthSat: Float) {
+        thumbnailColorimetryCacheState.update { current ->
+            val next = LinkedHashMap(current)
+            next.remove(trackKey)
+            next[trackKey] = ThumbnailColorimetry(luma.coerceIn(0f, 1f), warmthSat.coerceIn(0f, 1f))
+            while (next.size > AFFECT_FEATURE_CACHE_SIZE) {
+                val eldest = next.keys.firstOrNull() ?: break
+                next.remove(eldest)
+            }
+            next
         }
     }
 

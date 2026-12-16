@@ -186,6 +186,162 @@ class HybridCatalogAdapter(
         }
     }
 
+    override suspend fun fetchTrackRadioWithContinuation(
+        seedTrackId: TrackKey,
+        limit: Int,
+    ): ProviderOutcome<List<CandidateItem>> {
+        if (seedTrackId.value.isBlank()) return ProviderOutcome.Ok(emptyList())
+        val initial = awaitResource("trackRadio", songRepository.getRelatedData(seedTrackId.value))
+        if (initial !is ProviderOutcome.Ok) {
+            return when (initial) {
+                is ProviderOutcome.Failed -> initial
+                is ProviderOutcome.TimedOut -> initial
+                is ProviderOutcome.Partial -> ProviderOutcome.Ok(emptyList())
+                is ProviderOutcome.Ok -> error("unreachable")
+            }
+        }
+        val tracks = ArrayList(initial.data.first)
+        val continuation = initial.data.second
+        if (tracks.size < 20 && !continuation.isNullOrBlank()) {
+            val extra = runCatching {
+                songRepository.getContinueTrack(
+                    playlistId = "RDAMVM${seedTrackId.value}",
+                    continuation = continuation,
+                    fromPlaylist = false,
+                ).firstOrNull()?.first.orEmpty()
+            }.onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(emptyList())
+            tracks.addAll(extra)
+        }
+        val mapped = tracks
+            .asSequence()
+            .filter { it.videoId != seedTrackId.value }
+            .distinctBy { it.videoId }
+            .take(limit)
+            .mapNotNull { track ->
+                track.toCandidate(
+                    pool = SlotPool.DISCOVERY,
+                    originTag = OriginTag.RELATED_ARTIST_TOP,
+                    originLabel = null,
+                )
+            }
+            .toList()
+        return ProviderOutcome.Ok(mapped)
+    }
+
+    override suspend fun fetchArtistRadio(
+        artistId: ArtistId,
+        artistName: String,
+        limit: Int,
+    ): ProviderOutcome<List<CandidateItem>> {
+        val raw = artistId.value.trim()
+        if (raw.isBlank() || (!raw.startsWith("RDEM") && !raw.startsWith("UC"))) {
+            return ProviderOutcome.Ok(emptyList())
+        }
+        val radioId = if (raw.startsWith("RDEM")) raw else "RDEM${raw.removePrefix("UC")}"
+        return when (
+            val res = awaitResource(
+                "artistRadio",
+                playlistRepository.getRadio(
+                    radioId = radioId,
+                    defaultDescription = "",
+                    radioString = "Radio",
+                    viewString = "",
+                ),
+            )
+        ) {
+            is ProviderOutcome.Ok -> {
+                val items = res.data.first.tracks
+                    .take(limit)
+                    .mapNotNull { track ->
+                        track.toCandidate(
+                            pool = SlotPool.DISCOVERY,
+                            originTag = OriginTag.RELATED_ARTIST_TOP,
+                            originLabel = artistName.ifBlank { null },
+                        )
+                    }
+                ProviderOutcome.Ok(items)
+            }
+            is ProviderOutcome.Partial -> ProviderOutcome.Ok(emptyList())
+            is ProviderOutcome.TimedOut -> res
+            is ProviderOutcome.Failed -> res
+        }
+    }
+
+    override suspend fun fetchCommunityPlaylistCoOccurrence(
+        trackATitle: String,
+        artistA: String,
+        trackBTitle: String,
+        artistB: String,
+        trackAKey: TrackKey,
+        trackBKey: TrackKey,
+        limit: Int,
+    ): ProviderOutcome<List<CandidateItem>> {
+        val primaryQuery = if (trackATitle.isNotBlank() && trackBTitle.isNotBlank()) {
+            "\"${trackATitle.trim()}\" \"${trackBTitle.trim()}\""
+        } else {
+            ""
+        }
+        val fallbackQuery = if (artistA.isNotBlank() && artistB.isNotBlank()) {
+            "\"${artistA.trim()}\" \"${artistB.trim()}\""
+        } else {
+            ""
+        }
+        suspend fun findFirstPlaylistBrowseId(query: String): String? {
+            if (query.isBlank()) return null
+            val res = awaitResource("playlistSearch", searchRepository.getSearchDataPlaylist(query))
+            if (res !is ProviderOutcome.Ok) return null
+            return res.data.firstOrNull { it.browseId.isNotBlank() }?.browseId
+        }
+        val browseId = findFirstPlaylistBrowseId(primaryQuery)
+            ?: findFirstPlaylistBrowseId(fallbackQuery)
+            ?: return ProviderOutcome.Ok(emptyList())
+
+        return when (
+            val plRes = awaitResource(
+                "coOccurrencePlaylist",
+                playlistRepository.getPlaylistData(browseId, ""),
+            )
+        ) {
+            is ProviderOutcome.Ok -> {
+                val tracks = plRes.data.first.tracks
+                if (tracks.size !in 20..100) return ProviderOutcome.Ok(emptyList())
+                val matchedIndices = tracks.indices.filter { idx ->
+                    val t = tracks[idx]
+                    t.videoId == trackAKey.value ||
+                        t.videoId == trackBKey.value ||
+                        t.title.equals(trackATitle, ignoreCase = true) ||
+                        t.title.equals(trackBTitle, ignoreCase = true)
+                }
+                if (matchedIndices.isEmpty()) return ProviderOutcome.Ok(emptyList())
+                val neighborSet = LinkedHashSet<Track>()
+                for (center in matchedIndices) {
+                    val start = (center - 5).coerceAtLeast(0)
+                    val end = (center + 5).coerceAtMost(tracks.lastIndex)
+                    for (i in start..end) {
+                        val t = tracks[i]
+                        if (t.videoId != trackAKey.value && t.videoId != trackBKey.value) {
+                            neighborSet.add(t)
+                        }
+                    }
+                }
+                val candidates = neighborSet
+                    .take(limit)
+                    .mapNotNull { track ->
+                        track.toCandidate(
+                            pool = SlotPool.DISCOVERY,
+                            originTag = OriginTag.RELATED_ARTIST_TOP,
+                            originLabel = plRes.data.first.title.ifBlank { null },
+                        )
+                    }
+                ProviderOutcome.Ok(candidates)
+            }
+            is ProviderOutcome.Partial -> ProviderOutcome.Ok(emptyList())
+            is ProviderOutcome.TimedOut -> plRes
+            is ProviderOutcome.Failed -> plRes
+        }
+    }
+
     override suspend fun fetchGenreMixes(
         preferredGenres: List<GenreId>,
         moodParams: String?,

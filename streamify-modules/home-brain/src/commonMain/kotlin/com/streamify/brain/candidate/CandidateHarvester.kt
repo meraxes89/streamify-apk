@@ -5,6 +5,7 @@ import com.streamify.brain.api.ArtistNode
 import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.ChartSummary
+import com.streamify.brain.api.CircadianBucket
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.GenreMixItem
 import com.streamify.brain.api.OriginTag
@@ -13,6 +14,7 @@ import com.streamify.brain.api.PlaylistSummary
 import com.streamify.brain.api.ProviderOutcome
 import com.streamify.brain.api.SlotPool
 import com.streamify.brain.api.TasteSnapshot
+import com.streamify.brain.api.TempoBand
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.YtmPassthroughItem
 import com.streamify.brain.api.YtmPassthroughSection
@@ -53,6 +55,7 @@ internal class CandidateHarvester(
         taste: TasteSnapshot,
         config: HomeBrainConfig,
         includeCachedRemote: Boolean = true,
+        ringBuffer: DiscoveryRingBuffer? = null,
     ): HarvestedPool = supervisorScope {
         val degraded = ArrayList<String>()
         val now = clock.nowEpochMs()
@@ -133,6 +136,11 @@ internal class CandidateHarvester(
             }
         }
         if (cachedPool != null) {
+            cachedPool.discoveryRingBuffer?.let { snap ->
+                if (ringBuffer != null) {
+                    ringBuffer.restoreIfNeeded(snap)
+                }
+            }
             for (c in cachedPool.candidates) {
                 candidates.add(
                     c.copy(
@@ -144,6 +152,11 @@ internal class CandidateHarvester(
                     ),
                 )
             }
+        }
+        if (ringBuffer != null && ringBuffer.size() > 0) {
+            val localKeys = history.mapTo(HashSet()) { it.trackKey }
+            ringBuffer.evictIfNeeded(localHistoryKeys = localKeys, vetoedKeys = taste.vetoedTracks, nowEpochMs = now)
+            candidates.addAll(ringBuffer.candidates())
         }
 
         val trackKeys = candidates.map { it.trackKey }.distinct()
@@ -211,6 +224,8 @@ internal class CandidateHarvester(
         isYouTubeLoggedIn: Boolean,
         config: HomeBrainConfig,
         sessionContext: SessionContext? = null,
+        ringBuffer: DiscoveryRingBuffer? = null,
+        localHourOfDay: Int = 12,
     ): HarvestedPool = supervisorScope {
         val degraded = ArrayList<String>(localPool.degradedProviders)
         val anchorIds = taste.anchorArtists.map { it.artistId }.toSet()
@@ -282,9 +297,52 @@ internal class CandidateHarvester(
                 .forEach { if (it !in this) add(it) }
         }.take(8)
 
-        // Launch remote providers concurrently (quota-aware by auth state: signed-in users already
-        // receive YTM's personalized home shelves, so trim redundant artist/related fan-out).
-        val effectiveArtistSeeds = if (isYouTubeLoggedIn) seedArtists.take(2) else seedArtists
+        val nowMs = clock.nowEpochMs()
+        val localHistoryKeys = localPool.historyRecords.mapTo(HashSet()) { it.trackKey }
+        val isColdStartUser = localPool.historyRecords.size < 3
+        val isRingBufferStarved = ringBuffer != null && (
+            ringBuffer.unplayedCount(localHistoryKeys, taste.vetoedTracks) < RING_BUFFER_STARVATION_THRESHOLD ||
+                (nowMs - ringBuffer.updatedAtEpochMs) > RING_BUFFER_STALE_MS
+            )
+        val personaSeeds = if (ringBuffer != null && isRingBufferStarved) {
+            selectPersonaSeeds(
+                taste = taste,
+                localPool = localPool,
+                nowEpochMs = nowMs,
+                localHourOfDay = localHourOfDay,
+            )
+        } else {
+            emptyList()
+        }
+        val personaRadioDefs = personaSeeds.map { seed ->
+            seed to async {
+                runWithTimeout("catalog.personaRadio(${seed.title})", config.timeouts.trackRadioMs) {
+                    catalog.fetchTrackRadioWithContinuation(seed.trackKey, limit = 25)
+                }
+            }
+        }
+        val rdemArtistSeed = if (ringBuffer != null && isRingBufferStarved) {
+            seedArtists.firstOrNull { !it.isAnchor } ?: seedArtists.firstOrNull()
+        } else {
+            null
+        }
+        val rdemArtistDef = if (rdemArtistSeed != null) {
+            async {
+                runWithTimeout("catalog.artistRadio(${rdemArtistSeed.name})", config.timeouts.artistTopTracksMs) {
+                    catalog.fetchArtistRadio(rdemArtistSeed.artistId, rdemArtistSeed.name, limit = 20)
+                }
+            }
+        } else {
+            null
+        }
+
+        // Launch remote providers concurrently (quota-aware by auth state and ring-buffer state).
+        val useLegacyArtistTop = isColdStartUser || ringBuffer == null
+        val effectiveArtistSeeds = when {
+            !useLegacyArtistTop -> emptyList()
+            isYouTubeLoggedIn -> seedArtists.take(2)
+            else -> seedArtists
+        }
         val artistTopDefs = effectiveArtistSeeds.map { seed ->
             seed to async {
                 runWithTimeout("catalog.artistTopTracks(${seed.name})", config.timeouts.artistTopTracksMs) {
@@ -321,10 +379,14 @@ internal class CandidateHarvester(
             null
         }
 
-        val genreMixDef = async {
-            runWithTimeout("catalog.genreMixes", config.timeouts.genreMixesMs) {
-                catalog.fetchGenreMixes(preferredGenres, moodParams, limit = 12)
+        val genreMixDef = if (isColdStartUser || moodParams != null || ringBuffer == null) {
+            async {
+                runWithTimeout("catalog.genreMixes", config.timeouts.genreMixesMs) {
+                    catalog.fetchGenreMixes(preferredGenres, moodParams, limit = 12)
+                }
             }
+        } else {
+            null
         }
 
         val chartDef = async {
@@ -445,7 +507,7 @@ internal class CandidateHarvester(
             }
         }
 
-        val remoteMixes = genreMixDef.await().unwrap(degraded)
+        val remoteMixes = genreMixDef?.await()?.unwrap(degraded)
         val remoteChart = chartDef.await().unwrap(degraded)
         val mixes = remoteMixes ?: localPool.mixes
         val chart = remoteChart ?: localPool.chart
@@ -503,6 +565,51 @@ internal class CandidateHarvester(
                     originLabel = item.originLabel,
                 ),
             )
+        }
+
+        if (ringBuffer != null) {
+            for ((seed, def) in personaRadioDefs) {
+                val items = def.await().unwrap(degraded).orEmpty()
+                if (items.isNotEmpty()) {
+                    ringBuffer.upsertAll(
+                        items = items.map { it.copy(originLabel = it.originLabel ?: seed.title) },
+                        sourceType = HarvestSource.RDAMVM_HOP1,
+                        seedTrackId = seed.trackKey.value,
+                        hopDistance = 1,
+                        seedClusterId = seed.clusterId,
+                        nowEpochMs = nowMs,
+                        localHistoryKeys = localHistoryKeys,
+                        vetoedKeys = taste.vetoedTracks,
+                    )
+                }
+            }
+            if (rdemArtistDef != null && rdemArtistSeed != null) {
+                val rdemItems = rdemArtistDef.await().unwrap(degraded).orEmpty()
+                if (rdemItems.isNotEmpty()) {
+                    ringBuffer.upsertAll(
+                        items = rdemItems,
+                        sourceType = HarvestSource.RDEM_ARTIST,
+                        seedTrackId = rdemArtistSeed.artistId.value,
+                        hopDistance = 1,
+                        seedClusterId = 0,
+                        nowEpochMs = nowMs,
+                        localHistoryKeys = localHistoryKeys,
+                        vetoedKeys = taste.vetoedTracks,
+                    )
+                }
+            }
+            if (radioTracks.isNotEmpty() && seedTracks.size == 1) {
+                ringBuffer.upsertAll(
+                    items = radioTracks,
+                    sourceType = HarvestSource.RDAMVM_HOP1,
+                    seedTrackId = seedTracks.first().first.value,
+                    hopDistance = 1,
+                    seedClusterId = 1,
+                    nowEpochMs = nowMs,
+                    localHistoryKeys = localHistoryKeys,
+                    vetoedKeys = taste.vetoedTracks,
+                )
+            }
         }
 
         val ytmSections = ytmDef?.await()?.unwrap(degraded).orEmpty()
@@ -564,7 +671,7 @@ internal class CandidateHarvester(
             remoteChart != null ||
             newReleaseTracks.isNotEmpty() ||
             mixTracks.isNotEmpty()
-        if (hasFreshRemote) {
+        if (hasFreshRemote || (ringBuffer != null && ringBuffer.size() > 0)) {
             runCatching {
                 val now = clock.nowEpochMs()
                 val prevCache = if (enrichedRemote.isEmpty() || remoteArtists.isEmpty()) {
@@ -590,13 +697,15 @@ internal class CandidateHarvester(
                         artists = artistsToCache,
                         mixes = mixes.take(30),
                         chart = chart,
+                        discoveryRingBuffer = ringBuffer?.snapshot(now),
                     ),
                 )
             }.onFailure { if (it is CancellationException) throw it }
         }
 
+        val ringCandidates = ringBuffer?.candidates().orEmpty()
         HarvestedPool(
-            candidates = localPool.candidates + enrichedRemote,
+            candidates = localPool.candidates + enrichedRemote + ringCandidates,
             artists = (localPool.artists + remoteArtists).distinctBy { it.artistId },
             mixes = mixes,
             chart = chart,
@@ -611,11 +720,223 @@ internal class CandidateHarvester(
         )
     }
 
+    suspend fun harvestPositiveSignal(
+        seedTrackId: TrackKey,
+        seedTitle: String,
+        clusterId: Int,
+        ringBuffer: DiscoveryRingBuffer,
+        localHistoryKeys: Set<TrackKey>,
+        vetoedKeys: Set<TrackKey>,
+        config: HomeBrainConfig,
+        triggerHop2: Boolean,
+    ): Boolean {
+        val now = clock.nowEpochMs()
+        val hop1 = runWithTimeout("catalog.positiveHop1(${seedTrackId.value})", config.timeouts.trackRadioMs) {
+            catalog.fetchTrackRadioWithContinuation(seedTrackId, limit = 25)
+        }.unwrap(mutableListOf()).orEmpty()
+        if (hop1.isEmpty()) return false
+
+        var added = ringBuffer.upsertAll(
+            items = hop1.map { it.copy(originLabel = it.originLabel ?: seedTitle.ifBlank { null }) },
+            sourceType = HarvestSource.RDAMVM_HOP1,
+            seedTrackId = seedTrackId.value,
+            hopDistance = 1,
+            seedClusterId = clusterId,
+            nowEpochMs = now,
+            localHistoryKeys = localHistoryKeys,
+            vetoedKeys = vetoedKeys,
+        )
+
+        if (triggerHop2) {
+            // Skip obvious mega-hits at index 0..5; walk from highest-ranked unplayed in 6..12
+            val hop2Seed = hop1
+                .drop(6)
+                .take(7)
+                .firstOrNull { it.trackKey !in localHistoryKeys && it.trackKey !in vetoedKeys }
+                ?: return added > 0
+            val hop2 = runWithTimeout("catalog.positiveHop2(${hop2Seed.trackKey.value})", config.timeouts.trackRadioMs) {
+                catalog.fetchTrackRadioWithContinuation(hop2Seed.trackKey, limit = 15)
+            }.unwrap(mutableListOf()).orEmpty()
+            if (hop2.isNotEmpty()) {
+                added += ringBuffer.upsertAll(
+                    items = hop2.map { it.copy(originLabel = it.originLabel ?: seedTitle.ifBlank { hop2Seed.title }) },
+                    sourceType = HarvestSource.RDAMVM_HOP2,
+                    seedTrackId = hop2Seed.trackKey.value,
+                    hopDistance = 2,
+                    seedClusterId = clusterId,
+                    nowEpochMs = clock.nowEpochMs(),
+                    localHistoryKeys = localHistoryKeys,
+                    vetoedKeys = vetoedKeys,
+                )
+            }
+        }
+        return added > 0
+    }
+
+    suspend fun harvestCoOccurrencePair(
+        trackATitle: String,
+        artistA: String,
+        trackBTitle: String,
+        artistB: String,
+        trackAKey: TrackKey,
+        trackBKey: TrackKey,
+        clusterId: Int,
+        ringBuffer: DiscoveryRingBuffer,
+        localHistoryKeys: Set<TrackKey>,
+        vetoedKeys: Set<TrackKey>,
+        config: HomeBrainConfig,
+    ): Boolean {
+        val neighbors = runWithTimeout("catalog.coOccurrence", config.timeouts.trackRadioMs) {
+            catalog.fetchCommunityPlaylistCoOccurrence(
+                trackATitle = trackATitle,
+                artistA = artistA,
+                trackBTitle = trackBTitle,
+                artistB = artistB,
+                trackAKey = trackAKey,
+                trackBKey = trackBKey,
+                limit = 15,
+            )
+        }.unwrap(mutableListOf()).orEmpty()
+        if (neighbors.isEmpty()) return false
+        return ringBuffer.upsertAll(
+            items = neighbors,
+            sourceType = HarvestSource.CO_OCCURRENCE_PLAYLIST,
+            seedTrackId = trackAKey.value,
+            hopDistance = 1,
+            seedClusterId = clusterId,
+            nowEpochMs = clock.nowEpochMs(),
+            localHistoryKeys = localHistoryKeys,
+            vetoedKeys = vetoedKeys,
+        ) > 0
+    }
+
+    internal fun selectPersonaSeeds(
+        taste: TasteSnapshot,
+        localPool: HarvestedPool,
+        nowEpochMs: Long,
+        localHourOfDay: Int,
+    ): List<PersonaSeed> {
+        val poolTracks = (localPool.historyRecords.map { rec ->
+            PersonaCandidate(
+                trackKey = rec.trackKey,
+                title = rec.title,
+                artistId = rec.artistIds.firstOrNull(),
+                artistName = rec.artistNames.firstOrNull().orEmpty(),
+                playedAtMs = rec.playedAtEpochMs,
+                playCount = rec.playCount,
+                score = (taste.trackScores[rec.trackKey] ?: 0.0) + rec.playCount * 0.25,
+                tempoBand = localPool.audioFeatures[rec.trackKey]?.tempoBand ?: TempoBand.UNKNOWN,
+            )
+        } + localPool.favoriteTracks.map { fav ->
+            PersonaCandidate(
+                trackKey = fav.trackKey,
+                title = fav.title,
+                artistId = fav.artistIds.firstOrNull(),
+                artistName = fav.artistNames.firstOrNull().orEmpty(),
+                playedAtMs = fav.recencyEpochMs ?: 0L,
+                playCount = fav.analyticsPlayCount.coerceAtLeast(1),
+                score = (taste.trackScores[fav.trackKey] ?: 1.0) + 1.0,
+                tempoBand = localPool.audioFeatures[fav.trackKey]?.tempoBand ?: fav.audioFeatures?.tempoBand ?: TempoBand.UNKNOWN,
+            )
+        })
+            .filter { it.trackKey !in taste.vetoedTracks }
+            .distinctBy { it.trackKey }
+
+        if (poolTracks.isEmpty()) return emptyList()
+        val chosen = ArrayList<PersonaSeed>(4)
+        val usedKeys = HashSet<TrackKey>()
+        val usedArtists = HashSet<ArtistId>()
+
+        fun pick(cand: PersonaCandidate, clusterId: Int) {
+            usedKeys.add(cand.trackKey)
+            cand.artistId?.let { usedArtists.add(it) }
+            chosen.add(
+                PersonaSeed(
+                    trackKey = cand.trackKey,
+                    title = cand.title,
+                    artistId = cand.artistId,
+                    artistName = cand.artistName,
+                    clusterId = clusterId,
+                ),
+            )
+        }
+
+        // Slot 1: Active Session Anchor (< 6h, or most recent positive track)
+        val slot1 = poolTracks
+            .filter { it.playedAtMs > 0L && (nowEpochMs - it.playedAtMs) <= 6L * 3_600_000L }
+            .maxByOrNull { it.playedAtMs }
+            ?: poolTracks.maxByOrNull { it.playedAtMs }
+        if (slot1 != null) pick(slot1, clusterId = 1)
+
+        // Slot 2: Circadian Match Anchor (matching hour bucket / TempoBand)
+        val targetBucket = CircadianBucket.fromHour(localHourOfDay)
+        val preferredTempo = when (targetBucket) {
+            CircadianBucket.NIGHT -> TempoBand.SLOW
+            CircadianBucket.MORNING, CircadianBucket.AFTERNOON -> TempoBand.MID
+            CircadianBucket.EVENING -> TempoBand.FAST
+        }
+        val slot2 = poolTracks
+            .filter { it.trackKey !in usedKeys && (it.artistId == null || it.artistId !in usedArtists) }
+            .maxByOrNull { c ->
+                val tempoBonus = if (c.tempoBand == preferredTempo) 1.5 else 0.0
+                c.score + tempoBonus
+            }
+        if (slot2 != null) pick(slot2, clusterId = 2)
+
+        // Slot 3: Contrast Persona Anchor (different TempoBand & distinct artist)
+        val existingTempos = setOfNotNull(slot1?.tempoBand, slot2?.tempoBand)
+        val slot3 = poolTracks
+            .filter { it.trackKey !in usedKeys && (it.artistId == null || it.artistId !in usedArtists) }
+            .maxByOrNull { c ->
+                val contrastBonus = if (c.tempoBand != TempoBand.UNKNOWN && c.tempoBand !in existingTempos) 2.0 else 0.5
+                c.score + contrastBonus
+            }
+        if (slot3 != null) pick(slot3, clusterId = 3)
+
+        // Slot 4: Dormant Gem Anchor (21-180d untouched, high historical love)
+        val dormantMinMs = 21L * 86_400_000L
+        val dormantMaxMs = 180L * 86_400_000L
+        val slot4 = poolTracks
+            .filter { c ->
+                c.trackKey !in usedKeys &&
+                    c.playedAtMs > 0L &&
+                    (nowEpochMs - c.playedAtMs) in dormantMinMs..dormantMaxMs
+            }
+            .maxByOrNull { it.score }
+        if (slot4 != null) pick(slot4, clusterId = 4)
+
+        return chosen
+    }
+
+    internal data class PersonaSeed(
+        val trackKey: TrackKey,
+        val title: String,
+        val artistId: ArtistId?,
+        val artistName: String,
+        val clusterId: Int,
+    )
+
+    private data class PersonaCandidate(
+        val trackKey: TrackKey,
+        val title: String,
+        val artistId: ArtistId?,
+        val artistName: String,
+        val playedAtMs: Long,
+        val playCount: Int,
+        val score: Double,
+        val tempoBand: TempoBand,
+    )
+
     private data class ArtistSeed(
         val artistId: ArtistId,
         val name: String,
         val isAnchor: Boolean,
     )
+
+    companion object {
+        private const val RING_BUFFER_STARVATION_THRESHOLD: Int = 120
+        private const val RING_BUFFER_STALE_MS: Long = 8L * 3_600_000L
+    }
 
     private class Box<T>(val value: T)
 

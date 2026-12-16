@@ -439,6 +439,22 @@ sealed interface HomeShelf {
         val items: List<SpeedDialItem>,
         val suppressedYtmDuplicate: Boolean = false,
     ) : HomeShelf
+
+    @Serializable
+    data class MicroVibeShelf(
+        override val id: String,
+        override val title: String,
+        val items: List<RankedTrackItem>,
+        val seedTitle: String? = null,
+        val subtitleReason: Reason? = null,
+    ) : HomeShelf
+
+    @Serializable
+    data class JumpBackInShelf(
+        override val id: String,
+        override val title: String,
+        val items: List<RankedTrackItem>,
+    ) : HomeShelf
 }
 
 @Serializable

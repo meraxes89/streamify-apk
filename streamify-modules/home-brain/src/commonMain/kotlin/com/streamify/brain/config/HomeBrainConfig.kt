@@ -235,10 +235,10 @@ data class PolicyAdaptationConfig(
     val fastAffinityHalfLifeDays: Double = 4.0,
     val slowAffinityHalfLifeDays: Double = 45.0,
     val priorStrength: Double = 20.0,
-    val familiarMinRatio: Double = 0.30,
-    val familiarMaxRatio: Double = 0.75,
-    val discoveryMinRatio: Double = 0.12,
-    val discoveryMaxRatio: Double = 0.45,
+    val familiarMinRatio: Double = 0.15,
+    val familiarMaxRatio: Double = 0.55,
+    val discoveryMinRatio: Double = 0.25,
+    val discoveryMaxRatio: Double = 0.70,
     val freshnessMinRatio: Double = 0.08,
     val freshnessMaxRatio: Double = 0.30,
     val rankingMultiplierMin: Double = 0.40,
@@ -261,7 +261,7 @@ data class PolicyAdaptationConfig(
 data class AffectConfig(
     val enabled: Boolean = true,
     val moodAwareRankingEnabled: Boolean = true,
-    val psychologyWeight: Double = 0.0,
+    val psychologyWeight: Double = 0.15,
     val maxPsychologyWeight: Double = 0.45,
     val antiRuminationMaxLowValenceShare: Double = 0.65,
     val lowValenceThreshold: Double = 0.35,
@@ -318,6 +318,21 @@ data class Pillar4Config(
 )
 
 @Serializable
+data class SpatialShelfPolicy(
+    val enabled: Boolean = true,
+    val activeNowVetoMinutes: Int = 20,
+    val dormantGemMinDays: Int = 21,
+    val quickPicksTrackVetoHours: Int = 24,
+    val quickPicksArtistVetoHours: Int = 2,
+    val quickPicksMaxIgnoredImpressionsToday: Int = 2,
+    val jumpBackInMinMinutes: Int = 20,
+    val jumpBackInMaxHours: Int = 72,
+    val microVibeMaxShelves: Int = 2,
+    val microVibeItemsPerShelf: Int = 10,
+    val speedDialDormantGemSlots: Int = 2,
+)
+
+@Serializable
 data class HomeBrainConfig(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val decay: DecayPolicy = DecayPolicy(),
@@ -342,19 +357,19 @@ data class HomeBrainConfig(
         mmrLambda = 0.72,
         slotRules = listOf(
             SlotRule(
-                pool = SlotPool.FAMILIAR,
+                pool = SlotPool.DISCOVERY,
                 ratio = 0.55,
+                backfillOrder = listOf(SlotPool.FRESHNESS),
+            ),
+            SlotRule(
+                pool = SlotPool.FAMILIAR,
+                ratio = 0.30,
                 backfillOrder = listOf(SlotPool.DISCOVERY, SlotPool.FRESHNESS),
             ),
             SlotRule(
-                pool = SlotPool.DISCOVERY,
-                ratio = 0.28,
-                backfillOrder = listOf(SlotPool.FRESHNESS, SlotPool.FAMILIAR),
-            ),
-            SlotRule(
                 pool = SlotPool.FRESHNESS,
-                ratio = 0.17,
-                backfillOrder = listOf(SlotPool.DISCOVERY, SlotPool.FAMILIAR),
+                ratio = 0.15,
+                backfillOrder = listOf(SlotPool.DISCOVERY),
             ),
         ),
     ),
@@ -396,6 +411,7 @@ data class HomeBrainConfig(
         mmrLambda = 0.82,
     ),
     val speedDialShelf: SpeedDialSpec = SpeedDialSpec(),
+    val spatialShelves: SpatialShelfPolicy = SpatialShelfPolicy(),
     val pillar1: Pillar1Config = Pillar1Config(),
     val pillar2: Pillar2Config = Pillar2Config(),
     val pillar4: Pillar4Config = Pillar4Config(),
@@ -509,10 +525,22 @@ data class HomeBrainConfig(
                 maxKindShare = speedDialShelf.maxKindShare
                     .takeIf { it.isFinite() }?.coerceIn(0.0f, 1.0f) ?: defaults.speedDialShelf.maxKindShare,
             ),
+            spatialShelves = spatialShelves.copy(
+                activeNowVetoMinutes = spatialShelves.activeNowVetoMinutes.coerceIn(0, 120),
+                dormantGemMinDays = spatialShelves.dormantGemMinDays.coerceIn(1, 365),
+                quickPicksTrackVetoHours = spatialShelves.quickPicksTrackVetoHours.coerceIn(0, 168),
+                quickPicksArtistVetoHours = spatialShelves.quickPicksArtistVetoHours.coerceIn(0, 72),
+                quickPicksMaxIgnoredImpressionsToday = spatialShelves.quickPicksMaxIgnoredImpressionsToday.coerceIn(1, 20),
+                jumpBackInMinMinutes = spatialShelves.jumpBackInMinMinutes.coerceIn(0, 180),
+                jumpBackInMaxHours = spatialShelves.jumpBackInMaxHours.coerceIn(1, 336),
+                microVibeMaxShelves = spatialShelves.microVibeMaxShelves.coerceIn(0, 5),
+                microVibeItemsPerShelf = spatialShelves.microVibeItemsPerShelf.coerceIn(1, 30),
+                speedDialDormantGemSlots = spatialShelves.speedDialDormantGemSlots.coerceIn(0, 9),
+            ),
         )
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION: Int = 1
+        const val CURRENT_SCHEMA_VERSION: Int = 2
     }
 }

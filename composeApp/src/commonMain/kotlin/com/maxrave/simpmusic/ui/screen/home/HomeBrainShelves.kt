@@ -115,6 +115,7 @@ import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.HomeViewModel
 import com.streamify.brain.adapter.formatBrainScore
 import com.streamify.brain.adapter.localizedBrainShelfTitle
+import com.streamify.brain.adapter.localizedMicroVibeShelfTitle
 import com.streamify.brain.adapter.localizedDisplayLabel
 import com.streamify.brain.adapter.toDomainContent
 import com.streamify.brain.adapter.toDomainHomeItem
@@ -137,6 +138,7 @@ import simpmusic.composeapp.generated.resources.brain_debug_pool_origins
 import simpmusic.composeapp.generated.resources.brain_debug_reason
 import simpmusic.composeapp.generated.resources.brain_debug_total_score
 import simpmusic.composeapp.generated.resources.brain_new_picks_ready
+import simpmusic.composeapp.generated.resources.brain_shelf_new_releases
 import simpmusic.composeapp.generated.resources.let_s_start_with_a_radio
 import simpmusic.composeapp.generated.resources.liked_songs_count
 import simpmusic.composeapp.generated.resources.play_all
@@ -253,6 +255,24 @@ fun HomeBrainShelfRow(
 
         is HomeShelf.NewReleasesShelf -> NewReleasesBrainShelf(
             shelf = shelf,
+            showDebugScores = showDebugScores,
+            navController = navController,
+            viewModel = viewModel,
+        )
+
+        is HomeShelf.MicroVibeShelf -> RankedTrackCarouselBrainShelf(
+            shelfId = shelf.id,
+            title = localizedMicroVibeShelfTitle(shelf.seedTitle, shelf.title),
+            items = shelf.items,
+            showDebugScores = showDebugScores,
+            navController = navController,
+            viewModel = viewModel,
+        )
+
+        is HomeShelf.JumpBackInShelf -> RankedTrackCarouselBrainShelf(
+            shelfId = shelf.id,
+            title = shelf.title,
+            items = shelf.items,
             showDebugScores = showDebugScores,
             navController = navController,
             viewModel = viewModel,
@@ -1044,6 +1064,25 @@ fun NewReleasesBrainShelf(
     navController: NavController,
     viewModel: HomeViewModel,
 ) {
+    RankedTrackCarouselBrainShelf(
+        shelfId = shelf.id,
+        title = shelf.title.ifBlank { stringResource(Res.string.brain_shelf_new_releases) },
+        items = shelf.items,
+        showDebugScores = showDebugScores,
+        navController = navController,
+        viewModel = viewModel,
+    )
+}
+
+@Composable
+fun RankedTrackCarouselBrainShelf(
+    shelfId: String,
+    title: String,
+    items: List<RankedTrackItem>,
+    showDebugScores: Boolean,
+    navController: NavController,
+    viewModel: HomeViewModel,
+) {
     var sheetTrack by remember { mutableStateOf<Track?>(null) }
     var debugInspectItem by remember { mutableStateOf<RankedTrackItem?>(null) }
     val isPortrait = LocalAppWindowSizeClass.current.isCompact
@@ -1060,7 +1099,7 @@ fun NewReleasesBrainShelf(
         ScoreBreakdownDialog(item = item, onDismiss = { debugInspectItem = null })
     }
 
-    val newReleasesTitle = localizedBrainShelfTitle(shelf.id, shelf.title)
+    val newReleasesTitle = localizedBrainShelfTitle(shelfId, title)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gridWidthDp = maxWidth
         Column(
@@ -1083,7 +1122,7 @@ fun NewReleasesBrainShelf(
             )
             SectionHeaderButton(
                 text = stringResource(Res.string.play_all),
-                onClick = { viewModel.playBrainTracks(shelf.items, startIndex = 0, playlistName = newReleasesTitle) },
+                onClick = { viewModel.playBrainTracks(items, startIndex = 0, playlistName = newReleasesTitle) },
             )
         }
 
@@ -1091,7 +1130,7 @@ fun NewReleasesBrainShelf(
 
         val trackGridState = rememberLazyGridState()
         BindSovereignScrollPacing(trackGridState)
-        TrackGridImpressions(gridState = trackGridState, shelfId = shelf.id, items = shelf.items, viewModel = viewModel)
+        TrackGridImpressions(gridState = trackGridState, shelfId = shelfId, items = items, viewModel = viewModel)
         val trackFling = rememberSnapFlingBehavior(
             SnapLayoutInfoProvider(lazyGridState = trackGridState, snapPosition = SnapPosition.Start),
         )
@@ -1109,8 +1148,8 @@ fun NewReleasesBrainShelf(
                 .mouseDragScroll(trackGridState, trackFling),
         ) {
             itemsIndexed(
-                items = shelf.items,
-                key = { _, t -> "newrel_trk_${t.candidate.trackKey.value}" },
+                items = items,
+                key = { _, t -> "${shelfId}_trk_${t.candidate.trackKey.value}" },
                 contentType = { _, _ -> "brain_new_release_item" },
             ) { idx, ranked ->
                 val content = remember(ranked) { ranked.toDomainContent() }
@@ -1119,7 +1158,7 @@ fun NewReleasesBrainShelf(
                 ) {
                     QuickPicksItem(
                         onClick = {
-                            viewModel.playBrainTracks(shelf.items, startIndex = idx, playlistName = newReleasesTitle)
+                            viewModel.playBrainTracks(items, startIndex = idx, playlistName = newReleasesTitle)
                         },
                         onLongClick = { sheetTrack = ranked.toDomainTrack() },
                         data = content,
