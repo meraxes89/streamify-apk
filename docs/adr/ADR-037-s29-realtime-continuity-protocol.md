@@ -26,4 +26,4 @@ Prior to this decision, multi-device sync relied on boot-only `StreamifySyncEngi
 
 - Enforced by `11_sync_v5_watermarks_and_handoff.sql`, `SupabaseRealtimeClientTest`, `RealtimeSyncWakeupCoordinatorTest`, `LegacyV4DrainAndWatermarkTest`, `ConnectSessionSimulationTest`, and `ConnectQuarantineAndBridgeTest`.
 
-<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->
+<!-- doc-verified-against: 9822e59eb529cb034c31fdb441929f95dacba37c -->
