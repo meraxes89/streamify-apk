@@ -317,4 +317,105 @@ class ConnectSessionSimulationTest {
         assertEquals("cmd-q-insert", decoded.lastCmdId)
         assertEquals(2, decoded.windowTracks.size)
     }
+
+    @Test
+    fun coldBootHydrationObeysEpochSeqFencingAndLateJoinRebroadcast() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val broadcasts = mutableListOf<Pair<String, JsonObject>>()
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcasts.add(eventName to payload)
+                return true
+            }
+
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { 50_000L },
+            dispatcher = dispatcher,
+        )
+        coord.initialize("dev-2")
+
+        // 1. Cold-boot hydration sets CONTROLLER with stateSeq = 0
+        coord.hydrateFromRemoteSnapshot(
+            activeDeviceId = "dev-1",
+            handoffEpoch = 4L,
+            trackId = "vid-1",
+            trackTitle = "Intro",
+            artistName = "The xx",
+            artworkUrl = null,
+            positionMs = 15_000L,
+            durationMs = 120_000L,
+            isPlaying = true,
+            capturedServerMs = 50_000L,
+        )
+        assertEquals(ConnectRole.CONTROLLER, coord.state.value.role)
+        assertEquals(4L, coord.state.value.handoffEpoch)
+        assertEquals(0L, coord.state.value.stateSeq)
+        assertEquals("Intro", coord.state.value.windowTracks.firstOrNull()?.title)
+
+        // 2. Live WebSocket STATE_SYNC (seq = 1) overrides DB checkpoint on same epoch
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-1",
+                        handoffEpoch = 4L,
+                        stateSeq = 1L,
+                        isPlaying = true,
+                        anchorPosMs = 30_000L,
+                        anchorServerMs = 50_000L,
+                        durationMs = 120_000L,
+                        currentQueueItemId = "q-live",
+                        windowTracks = listOf(ConnectQueueWindowItem("q-live", "V", "vid-2", title = "Live Track")),
+                    ),
+                ),
+            ).jsonObject,
+        )
+        assertEquals(1L, coord.state.value.stateSeq)
+        assertEquals("Live Track", coord.state.value.windowTracks.firstOrNull()?.title)
+
+        // 3. Late-arriving DB snapshot for same epoch is dropped because stateSeq > 0
+        coord.hydrateFromRemoteSnapshot(
+            activeDeviceId = "dev-1",
+            handoffEpoch = 4L,
+            trackId = "vid-stale",
+            trackTitle = "Stale DB Track",
+            artistName = null,
+            artworkUrl = null,
+            positionMs = 5_000L,
+            durationMs = 120_000L,
+            isPlaying = false,
+            capturedServerMs = 49_000L,
+        )
+        assertEquals("Live Track", coord.state.value.windowTracks.firstOrNull()?.title)
+        assertEquals(1L, coord.state.value.stateSeq)
+
+        // 4. ACTIVE_SPEAKER re-broadcasts STATE_SYNC when a remote device joins Presence
+        coord.becomeActiveSpeaker(
+            epoch = 5L,
+            track = ConnectQueueWindowItem("q-own", "V", "vid-own", title = "Own"),
+            isPlaying = true,
+            positionMs = 2_000L,
+        )
+        broadcasts.clear()
+        coord.onRemoteDeviceJoined(setOf("dev-2"))
+        assertEquals(0, broadcasts.size)
+        coord.onRemoteDeviceJoined(setOf("dev-3"))
+        assertEquals(1, broadcasts.count { it.first == ConnectEventNames.STATE_SYNC })
+    }
 }

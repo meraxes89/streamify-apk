@@ -32,6 +32,7 @@ S29 carries two facets, merged into this single page when PR #667 (Plane G playl
 - **Phase 4 Complete:** Wired `:streamify-continuity` into `composeApp/build.gradle.kts`, implemented `ConnectPlaybackBridge` (over `MediaPlayerHandler` with causal mutation tokens, `VAULT_PRIVATE` (`S28`) / `ListenTogether` air-gaps, and Presence device roster), `continuityModule` Koin DI across Android/JVM/WasmJS/iOS, `ConnectViewModel`, and `ConnectDeviceSheet` hosted in `NowPlayingScreen`, pinned by `ConnectQuarantineAndBridgeTest` and [ADR-037](../adr/ADR-037-s29-realtime-continuity-protocol.md).
 - **Player-thread confinement (crash fix, 2026-12-16):** `ConnectPlaybackBridge`'s effects and handler-observer jobs run on an injected `mainDispatcher` (Dispatchers.Main in production), and `MediaPlayerHandlerConnectPort` dispatches seek/volume/track-load to its Main `portScope` like play/pause/skip — the bridge's Default scope previously read `getPlayerDuration()`/`player.volume` and seeked off the player application thread, crashing authenticated playback with `IllegalStateException: Player is accessed on the wrong thread` (Vivo/Android 16) once the device became ACTIVE_SPEAKER. Pinned by `ConnectPlayerThreadTest` (duration reads and port seek/volume must not land on Dispatchers.Default) plus the adapter-side guard in `patches/core/0042` (`S06`).
 - **Connect Bridge & Metadata Phase 1:** `ConnectSessionCoordinator.requestHandoffToSelf` and `SupabaseConnectTransport.claimEpoch` forward `trackTitle`, `artistName`, and `artworkUrl` to `claimActivePlaybackEpoch`; `ConnectPlaybackBridge` publishes `STATE_SYNC` on `ACTIVE_SPEAKER` track changes, shuffle/repeat transitions, and `onLocalSeek`; `handleEffect` wires `SET_SHUFFLE`, `SET_REPEAT`, and authoritative `QUEUE_INSERT`/`QUEUE_MOVE`/`QUEUE_DELETE`/`SET_QUEUE` mutations; `NtpClockFilter.seedOffsetMs` seeds initial clock skew from `SupabaseRpcExecutor.estimatedClockOffsetMs`. Pinned by `ConnectSessionSimulationTest`, `ConnectQuarantineAndBridgeTest`, and `SupabaseRealtimeClientTest`.
+- **Cold-Boot & Late-Join Hydration Phase 2:** `ConnectPlaybackBridge` invokes `PlaneCPresenceClient.getLivePresence` on `RealtimeEvent.Connected` and hydrates `ConnectSessionCoordinator` (`hydrateFromRemoteSnapshot` with `stateSeq = 0L`) when the handoff owner is live (falling back to `dormantHandoff` when offline); `ACTIVE_SPEAKER` re-broadcasts `STATE_SYNC` on `PresenceDiff.joins` (`onRemoteDeviceJoined`), with `(epoch, seq)` fencing preventing stale DB snapshots from overwriting newer WebSocket `STATE_SYNC` frames. Pinned by `ConnectSessionSimulationTest` and `ConnectQuarantineAndBridgeTest`.
 
 ### Interfaces
 
@@ -44,7 +45,7 @@ S29 carries two facets, merged into this single page when PR #667 (Plane G playl
 
 ### Known limits / debt
 
-- Cold-start hydration (`getLivePresence()`), `PlaybackSurfaceRouter` UI facade, and multi-device target transfer (`TRANSFER_TO_DEVICE`) are tracked in Phases 2–4.
+- `PlaybackSurfaceRouter` UI facade and multi-device target transfer (`TRANSFER_TO_DEVICE`) are tracked in Phases 3–4.
 
 ## Playlist Collaboration (Plane G)
 
@@ -80,4 +81,4 @@ S29 carries two facets, merged into this single page when PR #667 (Plane G playl
 
 - Room v30 `LocalPlaylistEntity.tracks` JSON column removal remains deferred until legacy library/sidebar/brain readers (`LibrarySidebarViewModel`, `RoomLibraryAdapter`, `RoomBrainBootstrapMiner`, `ModalBottomSheet`) migrate exclusively to `PairSongLocalPlaylist`.
 
-<!-- doc-verified-against: 4cd5cb590eae8a30cf315b3409f3161dbbcdb9d2 -->
+<!-- doc-verified-against: 61a2a9f71c2ccd6f61f9912328a9d935a72fddcd -->

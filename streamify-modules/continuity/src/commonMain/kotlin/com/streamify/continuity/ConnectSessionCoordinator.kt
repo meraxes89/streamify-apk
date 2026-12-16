@@ -454,6 +454,81 @@ class ConnectSessionCoordinator(
     }
 
     /**
+     * Hydrates [ConnectRole.CONTROLLER] from a durable DB checkpoint (`get_live_presence`)
+     * on cold boot. Uses `stateSeq = 0L` so any live WebSocket `STATE_SYNC` (`stateSeq >= 1L`)
+     * for the same epoch takes precedence under `(epoch, seq)` fencing.
+     */
+    fun hydrateFromRemoteSnapshot(
+        activeDeviceId: String,
+        handoffEpoch: Long,
+        trackId: String?,
+        trackTitle: String?,
+        artistName: String?,
+        artworkUrl: String?,
+        positionMs: Long,
+        durationMs: Long?,
+        isPlaying: Boolean,
+        capturedServerMs: Long,
+        sourceContext: String = "unknown",
+        sourceId: String? = null,
+    ) {
+        val cur = _state.value
+        if (cur.role == ConnectRole.QUARANTINED) return
+        if (activeDeviceId == cur.selfDeviceId) return
+        if (handoffEpoch < cur.handoffEpoch) return
+        if (handoffEpoch == cur.handoffEpoch && cur.stateSeq > 0L) return
+        if (cur.role == ConnectRole.ACTIVE_SPEAKER && handoffEpoch == cur.handoffEpoch) return
+
+        val item = trackId?.let { tid ->
+            ConnectQueueWindowItem(
+                queueItemId = idGenerator(),
+                sortKey = FractionalQueueEngine.keyBetween(null, null),
+                trackId = tid,
+                title = trackTitle.orEmpty(),
+                artist = artistName.orEmpty(),
+                artworkUrl = artworkUrl,
+                durationMs = (durationMs ?: 0L).coerceAtLeast(0L),
+            )
+        }
+        if (item != null) {
+            queueEngine.replaceAll(listOf(item), newVersion = 1L)
+        }
+
+        val hydrated = cur.copy(
+            role = ConnectRole.CONTROLLER,
+            activeDeviceId = activeDeviceId,
+            handoffEpoch = handoffEpoch,
+            stateSeq = 0L,
+            isPlaying = isPlaying,
+            isBuffering = false,
+            anchorPosMs = positionMs.coerceAtLeast(0L),
+            anchorServerMs = capturedServerMs,
+            durationMs = (durationMs ?: 0L).coerceAtLeast(0L),
+            currentQueueItemId = item?.queueItemId,
+            sourceContext = sourceContext,
+            sourceId = sourceId,
+            queueVersion = queueEngine.version,
+            queueHash = queueEngine.queueHash(),
+            windowTracks = queueEngine.windowAround(item?.queueItemId),
+            pendingCmdId = null,
+        )
+        _state.value = hydrated
+        lastConfirmedState = hydrated
+    }
+
+    /**
+     * Re-broadcasts the current authoritative `STATE_SYNC` when another device joins Presence
+     * so late-joining devices catch up immediately.
+     */
+    fun onRemoteDeviceJoined(joinedDeviceIds: Set<String>) {
+        val cur = _state.value
+        if (cur.role != ConnectRole.ACTIVE_SPEAKER) return
+        if (joinedDeviceIds.any { it != cur.selfDeviceId }) {
+            broadcastStateSync(lastCmdId = null)
+        }
+    }
+
+    /**
      * Partition self-fencing: called when Postgres `user_playback_handoff` mirror arrives or on reconnect.
      */
     fun onAuthoritativeHandoffRow(ownerDeviceId: String, remoteEpoch: Long) {

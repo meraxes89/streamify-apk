@@ -14,6 +14,10 @@ import com.streamify.supabase.realtime.InMemoryNetworkMonitor
 import com.streamify.supabase.realtime.RealtimeSocketFactory
 import com.streamify.supabase.realtime.RealtimeSocketSession
 import com.streamify.supabase.realtime.SupabaseRealtimeClient
+import com.streamify.supabase.v5.PlaneCPresenceClient
+import com.streamify.sync.v5.FakeRpcExecutor
+import com.streamify.sync.v5.FakeRpcResponse
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -236,5 +240,166 @@ class ConnectQuarantineAndBridgeTest {
         assertEquals(1, broadcasts.count { it.first == ConnectEventNames.STATE_SYNC })
 
         bridge.stop()
+    }
+
+    @Test
+    fun bridgeHydratesControllerFromLivePresenceOnConnectAndTracksDormantOfflineHandoff() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val incoming = Channel<String>(Channel.UNLIMITED)
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = incoming.receiveCatching().getOrNull()
+                    override suspend fun close(reason: String) { incoming.close() }
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        var returnLiveOwner = true
+        val presenceClient = PlaneCPresenceClient(
+            FakeRpcExecutor { rpcName, _ ->
+                assertEquals("get_live_presence", rpcName)
+                if (returnLiveOwner) {
+                    FakeRpcResponse(
+                        200,
+                        """
+                        {
+                          "status": "OK",
+                          "server_time_ms": "90000",
+                          "live_devices": [{
+                            "device_id": "dev-1",
+                            "device_name": "Pixel 9",
+                            "platform": "android",
+                            "is_playing": true,
+                            "track_id": "vid-live",
+                            "anchor_position_ms": 12000,
+                            "effective_position_ms": 14500,
+                            "duration_ms": 200000,
+                            "track_title": "Live Song",
+                            "artist_name": "Artist A"
+                          }],
+                          "handoff": {
+                            "device_id": "dev-1",
+                            "device_name": "Pixel 9",
+                            "platform": "android",
+                            "track_id": "vid-live",
+                            "position_ms": 12000,
+                            "duration_ms": 200000,
+                            "handoff_epoch": "7"
+                          }
+                        }
+                        """.trimIndent(),
+                    )
+                } else {
+                    FakeRpcResponse(
+                        200,
+                        """
+                        {
+                          "status": "OK",
+                          "server_time_ms": "90000",
+                          "live_devices": [],
+                          "handoff": {
+                            "device_id": "dev-dead",
+                            "device_name": "Old Phone",
+                            "platform": "android",
+                            "track_id": "vid-old",
+                            "position_ms": 5000,
+                            "handoff_epoch": "3"
+                          }
+                        }
+                        """.trimIndent(),
+                    )
+                }
+            },
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { 90_000L },
+            dispatcher = dispatcher,
+        )
+        val noopPort = object : ConnectPlayerPort {
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun seekTo(positionMs: Long) = Unit
+            override fun skipNext() = Unit
+            override fun skipPrev() = Unit
+            override fun setVolumePercent(volumePct: Int) = Unit
+            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = noopPort,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            presenceClient = presenceClient,
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+
+        // Case 1: Live owner in get_live_presence -> hydrates CONTROLLER
+        bridge.start("dev-2")
+        rtClient.start("uid-1", "dev-2", "jwt-1")
+        runCurrent()
+
+        assertEquals(ConnectRole.CONTROLLER, coord.state.value.role)
+        assertEquals("dev-1", coord.state.value.activeDeviceId)
+        assertEquals(7L, coord.state.value.handoffEpoch)
+        assertEquals(14_500L, coord.state.value.anchorPosMs)
+        assertEquals("Live Song", coord.state.value.windowTracks.firstOrNull()?.title)
+        assertEquals(null, bridge.dormantHandoff.value)
+
+        rtClient.stop()
+        bridge.stop()
+
+        // Case 2: Offline owner -> stays IDLE and records dormantHandoff
+        returnLiveOwner = false
+        val coord2 = ConnectSessionCoordinator(transport = transport, nowServerMs = { 90_000L }, dispatcher = dispatcher)
+        val incoming2 = Channel<String>(Channel.UNLIMITED)
+        val rtClient2 = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = incoming2.receiveCatching().getOrNull()
+                    override suspend fun close(reason: String) { incoming2.close() }
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val bridge2 = ConnectPlaybackBridge(
+            coordinator = coord2,
+            realtimeClient = rtClient2,
+            playerPort = noopPort,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            presenceClient = presenceClient,
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        bridge2.start("dev-2")
+        rtClient2.start("uid-1", "dev-2", "jwt-1")
+        runCurrent()
+
+        assertEquals(ConnectRole.IDLE, coord2.state.value.role)
+        assertEquals("vid-old", bridge2.dormantHandoff.value?.trackId)
+
+        rtClient2.stop()
+        bridge2.stop()
     }
 }

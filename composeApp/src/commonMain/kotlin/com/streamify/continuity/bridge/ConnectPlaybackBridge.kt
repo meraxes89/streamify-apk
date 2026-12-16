@@ -21,6 +21,7 @@ import com.streamify.supabase.PlatformDeviceInfo
 import com.streamify.supabase.realtime.RealtimeEvent
 import com.streamify.supabase.realtime.SupabaseRealtimeClient
 import com.streamify.supabase.v5.PlaneCPresenceClient
+import com.streamify.supabase.v5.PlaybackHandoffDto
 import com.streamify.supabase.v5.RpcResult
 import com.streamify.supabase.v5.SupabaseRpcExecutor
 import kotlinx.coroutines.CoroutineDispatcher
@@ -244,6 +245,7 @@ class ConnectPlaybackBridge(
     private val listenTogetherRepository: ListenTogetherRepository? = null,
     private val mediaPlayerHandler: MediaPlayerHandler? = null,
     private val rpcExecutor: SupabaseRpcExecutor? = null,
+    private val presenceClient: PlaneCPresenceClient? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     // Player-touching jobs (effects, handler observers) run here, not on [dispatcher]:
     // Media3 players are confined to their application thread, and reading
@@ -254,6 +256,9 @@ class ConnectPlaybackBridge(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val _onlineDevices = MutableStateFlow<List<ConnectOnlineDevice>>(emptyList())
     val onlineDevices: StateFlow<List<ConnectOnlineDevice>> = _onlineDevices.asStateFlow()
+
+    private val _dormantHandoff = MutableStateFlow<PlaybackHandoffDto?>(null)
+    val dormantHandoff: StateFlow<PlaybackHandoffDto?> = _dormantHandoff.asStateFlow()
 
     @Volatile
     private var activeCausalToken: Long = 0L
@@ -301,6 +306,9 @@ class ConnectPlaybackBridge(
                 when (ev) {
                     is RealtimeEvent.Connected -> {
                         announcePresence(selfDeviceId)
+                        jobs += scope.launch {
+                            hydrateFromLivePresence(selfDeviceId)
+                        }
                     }
                     is RealtimeEvent.BroadcastMessage -> {
                         coordinator.onBroadcastReceived(ev.event, ev.payload)
@@ -319,6 +327,9 @@ class ConnectPlaybackBridge(
                     }
                     is RealtimeEvent.PresenceDiff -> {
                         applyPresenceDiff(ev.joins, ev.leaves)
+                        if (ev.joins.isNotEmpty()) {
+                            coordinator.onRemoteDeviceJoined(ev.joins.keys)
+                        }
                     }
                     else -> Unit
                 }
@@ -501,6 +512,38 @@ class ConnectPlaybackBridge(
                 activeCausalToken = coordinator.arbitrator.nextCausalMutationToken()
                 playerPort.pause()
             }
+        }
+    }
+
+    private suspend fun hydrateFromLivePresence(selfDeviceId: String) {
+        val client = presenceClient ?: return
+        val res = client.getLivePresence(excludeDeviceId = selfDeviceId)
+        if (res !is RpcResult.Ok) return
+        val data = res.data
+        val serverNow = data.serverTimeMs ?: Clock.System.now().toEpochMilliseconds()
+        val handoff = data.handoff ?: return
+        if (handoff.deviceId == selfDeviceId) return
+
+        val liveOwner = data.liveDevices.firstOrNull { it.deviceId == handoff.deviceId }
+        if (liveOwner != null) {
+            _dormantHandoff.value = null
+            coordinator.hydrateFromRemoteSnapshot(
+                activeDeviceId = handoff.deviceId,
+                handoffEpoch = handoff.handoffEpoch,
+                trackId = liveOwner.trackId ?: handoff.trackId,
+                trackTitle = liveOwner.trackTitle ?: handoff.trackTitle,
+                artistName = liveOwner.artistName ?: handoff.artistName,
+                artworkUrl = liveOwner.artworkUrl ?: handoff.artworkUrl,
+                positionMs = liveOwner.effectivePositionMs,
+                durationMs = liveOwner.durationMs ?: handoff.durationMs,
+                isPlaying = liveOwner.isPlaying,
+                capturedServerMs = serverNow,
+                sourceContext = handoff.sourceContext,
+                sourceId = handoff.sourceId,
+            )
+        } else {
+            // Active owner is offline/crashed: keep as dormant resumable checkpoint instead of fake-live speaker.
+            _dormantHandoff.value = handoff
         }
     }
 
