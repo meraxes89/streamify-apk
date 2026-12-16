@@ -3,6 +3,7 @@ package com.maxrave.simpmusic.viewModel
 import com.maxrave.simpmusic.utils.PlaylistJoinDeepLink
 import com.maxrave.simpmusic.utils.parsePlaylistJoinDeepLink
 import com.streamify.supabase.SupabaseClient
+import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.SupabaseRpcExecutor
 import com.streamify.sync.playlist.InMemoryPlaylistSyncStore
@@ -43,7 +44,7 @@ class PlaylistCollaborationViewModelTest {
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
-        SupabaseClient.resetTestingEnvironment()
+        SupabaseClient.clearSession()
     }
 
     @Test
@@ -111,8 +112,8 @@ class PlaylistCollaborationViewModelTest {
                         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                     )
                 }
-            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt" })
-            val client = PlaneGPlaylistClient(SupabaseRpcExecutor())
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine)))
             val sync = PlaylistSyncEngine(client, InMemoryPlaylistSyncStore())
             val vm = PlaylistCollaborationViewModel(client, sync)
 
@@ -131,8 +132,8 @@ class PlaylistCollaborationViewModelTest {
     fun keepCopyOfRevokedResetsAccessStateToActive() =
         runTest(testDispatcher) {
             val engine = MockEngine { error("unexpected network") }
-            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt" })
-            val client = PlaneGPlaylistClient(SupabaseRpcExecutor())
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine)))
             val store = InMemoryPlaylistSyncStore()
             val sync = PlaylistSyncEngine(client, store)
             val vm = PlaylistCollaborationViewModel(client, sync)
@@ -191,8 +192,8 @@ class PlaylistCollaborationViewModelTest {
                         )
                     }
                 }
-            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt" })
-            val client = PlaneGPlaylistClient(SupabaseRpcExecutor())
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine)))
             val store = InMemoryPlaylistSyncStore()
             store.enqueueOp(
                 com.streamify.sync.playlist.QueuedPlaylistOp(
@@ -250,8 +251,8 @@ class PlaylistCollaborationViewModelTest {
                         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                     )
                 }
-            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt" })
-            val client = PlaneGPlaylistClient(SupabaseRpcExecutor())
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine)))
             val sync = PlaylistSyncEngine(client, InMemoryPlaylistSyncStore())
             val vm = PlaylistCollaborationViewModel(client, sync)
 

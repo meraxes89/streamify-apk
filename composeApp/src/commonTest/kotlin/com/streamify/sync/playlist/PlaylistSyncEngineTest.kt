@@ -2,6 +2,7 @@ package com.streamify.sync.playlist
 
 import com.maxrave.domain.sync.PlaylistSyncWriteGuard
 import com.streamify.supabase.SupabaseClient
+import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.SupabaseRpcExecutor
 import io.ktor.client.HttpClient
@@ -22,7 +23,7 @@ import kotlin.test.assertTrue
 class PlaylistSyncEngineTest {
     @AfterTest
     fun tearDown() {
-        SupabaseClient.resetTestingEnvironment()
+        SupabaseClient.clearSession()
     }
 
     @Test
@@ -46,7 +47,7 @@ class PlaylistSyncEngineTest {
                         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                     )
                 }
-            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt" })
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
             val store = InMemoryPlaylistSyncStore()
             store.enqueueOp(
                 QueuedPlaylistOp(
@@ -59,7 +60,7 @@ class PlaylistSyncEngineTest {
                     deviceId = "dev-1",
                 ),
             )
-            val sync = PlaylistSyncEngine(PlaneGPlaylistClient(SupabaseRpcExecutor()), store)
+            val sync = PlaylistSyncEngine(PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine))), store)
 
             val ok = sync.pushPendingForPlaylist("pl-1")
             assertFalse(ok)
@@ -108,10 +109,10 @@ class PlaylistSyncEngineTest {
                         )
                     }
                 }
-            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt" })
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
             val store = InMemoryPlaylistSyncStore()
             store.setCursor("pl-1", 10L, 1L)
-            val sync = PlaylistSyncEngine(PlaneGPlaylistClient(SupabaseRpcExecutor()), store)
+            val sync = PlaylistSyncEngine(PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine))), store)
 
             assertTrue(sync.syncPlaylist("pl-1"))
             assertEquals(90L, store.getCursor("pl-1"))
@@ -132,7 +133,7 @@ class PlaylistSyncEngineTest {
     fun accountSwitchWipesCursorsAndOutboxState() =
         runTest {
             val engine = MockEngine { error("unexpected network") }
-            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt" })
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
             val store = InMemoryPlaylistSyncStore()
             store.setCursor("pl-1", 42L, 1L)
             store.enqueueOp(
@@ -146,7 +147,7 @@ class PlaylistSyncEngineTest {
                     deviceId = "dev-1",
                 ),
             )
-            val sync = PlaylistSyncEngine(PlaneGPlaylistClient(SupabaseRpcExecutor()), store)
+            val sync = PlaylistSyncEngine(PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine))), store)
 
             sync.resetForAccountSwitch("user-b")
             assertEquals(0L, store.getCursor("pl-1"))

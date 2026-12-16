@@ -1,6 +1,7 @@
 package com.streamify.supabase.v5
 
 import com.streamify.supabase.SupabaseClient
+import com.streamify.supabase.UserProfile
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -23,7 +24,8 @@ class PlaneGPlaylistClientTest {
 
     @AfterTest
     fun tearDown() {
-        SupabaseClient.resetTestingEnvironment()
+        SupabaseClient.clearSession()
+        SupabaseClient.setTestingEnvironment(null)
     }
 
     @Test
@@ -70,8 +72,8 @@ class PlaneGPlaylistClientTest {
                         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                     )
                 }
-            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt-token" })
-            val client = PlaneGPlaylistClient(SupabaseRpcExecutor())
+            SupabaseClient.setSession(token = "jwt-token", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine)))
 
             val result = client.previewPlaylistInvite("deadbeef".repeat(8))
             val ok = assertIs<RpcResult.Ok<PlaneGInvitePreviewResponse>>(result)
@@ -116,8 +118,8 @@ class PlaneGPlaylistClientTest {
                         )
                     }
                 }
-            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt-token" })
-            val client = PlaneGPlaylistClient(SupabaseRpcExecutor())
+            SupabaseClient.setSession(token = "jwt-token", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine)))
 
             val first =
                 client.pushPlaylistOps(
@@ -194,8 +196,8 @@ class PlaneGPlaylistClientTest {
                         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                     )
                 }
-            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt-token" })
-            val client = PlaneGPlaylistClient(SupabaseRpcExecutor())
+            SupabaseClient.setSession(token = "jwt-token", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine)))
 
             val activity = assertIs<RpcResult.Ok<PlaneGActivityResponse>>(client.pullPlaylistActivity("pl1"))
             assertEquals(42L, activity.data.entries.single().seq)
