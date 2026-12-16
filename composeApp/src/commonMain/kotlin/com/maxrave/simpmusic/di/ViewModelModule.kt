@@ -4,6 +4,7 @@ import com.maxrave.simpmusic.viewModel.AdminViewModel
 import com.maxrave.simpmusic.viewModel.AlbumViewModel
 import com.maxrave.simpmusic.utils.VersionManager
 import com.maxrave.simpmusic.viewModel.AnalyticsViewModel
+import com.maxrave.simpmusic.viewModel.ConnectViewModel
 import com.maxrave.simpmusic.viewModel.ListenTogetherSettingsViewModel
 import com.maxrave.simpmusic.viewModel.ListenTogetherViewModel
 import com.maxrave.simpmusic.viewModel.vault.VaultGateViewModel
@@ -383,6 +384,9 @@ val viewModelModule =
         }
         viewModel {
             VaultPreviewViewModel(vaultApi = get())
+        }
+        viewModel {
+            ConnectViewModel(bridge = get(), realtimeClient = get())
         }
 
     }

@@ -161,6 +161,7 @@ kotlin {
             api(projects.streamifyLyricsSlyr)
             api(projects.streamifySupabase)
             api(projects.streamifyVaultStorage)
+            api(projects.streamifyContinuity)
             api(projects.streamifyVaultUi)
             api(projects.streamifyModules.streamifyGraphics)
             api(projects.streamifyAmazonCatalog)

@@ -974,6 +974,9 @@ private fun MainAppContent(
                                 org.koin.mp.KoinPlatform.getKoin()
                                     .getOrNull<com.streamify.sync.v5.RealtimeSyncWakeupCoordinator>()
                                     ?.start(userId = auth.user.id, deviceId = deviceId, accessToken = token)
+                                org.koin.mp.KoinPlatform.getKoin()
+                                    .getOrNull<com.streamify.continuity.bridge.ConnectPlaybackBridge>()
+                                    ?.start(selfDeviceId = deviceId)
                             }
                         } else {
                             com.streamify.sync.StreamifySyncEngine.triggerSync(auth.user.id)
@@ -982,6 +985,9 @@ private fun MainAppContent(
                 }
                 is AuthState.Unauthenticated -> {
                     com.streamify.sync.StreamifySyncEngine.resetForAccountSwitch()
+                    org.koin.mp.KoinPlatform.getKoin()
+                        .getOrNull<com.streamify.continuity.bridge.ConnectPlaybackBridge>()
+                        ?.stop()
                     org.koin.mp.KoinPlatform.getKoin()
                         .getOrNull<com.streamify.sync.v5.RealtimeSyncWakeupCoordinator>()
                         ?.stop()

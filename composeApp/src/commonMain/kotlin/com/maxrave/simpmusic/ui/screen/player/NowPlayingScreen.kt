@@ -484,6 +484,10 @@ fun NowPlayingScreenContent(
         mutableStateOf(false)
     }
 
+    var showConnectSheet by rememberSaveable {
+        mutableStateOf(false)
+    }
+
     // NEW: Add to Playlist state
     var showAddToPlaylistDirectly by rememberSaveable {
         mutableStateOf(false)
@@ -1039,6 +1043,12 @@ fun NowPlayingScreenContent(
         LyricsProviderSheetHost(
             sharedViewModel = sharedViewModel,
             onDismiss = { showLyricsProvidersState.value = false },
+        )
+    }
+
+    if (showConnectSheet) {
+        com.maxrave.simpmusic.ui.component.ConnectDeviceSheet(
+            onDismiss = { showConnectSheet = false },
         )
     }
 }
