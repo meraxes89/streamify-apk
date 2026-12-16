@@ -4,8 +4,8 @@ title: Playlist Collaboration (Plane G)
 tier: feature
 status: active
 owner: core-engineering
-sources: [supabase/migrations/20261216000000_plane_g_playlist_collaboration.sql]
-tests: [supabase/sql/tests/09_playlist_collaboration.sql]
+sources: [supabase/migrations/20261216000000_plane_g_playlist_collaboration.sql, patches/core/0040-unified-playlist-sync-v29.patch, streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/v5/PlaneGPlaylistClient.kt, composeApp/src/commonMain/kotlin/com/streamify/sync/playlist/PlaylistSyncEngine.kt, composeApp/src/commonMain/kotlin/com/streamify/sync/playlist/PlaylistSyncStore.kt, composeApp/src/commonMain/kotlin/com/streamify/sync/playlist/PlaylistRealtimeDoorbell.kt]
+tests: [supabase/sql/tests/09_playlist_collaboration.sql, streamify-modules/supabase/src/commonTest/kotlin/com/streamify/supabase/v5/PlaneGPlaylistClientTest.kt, composeApp/src/commonTest/kotlin/com/streamify/sync/playlist/PlaylistSyncEngineTest.kt]
 ---
 
 # S29 — Playlist Collaboration (`Plane G`)
@@ -32,6 +32,7 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 - **Phase 2A Complete:** Migration `20261216000000_plane_g_playlist_collaboration.sql` is applied live on `dbgtvzgwixerhnwvhtil`, dropping the unused `playlists.collaborator_ids` column (`0` non-empty rows) and deploying all `Plane G` tables, `FORCE RLS` policies, and RPCs.
 - `supabase/sql/tests/09_playlist_collaboration.sql` is wired into `.github/workflows/ci.yml` (`supabase-rls`) and passed against live `dbgtvzgwixerhnwvhtil`, verifying private-playlist preview isolation, the Owner/Editor/Viewer/Stranger permission matrix, `entry_epoch` anti-ABA protection, server-atomic `order_rebalanced`, `sync_push_v5` `UPGRADE_REQUIRED` rejection, and `restore_playlist`.
 - Pull-Only sync (`sync_playlist_heads()` + 30s active-screen poll) is locked for v1 per the M1 Realtime spike ([S22](S22-supabase.md)).
+- **Phase 2B Complete:** Cut `patches/core/0040-unified-playlist-sync-v29.patch` (Room v29 `AutoMigration(28, 29)`, `PlaylistCollabDao`, `playlist_outbox_op`, `playlist_member_cache`, `playlist_sync_cursor`, `FractionalIndex` in `core/domain`, `PlaylistSyncWriteGuard`), implemented `PlaneGPlaylistClient` (`PlaneGPlaylistClientTest`), `PlaylistSyncEngine`, `PlaylistSyncStore`, `NoOpPlaylistRealtimeDoorbell` (`PlaylistSyncEngineTest`), wired `syncV5Module`, and added `planeGPlaylistFenceEnabled` in `StreamifySyncEngine`.
 
 ## Decisions and specs
 
@@ -39,6 +40,6 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 
 ## Known limits / debt
 
-- Client Room v29 (`patches/core/0040`), `PlaneGPlaylistClient`, `PlaylistSyncEngine`, and collaborative UI surfaces are pending Phases 2B–2C.
+- Collaborative UI surfaces, `UserAvatar` unification, `#t=` deep-link router, and permission gating are pending Phase 2C.
 
 <!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->

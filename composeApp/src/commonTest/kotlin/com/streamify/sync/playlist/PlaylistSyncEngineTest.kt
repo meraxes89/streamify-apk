@@ -1,0 +1,155 @@
+package com.streamify.sync.playlist
+
+import com.maxrave.domain.sync.PlaylistSyncWriteGuard
+import com.streamify.supabase.SupabaseClient
+import com.streamify.supabase.v5.PlaneGPlaylistClient
+import com.streamify.supabase.v5.SupabaseRpcExecutor
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class PlaylistSyncEngineTest {
+    @AfterTest
+    fun tearDown() {
+        SupabaseClient.resetTestingEnvironment()
+    }
+
+    @Test
+    fun accessRevokedMovesPendingOpsToDeadLetterAndSupportsKeepACopy() =
+        runTest {
+            val engine =
+                MockEngine {
+                    respond(
+                        content =
+                            """
+                            {
+                              "status": "OK",
+                              "head_seq": "12",
+                              "rebalanced": false,
+                              "results": [
+                                { "mutation_id": "m-1", "status": "rejected", "error_code": "FORBIDDEN_TRACK" }
+                              ]
+                            }
+                            """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt" })
+            val store = InMemoryPlaylistSyncStore()
+            store.enqueueOp(
+                QueuedPlaylistOp(
+                    mutationId = "m-1",
+                    playlistSyncId = "pl-1",
+                    opKind = "track_added",
+                    targetKey = "trk-1",
+                    payloadJson = """{"sort_key":"V"}""",
+                    hlc = 100L,
+                    deviceId = "dev-1",
+                ),
+            )
+            val sync = PlaylistSyncEngine(PlaneGPlaylistClient(SupabaseRpcExecutor()), store)
+
+            val ok = sync.pushPendingForPlaylist("pl-1")
+            assertFalse(ok)
+            assertEquals(1, store.getDeadLetterCount("pl-1"))
+            assertEquals(PlaylistSyncAccessState.REVOKED, store.accessStates["pl-1"])
+
+            assertTrue(sync.keepCopyOfRevokedPlaylist("pl-1", "pl-copy", "user-b", "Roadtrip (Copy)"))
+            assertEquals(0, store.getDeadLetterCount("pl-1"))
+            assertEquals(listOf("pl-copy"), store.clonedPersonalPlaylists)
+        }
+
+    @Test
+    fun seqExpiredTriggersFullSnapshotHydration() =
+        runTest {
+            var step = 0
+            val engine =
+                MockEngine {
+                    step++
+                    if (step == 1) {
+                        respond(
+                            content = """{"status":"SEQ_EXPIRED","head_seq":"90","min_available_seq":"50"}""",
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    } else {
+                        respond(
+                            content =
+                                """
+                                {
+                                  "status": "OK",
+                                  "role": "editor",
+                                  "snapshot_seq": "90",
+                                  "playlist": {
+                                    "id": "pl-1",
+                                    "owner_id": "user-a",
+                                    "name": "Roadtrip",
+                                    "is_collaborative": true,
+                                    "member_count": 2
+                                  },
+                                  "members": [],
+                                  "tracks": []
+                                }
+                                """.trimIndent(),
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    }
+                }
+            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt" })
+            val store = InMemoryPlaylistSyncStore()
+            store.setCursor("pl-1", 10L, 1L)
+            val sync = PlaylistSyncEngine(PlaneGPlaylistClient(SupabaseRpcExecutor()), store)
+
+            assertTrue(sync.syncPlaylist("pl-1"))
+            assertEquals(90L, store.getCursor("pl-1"))
+            assertEquals("Roadtrip", store.snapshots["pl-1"]?.playlist?.name)
+        }
+
+    @Test
+    fun writeGuardIsActiveInsideCoroutineContextAndClearOutside() =
+        runTest {
+            assertFalse(PlaylistSyncWriteGuard.isActive())
+            withContext(PlaylistSyncWriteGuard("test")) {
+                assertTrue(PlaylistSyncWriteGuard.isActive())
+            }
+            assertFalse(PlaylistSyncWriteGuard.isActive())
+        }
+
+    @Test
+    fun accountSwitchWipesCursorsAndOutboxState() =
+        runTest {
+            val engine = MockEngine { error("unexpected network") }
+            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt" })
+            val store = InMemoryPlaylistSyncStore()
+            store.setCursor("pl-1", 42L, 1L)
+            store.enqueueOp(
+                QueuedPlaylistOp(
+                    mutationId = "m-2",
+                    playlistSyncId = "pl-1",
+                    opKind = "track_added",
+                    targetKey = "trk-2",
+                    payloadJson = """{"sort_key":"V"}""",
+                    hlc = 200L,
+                    deviceId = "dev-1",
+                ),
+            )
+            val sync = PlaylistSyncEngine(PlaneGPlaylistClient(SupabaseRpcExecutor()), store)
+
+            sync.resetForAccountSwitch("user-b")
+            assertEquals(0L, store.getCursor("pl-1"))
+            assertTrue(store.getAllPendingPlaylistIds().isEmpty())
+        }
+}

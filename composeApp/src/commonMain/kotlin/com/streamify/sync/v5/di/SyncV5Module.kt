@@ -8,7 +8,13 @@ import com.streamify.supabase.v5.PlaneBEventClient
 import com.streamify.supabase.v5.PlaneCPresenceClient
 import com.streamify.supabase.v5.PlaneDCatalogClient
 import com.streamify.supabase.v5.PlaneFCompanionClient
+import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.SupabaseRpcExecutor
+import com.streamify.sync.playlist.InMemoryPlaylistSyncStore
+import com.streamify.sync.playlist.NoOpPlaylistRealtimeDoorbell
+import com.streamify.sync.playlist.PlaylistRealtimeDoorbell
+import com.streamify.sync.playlist.PlaylistSyncEngine
+import com.streamify.sync.playlist.PlaylistSyncStore
 import com.streamify.sync.StreamifySyncEngine
 import com.streamify.sync.SyncOutboxRepository
 import com.streamify.sync.v5.CoreSyncBridge
@@ -73,6 +79,10 @@ val syncV5Module = module {
     single { PlaneCPresenceClient(get()) }
     single { PlaneDCatalogClient(get()) }
     single { PlaneFCompanionClient(get()) }
+    single { PlaneGPlaylistClient(get()) }
+    single<PlaylistRealtimeDoorbell> { NoOpPlaylistRealtimeDoorbell() }
+    single<PlaylistSyncStore> { InMemoryPlaylistSyncStore() }
+    single { PlaylistSyncEngine(client = get(), store = get(), doorbell = get()) }
 
     single<PlaybackEventStorage> { InMemoryPlaybackEventStorage() }
     single<SearchHistoryStorage> { InMemorySearchHistoryStorage() }
