@@ -1,13 +1,18 @@
 package com.streamify.sync.playlist
 
+import com.maxrave.common.Config
 import com.maxrave.data.db.PlaylistCollabDao
 import com.maxrave.domain.data.entities.LocalPlaylistEntity
 import com.maxrave.domain.data.entities.PairSongLocalPlaylist
+import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.data.entities.sync.PlaylistMemberCacheEntity
 import com.maxrave.domain.data.entities.sync.PlaylistOutboxOpEntity
 import com.maxrave.domain.data.entities.sync.PlaylistSyncCursorEntity
+import com.maxrave.domain.repository.SongRepository
 import com.streamify.supabase.v5.PlaneGOplogEntryDto
 import com.streamify.supabase.v5.PlaneGSnapshotResponse
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -18,6 +23,7 @@ import kotlin.time.Clock
  */
 class RoomPlaylistSyncStore(
     private val dao: PlaylistCollabDao,
+    private val songRepository: SongRepository? = null,
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : PlaylistSyncStore {
     override suspend fun getCursor(playlistSyncId: String): Long =
@@ -129,7 +135,11 @@ class RoomPlaylistSyncStore(
             },
         )
         dao.deleteAllPairsForPlaylist(localId)
-        snapshot.tracks.forEachIndexed { idx, t ->
+        val validTracks = snapshot.tracks.filter { it.trackId.isNotBlank() }
+        // pair_song_local_playlist.songId has a FOREIGN KEY to song(videoId).
+        // On a second device (e.g. tablet on first login), tracks in a synced playlist may not exist in `song` yet.
+        ensureSongsPresent(validTracks.map { it.trackId })
+        validTracks.forEachIndexed { idx, t ->
             dao.insertPair(
                 PairSongLocalPlaylist(
                     playlistId = localId,
@@ -159,8 +169,10 @@ class RoomPlaylistSyncStore(
         val local = dao.getPlaylistBySyncId(playlistSyncId) ?: return false
         return when (op.opKind) {
             "track_added", "track_moved" -> {
+                if (op.targetKey.isBlank()) return true
                 val sortKey = op.payload["sort_key"]?.jsonPrimitive?.contentOrNull ?: "V"
                 val epoch = op.payload["entry_epoch"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                ensureSongsPresent(listOf(op.targetKey))
                 dao.deletePairBySong(local.id, op.targetKey)
                 dao.insertPair(
                     PairSongLocalPlaylist(
@@ -208,6 +220,33 @@ class RoomPlaylistSyncStore(
 
     override suspend fun discardRevoked(revokedSyncId: String) {
         dao.discardRevokedPlaylist(revokedSyncId)
+    }
+
+    private suspend fun ensureSongsPresent(videoIds: Iterable<String>) {
+        val repo = songRepository ?: return
+        for (videoId in videoIds.distinct()) {
+            if (videoId.isBlank()) continue
+            if (repo.getSongById(videoId).firstOrNull() != null) continue
+            val placeholder =
+                SongEntity(
+                    videoId = videoId,
+                    title = "Synced Track",
+                    artistName = listOf("Unknown Artist"),
+                    albumName = "Streamify",
+                    duration = "",
+                    durationSeconds = 0,
+                    thumbnails = null,
+                    isAvailable = true,
+                    isExplicit = false,
+                    likeStatus = "INDIFFERENT",
+                    liked = false,
+                    inLibrary = Config.REMOVED_SONG_DATE_TIME,
+                    videoType = "MUSIC_VIDEO_TYPE_ATV",
+                    category = null,
+                    resultType = null,
+                )
+            repo.insertSong(placeholder).lastOrNull()
+        }
     }
 
     override suspend fun resetForAccountSwitch(newUserId: String?) {
