@@ -410,7 +410,7 @@ class AdminListenerDetailViewModelTest {
         val executor = FakeExecutor().apply {
             history = { offset ->
                 if (offset == 0) {
-                    RpcResult.Ok(parse(HISTORY_PAGE1_JSON))
+                    RpcResult.Ok(FakeExecutor.parse(FakeExecutor.HISTORY_PAGE1_JSON))
                 } else {
                     RpcResult.TransientFailure(503, "backend down")
                 }
@@ -502,7 +502,7 @@ class AdminListenerDetailViewModelTest {
     @Test
     fun presenceIdleWhenNoLiveLease() = runTest(testDispatcher) {
         val executor = FakeExecutor().apply {
-            presence = { RpcResult.Ok(parse(PRESENCE_IDLE_JSON)) }
+            presence = { RpcResult.Ok(FakeExecutor.parse(FakeExecutor.PRESENCE_IDLE_JSON)) }
         }
         val vm = viewModel(executor = executor)
 
