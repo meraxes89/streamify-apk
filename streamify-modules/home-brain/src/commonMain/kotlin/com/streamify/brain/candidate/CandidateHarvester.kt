@@ -871,9 +871,9 @@ internal class CandidateHarvester(
         // Slot 2: Circadian Match Anchor (matching hour bucket / TempoBand)
         val targetBucket = CircadianBucket.fromHour(localHourOfDay)
         val preferredTempo = when (targetBucket) {
-            CircadianBucket.NIGHT_22_04 -> TempoBand.SLOW
-            CircadianBucket.MORNING_05_11, CircadianBucket.AFTERNOON_12_17 -> TempoBand.MID
-            CircadianBucket.EVENING_18_21 -> TempoBand.FAST
+            CircadianBucket.NIGHT -> TempoBand.SLOW
+            CircadianBucket.MORNING, CircadianBucket.AFTERNOON -> TempoBand.MID
+            CircadianBucket.EVENING -> TempoBand.FAST
         }
         val slot2 = poolTracks
             .filter { it.trackKey !in usedKeys && (it.artistId == null || it.artistId !in usedArtists) }

@@ -1178,7 +1178,7 @@ class DefaultHomeBrain(
                     pillar2State = pillar2Pipeline.flushSession(
                         state = pillar2State,
                         familiarTracks = famTracks,
-                        allFeatures = affectFeatureCache.mapKeys { it.key.value },
+                        allFeatures = affectFeatureCacheState.value.mapKeys { it.key.value },
                         config = config.pillar2,
                     )
                 }
@@ -1863,7 +1863,7 @@ class DefaultHomeBrain(
             contextContract = currentContextReadContract(),
             linguisticProfile = pillar1State.userLinguisticProfile,
             familiarTracks = famKeys,
-            allFeatures = affectFeatureCache.mapKeys { it.key.value },
+            allFeatures = affectFeatureCacheState.value.mapKeys { it.key.value },
             circadianMeanBpm = snap.globalAcousticProfile.preferredBpmCenter?.toFloat(),
             circadianMeanLoudnessDb = snap.globalAcousticProfile.preferredLoudnessDb?.toFloat(),
             localHourOfDay = hour,
@@ -1885,7 +1885,7 @@ class DefaultHomeBrain(
             if (config.pillar2.enabled) {
                 val snap = defaultTasteCore.snapshot.value
                 val famKeys = snap.trackScores.filterValues { it > 0.0 }.keys
-                val featMap = affectFeatureCache.mapKeys { it.key.value }
+                val featMap = affectFeatureCacheState.value.mapKeys { it.key.value }
                 if (signal is Signal.Impressed) {
                     pillar2State = pillar2State.copy(
                         lifecycleLedger = pillar2State.lifecycleLedger.recordImpression(
@@ -1968,7 +1968,7 @@ class DefaultHomeBrain(
         val prevAmbush = affectEngine.pillar3AffectHooks(signal.atEpochMs).recentMeamAmbushTrackId
         affectEngine.ingest(
             signal = signal,
-            features = trackKey?.let { affectFeatureCache[it] },
+            features = trackKey?.let { affectFeatureCacheState.value[it] },
             contextKey = affectContextKey(),
             sessionContext = lastSessionContext,
             interpreted = latestInterpreted,
@@ -2061,7 +2061,7 @@ class DefaultHomeBrain(
                         .getOrDefault(emptyList())
                     for (h in recentHist) {
                         val a = h.artistNames.firstOrNull().orEmpty()
-                        if (h.title.isNotBlank()) metaByKey.putIfAbsent(h.trackKey, h.title to a)
+                        if (h.title.isNotBlank() && h.trackKey !in metaByKey) metaByKey[h.trackKey] = h.title to a
                     }
                 }
 

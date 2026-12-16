@@ -1331,7 +1331,7 @@ internal class ShelfComposer {
                         quickPicksArtistKeys.addAll(keys)
                     }
                 }
-                ExposureKind.SKIPPED -> {
+                ExposureKind.DISMISSED, ExposureKind.SHELF_SKIPPED -> {
                     if (age < trackVetoMs) quickPicksTracks.add(rec.trackKey)
                 }
                 ExposureKind.IMPRESSED -> {

@@ -93,8 +93,8 @@ class Phase4SpatialShelfContractsTest {
             ranked("disc_1", "a4", SlotPool.DISCOVERY, score = 6.0),
         )
         val exposures = listOf(
-            ExposureRecord(TrackKey("played_10m"), listOf(ArtistId("a2")), ExposureKind.PLAYED, nowMs - 10 * minuteMs),
-            ExposureRecord(TrackKey("played_40m"), listOf(ArtistId("a3")), ExposureKind.PLAYED, nowMs - 40 * minuteMs),
+            ExposureRecord(TrackKey("played_10m"), listOf(ArtistId("a2")), shelfId = "quick_picks", atEpochMs = nowMs - 10 * minuteMs, kind = ExposureKind.PLAYED),
+            ExposureRecord(TrackKey("played_40m"), listOf(ArtistId("a3")), shelfId = "quick_picks", atEpochMs = nowMs - 40 * minuteMs, kind = ExposureKind.PLAYED),
         )
         val shelves = composeWith(
             tracks = tracks,
@@ -128,13 +128,13 @@ class Phase4SpatialShelfContractsTest {
             ranked("fresh_disc", "a_fresh", SlotPool.DISCOVERY, score = 6.0),
         )
         val exposures = listOf(
-            ExposureRecord(TrackKey("played_3h"), listOf(ArtistId("a_played3h")), ExposureKind.PLAYED, nowMs - 3 * hourMs),
-            ExposureRecord(TrackKey("skipped_2h"), listOf(ArtistId("a_skip2h")), ExposureKind.SKIPPED, nowMs - 2 * hourMs),
-            ExposureRecord(TrackKey("ignored_twice"), listOf(ArtistId("a_ign")), ExposureKind.IMPRESSED, nowMs - 5 * hourMs, visibleFraction = 1f, dwellMs = 1_500L),
-            ExposureRecord(TrackKey("ignored_twice"), listOf(ArtistId("a_ign")), ExposureKind.IMPRESSED, nowMs - 1 * hourMs, visibleFraction = 1f, dwellMs = 1_500L),
-            ExposureRecord(TrackKey("other_track"), listOf(ArtistId("a_recent_art")), ExposureKind.PLAYED, nowMs - 45 * minuteMs),
-            ExposureRecord(TrackKey("active_5d"), listOf(ArtistId("a_active5d")), ExposureKind.PLAYED, nowMs - 5 * dayMs),
-            ExposureRecord(TrackKey("dormant_30d"), listOf(ArtistId("a_dormant")), ExposureKind.PLAYED, nowMs - 30 * dayMs),
+            ExposureRecord(TrackKey("played_3h"), listOf(ArtistId("a_played3h")), shelfId = "quick_picks", atEpochMs = nowMs - 3 * hourMs, kind = ExposureKind.PLAYED),
+            ExposureRecord(TrackKey("skipped_2h"), listOf(ArtistId("a_skip2h")), shelfId = "quick_picks", atEpochMs = nowMs - 2 * hourMs, kind = ExposureKind.SHELF_SKIPPED),
+            ExposureRecord(TrackKey("ignored_twice"), listOf(ArtistId("a_ign")), shelfId = "quick_picks", atEpochMs = nowMs - 5 * hourMs, kind = ExposureKind.IMPRESSED, visibleFraction = 1f, dwellMs = 1_500L),
+            ExposureRecord(TrackKey("ignored_twice"), listOf(ArtistId("a_ign")), shelfId = "quick_picks", atEpochMs = nowMs - 1 * hourMs, kind = ExposureKind.IMPRESSED, visibleFraction = 1f, dwellMs = 1_500L),
+            ExposureRecord(TrackKey("other_track"), listOf(ArtistId("a_recent_art")), shelfId = "quick_picks", atEpochMs = nowMs - 45 * minuteMs, kind = ExposureKind.PLAYED),
+            ExposureRecord(TrackKey("active_5d"), listOf(ArtistId("a_active5d")), shelfId = "quick_picks", atEpochMs = nowMs - 5 * dayMs, kind = ExposureKind.PLAYED),
+            ExposureRecord(TrackKey("dormant_30d"), listOf(ArtistId("a_dormant")), shelfId = "quick_picks", atEpochMs = nowMs - 30 * dayMs, kind = ExposureKind.PLAYED),
         )
         val shelves = composeWith(tracks = tracks, exposures = exposures)
         val qpIds = shelves.filterIsInstance<HomeShelf.QuickPicksShelf>()
@@ -163,7 +163,7 @@ class Phase4SpatialShelfContractsTest {
             ranked("recent_4h", "a6", SlotPool.FAMILIAR, score = 6.0, recencyEpochMs = nowMs - 4 * hourMs),
         )
         val exposures = listOf(
-            ExposureRecord(TrackKey("recent_4h"), listOf(ArtistId("a6")), ExposureKind.PLAYED, nowMs - 4 * hourMs),
+            ExposureRecord(TrackKey("recent_4h"), listOf(ArtistId("a6")), shelfId = "quick_picks", atEpochMs = nowMs - 4 * hourMs, kind = ExposureKind.PLAYED),
         )
         val config = HomeBrainConfig(
             quickPicksShelf = HomeBrainConfig().quickPicksShelf.copy(targetCount = 1),
