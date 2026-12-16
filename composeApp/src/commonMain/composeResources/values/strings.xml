@@ -1618,4 +1618,27 @@
     <string name="collab_remove_member_tracks">Remove member &amp; their tracks</string>
     <string name="collab_view_only_locked">View only</string>
     <string name="collab_editor_soft_warning">Over 50 collaborators: consider switching new links to Viewer.</string>
+    <string name="collab_activity_title">Playlist activity</string>
+    <string name="collab_activity_empty">No recent activity yet.</string>
+    <string name="collab_activity_load_more">Load older activity</string>
+    <string name="collab_invite_people_title">Invite people</string>
+    <string name="collab_search_people_hint">Search by display name…</string>
+    <string name="collab_invite_send">Invite</string>
+    <string name="collab_invite_sent">Invited</string>
+    <string name="collab_pending_invites_title">Pending playlist invites</string>
+    <string name="collab_pending_invites_empty">No pending invites.</string>
+    <string name="collab_invite_accept">Accept</string>
+    <string name="collab_invite_decline">Decline</string>
+    <string name="collab_trash_title">Deleted playlists (30-day trash)</string>
+    <string name="collab_trash_empty">Trash is empty.</string>
+    <string name="collab_trash_restore">Restore</string>
+    <string name="collab_report_playlist">Report playlist</string>
+    <string name="collab_report_reason_spam">Spam</string>
+    <string name="collab_report_reason_abuse">Abuse or harassment</string>
+    <string name="collab_report_reason_inappropriate">Inappropriate content</string>
+    <string name="collab_report_reason_copyright">Copyright</string>
+    <string name="collab_report_reason_other">Other</string>
+    <string name="collab_report_details_hint">Optional details</string>
+    <string name="collab_report_submit">Submit report</string>
+    <string name="collab_report_submitted">Report submitted. Thank you.</string>
 </resources>

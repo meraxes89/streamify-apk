@@ -342,13 +342,17 @@ fun CreateLocalPlaylistSheet(
     onCreate: (String) -> Unit,
     sharedViewModel: SharedViewModel = koinInject(),
     playlistImportManager: PlaylistImportManager = koinInject(),
+    collabViewModel: com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel = org.koin.compose.viewmodel.koinViewModel(),
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val collabUiState by collabViewModel.uiState.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableStateOf(0) }
     var newTitle by remember { mutableStateOf("") }
     var importUrl by remember { mutableStateOf("") }
     var importProgress by remember { mutableStateOf<PlaylistImportProgress?>(null) }
     var isImporting by remember { mutableStateOf(false) }
+    var showPendingInvitesSheet by remember { mutableStateOf(false) }
+    var showTrashSheet by remember { mutableStateOf(false) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -433,6 +437,29 @@ fun CreateLocalPlaylistSheet(
                             checked = isCollaborative,
                             onCheckedChange = { isCollaborative = it },
                         )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    collabViewModel.loadPendingInvites()
+                                    showPendingInvitesSheet = true
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(simpmusic.composeapp.generated.resources.Res.string.collab_pending_invites_title))
+                            }
+                            TextButton(
+                                onClick = {
+                                    collabViewModel.loadTrashedPlaylists()
+                                    showTrashSheet = true
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(simpmusic.composeapp.generated.resources.Res.string.collab_trash_restore))
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     TextButton(
@@ -567,5 +594,28 @@ fun CreateLocalPlaylistSheet(
                 EndOfModalBottomSheet()
             }
         }
+    }
+    if (showPendingInvitesSheet) {
+        PendingInvitesModalSheet(
+            invites = collabUiState.pendingInvites,
+            onAccept = { inviteId ->
+                collabViewModel.acceptTargetedInvite(inviteId) {
+                    showPendingInvitesSheet = false
+                }
+            },
+            onDecline = { inviteId -> collabViewModel.declineTargetedInvite(inviteId) },
+            onDismiss = { showPendingInvitesSheet = false },
+        )
+    }
+    if (showTrashSheet) {
+        TrashPlaylistsModalSheet(
+            playlists = collabUiState.trashedPlaylists,
+            onRestore = { playlistId ->
+                collabViewModel.restoreTrashedPlaylist(playlistId) {
+                    showTrashSheet = false
+                }
+            },
+            onDismiss = { showTrashSheet = false },
+        )
     }
 }

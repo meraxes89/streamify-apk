@@ -8,23 +8,34 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,33 +47,59 @@ import androidx.compose.ui.unit.dp
 import com.maxrave.simpmusic.ui.icon.Lock
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.viewModel.AddedByUi
+import com.streamify.supabase.v5.PlaneGActivityEntryDto
+import com.streamify.supabase.v5.PlaneGCollaboratorCandidateDto
+import com.streamify.supabase.v5.PlaneGDeletedPlaylistDto
 import com.streamify.supabase.v5.PlaneGInvitePreviewCardDto
 import com.streamify.supabase.v5.PlaneGMemberDto
+import com.streamify.supabase.v5.PlaneGPendingInviteDto
 import com.streamify.sync.playlist.PlaylistSyncAccessState
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.cancel
+import simpmusic.composeapp.generated.resources.collab_activity_empty
+import simpmusic.composeapp.generated.resources.collab_activity_load_more
+import simpmusic.composeapp.generated.resources.collab_activity_title
 import simpmusic.composeapp.generated.resources.collab_added_by
 import simpmusic.composeapp.generated.resources.collab_discard
 import simpmusic.composeapp.generated.resources.collab_editor_soft_warning
+import simpmusic.composeapp.generated.resources.collab_invite_accept
 import simpmusic.composeapp.generated.resources.collab_invite_copy_link
+import simpmusic.composeapp.generated.resources.collab_invite_decline
 import simpmusic.composeapp.generated.resources.collab_invite_link_title
+import simpmusic.composeapp.generated.resources.collab_invite_people_title
+import simpmusic.composeapp.generated.resources.collab_invite_send
+import simpmusic.composeapp.generated.resources.collab_invite_sent
 import simpmusic.composeapp.generated.resources.collab_invite_trust_warning
 import simpmusic.composeapp.generated.resources.collab_join_accept
 import simpmusic.composeapp.generated.resources.collab_join_preview_title
 import simpmusic.composeapp.generated.resources.collab_keep_a_copy
 import simpmusic.composeapp.generated.resources.collab_leave_playlist
 import simpmusic.composeapp.generated.resources.collab_manage_title
+import simpmusic.composeapp.generated.resources.collab_pending_invites_empty
+import simpmusic.composeapp.generated.resources.collab_pending_invites_title
 import simpmusic.composeapp.generated.resources.collab_remove_member
 import simpmusic.composeapp.generated.resources.collab_remove_member_tracks
+import simpmusic.composeapp.generated.resources.collab_report_details_hint
+import simpmusic.composeapp.generated.resources.collab_report_playlist
+import simpmusic.composeapp.generated.resources.collab_report_reason_abuse
+import simpmusic.composeapp.generated.resources.collab_report_reason_copyright
+import simpmusic.composeapp.generated.resources.collab_report_reason_inappropriate
+import simpmusic.composeapp.generated.resources.collab_report_reason_other
+import simpmusic.composeapp.generated.resources.collab_report_reason_spam
+import simpmusic.composeapp.generated.resources.collab_report_submit
 import simpmusic.composeapp.generated.resources.collab_revoked_banner
 import simpmusic.composeapp.generated.resources.collab_role_editor
 import simpmusic.composeapp.generated.resources.collab_role_owner
 import simpmusic.composeapp.generated.resources.collab_role_viewer
+import simpmusic.composeapp.generated.resources.collab_search_people_hint
 import simpmusic.composeapp.generated.resources.collab_sync_synced
 import simpmusic.composeapp.generated.resources.collab_sync_syncing
 import simpmusic.composeapp.generated.resources.collab_toggle_subtitle
 import simpmusic.composeapp.generated.resources.collab_toggle_title
+import simpmusic.composeapp.generated.resources.collab_trash_empty
+import simpmusic.composeapp.generated.resources.collab_trash_restore
+import simpmusic.composeapp.generated.resources.collab_trash_title
 import simpmusic.composeapp.generated.resources.collab_trashed_banner
 import simpmusic.composeapp.generated.resources.collab_view_only_locked
 
@@ -104,6 +141,8 @@ fun PlaylistCollabHeaderBar(
     onKeepCopyClick: () -> Unit,
     onDiscardClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onActivityClick: (() -> Unit)? = null,
+    onReportClick: (() -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(
@@ -160,6 +199,16 @@ fun PlaylistCollabHeaderBar(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
+            if (onActivityClick != null) {
+                TextButton(onClick = onActivityClick) {
+                    Text(stringResource(Res.string.collab_activity_title), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (onReportClick != null && role != "owner") {
+                TextButton(onClick = onReportClick) {
+                    Text(stringResource(Res.string.collab_report_playlist), style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
 
         if (accessState == PlaylistSyncAccessState.REVOKED || accessState == PlaylistSyncAccessState.TRASHED) {
@@ -309,7 +358,13 @@ fun LinkInviteModalSheet(
     onCreateEditorLink: () -> Unit,
     onCreateViewerLink: () -> Unit,
     onDismiss: () -> Unit,
+    candidates: List<PlaneGCollaboratorCandidateDto> = emptyList(),
+    invitedUserIds: Set<String> = emptySet(),
+    onSearchCandidates: ((String) -> Unit)? = null,
+    onInviteCandidate: ((userId: String, role: String) -> Unit)? = null,
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedRole by remember { mutableStateOf("editor") }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
@@ -335,6 +390,60 @@ fun LinkInviteModalSheet(
             if (generatedUrl != null) {
                 Button(onClick = { onCopyLink(generatedUrl) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(Res.string.collab_invite_copy_link))
+                }
+            }
+            if (onSearchCandidates != null && onInviteCandidate != null) {
+                HorizontalDivider()
+                Text(text = stringResource(Res.string.collab_invite_people_title), style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = selectedRole == "editor",
+                        onClick = { selectedRole = "editor" },
+                        label = { Text(stringResource(Res.string.collab_role_editor)) },
+                    )
+                    FilterChip(
+                        selected = selectedRole == "viewer",
+                        onClick = { selectedRole = "viewer" },
+                        label = { Text(stringResource(Res.string.collab_role_viewer)) },
+                    )
+                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = {
+                        searchQuery = it
+                        onSearchCandidates(it)
+                    },
+                    placeholder = { Text(stringResource(Res.string.collab_search_people_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                candidates.take(6).forEach { candidate ->
+                    val alreadyInvited = candidate.userId in invitedUserIds
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        UserAvatar(avatarUrl = candidate.avatarUrl, displayName = candidate.displayName, size = 32.dp)
+                        Text(
+                            text = candidate.displayName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (alreadyInvited) {
+                            Text(
+                                text = stringResource(Res.string.collab_invite_sent),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            OutlinedButton(onClick = { onInviteCandidate(candidate.userId, selectedRole) }) {
+                                Text(stringResource(Res.string.collab_invite_send))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -376,4 +485,222 @@ fun JoinPlaylistPreviewModalSheet(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ActivityHistoryModalSheet(
+    entries: List<PlaneGActivityEntryDto>,
+    hasMore: Boolean,
+    isLoading: Boolean,
+    onLoadMore: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(text = stringResource(Res.string.collab_activity_title), style = MaterialTheme.typography.titleLarge)
+            if (entries.isEmpty() && !isLoading) {
+                Text(
+                    text = stringResource(Res.string.collab_activity_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(entries, key = { it.seq }) { entry ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            UserAvatar(avatarUrl = entry.actorAvatarUrl, displayName = entry.actorName, size = 28.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${entry.actorName ?: "Member"} • ${entry.opKind.replace('_', ' ')}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (entry.targetKey.isNotBlank()) {
+                                    Text(
+                                        text = entry.targetKey,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (hasMore) {
+                        item(key = "load_more") {
+                            OutlinedButton(onClick = onLoadMore, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(Res.string.collab_activity_load_more))
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PendingInvitesModalSheet(
+    invites: List<PlaneGPendingInviteDto>,
+    onAccept: (inviteId: String) -> Unit,
+    onDecline: (inviteId: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(text = stringResource(Res.string.collab_pending_invites_title), style = MaterialTheme.typography.titleLarge)
+            if (invites.isEmpty()) {
+                Text(
+                    text = stringResource(Res.string.collab_pending_invites_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                invites.forEach { invite ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        UserAvatar(avatarUrl = invite.inviterAvatarUrl, displayName = invite.inviterName, size = 32.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(invite.playlistTitle, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = "${invite.inviterName ?: "Owner"} • ${invite.role} • ${invite.trackCount}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { onDecline(invite.inviteId) }) {
+                            Text(stringResource(Res.string.collab_invite_decline))
+                        }
+                        Button(onClick = { onAccept(invite.inviteId) }) {
+                            Text(stringResource(Res.string.collab_invite_accept))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrashPlaylistsModalSheet(
+    playlists: List<PlaneGDeletedPlaylistDto>,
+    onRestore: (playlistId: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(text = stringResource(Res.string.collab_trash_title), style = MaterialTheme.typography.titleLarge)
+            if (playlists.isEmpty()) {
+                Text(
+                    text = stringResource(Res.string.collab_trash_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                playlists.forEach { pl ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(pl.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = "${pl.trackCount} • ${pl.memberCount}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Button(onClick = { onRestore(pl.playlistId) }) {
+                            Text(stringResource(Res.string.collab_trash_restore))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+fun ReportPlaylistDialog(
+    onSubmit: (reason: String, details: String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedReason by remember { mutableStateOf("spam") }
+    var details by remember { mutableStateOf("") }
+    val reasons =
+        listOf(
+            "spam" to stringResource(Res.string.collab_report_reason_spam),
+            "abuse" to stringResource(Res.string.collab_report_reason_abuse),
+            "inappropriate" to stringResource(Res.string.collab_report_reason_inappropriate),
+            "copyright" to stringResource(Res.string.collab_report_reason_copyright),
+            "other" to stringResource(Res.string.collab_report_reason_other),
+        )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.collab_report_playlist)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                reasons.forEach { (key, label) ->
+                    FilterChip(
+                        selected = selectedReason == key,
+                        onClick = { selectedReason = key },
+                        label = { Text(label) },
+                    )
+                }
+                OutlinedTextField(
+                    value = details,
+                    onValueChange = { details = it.take(500) },
+                    placeholder = { Text(stringResource(Res.string.collab_report_details_hint)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSubmit(selectedReason, details.ifBlank { null }) }) {
+                Text(stringResource(Res.string.collab_report_submit))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(Res.string.cancel))
+            }
+        },
+    )
 }

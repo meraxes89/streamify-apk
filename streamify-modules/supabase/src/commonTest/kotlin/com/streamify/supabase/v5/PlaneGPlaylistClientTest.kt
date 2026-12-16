@@ -143,4 +143,74 @@ class PlaneGPlaylistClientTest {
             val limited = assertIs<RpcResult.RateLimited>(second)
             assertEquals(12_000L, limited.retryAfterMs)
         }
+
+    @Test
+    fun phase3RpcsDecodeActivityCandidatesInboxTrashAndReportViaMockEngine() =
+        runTest {
+            val engine =
+                MockEngine { req ->
+                    val path = req.url.encodedPath
+                    val body =
+                        when {
+                            path.endsWith("pull_playlist_activity") ->
+                                """
+                                {
+                                  "status": "OK",
+                                  "entries": [
+                                    {"seq": "42", "actor_id": "u1", "actor_name": "Alice", "op_kind": "track_added", "target_key": "vid1", "payload": {"title": "Song"}, "occurred_hlc": "1001"}
+                                  ],
+                                  "has_more": true,
+                                  "next_before_seq": "42"
+                                }
+                                """.trimIndent()
+                            path.endsWith("search_collaborator_candidates") ->
+                                """
+                                {
+                                  "status": "OK",
+                                  "candidates": [{"user_id": "u2", "display_name": "Bob", "avatar_url": null}]
+                                }
+                                """.trimIndent()
+                            path.endsWith("get_my_playlist_invites") ->
+                                """
+                                {
+                                  "status": "OK",
+                                  "invites": [{"invite_id": "inv1", "playlist_id": "pl1", "playlist_title": "Mix", "track_count": 5, "role": "editor", "inviter_name": "Alice"}]
+                                }
+                                """.trimIndent()
+                            path.endsWith("get_deleted_collaborative_playlists") ->
+                                """
+                                {
+                                  "status": "OK",
+                                  "playlists": [{"playlist_id": "pl2", "title": "Old Mix", "member_count": 2, "track_count": 10, "deleted_at": "2026-12-10T00:00:00Z", "expires_at": "2027-01-09T00:00:00Z"}]
+                                }
+                                """.trimIndent()
+                            path.endsWith("report_playlist") ->
+                                """{"status": "OK", "report_id": "rep-1"}"""
+                            else -> """{"status": "OK"}"""
+                        }
+                    respond(
+                        content = body,
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt-token" })
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor())
+
+            val activity = assertIs<RpcResult.Ok<PlaneGActivityResponse>>(client.pullPlaylistActivity("pl1"))
+            assertEquals(42L, activity.data.entries.single().seq)
+            assertTrue(activity.data.hasMore)
+
+            val candidates = assertIs<RpcResult.Ok<PlaneGSearchCandidatesResponse>>(client.searchCollaboratorCandidates("pl1", "Bo"))
+            assertEquals("Bob", candidates.data.candidates.single().displayName)
+
+            val invites = assertIs<RpcResult.Ok<PlaneGMyInvitesResponse>>(client.getMyPlaylistInvites())
+            assertEquals("inv1", invites.data.invites.single().inviteId)
+
+            val trash = assertIs<RpcResult.Ok<PlaneGDeletedPlaylistsResponse>>(client.getDeletedCollaborativePlaylists())
+            assertEquals("Old Mix", trash.data.playlists.single().title)
+
+            val report = assertIs<RpcResult.Ok<PlaneGReportResponse>>(client.reportPlaylist("pl1", "spam", "bad"))
+            assertEquals("rep-1", report.data.reportId)
+        }
 }

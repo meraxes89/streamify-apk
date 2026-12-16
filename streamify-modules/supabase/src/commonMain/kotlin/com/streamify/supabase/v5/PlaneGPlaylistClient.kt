@@ -187,6 +187,85 @@ data class PlaneGSimpleSeqResponse(
     @SerialName("invite_id") val inviteId: String? = null,
 )
 
+@Serializable
+data class PlaneGActivityEntryDto(
+    @Serializable(with = LongAsStringSerializer::class)
+    @SerialName("seq") val seq: Long,
+    @SerialName("actor_id") val actorId: String? = null,
+    @SerialName("actor_name") val actorName: String? = null,
+    @SerialName("actor_avatar_url") val actorAvatarUrl: String? = null,
+    @SerialName("op_kind") val opKind: String,
+    @SerialName("target_key") val targetKey: String = "",
+    @SerialName("payload") val payload: JsonObject = buildJsonObject {},
+    @Serializable(with = LongAsStringSerializer::class)
+    @SerialName("occurred_hlc") val occurredHlc: Long = 0L,
+)
+
+@Serializable
+data class PlaneGActivityResponse(
+    @SerialName("status") val status: String,
+    @SerialName("entries") val entries: List<PlaneGActivityEntryDto> = emptyList(),
+    @SerialName("has_more") val hasMore: Boolean = false,
+    @SerialName("next_before_seq") val nextBeforeSeq: String? = null,
+)
+
+@Serializable
+data class PlaneGCollaboratorCandidateDto(
+    @SerialName("user_id") val userId: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+)
+
+@Serializable
+data class PlaneGSearchCandidatesResponse(
+    @SerialName("status") val status: String,
+    @SerialName("candidates") val candidates: List<PlaneGCollaboratorCandidateDto> = emptyList(),
+)
+
+@Serializable
+data class PlaneGPendingInviteDto(
+    @SerialName("invite_id") val inviteId: String,
+    @SerialName("playlist_id") val playlistId: String,
+    @SerialName("playlist_title") val playlistTitle: String,
+    @SerialName("playlist_cover_url") val playlistCoverUrl: String? = null,
+    @SerialName("track_count") val trackCount: Int = 0,
+    @SerialName("role") val role: String,
+    @SerialName("inviter_id") val inviterId: String? = null,
+    @SerialName("inviter_name") val inviterName: String? = null,
+    @SerialName("inviter_avatar_url") val inviterAvatarUrl: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class PlaneGMyInvitesResponse(
+    @SerialName("status") val status: String,
+    @SerialName("invites") val invites: List<PlaneGPendingInviteDto> = emptyList(),
+)
+
+@Serializable
+data class PlaneGDeletedPlaylistDto(
+    @SerialName("playlist_id") val playlistId: String,
+    @SerialName("title") val title: String,
+    @SerialName("cover_url") val coverUrl: String? = null,
+    @SerialName("member_count") val memberCount: Int = 1,
+    @SerialName("track_count") val trackCount: Int = 0,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+)
+
+@Serializable
+data class PlaneGDeletedPlaylistsResponse(
+    @SerialName("status") val status: String,
+    @SerialName("playlists") val playlists: List<PlaneGDeletedPlaylistDto> = emptyList(),
+)
+
+@Serializable
+data class PlaneGReportResponse(
+    @SerialName("status") val status: String,
+    @SerialName("report_id") val reportId: String? = null,
+)
+
 /**
  * Plane G Supabase RPC transport for unified solo + collaborative playlist sync.
  */
@@ -322,6 +401,96 @@ class PlaneGPlaylistClient(
         val body = buildJsonObject { put("p_playlist_id", playlistId) }
         return executor.invoke("restore_playlist", json.encodeToString(body)) { root ->
             json.decodeFromJsonElement<PlaneGSimpleSeqResponse>(root)
+        }
+    }
+
+    suspend fun pullPlaylistActivity(
+        playlistId: String,
+        beforeSeq: Long? = null,
+        limit: Int = 50,
+    ): RpcResult<PlaneGActivityResponse> {
+        val body =
+            buildJsonObject {
+                put("p_playlist_id", playlistId)
+                if (beforeSeq != null) put("p_before_seq", beforeSeq) else put("p_before_seq", null as String?)
+                put("p_limit", limit)
+            }
+        return executor.invoke("pull_playlist_activity", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<PlaneGActivityResponse>(root)
+        }
+    }
+
+    suspend fun searchCollaboratorCandidates(
+        playlistId: String,
+        query: String,
+        limit: Int = 15,
+    ): RpcResult<PlaneGSearchCandidatesResponse> {
+        val body =
+            buildJsonObject {
+                put("p_playlist_id", playlistId)
+                put("p_query", query)
+                put("p_limit", limit)
+            }
+        return executor.invoke("search_collaborator_candidates", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<PlaneGSearchCandidatesResponse>(root)
+        }
+    }
+
+    suspend fun createTargetedPlaylistInvite(
+        playlistId: String,
+        inviteeUserId: String,
+        role: String = "editor",
+        expiresInDays: Int = 7,
+    ): RpcResult<PlaneGCreateInviteResponse> {
+        val body =
+            buildJsonObject {
+                put("p_playlist_id", playlistId)
+                put("p_invitee_user_id", inviteeUserId)
+                put("p_role", role)
+                put("p_expires_in_days", expiresInDays)
+            }
+        return executor.invoke("create_targeted_playlist_invite", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<PlaneGCreateInviteResponse>(root)
+        }
+    }
+
+    suspend fun getMyPlaylistInvites(): RpcResult<PlaneGMyInvitesResponse> =
+        executor.invoke("get_my_playlist_invites", "{}") { root ->
+            json.decodeFromJsonElement<PlaneGMyInvitesResponse>(root)
+        }
+
+    suspend fun acceptTargetedPlaylistInvite(inviteId: String): RpcResult<PlaneGAcceptInviteResponse> {
+        val body = buildJsonObject { put("p_invite_id", inviteId) }
+        return executor.invoke("accept_targeted_playlist_invite", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<PlaneGAcceptInviteResponse>(root)
+        }
+    }
+
+    suspend fun declinePlaylistInvite(inviteId: String): RpcResult<PlaneGSimpleSeqResponse> {
+        val body = buildJsonObject { put("p_invite_id", inviteId) }
+        return executor.invoke("decline_playlist_invite", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<PlaneGSimpleSeqResponse>(root)
+        }
+    }
+
+    suspend fun getDeletedCollaborativePlaylists(): RpcResult<PlaneGDeletedPlaylistsResponse> =
+        executor.invoke("get_deleted_collaborative_playlists", "{}") { root ->
+            json.decodeFromJsonElement<PlaneGDeletedPlaylistsResponse>(root)
+        }
+
+    suspend fun reportPlaylist(
+        playlistId: String,
+        reason: String,
+        details: String? = null,
+    ): RpcResult<PlaneGReportResponse> {
+        val body =
+            buildJsonObject {
+                put("p_playlist_id", playlistId)
+                put("p_reason", reason)
+                if (details != null) put("p_details", details) else put("p_details", null as String?)
+            }
+        return executor.invoke("report_playlist", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<PlaneGReportResponse>(root)
         }
     }
 }

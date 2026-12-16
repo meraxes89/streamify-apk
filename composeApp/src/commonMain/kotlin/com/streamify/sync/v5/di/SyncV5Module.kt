@@ -9,8 +9,9 @@ import com.streamify.supabase.v5.PlaneCPresenceClient
 import com.streamify.supabase.v5.PlaneDCatalogClient
 import com.streamify.supabase.v5.PlaneFCompanionClient
 import com.streamify.supabase.v5.PlaneGPlaylistClient
+import com.streamify.supabase.v5.PlaneGRealtimeClient
 import com.streamify.supabase.v5.SupabaseRpcExecutor
-import com.streamify.sync.playlist.NoOpPlaylistRealtimeDoorbell
+import com.streamify.sync.playlist.KtorPlaylistRealtimeDoorbell
 import com.streamify.sync.playlist.PlaylistRealtimeDoorbell
 import com.streamify.sync.playlist.PlaylistSyncEngine
 import com.streamify.sync.playlist.PlaylistSyncStore
@@ -80,7 +81,8 @@ val syncV5Module = module {
     single { PlaneDCatalogClient(get()) }
     single { PlaneFCompanionClient(get()) }
     single { PlaneGPlaylistClient(get()) }
-    single<PlaylistRealtimeDoorbell> { NoOpPlaylistRealtimeDoorbell() }
+    single { PlaneGRealtimeClient() }
+    single<PlaylistRealtimeDoorbell> { KtorPlaylistRealtimeDoorbell(get()) }
     single<PlaylistSyncStore> { createPlatformPlaylistSyncStore() }
     single { PlaylistSyncEngine(client = get(), store = get(), doorbell = get()) }
 

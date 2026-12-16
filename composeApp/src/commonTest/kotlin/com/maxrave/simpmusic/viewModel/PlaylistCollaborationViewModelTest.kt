@@ -215,4 +215,70 @@ class PlaylistCollaborationViewModelTest {
             assertTrue(vm.uiState.value.isCollaborative)
             assertEquals(2, vm.uiState.value.memberCount)
         }
+
+    @Test
+    fun phase3ActionsLoadActivitySearchCandidatesManageInboxRestoreTrashAndReport() =
+        runTest(testDispatcher) {
+            val engine =
+                MockEngine { req ->
+                    val path = req.url.encodedPath
+                    val body =
+                        when {
+                            path.endsWith("pull_playlist_activity") ->
+                                """{"status":"OK","entries":[{"seq":"5","actor_id":"u1","actor_name":"Alice","op_kind":"track_added","target_key":"v1","payload":{},"occurred_hlc":"100"}],"has_more":false}"""
+                            path.endsWith("search_collaborator_candidates") ->
+                                """{"status":"OK","candidates":[{"user_id":"u2","display_name":"Bob","avatar_url":null}]}"""
+                            path.endsWith("create_targeted_playlist_invite") ->
+                                """{"status":"OK","invite_id":"inv-1","expires_at":"2026-12-23T00:00:00Z"}"""
+                            path.endsWith("get_my_playlist_invites") ->
+                                """{"status":"OK","invites":[{"invite_id":"inv-1","playlist_id":"pl-2","playlist_title":"Roadtrip","track_count":4,"role":"editor","inviter_name":"Alice"}]}"""
+                            path.endsWith("accept_targeted_playlist_invite") ->
+                                """{"status":"OK","playlist_id":"pl-2","role":"editor","head_seq":"1"}"""
+                            path.endsWith("pull_playlist_snapshot") ->
+                                """{"status":"OK","role":"editor","snapshot_seq":"1","playlist":{"id":"pl-2","owner_id":"u1","name":"Roadtrip","is_collaborative":true,"member_count":2},"members":[],"tracks":[]}"""
+                            path.endsWith("get_deleted_collaborative_playlists") ->
+                                """{"status":"OK","playlists":[{"playlist_id":"pl-3","title":"Trashed","member_count":1,"track_count":2}]}"""
+                            path.endsWith("restore_playlist") ->
+                                """{"status":"OK","head_seq":"2"}"""
+                            path.endsWith("report_playlist") ->
+                                """{"status":"OK","report_id":"rep-1"}"""
+                            else -> """{"status":"OK"}"""
+                        }
+                    respond(
+                        content = body,
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt" })
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor())
+            val sync = PlaylistSyncEngine(client, InMemoryPlaylistSyncStore())
+            val vm = PlaylistCollaborationViewModel(client, sync)
+
+            vm.loadActivity("pl-1")
+            vm.searchCandidates("pl-1", "Bo")
+            vm.inviteCandidate("pl-1", "u2", "editor")
+            vm.loadPendingInvites()
+            vm.loadTrashedPlaylists()
+            vm.reportPlaylist("pl-1", "spam", "test")
+            advanceUntilIdle()
+
+            assertEquals(1, vm.uiState.value.activityEntries.size)
+            assertEquals("Bob", vm.uiState.value.candidates.single().displayName)
+            assertTrue("u2" in vm.uiState.value.invitedUserIds)
+            assertEquals(1, vm.uiState.value.pendingInvites.size)
+            assertEquals(1, vm.uiState.value.trashedPlaylists.size)
+            assertTrue(vm.uiState.value.reportSubmitted)
+
+            var joinedId: String? = null
+            vm.acceptTargetedInvite("inv-1") { joinedId = it }
+            var restored = false
+            vm.restoreTrashedPlaylist("pl-3") { restored = true }
+            advanceUntilIdle()
+
+            assertEquals("pl-2", joinedId)
+            assertTrue(vm.uiState.value.pendingInvites.isEmpty())
+            assertTrue(restored)
+            assertTrue(vm.uiState.value.trashedPlaylists.isEmpty())
+        }
 }

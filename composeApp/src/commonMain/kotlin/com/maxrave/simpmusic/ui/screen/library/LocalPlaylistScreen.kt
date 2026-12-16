@@ -253,6 +253,8 @@ fun LocalPlaylistScreen(
     val addedByMap by collabViewModel.addedByMap.collectAsStateWithLifecycle()
     var showManageCollabSheet by rememberSaveable { mutableStateOf(false) }
     var showInviteLinkSheet by rememberSaveable { mutableStateOf(false) }
+    var showActivitySheet by rememberSaveable { mutableStateOf(false) }
+    var showReportDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(uiState.syncId) {
         val syncId = uiState.syncId
@@ -1464,6 +1466,12 @@ fun LocalPlaylistScreen(
                         val syncId = uiState.syncId ?: return@PlaylistCollabHeaderBar
                         collabViewModel.discardRevoked(syncId) { navController.navigateUp() }
                     },
+                    onActivityClick = {
+                        val syncId = uiState.syncId ?: return@PlaylistCollabHeaderBar
+                        collabViewModel.loadActivity(syncId, reset = true)
+                        showActivitySheet = true
+                    },
+                    onReportClick = { showReportDialog = true },
                 )
             }
         } else if (collabViewModel.isCollabAvailable() && !uiState.syncId.isNullOrBlank() && collabUiState.canManageMembers) {
@@ -1797,7 +1805,39 @@ fun LocalPlaylistScreen(
                 val syncId = uiState.syncId ?: return@LinkInviteModalSheet
                 collabViewModel.createInviteLink(syncId, role = "viewer")
             },
+            candidates = collabUiState.candidates,
+            invitedUserIds = collabUiState.invitedUserIds,
+            onSearchCandidates = { query ->
+                val syncId = uiState.syncId ?: return@LinkInviteModalSheet
+                collabViewModel.searchCandidates(syncId, query)
+            },
+            onInviteCandidate = { userId, role ->
+                val syncId = uiState.syncId ?: return@LinkInviteModalSheet
+                collabViewModel.inviteCandidate(syncId, userId, role)
+            },
             onDismiss = { showInviteLinkSheet = false },
+        )
+    }
+    if (showActivitySheet) {
+        com.maxrave.simpmusic.ui.component.ActivityHistoryModalSheet(
+            entries = collabUiState.activityEntries,
+            hasMore = collabUiState.activityHasMore,
+            isLoading = collabUiState.isLoadingActivity,
+            onLoadMore = {
+                val syncId = uiState.syncId ?: return@ActivityHistoryModalSheet
+                collabViewModel.loadActivity(syncId, reset = false)
+            },
+            onDismiss = { showActivitySheet = false },
+        )
+    }
+    if (showReportDialog) {
+        com.maxrave.simpmusic.ui.component.ReportPlaylistDialog(
+            onSubmit = { reason, details ->
+                val syncId = uiState.syncId ?: return@ReportPlaylistDialog
+                collabViewModel.reportPlaylist(syncId, reason, details)
+                showReportDialog = false
+            },
+            onDismiss = { showReportDialog = false },
         )
     }
     if (showUnsyncAlertDialog) {

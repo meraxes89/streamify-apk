@@ -3,8 +3,12 @@ package com.maxrave.simpmusic.viewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.maxrave.simpmusic.utils.PlaylistJoinDeepLink
+import com.streamify.supabase.v5.PlaneGActivityEntryDto
+import com.streamify.supabase.v5.PlaneGCollaboratorCandidateDto
+import com.streamify.supabase.v5.PlaneGDeletedPlaylistDto
 import com.streamify.supabase.v5.PlaneGInvitePreviewCardDto
 import com.streamify.supabase.v5.PlaneGMemberDto
+import com.streamify.supabase.v5.PlaneGPendingInviteDto
 import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.RpcResult
 import com.streamify.sync.playlist.CollabFeatureFlags
@@ -39,6 +43,15 @@ data class PlaylistCollabUiState(
     val previewError: String? = null,
     val pendingJoinStash: PlaylistJoinDeepLink? = null,
     val statusMessage: String? = null,
+    val activityEntries: List<PlaneGActivityEntryDto> = emptyList(),
+    val activityHasMore: Boolean = false,
+    val activityNextBeforeSeq: Long? = null,
+    val isLoadingActivity: Boolean = false,
+    val candidates: List<PlaneGCollaboratorCandidateDto> = emptyList(),
+    val invitedUserIds: Set<String> = emptySet(),
+    val pendingInvites: List<PlaneGPendingInviteDto> = emptyList(),
+    val trashedPlaylists: List<PlaneGDeletedPlaylistDto> = emptyList(),
+    val reportSubmitted: Boolean = false,
 ) {
     val canEditTracks: Boolean
         get() = role == "owner" || role == "editor"
@@ -304,6 +317,152 @@ class PlaylistCollaborationViewModel(
             _uiState.update { it.copy(accessState = PlaylistSyncAccessState.ACTIVE, deadLetterCount = 0) }
             onDone()
         }
+    }
+
+    fun loadActivity(
+        playlistSyncId: String,
+        reset: Boolean = true,
+    ) {
+        if (!isCollabAvailable()) return
+        viewModelScope.launch {
+            val beforeSeq = if (reset) null else _uiState.value.activityNextBeforeSeq
+            _uiState.update { it.copy(isLoadingActivity = true) }
+            when (val res = client.pullPlaylistActivity(playlistSyncId, beforeSeq = beforeSeq)) {
+                is RpcResult.Ok -> {
+                    val data = res.data
+                    if (data.status == "OK") {
+                        _uiState.update { state ->
+                            val merged = if (reset) data.entries else state.activityEntries + data.entries
+                            state.copy(
+                                activityEntries = merged,
+                                activityHasMore = data.hasMore,
+                                activityNextBeforeSeq = data.nextBeforeSeq?.toLongOrNull(),
+                                isLoadingActivity = false,
+                            )
+                        }
+                    } else {
+                        _uiState.update { it.copy(isLoadingActivity = false) }
+                    }
+                }
+                else -> _uiState.update { it.copy(isLoadingActivity = false) }
+            }
+        }
+    }
+
+    fun searchCandidates(
+        playlistSyncId: String,
+        query: String,
+    ) {
+        if (!isCollabAvailable()) return
+        if (query.trim().length < 2) {
+            _uiState.update { it.copy(candidates = emptyList()) }
+            return
+        }
+        viewModelScope.launch {
+            val res = client.searchCollaboratorCandidates(playlistSyncId, query.trim())
+            if (res is RpcResult.Ok && res.data.status == "OK") {
+                _uiState.update { it.copy(candidates = res.data.candidates) }
+            }
+        }
+    }
+
+    fun inviteCandidate(
+        playlistSyncId: String,
+        inviteeUserId: String,
+        role: String = "editor",
+    ) {
+        if (!isCollabAvailable()) return
+        viewModelScope.launch {
+            val res = client.createTargetedPlaylistInvite(playlistSyncId, inviteeUserId, role)
+            if (res is RpcResult.Ok && (res.data.status == "OK" || res.data.status == "ALREADY_INVITED")) {
+                _uiState.update { it.copy(invitedUserIds = it.invitedUserIds + inviteeUserId) }
+            }
+        }
+    }
+
+    fun loadPendingInvites() {
+        if (!isCollabAvailable()) return
+        viewModelScope.launch {
+            val res = client.getMyPlaylistInvites()
+            if (res is RpcResult.Ok && res.data.status == "OK") {
+                _uiState.update { it.copy(pendingInvites = res.data.invites) }
+            }
+        }
+    }
+
+    fun acceptTargetedInvite(
+        inviteId: String,
+        onJoined: (playlistId: String) -> Unit = {},
+    ) {
+        if (!isCollabAvailable()) return
+        viewModelScope.launch {
+            val res = client.acceptTargetedPlaylistInvite(inviteId)
+            if (res is RpcResult.Ok && res.data.status == "OK") {
+                val plId = res.data.playlistId ?: return@launch
+                syncEngine.syncPlaylist(plId)
+                _uiState.update { state ->
+                    state.copy(pendingInvites = state.pendingInvites.filterNot { it.inviteId == inviteId })
+                }
+                onJoined(plId)
+            }
+        }
+    }
+
+    fun declineTargetedInvite(inviteId: String) {
+        if (!isCollabAvailable()) return
+        viewModelScope.launch {
+            val res = client.declinePlaylistInvite(inviteId)
+            if (res is RpcResult.Ok && res.data.status == "OK") {
+                _uiState.update { state ->
+                    state.copy(pendingInvites = state.pendingInvites.filterNot { it.inviteId == inviteId })
+                }
+            }
+        }
+    }
+
+    fun loadTrashedPlaylists() {
+        if (!isCollabAvailable()) return
+        viewModelScope.launch {
+            val res = client.getDeletedCollaborativePlaylists()
+            if (res is RpcResult.Ok && res.data.status == "OK") {
+                _uiState.update { it.copy(trashedPlaylists = res.data.playlists) }
+            }
+        }
+    }
+
+    fun restoreTrashedPlaylist(
+        playlistSyncId: String,
+        onRestored: () -> Unit = {},
+    ) {
+        if (!isCollabAvailable()) return
+        viewModelScope.launch {
+            val res = client.restorePlaylist(playlistSyncId)
+            if (res is RpcResult.Ok && res.data.status == "OK") {
+                syncEngine.syncPlaylist(playlistSyncId)
+                _uiState.update { state ->
+                    state.copy(trashedPlaylists = state.trashedPlaylists.filterNot { it.playlistId == playlistSyncId })
+                }
+                onRestored()
+            }
+        }
+    }
+
+    fun reportPlaylist(
+        playlistSyncId: String,
+        reason: String,
+        details: String? = null,
+    ) {
+        if (!isCollabAvailable()) return
+        viewModelScope.launch {
+            val res = client.reportPlaylist(playlistSyncId, reason, details)
+            if (res is RpcResult.Ok && res.data.status == "OK") {
+                _uiState.update { it.copy(reportSubmitted = true) }
+            }
+        }
+    }
+
+    fun clearReportStatus() {
+        _uiState.update { it.copy(reportSubmitted = false) }
     }
 
     companion object {

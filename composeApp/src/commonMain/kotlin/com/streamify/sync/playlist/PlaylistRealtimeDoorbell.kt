@@ -1,7 +1,9 @@
 package com.streamify.sync.playlist
 
+import com.streamify.supabase.v5.PlaneGRealtimeClient
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 
 data class PlaylistDoorbellPing(
     val playlistId: String,
@@ -9,9 +11,9 @@ data class PlaylistDoorbellPing(
 )
 
 /**
- * Content-free Realtime doorbell interface. Per the M1 spike, v1 uses [NoOpPlaylistRealtimeDoorbell]
- * (Pull-Only via `sync_playlist_heads` + 30s active-screen poll). Phase 3 can swap in a Ktor WS
- * implementation without touching [PlaylistSyncEngine].
+ * Content-free Realtime doorbell interface. Pull-Only fallback uses [NoOpPlaylistRealtimeDoorbell];
+ * Phase 3 wires [KtorPlaylistRealtimeDoorbell] over [PlaneGRealtimeClient] without touching
+ * [PlaylistSyncEngine].
  */
 interface PlaylistRealtimeDoorbell {
     fun observePings(playlistIds: Set<String>): Flow<PlaylistDoorbellPing>
@@ -21,6 +23,20 @@ interface PlaylistRealtimeDoorbell {
 
 class NoOpPlaylistRealtimeDoorbell : PlaylistRealtimeDoorbell {
     override fun observePings(playlistIds: Set<String>): Flow<PlaylistDoorbellPing> = emptyFlow()
+
+    override suspend fun unsubscribe() = Unit
+}
+
+class KtorPlaylistRealtimeDoorbell(
+    private val client: PlaneGRealtimeClient,
+) : PlaylistRealtimeDoorbell {
+    override fun observePings(playlistIds: Set<String>): Flow<PlaylistDoorbellPing> =
+        client.observeHeadSeqPings(playlistIds).map { event ->
+            PlaylistDoorbellPing(
+                playlistId = event.playlistId,
+                headSeq = event.headSeq,
+            )
+        }
 
     override suspend fun unsubscribe() = Unit
 }

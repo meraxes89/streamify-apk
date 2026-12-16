@@ -291,6 +291,7 @@ jobs:
           $PG -f supabase/sql/tests/07_tracks_read_boundary_and_announcements.sql
           $PG -f supabase/sql/tests/08_wrapped_and_admin_audit.sql
           $PG -f supabase/sql/tests/09_playlist_collaboration.sql
+          $PG -f supabase/sql/tests/10_playlist_collaboration_phase3.sql
 
   # =========================================================================
   # TIER 3: The Single Blocking Merge Gate
