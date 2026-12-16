@@ -114,10 +114,10 @@ class MusicDatabaseMigrationTest {
                             if (stmt.step()) userVersion = stmt.getInt(0)
                         }
                         conn.usePrepared("PRAGMA index_list('song')") { stmt ->
-                            while (stmt.step()) songIndices += stmt.getString(1)
+                            while (stmt.step()) songIndices += stmt.getText(1)
                         }
                         conn.usePrepared("PRAGMA index_list('playback_event')") { stmt ->
-                            while (stmt.step()) playbackEventIndices += stmt.getString(1)
+                            while (stmt.step()) playbackEventIndices += stmt.getText(1)
                         }
                     }
                     assertEquals(29, userVersion)
