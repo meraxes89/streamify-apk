@@ -705,7 +705,7 @@ internal class CandidateHarvester(
 
         val ringCandidates = ringBuffer?.candidates().orEmpty()
         HarvestedPool(
-            candidates = (localPool.candidates + enrichedRemote + ringCandidates).distinctBy { it.trackKey },
+            candidates = localPool.candidates + enrichedRemote + ringCandidates,
             artists = (localPool.artists + remoteArtists).distinctBy { it.artistId },
             mixes = mixes,
             chart = chart,

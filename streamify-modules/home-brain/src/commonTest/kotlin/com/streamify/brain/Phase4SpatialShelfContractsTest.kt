@@ -103,9 +103,16 @@ class Phase4SpatialShelfContractsTest {
             ExposureRecord(TrackKey("played_40m"), listOf(ArtistId("a3")), shelfId = "quick_picks", atEpochMs = nowMs - 40 * minuteMs, kind = ExposureKind.PLAYED),
             ExposureRecord(TrackKey("played_60m"), listOf(ArtistId("a5")), shelfId = "quick_picks", atEpochMs = nowMs - 60 * minuteMs, kind = ExposureKind.PLAYED),
         )
+        val history = listOf(
+            PlayRecord(TrackKey("now_playing"), "now_playing", "Track now_playing", listOf(ArtistId("a1")), listOf("Artist a1"), playedAtEpochMs = nowMs - 2 * minuteMs),
+            PlayRecord(TrackKey("played_10m"), "played_10m", "Track played_10m", listOf(ArtistId("a2")), listOf("Artist a2"), playedAtEpochMs = nowMs - 10 * minuteMs),
+            PlayRecord(TrackKey("played_40m"), "played_40m", "Track played_40m", listOf(ArtistId("a3")), listOf("Artist a3"), playedAtEpochMs = nowMs - 40 * minuteMs),
+            PlayRecord(TrackKey("played_60m"), "played_60m", "Track played_60m", listOf(ArtistId("a5")), listOf("Artist a5"), playedAtEpochMs = nowMs - 60 * minuteMs),
+        )
         val shelves = composeWith(
             tracks = tracks,
             exposures = exposures,
+            history = history,
             nowPlaying = TrackKey("now_playing"),
         )
         val speedDial = shelves.filterIsInstance<HomeShelf.SpeedDialShelf>().firstOrNull()
