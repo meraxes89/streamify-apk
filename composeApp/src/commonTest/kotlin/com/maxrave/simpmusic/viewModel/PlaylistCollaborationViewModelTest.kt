@@ -52,7 +52,7 @@ class PlaylistCollaborationViewModelTest {
         SupabaseClient.clearSession()
     }
 
-    private suspend fun awaitCondition(predicate: () -> Boolean) {
+    private suspend fun awaitCondition(predicate: suspend () -> Boolean) {
         withContext(Dispatchers.Default) {
             withTimeout(5_000L) {
                 while (!predicate()) {
