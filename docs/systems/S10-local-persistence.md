@@ -41,9 +41,10 @@ tests: [core/data/src/jvmTest/, composeApp/src/jvmTest/kotlin/com/streamify/db/M
 - `runBlocking` DataStore reads on service/main threads were flagged in the Phase-1 audit.
 - Pagined/limited song queries are deterministic (#567, `patches/core/0015-deterministic-paging-order.patch`): `getDownloadedSongs`/`getDownloadingSongs` previously had no `ORDER BY`, so the 100-per-page read loop walked physical row order and a download completing mid-loop shifted offsets (duplicate/dropped rows); `getMostPlayedSongs`, `getLikedSongsByArtist`, `getAllSongs`, and the sibling limited queries (liked songs/thumbnails, canvas songs, liked albums/playlists) resolved ties physically, flipping top-50 membership after VACUUM/restore. All now order by their display key plus a primary-key tie-break matching the downstream ViewModel sorts. Covered by `DatabasePagingOrderTest`.
 - Room v27 → v28 migration harness (`composeApp/src/jvmTest/kotlin/com/streamify/db/MusicDatabaseMigrationTest.kt`): verifies `MusicDatabase` schema upgrades via `BundledSQLiteDriver` on JVM (preserving `local_playlist` and `pair_song_local_playlist` rows and validating `sync_change` and `syncId` columns) ahead of the Room v29 collaborative playlist schema.
+- Runtime callback indexes vs schema validation (`patches/core/0041-room-callback-indices-migration.patch`): the `DatabaseModule` `onOpen` callback (patch `0001`) creates ten hot-column indexes no schema bundle declares; Room's exact-match post-migration validation rejected them on upgrade to v29 ("Migration didn't properly handle: song") because the automigration does not touch those tables. `AutoMigration28_29` drops the ten indexes in `onPostMigrate`; the callback recreates them on open. `MusicDatabaseMigrationTest.migrate28To29WithCallbackIndicesPreservesRows` seeds a v28 database carrying the callback indexes — when the database version next bumps, re-seed at the previous version the same way.
 
 ## Refinement backlog
 
 - Replace blocking reads with cached settings snapshots.
 
-<!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->
+<!-- doc-verified-against: 9822e59eb529cb034c31fdb441929f95dacba37c -->
