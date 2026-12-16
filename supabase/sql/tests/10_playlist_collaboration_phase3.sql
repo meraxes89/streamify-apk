@@ -60,13 +60,15 @@ BEGIN
         (v_playlist_id, 2, v_owner_id, 'track_added', 'vid_p3_1', '{"title":"Track 1"}'::jsonb, 1002);
 
     -- 2. pull_playlist_activity: stranger forbidden, owner paged
+    PERFORM set_config('role', 'authenticated', TRUE);
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_stranger_id, 'role', 'authenticated')::TEXT, TRUE);
     PERFORM set_config('request.jwt.claim.sub', v_stranger_id::TEXT, TRUE);
-    PERFORM set_config('request.jwt.claim.role', 'authenticated', TRUE);
     v_res := public.pull_playlist_activity(v_playlist_id, NULL, 10);
     IF v_res->>'status' <> 'FORBIDDEN' THEN
         RAISE EXCEPTION 'Expected FORBIDDEN for stranger on pull_playlist_activity, got %', v_res;
     END IF;
 
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner_id, 'role', 'authenticated')::TEXT, TRUE);
     PERFORM set_config('request.jwt.claim.sub', v_owner_id::TEXT, TRUE);
     v_res := public.pull_playlist_activity(v_playlist_id, NULL, 1);
     IF v_res->>'status' <> 'OK' OR jsonb_array_length(v_res->'entries') <> 1 OR (v_res->>'has_more')::BOOLEAN IS NOT TRUE THEN
@@ -83,12 +85,14 @@ BEGIN
     END IF;
 
     -- 3. search_collaborator_candidates: stranger rejected, private/self excluded, public candidates returned
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_stranger_id, 'role', 'authenticated')::TEXT, TRUE);
     PERFORM set_config('request.jwt.claim.sub', v_stranger_id::TEXT, TRUE);
     v_res := public.search_collaborator_candidates(v_playlist_id, 'Phase3 Candidate', 15);
     IF v_res->>'status' <> 'NOT_OWNER' THEN
         RAISE EXCEPTION 'Expected NOT_OWNER for non-owner candidate search, got %', v_res;
     END IF;
 
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner_id, 'role', 'authenticated')::TEXT, TRUE);
     PERFORM set_config('request.jwt.claim.sub', v_owner_id::TEXT, TRUE);
     v_res := public.search_collaborator_candidates(v_playlist_id, 'Phase3 Candidate', 15);
     IF v_res->>'status' <> 'OK' OR jsonb_array_length(v_res->'candidates') <> 2 THEN
@@ -114,6 +118,7 @@ BEGIN
     END IF;
 
     -- Editor sees invite in inbox and accepts
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_editor_id, 'role', 'authenticated')::TEXT, TRUE);
     PERFORM set_config('request.jwt.claim.sub', v_editor_id::TEXT, TRUE);
     v_res := public.get_my_playlist_invites();
     IF v_res->>'status' <> 'OK' OR jsonb_array_length(v_res->'invites') <> 1 THEN
@@ -126,6 +131,7 @@ BEGIN
     END IF;
 
     -- Stranger gets invited and declines
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner_id, 'role', 'authenticated')::TEXT, TRUE);
     PERFORM set_config('request.jwt.claim.sub', v_owner_id::TEXT, TRUE);
     v_res := public.create_targeted_playlist_invite(v_playlist_id, v_stranger_id, 'viewer', 7);
     IF v_res->>'status' <> 'OK' THEN
@@ -133,6 +139,7 @@ BEGIN
     END IF;
     v_invite_id := (v_res->>'invite_id')::UUID;
 
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_stranger_id, 'role', 'authenticated')::TEXT, TRUE);
     PERFORM set_config('request.jwt.claim.sub', v_stranger_id::TEXT, TRUE);
     v_res := public.decline_playlist_invite(v_invite_id);
     IF v_res->>'status' <> 'OK' THEN
@@ -151,10 +158,13 @@ BEGIN
     END IF;
 
     -- 6. 30-day trash listing & restore
+    RESET ROLE;
     UPDATE public.playlists
     SET deleted = TRUE, deleted_at = now() - INTERVAL '2 days'
     WHERE id = v_playlist_id;
+    PERFORM set_config('role', 'authenticated', TRUE);
 
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner_id, 'role', 'authenticated')::TEXT, TRUE);
     PERFORM set_config('request.jwt.claim.sub', v_owner_id::TEXT, TRUE);
     v_res := public.get_deleted_collaborative_playlists();
     IF v_res->>'status' <> 'OK' OR jsonb_array_length(v_res->'playlists') <> 1 THEN

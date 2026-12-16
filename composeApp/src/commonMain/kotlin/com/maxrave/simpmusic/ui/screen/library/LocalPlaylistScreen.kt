@@ -207,6 +207,7 @@ import simpmusic.composeapp.generated.resources.album_length
 import simpmusic.composeapp.generated.resources.back
 import simpmusic.composeapp.generated.resources.baseline_downloaded
 import simpmusic.composeapp.generated.resources.cancel
+import simpmusic.composeapp.generated.resources.collab_invite_link_title
 import simpmusic.composeapp.generated.resources.created_at
 import simpmusic.composeapp.generated.resources.download
 import simpmusic.composeapp.generated.resources.downloaded
@@ -1457,7 +1458,7 @@ fun LocalPlaylistScreen(
                         val syncId = uiState.syncId ?: return@PlaylistCollabHeaderBar
                         collabViewModel.keepCopyOfRevoked(
                             revokedSyncId = syncId,
-                            newSyncId = com.streamify.sync.v5.HybridLogicalClock.randomUuid(),
+                            newSyncId = com.streamify.sync.HybridLogicalClock.randomUuid(),
                             newOwnerId = "",
                             newTitle = "${uiState.title} (Copy)",
                         )

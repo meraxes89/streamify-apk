@@ -76,6 +76,8 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.collab_pending_invites_title
+import simpmusic.composeapp.generated.resources.collab_trash_restore
 import simpmusic.composeapp.generated.resources.create
 import simpmusic.composeapp.generated.resources.create_playlist_description
 import simpmusic.composeapp.generated.resources.create_room_description

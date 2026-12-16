@@ -14,7 +14,7 @@ object CollabFeatureFlags {
     private val _remoteEnabled = MutableStateFlow(true)
     val remoteEnabled: StateFlow<Boolean> = _remoteEnabled.asStateFlow()
 
-    fun isCollabAvailable(): Boolean = _remoteEnabled.value && getPlatform() != Platform.WasmJs
+    fun isCollabAvailable(): Boolean = _remoteEnabled.value && getPlatform() != Platform.Web
 
     fun setRemoteEnabled(enabled: Boolean) {
         _remoteEnabled.value = enabled
