@@ -306,7 +306,12 @@ class HomeBrainRefinementsTest {
 
     @Test
     fun familiarStackSaturatesWhileFreshUnplayedTrackFromSameArtistCompetes() = runTest {
-        val harness = BrainTestHarness(scope = backgroundScope)
+        val harness = BrainTestHarness(
+            scope = backgroundScope,
+            config = HomeBrainConfig(
+                spatialShelves = com.streamify.brain.config.SpatialShelfPolicy(enabled = false),
+            ),
+        )
         val brain = harness.brain
 
         // Seed artist affinity first: five full plays of the stacked artist's back catalog on
@@ -586,7 +591,12 @@ class HomeBrainRefinementsTest {
 
     @Test
     fun neutralCenteredAcousticFitDoesNotPenalizeUntaggedDiscoveryTracks() = runTest {
-        val harness = BrainTestHarness(scope = backgroundScope)
+        val harness = BrainTestHarness(
+            scope = backgroundScope,
+            config = HomeBrainConfig(
+                spatialShelves = com.streamify.brain.config.SpatialShelfPolicy(enabled = false),
+            ),
+        )
         val brain = harness.brain
 
         val playedMatch = testCandidate("ac_match", artistId = "a_1", origin = OriginTag.FAVORITES)
@@ -681,7 +691,12 @@ class HomeBrainRefinementsTest {
 
     @Test
     fun albumAffinityGenreVetoAndStudioVersionFitAffectFeedScoring() = runTest {
-        val harness = BrainTestHarness(scope = backgroundScope)
+        val harness = BrainTestHarness(
+            scope = backgroundScope,
+            config = HomeBrainConfig(
+                spatialShelves = com.streamify.brain.config.SpatialShelfPolicy(enabled = false),
+            ),
+        )
         val brain = harness.brain
 
         val studioTrack = testCandidate(

@@ -235,10 +235,10 @@ data class PolicyAdaptationConfig(
     val fastAffinityHalfLifeDays: Double = 4.0,
     val slowAffinityHalfLifeDays: Double = 45.0,
     val priorStrength: Double = 20.0,
-    val familiarMinRatio: Double = 0.30,
-    val familiarMaxRatio: Double = 0.75,
-    val discoveryMinRatio: Double = 0.12,
-    val discoveryMaxRatio: Double = 0.75,
+    val familiarMinRatio: Double = 0.15,
+    val familiarMaxRatio: Double = 0.55,
+    val discoveryMinRatio: Double = 0.25,
+    val discoveryMaxRatio: Double = 0.70,
     val freshnessMinRatio: Double = 0.08,
     val freshnessMaxRatio: Double = 0.30,
     val rankingMultiplierMin: Double = 0.40,
@@ -350,7 +350,7 @@ data class HomeBrainConfig(
     val quickPicksShelf: ShelfSpec = ShelfSpec(
         id = "quick_picks",
         title = "Quick picks",
-        targetCount = 20,
+        targetCount = 24,
         maxPerArtist = 1,
         maxConsecutiveSameGenre = 2,
         sameAlbumPenalty = 0.22,
@@ -358,13 +358,18 @@ data class HomeBrainConfig(
         slotRules = listOf(
             SlotRule(
                 pool = SlotPool.DISCOVERY,
-                ratio = 0.70,
+                ratio = 0.55,
                 backfillOrder = listOf(SlotPool.FRESHNESS),
             ),
             SlotRule(
                 pool = SlotPool.FAMILIAR,
                 ratio = 0.30,
                 backfillOrder = listOf(SlotPool.DISCOVERY, SlotPool.FRESHNESS),
+            ),
+            SlotRule(
+                pool = SlotPool.FRESHNESS,
+                ratio = 0.15,
+                backfillOrder = listOf(SlotPool.DISCOVERY),
             ),
         ),
     ),

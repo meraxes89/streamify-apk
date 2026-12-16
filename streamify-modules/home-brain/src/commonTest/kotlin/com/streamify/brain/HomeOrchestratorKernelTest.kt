@@ -35,6 +35,7 @@ class HomeOrchestratorKernelTest {
             config = HomeBrainConfig(
                 pillar2 = Pillar2Config(enableAntiFilterBubble = false),
                 pillar4 = Pillar4Config(enableAdaptiveDensity = false),
+                spatialShelves = com.streamify.brain.config.SpatialShelfPolicy(enabled = false),
             ),
         )
         val brain = harness.brain

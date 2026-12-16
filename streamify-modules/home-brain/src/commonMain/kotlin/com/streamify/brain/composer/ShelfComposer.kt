@@ -161,6 +161,7 @@ internal class ShelfComposer {
         val quickPicksPool = rankedTracks.filter { item ->
             val key = item.candidate.trackKey
             if (key in activeNowTracks) return@filter false
+            if (item.breakdown.fatigueMultiplier <= 0.0) return@filter false
             if (config.spatialShelves.enabled && nowEpochMs > 0L) {
                 if (key in spatial.quickPicksVetoedTracks) return@filter false
                 if (item.candidate.sourcePool == SlotPool.FAMILIAR && key in spatial.activeRotationTracks) {
@@ -878,6 +879,29 @@ internal class ShelfComposer {
                         pickedFromPool = pool
                         break
                     }
+                }
+            }
+
+            // Pass 2.5: when FAMILIAR was withheld as a backfill for DISCOVERY/FRESHNESS, prefer an
+            // unused-artist Dormant Gem (FAMILIAR) before ever relaxing maxPerArtist.
+            if (picked == null && effectiveForbidFamiliarBackfill && desiredPool != SlotPool.FAMILIAR) {
+                val famList = pools[SlotPool.FAMILIAR].orEmpty()
+                val famChoice = pickBestMmr(
+                    poolCandidates = famList,
+                    selected = selected,
+                    selectedKeys = selectedKeys,
+                    artistCounts = artistCounts,
+                    maxPerArtist = spec.maxPerArtist,
+                    maxConsecutiveSameGenre = Int.MAX_VALUE,
+                    sameAlbumPenalty = spec.sameAlbumPenalty,
+                    mmrLambda = spec.mmrLambda,
+                    maxRelevance = maxRelevance,
+                    similarityPolicy = similarityPolicy,
+                    candidateArtistKeys = ::candidateArtistKeys,
+                )
+                if (famChoice != null) {
+                    picked = famChoice
+                    pickedFromPool = SlotPool.FAMILIAR
                 }
             }
 

@@ -95,11 +95,13 @@ class Phase4SpatialShelfContractsTest {
             ranked("now_playing", "a1", SlotPool.FAMILIAR, score = 9.0, recencyEpochMs = nowMs - 2 * minuteMs),
             ranked("played_10m", "a2", SlotPool.FAMILIAR, score = 8.5, recencyEpochMs = nowMs - 10 * minuteMs),
             ranked("played_40m", "a3", SlotPool.FAMILIAR, score = 7.0, recencyEpochMs = nowMs - 40 * minuteMs),
+            ranked("played_60m", "a5", SlotPool.FAMILIAR, score = 6.5, recencyEpochMs = nowMs - 60 * minuteMs),
             ranked("disc_1", "a4", SlotPool.DISCOVERY, score = 6.0),
         )
         val exposures = listOf(
             ExposureRecord(TrackKey("played_10m"), listOf(ArtistId("a2")), shelfId = "quick_picks", atEpochMs = nowMs - 10 * minuteMs, kind = ExposureKind.PLAYED),
             ExposureRecord(TrackKey("played_40m"), listOf(ArtistId("a3")), shelfId = "quick_picks", atEpochMs = nowMs - 40 * minuteMs, kind = ExposureKind.PLAYED),
+            ExposureRecord(TrackKey("played_60m"), listOf(ArtistId("a5")), shelfId = "quick_picks", atEpochMs = nowMs - 60 * minuteMs, kind = ExposureKind.PLAYED),
         )
         val shelves = composeWith(
             tracks = tracks,
@@ -209,9 +211,11 @@ class Phase4SpatialShelfContractsTest {
             ranked("jp_1", "a1", SlotPool.DISCOVERY, score = 5.0, originLabel = "夜に駆ける"),
             ranked("jp_2", "a2", SlotPool.DISCOVERY, score = 4.9, originLabel = "夜に駆ける"),
             ranked("jp_3", "a3", SlotPool.DISCOVERY, score = 4.8, originLabel = "夜に駆ける"),
+            ranked("jp_4", "a7", SlotPool.DISCOVERY, score = 4.75, originLabel = "夜に駆ける"),
             ranked("kr_1", "a4", SlotPool.DISCOVERY, score = 4.7, originLabel = "아무노래"),
             ranked("kr_2", "a5", SlotPool.DISCOVERY, score = 4.6, originLabel = "아무노래"),
             ranked("kr_3", "a6", SlotPool.DISCOVERY, score = 4.5, originLabel = "아무노래"),
+            ranked("kr_4", "a8", SlotPool.DISCOVERY, score = 4.4, originLabel = "아무노래"),
         )
         val shelves = composeWith(
             tracks = tracks,
