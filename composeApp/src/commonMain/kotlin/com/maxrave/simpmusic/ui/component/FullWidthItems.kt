@@ -156,6 +156,8 @@ fun SongFullWidthItems(
     forceDark: Boolean = LocalForceDarkText.current,
     downloadedIds: Set<String>? = null,
     extraCustomActions: List<CustomAccessibilityAction> = emptyList(),
+    addedBy: com.maxrave.simpmusic.viewModel.AddedByUi? = null,
+    onAddedByClick: (() -> Unit)? = null,
 ) {
     val contentColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
     val subtitleColor = if (forceDark) Color(0xC4FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant
@@ -517,6 +519,12 @@ fun SongFullWidthItems(
                                         iterations = Int.MAX_VALUE,
                                         animationMode = MarqueeAnimationMode.Immediately,
                                     ).semantics { },
+                        )
+                    }
+                    if (addedBy != null) {
+                        AddedByTrackByline(
+                            addedBy = addedBy,
+                            onClick = onAddedByClick,
                         )
                     }
                 }

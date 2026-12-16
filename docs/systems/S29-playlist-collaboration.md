@@ -4,8 +4,8 @@ title: Playlist Collaboration (Plane G)
 tier: feature
 status: active
 owner: core-engineering
-sources: [supabase/migrations/20261216000000_plane_g_playlist_collaboration.sql, patches/core/0040-unified-playlist-sync-v29.patch, streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/v5/PlaneGPlaylistClient.kt, composeApp/src/commonMain/kotlin/com/streamify/sync/playlist/PlaylistSyncEngine.kt, composeApp/src/commonMain/kotlin/com/streamify/sync/playlist/PlaylistSyncStore.kt, composeApp/src/commonMain/kotlin/com/streamify/sync/playlist/PlaylistRealtimeDoorbell.kt]
-tests: [supabase/sql/tests/09_playlist_collaboration.sql, streamify-modules/supabase/src/commonTest/kotlin/com/streamify/supabase/v5/PlaneGPlaylistClientTest.kt, composeApp/src/commonTest/kotlin/com/streamify/sync/playlist/PlaylistSyncEngineTest.kt]
+sources: [supabase/migrations/20261216000000_plane_g_playlist_collaboration.sql, patches/core/0040-unified-playlist-sync-v29.patch, streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/v5/PlaneGPlaylistClient.kt, composeApp/src/commonMain/kotlin/com/streamify/sync/playlist/PlaylistSyncEngine.kt, composeApp/src/commonMain/kotlin/com/streamify/sync/playlist/PlaylistSyncStore.kt, composeApp/src/commonMain/kotlin/com/streamify/sync/playlist/PlaylistRealtimeDoorbell.kt, composeApp/src/commonMain/kotlin/com/streamify/sync/playlist/CollabFeatureFlags.kt, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/PlaylistCollaborationViewModel.kt, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/UserAvatar.kt, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/PlaylistCollabComponents.kt, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/utils/AppLinks.kt, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/icon/Lock.kt]
+tests: [supabase/sql/tests/09_playlist_collaboration.sql, streamify-modules/supabase/src/commonTest/kotlin/com/streamify/supabase/v5/PlaneGPlaylistClientTest.kt, composeApp/src/commonTest/kotlin/com/streamify/sync/playlist/PlaylistSyncEngineTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/viewModel/PlaylistCollaborationViewModelTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/di/ViewModelModuleGraphTest.kt]
 ---
 
 # S29 — Playlist Collaboration (`Plane G`)
@@ -33,6 +33,7 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 - `supabase/sql/tests/09_playlist_collaboration.sql` is wired into `.github/workflows/ci.yml` (`supabase-rls`) and passed against live `dbgtvzgwixerhnwvhtil`, verifying private-playlist preview isolation, the Owner/Editor/Viewer/Stranger permission matrix, `entry_epoch` anti-ABA protection, server-atomic `order_rebalanced`, `sync_push_v5` `UPGRADE_REQUIRED` rejection, and `restore_playlist`.
 - Pull-Only sync (`sync_playlist_heads()` + 30s active-screen poll) is locked for v1 per the M1 Realtime spike ([S22](S22-supabase.md)).
 - **Phase 2B Complete:** Cut `patches/core/0040-unified-playlist-sync-v29.patch` (Room v29 `AutoMigration(28, 29)`, `PlaylistCollabDao`, `playlist_outbox_op`, `playlist_member_cache`, `playlist_sync_cursor`, `FractionalIndex` in `core/domain`, `PlaylistSyncWriteGuard`), implemented `PlaneGPlaylistClient` (`PlaneGPlaylistClientTest`), `PlaylistSyncEngine`, `PlaylistSyncStore`, `NoOpPlaylistRealtimeDoorbell` (`PlaylistSyncEngineTest`), wired `syncV5Module`, and added `planeGPlaylistFenceEnabled` in `StreamifySyncEngine`.
+- **Phase 2C Complete:** Added `CollabFeatureFlags` (hiding collab affordances on Wasm), `PlaylistCollaborationViewModel` (role permissions, `#t=` SHA-256 invite minting, pre-auth deep-link stash, preview/accept, member role/remove/leave, Keep-a-Copy/Discard recovery, `addedByMap` state), unified `UserAvatar`, `PlaylistCollabComponents` (create switch, header avatar stack + sync chip + revoked/trashed banner, `AddedByTrackByline` in `SongFullWidthItems`, `ManageCollaboratorsModalSheet`, `LinkInviteModalSheet`, `JoinPlaylistPreviewModalSheet`, `ViewOnlyLockBadge`), `SimpIcons.Lock`, `collab_*` string resources, and `parsePlaylistJoinDeepLink` (`AppLinks.kt`), wired into `ViewModelModule` and verified by `PlaylistCollaborationViewModelTest` and `ViewModelModuleGraphTest`.
 
 ## Decisions and specs
 
@@ -40,6 +41,6 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 
 ## Known limits / debt
 
-- Collaborative UI surfaces, `UserAvatar` unification, `#t=` deep-link router, and permission gating are pending Phase 2C.
+- Phase 3 fast-follows (Realtime WS doorbell once `realtime.messages` partitioning is provisioned, Activity History UI, targeted people-search invites, 30-day Trash/Restore UI, and Room v30 `tracks` JSON column removal) are deferred behind post-canary triggers.
 
 <!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->

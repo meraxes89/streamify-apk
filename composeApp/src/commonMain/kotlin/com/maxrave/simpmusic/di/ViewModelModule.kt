@@ -384,5 +384,8 @@ val viewModelModule =
         viewModel {
             VaultPreviewViewModel(vaultApi = get())
         }
+        viewModel {
+            PlaylistCollaborationViewModel(client = get(), syncEngine = get())
+        }
 
     }
