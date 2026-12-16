@@ -206,6 +206,64 @@ data class AdminListenerDevicesResponseDto(
     @SerialName("devices") val devices: List<AdminListenerDeviceDto> = emptyList(),
 )
 
+/** One day of `get_admin_listener_activity` (from `user_listening_daily`). */
+@Serializable
+data class AdminListenerActivityDayDto(
+    @SerialName("date") val date: String = "",
+    @SerialName("plays") val plays: Long = 0L,
+    @SerialName("listening_seconds") val listeningSeconds: Long = 0L,
+    @SerialName("distinct_tracks") val distinctTracks: Int = 0,
+)
+
+@Serializable
+data class AdminListenerActivityTotalsDto(
+    @SerialName("plays") val plays: Long = 0L,
+    @SerialName("listening_seconds") val listeningSeconds: Long = 0L,
+    @SerialName("active_days") val activeDays: Int = 0,
+)
+
+@Serializable
+data class AdminListenerBusiestDayDto(
+    @SerialName("date") val date: String = "",
+    @SerialName("plays") val plays: Long = 0L,
+    @SerialName("listening_seconds") val listeningSeconds: Long = 0L,
+)
+
+/** `get_admin_listener_activity` response wrapper. */
+@Serializable
+data class AdminListenerActivityResponseDto(
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("computed_at") val computedAt: String? = null,
+    @SerialName("window_days") val windowDays: Int = 30,
+    @SerialName("activity") val activity: List<AdminListenerActivityDayDto> = emptyList(),
+    @SerialName("totals") val totals: AdminListenerActivityTotalsDto = AdminListenerActivityTotalsDto(),
+    @SerialName("busiest_day") val busiestDay: AdminListenerBusiestDayDto? = null,
+)
+
+/** One row of `get_admin_listener_history` (denormalized history snapshot). */
+@Serializable
+data class AdminListenerHistoryRowDto(
+    @SerialName("client_event_id") val clientEventId: String = "",
+    @SerialName("track_id") val trackId: String = "",
+    @SerialName("title") val title: String = "",
+    @SerialName("artist_name") val artistName: String = "",
+    @SerialName("artwork_url") val artworkUrl: String? = null,
+    @SerialName("duration_sec") val durationSec: Int? = null,
+    @SerialName("listened_duration_sec") val listenedDurationSec: Long = 0L,
+    @SerialName("played_at") val playedAt: String? = null,
+    @SerialName("play_counted") val playCounted: Boolean = false,
+    @SerialName("source_context") val sourceContext: String? = null,
+)
+
+/** `get_admin_listener_history` response wrapper. */
+@Serializable
+data class AdminListenerHistoryResponseDto(
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("computed_at") val computedAt: String? = null,
+    @SerialName("total_count") val totalCount: Long = 0L,
+    @SerialName("items") val items: List<AdminListenerHistoryRowDto> = emptyList(),
+)
+
 /**
  * Plane F Supabase RPC transport for companion handoff, k-anonymous home shelves,
  * and admin-gated analytics/fleet RPCs.
@@ -320,6 +378,34 @@ class PlaneFCompanionClient(
         }
         return executor.invoke("get_admin_listener_devices", json.encodeToString(body)) { root ->
             json.decodeFromJsonElement<AdminListenerDevicesResponseDto>(root)
+        }
+    }
+
+    suspend fun getAdminListenerActivity(
+        userId: String,
+        windowDays: Int = 30,
+    ): RpcResult<AdminListenerActivityResponseDto> {
+        val body = buildJsonObject {
+            put("p_user_id", userId)
+            put("p_days", windowDays)
+        }
+        return executor.invoke("get_admin_listener_activity", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<AdminListenerActivityResponseDto>(root)
+        }
+    }
+
+    suspend fun getAdminListenerHistory(
+        userId: String,
+        limit: Int = 50,
+        offset: Int = 0,
+    ): RpcResult<AdminListenerHistoryResponseDto> {
+        val body = buildJsonObject {
+            put("p_user_id", userId)
+            put("p_limit", limit)
+            put("p_offset", offset)
+        }
+        return executor.invoke("get_admin_listener_history", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<AdminListenerHistoryResponseDto>(root)
         }
     }
 

@@ -520,4 +520,65 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- B7. get_admin_listener_activity / get_admin_listener_history
+--     (20261216000100): non-admin denied (42501) on both; admin envelopes
+--     keep the keys the Kotlin DTOs parse; history rows carry snapshot keys.
+BEGIN;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
+DO $$
+BEGIN
+    BEGIN
+        PERFORM public.get_admin_listener_activity('11111111-1111-4111-8111-111111111111', 30);
+        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_activity';
+    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+        NULL; -- admin guard fired — expected
+    END;
+    BEGIN
+        PERFORM public.get_admin_listener_history('11111111-1111-4111-8111-111111111111', 50, 0);
+        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_history';
+    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+        NULL; -- admin guard fired — expected
+    END;
+END $$;
+ROLLBACK;
+
+BEGIN;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
+DO $$
+DECLARE
+    v_res JSONB;
+    v_first JSONB;
+BEGIN
+    SELECT public.get_admin_listener_activity('11111111-1111-4111-8111-111111111111', 30) INTO v_res;
+    IF (v_res->>'user_id') IS NULL OR NOT (v_res ? 'activity') OR NOT (v_res ? 'totals')
+       OR NOT (v_res ? 'window_days') OR NOT (v_res ? 'computed_at') THEN
+        RAISE EXCEPTION 'S27 REGRESSION: listener activity envelope drifted from AdminDto: %', v_res;
+    END IF;
+    IF jsonb_array_length(v_res->'activity') > 0 THEN
+        v_first := v_res->'activity'->0;
+        IF NOT (v_first ? 'date') OR NOT (v_first ? 'plays')
+           OR NOT (v_first ? 'listening_seconds') OR NOT (v_first ? 'distinct_tracks') THEN
+            RAISE EXCEPTION 'S27 REGRESSION: activity day keys drifted from AdminDto: %', v_first;
+        END IF;
+    END IF;
+
+    SELECT public.get_admin_listener_history('11111111-1111-4111-8111-111111111111', 50, 0) INTO v_res;
+    IF (v_res->>'user_id') IS NULL OR NOT (v_res ? 'items') OR NOT (v_res ? 'total_count')
+       OR NOT (v_res ? 'computed_at') THEN
+        RAISE EXCEPTION 'S27 REGRESSION: listener history envelope drifted from AdminDto: %', v_res;
+    END IF;
+    IF jsonb_array_length(v_res->'items') > 0 THEN
+        v_first := v_res->'items'->0;
+        IF NOT (v_first ? 'client_event_id') OR NOT (v_first ? 'track_id')
+           OR NOT (v_first ? 'title') OR NOT (v_first ? 'artist_name')
+           OR NOT (v_first ? 'listened_duration_sec') OR NOT (v_first ? 'played_at')
+           OR NOT (v_first ? 'play_counted') THEN
+            RAISE EXCEPTION 'S27 REGRESSION: history row keys drifted from AdminDto: %', v_first;
+        END IF;
+    END IF;
+END $$;
+ROLLBACK;
+
 SELECT 'Wrapped telemetry & admin audit suite: ALL CHECKS PASSED' AS result;

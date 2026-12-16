@@ -48,6 +48,10 @@ class AdminListenerDetailViewModelTest {
     ) {
         val calls = mutableListOf<Pair<String, String>>()
         var listenerDevices: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(DEVICES_JSON)) }
+        var activity: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(ACTIVITY_JSON)) }
+        var history: (offset: Int) -> RpcResult<JsonObject> = { offset ->
+            RpcResult.Ok(parse(if (offset == 0) HISTORY_PAGE1_JSON else HISTORY_PAGE2_JSON))
+        }
 
         override suspend fun <T> invoke(
             rpcName: String,
@@ -56,7 +60,11 @@ class AdminListenerDetailViewModelTest {
             decode: (JsonObject) -> T,
         ): RpcResult<T> {
             calls += rpcName to bodyJson
-            val result = listenerDevices()
+            val result = when (rpcName) {
+                "get_admin_listener_devices" -> listenerDevices()
+                "get_admin_listener_activity" -> activity()
+                else -> history(Regex(""""p_offset"\s*:\s*(\d+)""").find(bodyJson)?.groupValues?.get(1)?.toIntOrNull() ?: 0)
+            }
             return when (result) {
                 is RpcResult.Ok -> RpcResult.Ok(decode(result.data))
                 else -> {
@@ -72,6 +80,15 @@ class AdminListenerDetailViewModelTest {
 
             const val DEVICES_JSON =
                 """{"user_id":"u-ada","devices":[{"device_id":"d1","device_name":"Pixel 9","platform":"android","app_version":"2.0.0","version_code":72,"build_flavor":"standard","git_sha":"abc123","device_model":"Pixel 9","os_version":"16","architecture":"arm64-v8a","first_seen_at":"2026-12-01T10:00:00Z","last_active_at":"2026-12-14T09:50:00Z","is_revoked":false,"revoked_at":null,"revoke_reason":null},{"device_id":"d2","platform":"ios","app_version":"1.9.0","version_code":65,"build_flavor":"standard","last_active_at":"2026-11-20T08:00:00Z","is_revoked":true}]}"""
+
+            const val ACTIVITY_JSON =
+                """{"user_id":"u-ada","computed_at":"2026-12-16T10:00:00Z","window_days":30,"activity":[{"date":"2026-12-15","plays":12,"listening_seconds":2400,"distinct_tracks":9},{"date":"2026-12-16","plays":3,"listening_seconds":500,"distinct_tracks":3}],"totals":{"plays":15,"listening_seconds":2900,"active_days":2},"busiest_day":{"date":"2026-12-15","plays":12,"listening_seconds":2400}}"""
+
+            const val HISTORY_PAGE1_JSON =
+                """{"user_id":"u-ada","computed_at":"2026-12-16T10:00:00Z","total_count":3,"items":[{"client_event_id":"e1","track_id":"t1","title":"Song One","artist_name":"Artist A","artwork_url":null,"duration_sec":214,"listened_duration_sec":200,"played_at":"2026-12-16T09:00:00Z","play_counted":true,"source_context":"search"},{"client_event_id":"e2","track_id":"t2","title":"Song Two","artist_name":"Artist B","artwork_url":null,"duration_sec":null,"listened_duration_sec":12,"played_at":"2026-12-16T08:00:00Z","play_counted":false,"source_context":"queue"}]}"""
+
+            const val HISTORY_PAGE2_JSON =
+                """{"user_id":"u-ada","computed_at":"2026-12-16T10:00:00Z","total_count":3,"items":[{"client_event_id":"e3","track_id":"t3","title":"Song Three","artist_name":"Artist C","artwork_url":"https://img/3.jpg","duration_sec":187,"listened_duration_sec":187,"played_at":"2026-12-15T22:00:00Z","play_counted":true,"source_context":"playlist"}]}"""
         }
     }
 
@@ -302,5 +319,106 @@ class AdminListenerDetailViewModelTest {
         val profile = vm.uiState.value.profile as AdminSectionState.Content
         assertEquals("Ada", profile.data.displayName)
         assertTrue(profile.isStaleRefresh)
+    }
+
+    @Test
+    fun activityLoadsAndWindowChangeReloadsOnce() = runTest(testDispatcher) {
+        val executor = FakeExecutor()
+        val vm = viewModel(executor = executor)
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+
+        val activity = vm.uiState.value.activity as AdminSectionState.Content
+        assertEquals(2, activity.data.activity.size)
+        assertEquals(12L, activity.data.activity.first().plays)
+        assertEquals(30, vm.uiState.value.activityWindowDays)
+        val callsAfterLoad = executor.calls.count { it.first == "get_admin_listener_activity" }
+
+        vm.setActivityWindowDays(30)
+        advanceUntilIdle()
+        assertEquals(callsAfterLoad, executor.calls.count { it.first == "get_admin_listener_activity" })
+
+        vm.setActivityWindowDays(7)
+        advanceUntilIdle()
+        assertEquals(7, vm.uiState.value.activityWindowDays)
+        assertTrue(
+            executor.calls.any {
+                it.first == "get_admin_listener_activity" && it.second.contains("\"p_days\":7")
+            },
+        )
+    }
+
+    @Test
+    fun activityForbiddenMapsToForbidden() = runTest(testDispatcher) {
+        val executor = FakeExecutor().apply {
+            activity = {
+                RpcResult.TerminalError("HTTP_403", """{"code":"42501","message":"admin privileges required"}""")
+            }
+        }
+        val vm = viewModel(executor = executor)
+
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.forbidden)
+    }
+
+    @Test
+    fun historyLoadsFirstPageAndLoadMoreAppends() = runTest(testDispatcher) {
+        val vm = viewModel()
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+
+        var content = vm.uiState.value.history as AdminSectionState.Content
+        assertEquals(2, content.data.items.size)
+        assertEquals(3L, content.data.totalCount)
+        assertFalse(content.data.items[1].playCounted)
+
+        vm.loadMoreHistory()
+        advanceUntilIdle()
+
+        content = vm.uiState.value.history as AdminSectionState.Content
+        assertEquals(listOf("e1", "e2", "e3"), content.data.items.map { it.clientEventId })
+        assertFalse(vm.uiState.value.historyLoadingMore)
+        assertFalse(vm.uiState.value.historyLoadMoreFailed)
+    }
+
+    @Test
+    fun historyLoadMoreFailureKeepsRowsAndFlagsRetry() = runTest(testDispatcher) {
+        val executor = FakeExecutor().apply {
+            history = { offset ->
+                if (offset == 0) {
+                    RpcResult.Ok(parse(HISTORY_PAGE1_JSON))
+                } else {
+                    RpcResult.TransientFailure(503, "backend down")
+                }
+            }
+        }
+        val vm = viewModel(executor = executor)
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+
+        vm.loadMoreHistory()
+        advanceUntilIdle()
+
+        val content = vm.uiState.value.history as AdminSectionState.Content
+        assertEquals(2, content.data.items.size)
+        assertTrue(vm.uiState.value.historyLoadMoreFailed)
+        assertFalse(vm.uiState.value.historyLoadingMore)
+    }
+
+    @Test
+    fun historyForbiddenMapsToForbidden() = runTest(testDispatcher) {
+        val executor = FakeExecutor().apply {
+            history = {
+                RpcResult.TerminalError("HTTP_403", """{"code":"42501","message":"admin privileges required"}""")
+            }
+        }
+        val vm = viewModel(executor = executor)
+
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.forbidden)
     }
 }

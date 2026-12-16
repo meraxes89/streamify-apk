@@ -1583,6 +1583,17 @@
     <string name="admin_listener_user_id_label">User ID</string>
     <string name="admin_listener_bio_label">Bio</string>
     <string name="admin_listener_visibility_label">Visibility</string>
+    <string name="admin_listener_activity_heading">Activity</string>
+    <string name="admin_listener_activity_empty">No listening activity in this window yet.</string>
+    <string name="admin_listener_activity_listened_label">Listened</string>
+    <string name="admin_listener_activity_summary">Activity chart. Highest plays %1$s, highest listened time %2$s.</string>
+    <string name="admin_listener_busiest_day">Busiest day %1$s · %2$s plays</string>
+    <string name="admin_listener_history_heading">Listening history</string>
+    <string name="admin_listener_history_empty">No listening history yet.</string>
+    <string name="admin_listener_history_load_more_failed">Couldn\'t load more history.</string>
+    <string name="admin_listener_skipped">Skipped</string>
+    <string name="admin_state_expanded">Expanded</string>
+    <string name="admin_state_collapsed">Collapsed</string>
     <string name="log_capture_title">Capture app log</string>
     <string name="log_capture_off_hint">Off. Turn on to save logs to a file for 1 hour; they appear here.</string>
     <string name="log_capture_on_hint">Capturing until %1$s. Automatically stops after 1 hour.</string>

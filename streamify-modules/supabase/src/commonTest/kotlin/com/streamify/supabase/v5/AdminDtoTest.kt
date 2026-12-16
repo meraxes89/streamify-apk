@@ -274,4 +274,73 @@ class AdminDtoTest {
         assertNull(legacy.revokedAt)
         assertFalse(legacy.isRevoked)
     }
+
+    @Test
+    fun clientSendsActivityAndHistoryParamsAndDecodes() = runTest {
+        val executor = FakeExecutor(
+            mapOf(
+                "get_admin_listener_activity" to """{
+                    "user_id": "u-ada",
+                    "computed_at": "2026-12-16T10:00:00Z",
+                    "window_days": 7,
+                    "activity": [{
+                        "date": "2026-12-15",
+                        "plays": 12,
+                        "listening_seconds": 2400,
+                        "distinct_tracks": 9
+                    }],
+                    "totals": {"plays": 12, "listening_seconds": 2400, "active_days": 1},
+                    "busiest_day": {"date": "2026-12-15", "plays": 12, "listening_seconds": 2400}
+                }""",
+                "get_admin_listener_history" to """{
+                    "user_id": "u-ada",
+                    "computed_at": "2026-12-16T10:00:00Z",
+                    "total_count": 41,
+                    "items": [{
+                        "client_event_id": "e1",
+                        "track_id": "t1",
+                        "title": "Song One",
+                        "artist_name": "Artist A",
+                        "artwork_url": null,
+                        "duration_sec": null,
+                        "listened_duration_sec": 12,
+                        "played_at": "2026-12-16T09:00:00Z",
+                        "play_counted": false,
+                        "source_context": "queue"
+                    }]
+                }""",
+            ),
+        )
+        val client = PlaneFCompanionClient(executor)
+
+        val activity = client.getAdminListenerActivity("u-ada", windowDays = 7)
+        assertTrue(activity is RpcResult.Ok)
+        val activityData = (activity as RpcResult.Ok).data
+        assertEquals(7, activityData.windowDays)
+        assertEquals(12L, activityData.activity.single().plays)
+        assertEquals(2400L, activityData.activity.single().listeningSeconds)
+        assertEquals(12L, activityData.busiestDay?.plays)
+        assertEquals(1, activityData.totals.activeDays)
+        val activityBody = SupabaseRpcExecutor.DefaultJson
+            .parseToJsonElement(executor.calls.single { it.first == "get_admin_listener_activity" }.second)
+            .jsonObject
+        assertEquals("u-ada", activityBody["p_user_id"]?.jsonPrimitive?.content)
+        assertEquals("7", activityBody["p_days"]?.jsonPrimitive?.content)
+
+        val history = client.getAdminListenerHistory("u-ada", offset = 50)
+        assertTrue(history is RpcResult.Ok)
+        val historyData = (history as RpcResult.Ok).data
+        assertEquals(41L, historyData.totalCount)
+        val row = historyData.items.single()
+        assertEquals("e1", row.clientEventId)
+        assertNull(row.durationSec)
+        assertEquals(12L, row.listenedDurationSec)
+        assertFalse(row.playCounted)
+        val historyBody = SupabaseRpcExecutor.DefaultJson
+            .parseToJsonElement(executor.calls.single { it.first == "get_admin_listener_history" }.second)
+            .jsonObject
+        assertEquals("u-ada", historyBody["p_user_id"]?.jsonPrimitive?.content)
+        assertEquals("50", historyBody["p_offset"]?.jsonPrimitive?.content)
+        assertEquals("50", historyBody["p_limit"]?.jsonPrimitive?.content)
+    }
 }

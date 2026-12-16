@@ -6,7 +6,9 @@ import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import com.streamify.supabase.SupabaseAdminClient
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.UserProfile
+import com.streamify.supabase.v5.AdminListenerActivityResponseDto
 import com.streamify.supabase.v5.AdminListenerDeviceDto
+import com.streamify.supabase.v5.AdminListenerHistoryRowDto
 import com.streamify.supabase.v5.PlaneFCompanionClient
 import com.streamify.supabase.v5.RpcResult
 import kotlinx.coroutines.CancellationException
@@ -20,12 +22,22 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.TimeSource
 
+data class AdminListenerHistoryContent(
+    val items: List<AdminListenerHistoryRowDto>,
+    val totalCount: Long,
+)
+
 data class AdminListenerDetailUiState(
     val forbidden: Boolean = false,
     val userId: String = "",
     val profile: AdminSectionState<UserProfile> = AdminSectionState.Loading,
     val profileNotFound: Boolean = false,
     val isSelf: Boolean = false,
+    val activity: AdminSectionState<AdminListenerActivityResponseDto> = AdminSectionState.Loading,
+    val activityWindowDays: Int = DEFAULT_ACTIVITY_WINDOW_DAYS,
+    val history: AdminSectionState<AdminListenerHistoryContent> = AdminSectionState.Loading,
+    val historyLoadingMore: Boolean = false,
+    val historyLoadMoreFailed: Boolean = false,
     val devices: AdminSectionState<List<AdminListenerDeviceDto>> = AdminSectionState.Loading,
     val showAllDevices: Boolean = false,
     val pendingRoleChange: PendingRoleChange? = null,
@@ -34,6 +46,9 @@ data class AdminListenerDetailUiState(
 ) {
     companion object {
         const val DEVICES_PREVIEW_COUNT: Int = 5
+        const val DEFAULT_ACTIVITY_WINDOW_DAYS: Int = 30
+        const val HISTORY_PAGE_SIZE: Int = 50
+        val ACTIVITY_WINDOW_OPTIONS: List<Int> = listOf(7, 30, 90)
     }
 }
 
@@ -70,6 +85,10 @@ class AdminListenerDetailViewModel(
                 userId = userId,
                 profile = AdminSectionState.Loading,
                 profileNotFound = false,
+                activity = AdminSectionState.Loading,
+                history = AdminSectionState.Loading,
+                historyLoadingMore = false,
+                historyLoadMoreFailed = false,
                 devices = AdminSectionState.Loading,
                 showAllDevices = false,
                 pendingRoleChange = null,
@@ -80,6 +99,8 @@ class AdminListenerDetailViewModel(
             return
         }
         viewModelScope.launch { loadProfile(userId) }
+        viewModelScope.launch { loadActivity(userId, _uiState.value.activityWindowDays) }
+        viewModelScope.launch { loadHistory(userId, offset = 0, append = false) }
         viewModelScope.launch { loadDevices(userId) }
     }
 
@@ -90,6 +111,8 @@ class AdminListenerDetailViewModel(
             _uiState.update { it.copy(isRefreshing = true) }
             try {
                 loadProfile(state.userId)
+                loadActivity(state.userId, state.activityWindowDays)
+                loadHistory(state.userId, offset = 0, append = false)
                 loadDevices(state.userId)
             } finally {
                 _uiState.update { it.copy(isRefreshing = false) }
@@ -107,6 +130,38 @@ class AdminListenerDetailViewModel(
         val state = _uiState.value
         if (state.forbidden || state.userId.isEmpty()) return
         viewModelScope.launch { loadDevices(state.userId) }
+    }
+
+    fun setActivityWindowDays(days: Int) {
+        if (days == _uiState.value.activityWindowDays && _uiState.value.activity is AdminSectionState.Content) {
+            return
+        }
+        _uiState.update { it.copy(activityWindowDays = days) }
+        val userId = _uiState.value.userId
+        if (userId.isEmpty() || _uiState.value.forbidden) return
+        viewModelScope.launch { loadActivity(userId, days) }
+    }
+
+    fun retryActivity() {
+        val state = _uiState.value
+        if (state.forbidden || state.userId.isEmpty()) return
+        viewModelScope.launch { loadActivity(state.userId, state.activityWindowDays) }
+    }
+
+    fun retryHistory() {
+        val state = _uiState.value
+        if (state.forbidden || state.userId.isEmpty()) return
+        viewModelScope.launch { loadHistory(state.userId, offset = 0, append = false) }
+    }
+
+    fun loadMoreHistory() {
+        val current = _uiState.value
+        val content = current.history as? AdminSectionState.Content ?: return
+        if (current.historyLoadingMore || content.data.items.size >= content.data.totalCount) return
+        _uiState.update { it.copy(historyLoadingMore = true, historyLoadMoreFailed = false) }
+        viewModelScope.launch {
+            loadHistory(current.userId, offset = content.data.items.size, append = true)
+        }
     }
 
     fun setShowAllDevices(showAll: Boolean) {
@@ -292,6 +347,113 @@ class AdminListenerDetailViewModel(
                         state.copy(devices = AdminSectionState.Error(AdminErrorKind.Offline))
                     }
                 }
+            }
+        }
+    }
+
+    private suspend fun loadActivity(userId: String, windowDays: Int) {
+        val mark = TimeSource.Monotonic.markNow()
+        try {
+            when (val result = planeF.getAdminListenerActivity(userId, windowDays)) {
+                is RpcResult.Ok -> {
+                    if (_uiState.value.userId != userId) return
+                    _uiState.update {
+                        it.copy(
+                            activity = AdminSectionState.Content(
+                                data = result.data,
+                                requestDurationMs = mark.elapsedNow().inWholeMilliseconds,
+                            ),
+                        )
+                    }
+                }
+                else -> {
+                    if (_uiState.value.userId != userId) return
+                    if (result.isForbiddenFailure()) {
+                        _uiState.update { it.copy(forbidden = true) }
+                        return
+                    }
+                    val kind = result.toErrorKind()
+                    _uiState.update { state ->
+                        val current = state.activity
+                        if (current is AdminSectionState.Content) {
+                            state.copy(activity = current.copy(isStaleRefresh = true))
+                        } else {
+                            state.copy(activity = AdminSectionState.Error(kind))
+                        }
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(TAG, "Activity load failed", e)
+            if (_uiState.value.userId == userId) {
+                _uiState.update { state ->
+                    val current = state.activity
+                    if (current is AdminSectionState.Content) {
+                        state.copy(activity = current.copy(isStaleRefresh = true))
+                    } else {
+                        state.copy(activity = AdminSectionState.Error(AdminErrorKind.Offline))
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadHistory(userId: String, offset: Int, append: Boolean) {
+        try {
+            when (val result = planeF.getAdminListenerHistory(userId, AdminListenerDetailUiState.HISTORY_PAGE_SIZE, offset)) {
+                is RpcResult.Ok -> {
+                    if (_uiState.value.userId != userId) return
+                    _uiState.update { state ->
+                        val previous = state.history as? AdminSectionState.Content
+                        val merged = if (append && previous != null) {
+                            (previous.data.items + result.data.items).distinctBy { it.clientEventId }
+                        } else {
+                            result.data.items
+                        }
+                        state.copy(
+                            history = AdminSectionState.Content(
+                                AdminListenerHistoryContent(items = merged, totalCount = result.data.totalCount),
+                            ),
+                            historyLoadingMore = false,
+                            historyLoadMoreFailed = false,
+                        )
+                    }
+                }
+                else -> {
+                    if (_uiState.value.userId != userId) return
+                    if (result.isForbiddenFailure()) {
+                        _uiState.update { it.copy(forbidden = true) }
+                        return
+                    }
+                    applyHistoryFailure(append, result.toErrorKind())
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(TAG, "History load failed", e)
+            if (_uiState.value.userId == userId) {
+                applyHistoryFailure(append, AdminErrorKind.Offline)
+            }
+        }
+    }
+
+    private fun applyHistoryFailure(append: Boolean, kind: AdminErrorKind) {
+        _uiState.update { state ->
+            val previous = state.history as? AdminSectionState.Content
+            when {
+                append && previous != null ->
+                    state.copy(historyLoadingMore = false, historyLoadMoreFailed = true)
+                !append && previous != null ->
+                    state.copy(historyLoadingMore = false, historyLoadMoreFailed = false)
+                else ->
+                    state.copy(
+                        history = AdminSectionState.Error(kind),
+                        historyLoadingMore = false,
+                        historyLoadMoreFailed = false,
+                    )
             }
         }
     }
