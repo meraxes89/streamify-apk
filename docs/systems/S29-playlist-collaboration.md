@@ -44,4 +44,4 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 
 - Room v30 `LocalPlaylistEntity.tracks` JSON column removal remains deferred until legacy library/sidebar/brain readers (`LibrarySidebarViewModel`, `RoomLibraryAdapter`, `RoomBrainBootstrapMiner`, `ModalBottomSheet`) migrate exclusively to `PairSongLocalPlaylist`.
 
-<!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->
+<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->
