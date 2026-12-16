@@ -94,10 +94,12 @@ class AdminListenerDetailViewModel(
     val events: SharedFlow<AdminEvent> = _events.asSharedFlow()
 
     fun updateUserId(userId: String) {
-        if (userId == _uiState.value.userId && userId.isNotEmpty()) return
+        if (userId == _uiState.value.userId && userId.isNotEmpty() && !_uiState.value.forbidden) return
         _uiState.update {
             it.copy(
                 userId = userId,
+                forbidden = false,
+                isSelf = false,
                 profile = AdminSectionState.Loading,
                 profileNotFound = false,
                 activity = AdminSectionState.Loading,
@@ -140,7 +142,7 @@ class AdminListenerDetailViewModel(
 
     fun refresh() {
         val state = _uiState.value
-        if (state.forbidden || state.userId.isEmpty()) return
+        if (state.forbidden || state.userId.isEmpty() || state.isRefreshing) return
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true) }
             try {
@@ -367,7 +369,7 @@ class AdminListenerDetailViewModel(
                     if (current is AdminSectionState.Content) {
                         state.copy(profile = current.copy(isStaleRefresh = true))
                     } else {
-                        state.copy(profile = AdminSectionState.Error(kind))
+                        state.copy(profile = AdminSectionState.Error(kind), profileNotFound = false)
                     }
                 }
             },
@@ -428,7 +430,7 @@ class AdminListenerDetailViewModel(
         try {
             when (val result = planeF.getAdminListenerActivity(userId, windowDays)) {
                 is RpcResult.Ok -> {
-                    if (_uiState.value.userId != userId) return
+                    if (_uiState.value.userId != userId || _uiState.value.activityWindowDays != windowDays) return
                     _uiState.update {
                         it.copy(
                             activity = AdminSectionState.Content(
@@ -439,7 +441,7 @@ class AdminListenerDetailViewModel(
                     }
                 }
                 else -> {
-                    if (_uiState.value.userId != userId) return
+                    if (_uiState.value.userId != userId || _uiState.value.activityWindowDays != windowDays) return
                     if (result.isForbiddenFailure()) {
                         _uiState.update { it.copy(forbidden = true) }
                         return
@@ -561,14 +563,14 @@ class AdminListenerDetailViewModel(
             planeF.getAdminListenerTop(userId, AdminListenerDetailUiState.TOP_TRACKS_LIMIT, windowDays)
         }) {
             is RpcSectionOutcome.Ok -> {
-                if (_uiState.value.userId != userId) return
+                if (_uiState.value.userId != userId || _uiState.value.topWindowDays != windowDays) return
                 _uiState.update {
                     it.copy(top = AdminSectionState.Content(outcome.data, outcome.durationMs))
                 }
             }
             RpcSectionOutcome.Forbidden -> _uiState.update { it.copy(forbidden = true) }
             is RpcSectionOutcome.Failed -> {
-                if (_uiState.value.userId != userId) return
+                if (_uiState.value.userId != userId || _uiState.value.topWindowDays != windowDays) return
                 _uiState.update { state ->
                     val current = state.top
                     if (current is AdminSectionState.Content) {

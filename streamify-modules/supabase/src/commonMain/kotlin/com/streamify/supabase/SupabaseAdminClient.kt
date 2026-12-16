@@ -86,7 +86,7 @@ object SupabaseAdminClient {
                 }
                 val resp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles") {
                     parameter("select", PROFILE_SELECT)
-                    parameter("id", "eq.$userId")
+                    parameter("id", "eq.${sanitizeIdentifier(userId)}")
                     parameter("limit", "1")
                     header("apikey", SupabaseConfig.ANON_KEY)
                     header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
@@ -117,7 +117,8 @@ object SupabaseAdminClient {
                 }
                 val resp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/admin_audit_log") {
                     parameter("select", "id,actor_id,action,target_id,metadata,created_at")
-                    parameter("or", "(actor_id.eq.$userId,target_id.eq.$userId)")
+                    val safeId = sanitizeIdentifier(userId)
+                    parameter("or", "(actor_id.eq.$safeId,target_id.eq.$safeId)")
                     parameter("order", "created_at.desc")
                     parameter("limit", limit.coerceIn(1, 100).toString())
                     header("apikey", SupabaseConfig.ANON_KEY)
@@ -137,6 +138,10 @@ object SupabaseAdminClient {
     /** Strips PostgREST `or`/`ilike` syntax characters so user input cannot break the filter. */
     private fun sanitizeSearchQuery(query: String): String =
         query.trim().filterNot { it in setOf('%', '_', '*', ',', '(', ')', '\\') }
+
+    /** Keeps only characters a UUID-ish identifier can contain, so it cannot inject PostgREST filter syntax. */
+    private fun sanitizeIdentifier(raw: String): String =
+        raw.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
 
     private fun parseContentRangeCount(headerVal: String?): Long {
         if (headerVal == null) return 0L

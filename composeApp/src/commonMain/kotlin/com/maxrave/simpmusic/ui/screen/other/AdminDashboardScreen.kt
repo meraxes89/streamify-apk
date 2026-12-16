@@ -35,7 +35,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -167,20 +167,15 @@ fun AdminDashboardScreen(
         }
         null -> ""
     }
-    val undoLabel = stringResource(Res.string.admin_undo)
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event -> announcement = event }
     }
     LaunchedEffect(announcement) {
-        val event = announcement ?: return@LaunchedEffect
-        val result = snackbarHostState.showSnackbar(
+        announcement ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(
             message = announcementText,
-            actionLabel = if (event is AdminEvent.RolePromoted) undoLabel else null,
             duration = SnackbarDuration.Long,
         )
-        if (result == SnackbarResult.ActionPerformed && event is AdminEvent.RolePromoted) {
-            viewModel.undoRoleChange(event.userId, event.name)
-        }
     }
 
     if (state.forbidden) {

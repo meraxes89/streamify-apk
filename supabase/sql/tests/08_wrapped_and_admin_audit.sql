@@ -481,17 +481,31 @@ ROLLBACK;
 -- B6. get_admin_listener_devices (extended, 20261216000000): non-admin denied
 --     (42501); admin envelope keeps user_id/devices and every device row
 --     carries the identity keys the Kotlin AdminListenerDeviceDto parses.
+--     A device row is seeded first so the row-key assertions actually run.
 BEGIN;
+INSERT INTO public.user_devices (
+    user_id, device_id, platform, app_version, version_code, build_flavor,
+    git_sha, device_model, os_version, architecture, first_seen_at,
+    last_active_at, is_revoked
+) VALUES (
+    '11111111-1111-4111-8111-111111111111', 'audit-dev-1', 'android', '2.0.0',
+    72, 'standard', 'abc123', 'Pixel 9', '16', 'arm64-v8a',
+    now() - INTERVAL '2 days', now(), FALSE
+);
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
 DO $$
+DECLARE
+    v_denied BOOLEAN := FALSE;
 BEGIN
     BEGIN
         PERFORM public.get_admin_listener_devices('11111111-1111-4111-8111-111111111111');
-        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_devices';
-    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
-        NULL; -- admin guard fired — expected
+    EXCEPTION WHEN insufficient_privilege THEN
+        v_denied := TRUE;
     END;
+    IF NOT v_denied THEN
+        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_devices';
+    END IF;
 END $$;
 ROLLBACK;
 
@@ -507,15 +521,16 @@ BEGIN
     IF (v_res->>'user_id') IS NULL OR NOT (v_res ? 'devices') THEN
         RAISE EXCEPTION 'S27 REGRESSION: extended listener devices envelope drifted: %', v_res;
     END IF;
-    IF jsonb_array_length(v_res->'devices') > 0 THEN
-        v_first := v_res->'devices'->0;
-        IF NOT (v_first ? 'device_name') OR NOT (v_first ? 'device_model')
-           OR NOT (v_first ? 'os_version') OR NOT (v_first ? 'architecture')
-           OR NOT (v_first ? 'first_seen_at') OR NOT (v_first ? 'revoked_at')
-           OR NOT (v_first ? 'revoke_reason')
-           OR NOT (v_first ? 'git_sha') OR NOT (v_first ? 'is_revoked') THEN
-            RAISE EXCEPTION 'S27 REGRESSION: extended device row keys drifted from AdminListenerDeviceDto: %', v_first;
-        END IF;
+    IF jsonb_array_length(v_res->'devices') = 0 THEN
+        RAISE EXCEPTION 'S27 REGRESSION: seeded device row missing from get_admin_listener_devices';
+    END IF;
+    v_first := v_res->'devices'->0;
+    IF NOT (v_first ? 'device_name') OR NOT (v_first ? 'device_model')
+       OR NOT (v_first ? 'os_version') OR NOT (v_first ? 'architecture')
+       OR NOT (v_first ? 'first_seen_at') OR NOT (v_first ? 'revoked_at')
+       OR NOT (v_first ? 'revoke_reason')
+       OR NOT (v_first ? 'git_sha') OR NOT (v_first ? 'is_revoked') THEN
+        RAISE EXCEPTION 'S27 REGRESSION: extended device row keys drifted from AdminListenerDeviceDto: %', v_first;
     END IF;
 END $$;
 ROLLBACK;
@@ -523,23 +538,41 @@ ROLLBACK;
 -- B7. get_admin_listener_activity / get_admin_listener_history
 --     (20261216000100): non-admin denied (42501) on both; admin envelopes
 --     keep the keys the Kotlin DTOs parse; history rows carry snapshot keys.
+--     One daily rollup row and one history row are seeded so the per-row
+--     assertions actually run.
 BEGIN;
+INSERT INTO public.user_listening_daily (user_id, listen_date, play_count, listening_seconds, distinct_tracks)
+VALUES ('11111111-1111-4111-8111-111111111111', CURRENT_DATE - 1, 5, 900, 3);
+INSERT INTO public.user_listening_history (
+    user_id, client_event_id, track_id, played_at, listened_duration_sec,
+    play_counted, track_title, artist_name
+) VALUES (
+    '11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    'audit-track-1', now() - INTERVAL '1 hour', 120, TRUE, 'Audit Song', 'Audit Artist'
+);
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
 DO $$
+DECLARE
+    v_denied BOOLEAN := FALSE;
 BEGIN
     BEGIN
         PERFORM public.get_admin_listener_activity('11111111-1111-4111-8111-111111111111', 30);
-        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_activity';
-    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
-        NULL; -- admin guard fired — expected
+    EXCEPTION WHEN insufficient_privilege THEN
+        v_denied := TRUE;
     END;
+    IF NOT v_denied THEN
+        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_activity';
+    END IF;
+    v_denied := FALSE;
     BEGIN
         PERFORM public.get_admin_listener_history('11111111-1111-4111-8111-111111111111', 50, 0);
-        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_history';
-    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
-        NULL; -- admin guard fired — expected
+    EXCEPTION WHEN insufficient_privilege THEN
+        v_denied := TRUE;
     END;
+    IF NOT v_denied THEN
+        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_history';
+    END IF;
 END $$;
 ROLLBACK;
 
@@ -556,12 +589,13 @@ BEGIN
        OR NOT (v_res ? 'window_days') OR NOT (v_res ? 'computed_at') THEN
         RAISE EXCEPTION 'S27 REGRESSION: listener activity envelope drifted from AdminDto: %', v_res;
     END IF;
-    IF jsonb_array_length(v_res->'activity') > 0 THEN
-        v_first := v_res->'activity'->0;
-        IF NOT (v_first ? 'date') OR NOT (v_first ? 'plays')
-           OR NOT (v_first ? 'listening_seconds') OR NOT (v_first ? 'distinct_tracks') THEN
-            RAISE EXCEPTION 'S27 REGRESSION: activity day keys drifted from AdminDto: %', v_first;
-        END IF;
+    IF jsonb_array_length(v_res->'activity') = 0 THEN
+        RAISE EXCEPTION 'S27 REGRESSION: seeded daily rollup row missing from get_admin_listener_activity';
+    END IF;
+    v_first := v_res->'activity'->0;
+    IF NOT (v_first ? 'date') OR NOT (v_first ? 'plays')
+       OR NOT (v_first ? 'listening_seconds') OR NOT (v_first ? 'distinct_tracks') THEN
+        RAISE EXCEPTION 'S27 REGRESSION: activity day keys drifted from AdminDto: %', v_first;
     END IF;
 
     SELECT public.get_admin_listener_history('11111111-1111-4111-8111-111111111111', 50, 0) INTO v_res;
@@ -569,14 +603,15 @@ BEGIN
        OR NOT (v_res ? 'computed_at') THEN
         RAISE EXCEPTION 'S27 REGRESSION: listener history envelope drifted from AdminDto: %', v_res;
     END IF;
-    IF jsonb_array_length(v_res->'items') > 0 THEN
-        v_first := v_res->'items'->0;
-        IF NOT (v_first ? 'client_event_id') OR NOT (v_first ? 'track_id')
-           OR NOT (v_first ? 'title') OR NOT (v_first ? 'artist_name')
-           OR NOT (v_first ? 'listened_duration_sec') OR NOT (v_first ? 'played_at')
-           OR NOT (v_first ? 'play_counted') THEN
-            RAISE EXCEPTION 'S27 REGRESSION: history row keys drifted from AdminDto: %', v_first;
-        END IF;
+    IF jsonb_array_length(v_res->'items') = 0 THEN
+        RAISE EXCEPTION 'S27 REGRESSION: seeded history row missing from get_admin_listener_history';
+    END IF;
+    v_first := v_res->'items'->0;
+    IF NOT (v_first ? 'client_event_id') OR NOT (v_first ? 'track_id')
+       OR NOT (v_first ? 'title') OR NOT (v_first ? 'artist_name')
+       OR NOT (v_first ? 'listened_duration_sec') OR NOT (v_first ? 'played_at')
+       OR NOT (v_first ? 'play_counted') THEN
+        RAISE EXCEPTION 'S27 REGRESSION: history row keys drifted from AdminDto: %', v_first;
     END IF;
 END $$;
 ROLLBACK;
@@ -585,28 +620,45 @@ ROLLBACK;
 --     non-admin denied (42501) on all three; admin envelopes keep the keys
 --     the Kotlin DTOs parse; presence always carries is_live.
 BEGIN;
+INSERT INTO public.user_listening_history (
+    user_id, client_event_id, track_id, played_at, listened_duration_sec,
+    play_counted, track_title, artist_name
+) VALUES (
+    '11111111-1111-4111-8111-111111111111', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    'audit-track-2', now() - INTERVAL '2 hours', 180, TRUE, 'Audit Song 2', 'Audit Artist'
+);
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
 DO $$
+DECLARE
+    v_denied BOOLEAN := FALSE;
 BEGIN
     BEGIN
         PERFORM public.get_admin_listener_top('11111111-1111-4111-8111-111111111111', 10, 30);
-        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_top';
-    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
-        NULL; -- admin guard fired — expected
+    EXCEPTION WHEN insufficient_privilege THEN
+        v_denied := TRUE;
     END;
+    IF NOT v_denied THEN
+        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_top';
+    END IF;
+    v_denied := FALSE;
     BEGIN
         PERFORM public.get_admin_listener_library('11111111-1111-4111-8111-111111111111');
-        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_library';
-    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
-        NULL; -- admin guard fired — expected
+    EXCEPTION WHEN insufficient_privilege THEN
+        v_denied := TRUE;
     END;
+    IF NOT v_denied THEN
+        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_library';
+    END IF;
+    v_denied := FALSE;
     BEGIN
         PERFORM public.get_admin_listener_presence('11111111-1111-4111-8111-111111111111');
-        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_presence';
-    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
-        NULL; -- admin guard fired — expected
+    EXCEPTION WHEN insufficient_privilege THEN
+        v_denied := TRUE;
     END;
+    IF NOT v_denied THEN
+        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_presence';
+    END IF;
 END $$;
 ROLLBACK;
 
@@ -623,13 +675,14 @@ BEGIN
        OR NOT (v_res ? 'window_days') OR NOT (v_res ? 'computed_at') THEN
         RAISE EXCEPTION 'S27 REGRESSION: listener top envelope drifted from AdminDto: %', v_res;
     END IF;
-    IF jsonb_array_length(v_res->'tracks') > 0 THEN
-        v_first := v_res->'tracks'->0;
-        IF NOT (v_first ? 'track_id') OR NOT (v_first ? 'title') OR NOT (v_first ? 'artist_name')
-           OR NOT (v_first ? 'play_count') OR NOT (v_first ? 'total_listened_sec')
-           OR NOT (v_first ? 'metadata_authority') THEN
-            RAISE EXCEPTION 'S27 REGRESSION: listener top track keys drifted from AdminDto: %', v_first;
-        END IF;
+    IF jsonb_array_length(v_res->'tracks') = 0 THEN
+        RAISE EXCEPTION 'S27 REGRESSION: seeded counted play missing from get_admin_listener_top';
+    END IF;
+    v_first := v_res->'tracks'->0;
+    IF NOT (v_first ? 'track_id') OR NOT (v_first ? 'title') OR NOT (v_first ? 'artist_name')
+       OR NOT (v_first ? 'play_count') OR NOT (v_first ? 'total_listened_sec')
+       OR NOT (v_first ? 'metadata_authority') THEN
+        RAISE EXCEPTION 'S27 REGRESSION: listener top track keys drifted from AdminDto: %', v_first;
     END IF;
 
     SELECT public.get_admin_listener_library('11111111-1111-4111-8111-111111111111') INTO v_res;

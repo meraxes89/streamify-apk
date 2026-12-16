@@ -52,6 +52,7 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 
 - Rendered contrast pairs, TalkBack traversal, and 320dp/200%-font rendering are implementation-time checks, not yet verified on device. Source-level semantics are in place (chart expand toggles carry button role + Expanded/Collapsed state, listener rows merge into one button node, fleet bars speak their counts, detail-row labels flex instead of a fixed 132dp column, promotion Undo snackbars use Long duration), but an on-device TalkBack/zoom pass is still outstanding.
 - `getUsersPage` relies on server RLS plus the screen gate (its client-side admin check returns the same "Admin privileges required" failure the ViewModel maps to the forbidden state); role changes are enforced and audited server-side in `set_user_admin_role`. A fleet-wide audit-log viewer UI is backlog (#527 §6) — the per-listener trail section is the only client surface so far.
-- The entry gate is evaluated once at ViewModel init: if the session resolves after VM creation, `forbidden` stays sticky until the screen is recreated (refresh is a no-op while forbidden).
+- The entry gate is evaluated once at ViewModel init: if the session resolves after VM creation, `forbidden` stays sticky until the screen is recreated (refresh is a no-op while forbidden; re-seeding the listener profile with a new user id re-checks it).
+- Role changes made on the listener profile are not reflected in the Listeners tab row until the list is refreshed (the old sheet flipped it in place); the presence tile is a point-in-time read shown with its capture time, so it can outlive the 45-second lease while the screen stays open.
 
 <!-- doc-verified-against: e6ed98c2803f13ca9e2a2c15814a77e093567ed1 -->

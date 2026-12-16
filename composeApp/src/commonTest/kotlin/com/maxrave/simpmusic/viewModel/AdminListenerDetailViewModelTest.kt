@@ -535,6 +535,26 @@ class AdminListenerDetailViewModelTest {
     }
 
     @Test
+    fun forbiddenGateRecoversWhenProviderNowAllows() = runTest(testDispatcher) {
+        var admin = false
+        val vm = AdminListenerDetailViewModel(
+            planeF = PlaneFCompanionClient(FakeExecutor()),
+            isAdminProvider = { admin },
+            profileLoader = { Result.success(listenerAda) },
+        )
+        vm.updateUserId("u-ada")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.forbidden)
+
+        admin = true
+        vm.updateUserId("u-bo")
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.forbidden)
+        assertTrue(vm.uiState.value.profile is AdminSectionState.Content)
+    }
+
+    @Test
     fun profileViewIsLoggedOncePerUser() = runTest(testDispatcher) {
         val auditLog = mutableListOf<Pair<String, String>>()
         val vm = viewModel(auditLog = auditLog)

@@ -1380,7 +1380,6 @@ private fun AdminListenerWindowSelector(
             ToggleButton(
                 checked = days == windowDays,
                 onCheckedChange = { checked -> if (checked) onWindowChange(days) },
-                modifier = Modifier.animateWidth(),
             ) {
                 Text(
                     text = stringResource(Res.string.admin_window_days, days),
