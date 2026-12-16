@@ -1,0 +1,37 @@
+-- VaultDatabase 1 -> 2: V3.1 transfer stages (S28). Shipped v1 databases
+-- (#637/#640 era: local_transfers has mime_type + local_preferences but none
+-- of the columns below, and no local_upload_chunks) crash every generated
+-- SELECT * on local_transfers with "no such column: wrapped_dek_b64" because
+-- the schema version never moved past 1. Column order mirrors VaultDatabase.sq
+-- so the migrated table matches a fresh create.
+ALTER TABLE local_transfers ADD COLUMN wrapped_dek_b64 TEXT NOT NULL DEFAULT '';
+ALTER TABLE local_transfers ADD COLUMN is_packfile_eligible INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE local_transfers ADD COLUMN upload_stage TEXT NOT NULL DEFAULT 'QUEUED';
+ALTER TABLE local_transfers ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE local_transfers ADD COLUMN first_error_stage TEXT;
+ALTER TABLE local_transfers ADD COLUMN first_error_msg TEXT;
+
+CREATE TABLE local_upload_chunks (
+    file_id TEXT NOT NULL,
+    chunk_idx INTEGER NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    subtree_cv BLOB NOT NULL,
+    release_pk INTEGER NOT NULL,
+    remote_asset_id TEXT NOT NULL,
+    uploaded_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (file_id, chunk_idx)
+);
+
+-- #637-era v1 databases carry an FTS5 local_files_fts; #640 narrowed the
+-- fresh-create schema to FTS4 for Android framework compatibility. Recreate
+-- as FTS4 and repopulate from local_files (the source of truth) so migrated
+-- databases match a fresh create on either vintage.
+DROP TABLE IF EXISTS local_files_fts;
+CREATE VIRTUAL TABLE local_files_fts USING fts4(
+    file_id,
+    user_id,
+    name,
+    mime_type
+);
+INSERT INTO local_files_fts(file_id, user_id, name, mime_type)
+SELECT file_id, user_id, name, mime_type FROM local_files;
