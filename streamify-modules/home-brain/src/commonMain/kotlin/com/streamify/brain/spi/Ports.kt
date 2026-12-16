@@ -18,6 +18,7 @@ import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SignalEnvelope
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.YtmPassthroughSection
+import com.streamify.brain.candidate.DiscoveryRingBufferSnapshot
 import com.streamify.brain.pillar1.Pillar1PersistedState
 import com.streamify.brain.pillar2.Pillar2PersistedState
 import com.streamify.brain.policy.LearnedUserPolicy
@@ -72,6 +73,39 @@ interface CatalogPort {
         seedTrackIds: List<TrackKey>,
         perSeed: Int = 10,
     ): ProviderOutcome<List<CandidateItem>>
+
+    /**
+     * Fetches `RDAMVM` track radio for [seedTrackId] and automatically pulls one continuation
+     * page when the initial response yields fewer than 20 tracks.
+     */
+    suspend fun fetchTrackRadioWithContinuation(
+        seedTrackId: TrackKey,
+        limit: Int = 25,
+    ): ProviderOutcome<List<CandidateItem>> = fetchTrackRadio(listOf(seedTrackId), perSeed = limit)
+
+    /**
+     * Fetches an `RDEM` artist radio (deep cuts + sonic peers rather than commercial top 8 hits).
+     */
+    suspend fun fetchArtistRadio(
+        artistId: ArtistId,
+        artistName: String,
+        limit: Int = 20,
+    ): ProviderOutcome<List<CandidateItem>> = ProviderOutcome.Ok(emptyList())
+
+    /**
+     * Searches community-curated playlists containing both [trackATitle] and [trackBTitle]
+     * (falling back to artist names), filters to 20–100 track playlists, and returns ±5
+     * neighboring tracks around the matched seeds.
+     */
+    suspend fun fetchCommunityPlaylistCoOccurrence(
+        trackATitle: String,
+        artistA: String,
+        trackBTitle: String,
+        artistB: String,
+        trackAKey: TrackKey,
+        trackBKey: TrackKey,
+        limit: Int = 15,
+    ): ProviderOutcome<List<CandidateItem>> = ProviderOutcome.Ok(emptyList())
 
     suspend fun fetchGenreMixes(
         preferredGenres: List<GenreId>,
@@ -219,6 +253,7 @@ data class CachedCandidatePool(
     val artists: List<ArtistNode> = emptyList(),
     val mixes: List<GenreMixItem> = emptyList(),
     val chart: ChartSummary? = null,
+    val discoveryRingBuffer: DiscoveryRingBufferSnapshot? = null,
 )
 
 interface CandidateCachePort {

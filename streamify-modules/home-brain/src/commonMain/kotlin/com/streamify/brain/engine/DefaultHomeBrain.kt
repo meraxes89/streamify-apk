@@ -24,6 +24,7 @@ import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.candidate.CandidateHarvester
 import com.streamify.brain.candidate.DefaultIdentityResolver
+import com.streamify.brain.candidate.DiscoveryRingBuffer
 import com.streamify.brain.candidate.HarvestedPool
 import com.streamify.brain.candidate.ResolveAndVetoKernel
 import com.streamify.brain.composer.ShelfComposer
@@ -198,6 +199,13 @@ class DefaultHomeBrain(
     private var pillar2State = Pillar2PersistedState()
     private val sessionSteering = SessionSteeringController()
     private val trustRepair = TrustRepairEngine(sessionSteering)
+    internal val discoveryRingBuffer = DiscoveryRingBuffer()
+    @Volatile
+    private var lastPositiveHarvestMs: Long = 0L
+    @Volatile
+    private var lastFinishedArtistPair: Pair<TrackKey, ArtistId>? = null
+    @Volatile
+    private var coOccurrenceHarvestedInSession: Boolean = false
     private val _trustRepairDirective = MutableStateFlow<TrustRepairDirective?>(null)
     val trustRepairDirective: StateFlow<TrustRepairDirective?> = _trustRepairDirective.asStateFlow()
     private var browsingStalled = false
@@ -457,6 +465,7 @@ class DefaultHomeBrain(
                 taste = taste,
                 config = config,
                 includeCachedRemote = !forceRemote,
+                ringBuffer = discoveryRingBuffer,
             )
             if (localPool.audioFeatures.isNotEmpty()) {
                 defaultTasteCore.enrichAcousticsAndGraph(localPool.audioFeatures, emptyMap())
@@ -507,6 +516,8 @@ class DefaultHomeBrain(
                 isYouTubeLoggedIn = isLoggedIn,
                 config = config,
                 sessionContext = sessionContext,
+                ringBuffer = discoveryRingBuffer,
+                localHourOfDay = hour,
             )
             if (closed) return@withLock
             val newRemoteFeatures = remotePool.audioFeatures - localPool.audioFeatures.keys
@@ -805,6 +816,20 @@ class DefaultHomeBrain(
                         consecutiveSameTrackLoopIndex = event.consecutiveSameTrackLoopIndex,
                     ),
                 )
+                if (!event.isPrivateSession) {
+                    val completion = if (event.durationMs > 0L) {
+                        event.playedMs.toDouble() / event.durationMs.toDouble()
+                    } else {
+                        1.0
+                    }
+                    if (completion >= 0.85 || event.seekBackCount > 0) {
+                        maybeTriggerBackgroundHarvest(
+                            trackKey = event.trackKey,
+                            artistId = event.artistIds.firstOrNull(),
+                            nowEpochMs = now,
+                        )
+                    }
+                }
             }
 
             is HomeEvent.TrackSkipped -> {
@@ -870,6 +895,20 @@ class DefaultHomeBrain(
                         consecutiveSameTrackLoopIndex = event.consecutiveSameTrackLoopIndex,
                     ),
                 )
+                if (!event.isPrivateSession) {
+                    val completion = if (event.durationMs > 0L) {
+                        event.playedMs.toDouble() / event.durationMs.toDouble()
+                    } else {
+                        1.0
+                    }
+                    if (completion >= 0.85 || event.seekBackCount > 0) {
+                        maybeTriggerBackgroundHarvest(
+                            trackKey = event.trackKey,
+                            artistId = event.artistIds.firstOrNull(),
+                            nowEpochMs = now,
+                        )
+                    }
+                }
             }
 
             is HomeEvent.QueuePromoted -> {
@@ -924,6 +963,13 @@ class DefaultHomeBrain(
                         isLiked = event.isLiked,
                     ),
                 )
+                if (event.isLiked) {
+                    maybeTriggerBackgroundHarvest(
+                        trackKey = event.trackKey,
+                        artistId = event.artistIds.firstOrNull(),
+                        nowEpochMs = now,
+                    )
+                }
             }
 
             is HomeEvent.PlaylistAdded -> {
@@ -1928,6 +1974,65 @@ class DefaultHomeBrain(
                     else -> Unit
                 }
             }
+        }
+    }
+
+    private fun maybeTriggerBackgroundHarvest(
+        trackKey: TrackKey,
+        artistId: ArtistId?,
+        nowEpochMs: Long,
+    ) {
+        if (closed) return
+        val prevPair = lastFinishedArtistPair
+        if (artistId != null) {
+            lastFinishedArtistPair = trackKey to artistId
+        }
+        val shouldCoOccur = !coOccurrenceHarvestedInSession &&
+            prevPair != null &&
+            artistId != null &&
+            prevPair.second != artistId &&
+            prevPair.first != trackKey
+        val debounceElapsed = (nowEpochMs - lastPositiveHarvestMs) >= 180_000L
+        if (!debounceElapsed && !shouldCoOccur) return
+        if (debounceElapsed) {
+            lastPositiveHarvestMs = nowEpochMs
+        }
+        if (shouldCoOccur) {
+            coOccurrenceHarvestedInSession = true
+        }
+        val taste = defaultTasteCore.snapshot.value
+        val localKeys = taste.trackScores.keys
+        val triggerHop2 = ((nowEpochMs xor trackKey.value.hashCode().toLong()) and 3L) == 0L
+        brainScope.launch(computeDispatcher) {
+            runCatching {
+                if (debounceElapsed) {
+                    harvester.harvestPositiveSignal(
+                        seedTrackId = trackKey,
+                        seedTitle = "",
+                        clusterId = 1,
+                        ringBuffer = discoveryRingBuffer,
+                        localHistoryKeys = localKeys,
+                        vetoedKeys = taste.vetoedTracks,
+                        config = config,
+                        triggerHop2 = triggerHop2,
+                    )
+                }
+                if (shouldCoOccur && prevPair != null) {
+                    harvester.harvestCoOccurrencePair(
+                        trackATitle = prevPair.first.value,
+                        artistA = prevPair.second.value,
+                        trackBTitle = trackKey.value,
+                        artistB = artistId?.value.orEmpty(),
+                        trackAKey = prevPair.first,
+                        trackBKey = trackKey,
+                        clusterId = 1,
+                        ringBuffer = discoveryRingBuffer,
+                        localHistoryKeys = localKeys,
+                        vetoedKeys = taste.vetoedTracks,
+                        config = config,
+                    )
+                }
+            }.onFailure { if (it is CancellationException) throw it }
         }
     }
 
