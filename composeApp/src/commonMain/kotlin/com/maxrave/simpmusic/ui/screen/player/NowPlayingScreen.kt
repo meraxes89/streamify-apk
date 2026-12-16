@@ -255,6 +255,7 @@ fun NowPlayingScreenContent(
 
     // ViewModel State
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
+    val playbackSurface by sharedViewModel.playbackSurface.collectAsStateWithLifecycle()
     val screenDataState by sharedViewModel.nowPlayingScreenData.collectAsStateWithLifecycle()
     // Audio-delay correction, read here for in-line word sweeps (Apple Music lyric strip).
     val lyricsOffsetMs by sharedViewModel.getLyricsOffsetMs().collectAsStateWithLifecycle(0)
@@ -1046,23 +1047,48 @@ fun NowPlayingScreenContent(
                 )
         }
 
-        Surface(
-            color = Color.Black.copy(alpha = 0.45f),
-            shape = androidx.compose.foundation.shape.CircleShape,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .padding(top = 12.dp, end = 12.dp),
         ) {
-            IconButton(
-                onClick = { showConnectSheet = true },
-                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            playbackSurface.activeTargetBanner?.let { banner ->
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    onClick = { showConnectSheet = true },
+                ) {
+                    Text(
+                        text = banner,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            Surface(
+                color = Color.Black.copy(alpha = 0.45f),
+                shape = androidx.compose.foundation.shape.CircleShape,
             ) {
-                Icon(
-                    imageVector = SimpIcons.MusicCast,
-                    contentDescription = "Streamify Connect",
-                    tint = Color.White,
-                )
+                IconButton(
+                    onClick = { showConnectSheet = true },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = SimpIcons.MusicCast,
+                        contentDescription = "Streamify Connect",
+                        tint = if (playbackSurface.isRemoteControlling) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.White
+                        },
+                    )
+                }
             }
         }
     }

@@ -195,6 +195,7 @@ fun MiniPlayer(
 ) {
     val isLiquidGlassEnabled by sharedViewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.TRUE)
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
+    val playbackSurface by sharedViewModel.playbackSurface.collectAsStateWithLifecycle()
     val queueData by sharedViewModel.getQueueDataState().collectAsStateWithLifecycle()
     // The Desktop capsule's quality line between its timestamps — see toAudioQualityLabel.
     val formatState by sharedViewModel.format.collectAsStateWithLifecycle(initialValue = null)
@@ -466,19 +467,49 @@ fun MiniPlayer(
                             .fillMaxSize(),
                 ) {
                     Spacer(modifier = Modifier.size(8.dp))
-                    val swipeModel =
+    val effectiveSongEntity =
+        if (playbackSurface.isRemoteControlling && playbackSurface.remoteTrack != null) {
+            val r = playbackSurface.remoteTrack!!
+            SongEntity(
+                videoId = r.trackId,
+                albumId = null,
+                albumName = null,
+                artistId = null,
+                artistName = listOfNotNull(r.artist.takeIf { it.isNotBlank() }),
+                duration = "",
+                durationSeconds = (r.durationMs / 1000L).toInt(),
+                isAvailable = true,
+                isExplicit = false,
+                likeStatus = "",
+                thumbnails = r.artworkUrl,
+                title = r.title.ifBlank { "Remote Playback" },
+                videoType = "",
+                category = "",
+                resultType = "",
+                liked = false,
+                totalPlayTime = 0L,
+                downloadState = 0,
+            )
+        } else {
+            songEntity
+        }
+    val effectiveIsPlaying = if (playbackSurface.isRemoteControlling) playbackSurface.isPlaying else isPlaying
+    val effectiveLoading = if (playbackSurface.isRemoteControlling) false else loading
+
+    val swipeModel =
                         remember(
-                            songEntity,
+                            effectiveSongEntity,
                             queueData?.data?.listTracks,
                             controllerState.isPreviousAvailable,
                             controllerState.isNextAvailable,
+                            playbackSurface.isRemoteControlling,
                             trackEpoch,
                         ) {
                             buildMiniPlayerSwipeModel(
-                                currentSong = songEntity,
-                                queueTracks = queueData?.data?.listTracks.orEmpty(),
-                                canSkipPrev = controllerState.isPreviousAvailable,
-                                canSkipNext = controllerState.isNextAvailable,
+                                currentSong = effectiveSongEntity,
+                                queueTracks = if (playbackSurface.isRemoteControlling) emptyList() else queueData?.data?.listTracks.orEmpty(),
+                                canSkipPrev = if (playbackSurface.isRemoteControlling) true else controllerState.isPreviousAvailable,
+                                canSkipNext = if (playbackSurface.isRemoteControlling) true else controllerState.isNextAvailable,
                                 trackEpoch = trackEpoch,
                             )
                         }
@@ -487,7 +518,7 @@ fun MiniPlayer(
                         isFlat = isFlat,
                         textColor = textColor,
                         timelineFlow = sharedViewModel.timeline,
-                        isPlaying = isPlaying,
+                        isPlaying = effectiveIsPlaying,
                         onSkipNext = { sharedViewModel.onUIEvent(UIEvent.Next) },
                         onSkipPrev = { sharedViewModel.onUIEvent(UIEvent.SkipToPrevious) },
                         onSettledStateChanged = { settled -> isSwipeSettled = settled },
@@ -521,7 +552,7 @@ fun MiniPlayer(
                                 .then(if (isFlat) Modifier.background(MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Crossfade(targetState = loading, label = "") {
+                        Crossfade(targetState = effectiveLoading, label = "") {
                             if (it) {
                                 Box(modifier = Modifier.size(controlSize), contentAlignment = Alignment.Center) {
                                     CircularProgressIndicator(
@@ -531,7 +562,7 @@ fun MiniPlayer(
                                     )
                                 }
                             } else {
-                                PlayPauseButton(isPlaying = isPlaying, modifier = Modifier.size(controlSize), tint = playColor) {
+                                PlayPauseButton(isPlaying = effectiveIsPlaying, modifier = Modifier.size(controlSize), tint = playColor) {
                                     sharedViewModel.onUIEvent(UIEvent.PlayPause)
                                 }
                             }
@@ -554,6 +585,11 @@ fun MiniPlayer(
                             MiniPlayerLinearProgress(
                                 timelineFlow = sharedViewModel.timeline,
                                 color = textColor,
+                                remoteProgress = if (playbackSurface.isRemoteControlling && playbackSurface.durationMs > 0L) {
+                                    (playbackSurface.playheadMs.toFloat() / playbackSurface.durationMs).coerceIn(0f, 1f)
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }
@@ -740,7 +776,7 @@ fun MiniPlayer(
                             contentAlignment = Alignment.Center,
                         ) {
                             val artworkHandoff = LocalPlayerArtworkHandoff.current
-                            val artworkUrl = songEntity?.thumbnails
+                            val artworkUrl = effectiveSongEntity?.thumbnails
                             LaunchedEffect(artworkHandoff, artworkUrl) {
                                 artworkHandoff?.expect(artworkUrl)
                             }
@@ -801,7 +837,7 @@ fun MiniPlayer(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = (songEntity?.title ?: "").toString(),
+                                text = (effectiveSongEntity?.title ?: "").toString(),
                                 // labelSmall is 14sp — oversized against a 40dp artwork; keep its
                                 // weight, drop the size a notch.
                                 style = typo().labelSmall.copy(fontSize = 12.sp),
@@ -818,7 +854,7 @@ fun MiniPlayer(
                                         ).focusable(),
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                androidx.compose.animation.AnimatedVisibility(visible = songEntity?.isExplicit == true) {
+                                androidx.compose.animation.AnimatedVisibility(visible = effectiveSongEntity?.isExplicit == true) {
                                     ExplicitBadge(
                                         modifier =
                                             Modifier
@@ -827,7 +863,7 @@ fun MiniPlayer(
                                     )
                                 }
                                 Text(
-                                    text = (songEntity?.artistName?.connectArtists() ?: ""),
+                                    text = playbackSurface.activeTargetBanner ?: (effectiveSongEntity?.artistName?.connectArtists() ?: ""),
                                     style = typo().bodySmall,
                                     color = textColor.copy(alpha = 0.7f),
                                     maxLines = 1,
@@ -1235,10 +1271,11 @@ internal fun MiniPlayerWavyProgressRing(
 private fun MiniPlayerLinearProgress(
     timelineFlow: kotlinx.coroutines.flow.StateFlow<com.maxrave.domain.data.model.streams.TimeLine>,
     color: Color,
+    remoteProgress: Float? = null,
 ) {
     val timeline by timelineFlow.collectAsStateWithLifecycle()
     val targetProgress =
-        if (timeline.total > 0L && timeline.current >= 0L) {
+        remoteProgress ?: if (timeline.total > 0L && timeline.current >= 0L) {
             timeline.current.toFloat() / timeline.total
         } else {
             0f

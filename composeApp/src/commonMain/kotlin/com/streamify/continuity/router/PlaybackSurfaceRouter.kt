@@ -1,0 +1,215 @@
+package com.streamify.continuity.router
+
+import com.streamify.continuity.ConnectRole
+import com.streamify.continuity.ConnectSessionCoordinator
+import com.streamify.continuity.ConnectSessionState
+import com.streamify.continuity.bridge.ConnectOnlineDevice
+import com.streamify.continuity.bridge.ConnectPlaybackBridge
+import com.streamify.continuity.protocol.ConnectCommandType
+import com.streamify.continuity.protocol.ConnectQueueWindowItem
+import com.streamify.continuity.protocol.ConnectRepeatMode
+import com.streamify.supabase.realtime.SupabaseRealtimeClient
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.time.Clock
+
+/**
+ * Virtualized UI-facing projection of [ConnectSessionCoordinator] for `MiniPlayer`,
+ * `NowPlayingScreen`, and `SharedViewModel`.
+ */
+data class PlaybackSurfaceState(
+    val isRemoteControlling: Boolean = false,
+    val activeDeviceId: String? = null,
+    val activeDeviceName: String? = null,
+    val remoteTrack: ConnectQueueWindowItem? = null,
+    val isPlaying: Boolean = false,
+    val playheadMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val volumePct: Int = 100,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: ConnectRepeatMode = ConnectRepeatMode.OFF,
+    val windowTracks: List<ConnectQueueWindowItem> = emptyList(),
+) {
+    val activeTargetBanner: String?
+        get() = if (isRemoteControlling) {
+            "Playing on ${activeDeviceName ?: "Remote device"}"
+        } else {
+            null
+        }
+}
+
+/**
+ * Single domain facade above UI surfaces (`App.kt`, `MiniPlayer`, `NowPlayingScreen`,
+ * `SharedViewModel`) that routes transport and track-play actions to either the
+ * remote active speaker (`ConnectSessionCoordinator`) or local playback.
+ */
+class PlaybackSurfaceRouter(
+    private val bridge: ConnectPlaybackBridge,
+    private val realtimeClient: SupabaseRealtimeClient,
+    private val nowLocalMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) {
+    private val coordinator: ConnectSessionCoordinator get() = bridge.coordinator
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    private val _state = MutableStateFlow(PlaybackSurfaceState())
+    val state: StateFlow<PlaybackSurfaceState> = _state.asStateFlow()
+
+    private var tickerJob: Job? = null
+
+    init {
+        scope.launch {
+            combine(coordinator.state, bridge.onlineDevices) { session, devices ->
+                projectState(session, devices)
+            }.collect { projected ->
+                _state.value = projected
+                updateTicker(projected.isRemoteControlling && projected.isPlaying)
+            }
+        }
+    }
+
+    private fun projectState(
+        session: ConnectSessionState,
+        devices: List<ConnectOnlineDevice>,
+    ): PlaybackSurfaceState {
+        val isControlling = session.role == ConnectRole.CONTROLLER
+        if (!isControlling) {
+            return PlaybackSurfaceState(
+                isRemoteControlling = false,
+                activeDeviceId = session.activeDeviceId,
+                isPlaying = session.isPlaying,
+                volumePct = session.volumePct,
+                shuffleEnabled = session.shuffleEnabled,
+                repeatMode = session.repeatMode,
+                windowTracks = session.windowTracks,
+            )
+        }
+        val activeDev = devices.firstOrNull { it.deviceId == session.activeDeviceId }
+        val track = session.windowTracks.firstOrNull { it.queueItemId == session.currentQueueItemId }
+            ?: session.windowTracks.firstOrNull()
+        val serverNow = realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs())
+        return PlaybackSurfaceState(
+            isRemoteControlling = true,
+            activeDeviceId = session.activeDeviceId,
+            activeDeviceName = activeDev?.deviceName ?: "Remote device",
+            remoteTrack = track,
+            isPlaying = session.isPlaying,
+            playheadMs = session.computePlayheadMs(serverNow),
+            durationMs = session.durationMs.takeIf { it > 0L } ?: (track?.durationMs ?: 0L),
+            volumePct = session.volumePct,
+            shuffleEnabled = session.shuffleEnabled,
+            repeatMode = session.repeatMode,
+            windowTracks = session.windowTracks,
+        )
+    }
+
+    private fun updateTicker(shouldTick: Boolean) {
+        if (shouldTick) {
+            if (tickerJob?.isActive == true) return
+            tickerJob = scope.launch {
+                while (isActive) {
+                    delay(TICKER_INTERVAL_MS)
+                    val cur = coordinator.state.value
+                    if (cur.role == ConnectRole.CONTROLLER && cur.isPlaying) {
+                        val serverNow = realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs())
+                        _state.value = _state.value.copy(
+                            playheadMs = cur.computePlayheadMs(serverNow),
+                        )
+                    }
+                }
+            }
+        } else {
+            tickerJob?.cancel()
+            tickerJob = null
+        }
+    }
+
+    /** Returns `true` if handled remotely as `CONTROLLER`, `false` if caller should run local playback. */
+    fun onPlayPause(): Boolean {
+        val session = coordinator.state.value
+        if (session.role != ConnectRole.CONTROLLER) return false
+        coordinator.sendCommand(
+            if (session.isPlaying) ConnectCommandType.PAUSE else ConnectCommandType.PLAY,
+        )
+        return true
+    }
+
+    fun onSkipNext(): Boolean {
+        if (coordinator.state.value.role != ConnectRole.CONTROLLER) return false
+        coordinator.sendCommand(ConnectCommandType.SKIP_NEXT)
+        return true
+    }
+
+    fun onSkipPrevious(): Boolean {
+        if (coordinator.state.value.role != ConnectRole.CONTROLLER) return false
+        coordinator.sendCommand(ConnectCommandType.SKIP_PREV)
+        return true
+    }
+
+    fun onSeekTo(positionMs: Long): Boolean {
+        val clamped = positionMs.coerceAtLeast(0L)
+        if (coordinator.state.value.role != ConnectRole.CONTROLLER) {
+            bridge.onLocalSeek(clamped)
+            return false
+        }
+        coordinator.sendCommand(ConnectCommandType.SEEK, positionMs = clamped)
+        return true
+    }
+
+    fun onSetVolume(volumePct: Int): Boolean {
+        if (coordinator.state.value.role != ConnectRole.CONTROLLER) return false
+        coordinator.sendCommand(ConnectCommandType.SET_VOLUME, volumePct = volumePct.coerceIn(0, 100))
+        return true
+    }
+
+    fun onToggleShuffle(): Boolean {
+        val session = coordinator.state.value
+        if (session.role != ConnectRole.CONTROLLER) return false
+        coordinator.sendCommand(ConnectCommandType.SET_SHUFFLE, shuffleEnabled = !session.shuffleEnabled)
+        return true
+    }
+
+    fun onCycleRepeat(): Boolean {
+        val session = coordinator.state.value
+        if (session.role != ConnectRole.CONTROLLER) return false
+        val next = when (session.repeatMode) {
+            ConnectRepeatMode.OFF -> ConnectRepeatMode.ALL
+            ConnectRepeatMode.ALL -> ConnectRepeatMode.ONE
+            ConnectRepeatMode.ONE -> ConnectRepeatMode.OFF
+        }
+        coordinator.sendCommand(ConnectCommandType.SET_REPEAT, repeatMode = next)
+        return true
+    }
+
+    /**
+     * Spotify rule: tapping a track while controlling a remote speaker routes `PLAY_TRACK`
+     * to the active speaker instead of starting split-brain local audio.
+     */
+    fun onPlayTrackRequested(trackId: String): Boolean {
+        if (coordinator.state.value.role != ConnectRole.CONTROLLER) return false
+        coordinator.sendCommand(
+            type = ConnectCommandType.PLAY_TRACK,
+            trackId = trackId,
+            positionMs = 0L,
+        )
+        return true
+    }
+
+    fun transferPlaybackToSelf() {
+        coordinator.requestHandoffToSelf()
+    }
+
+    companion object {
+        const val TICKER_INTERVAL_MS = 250L
+    }
+}

@@ -414,6 +414,7 @@ private fun MainAppContent(
 
     val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
     val nowPlayingData by viewModel.nowPlayingState.collectAsStateWithLifecycle()
+    val playbackSurface by viewModel.playbackSurface.collectAsStateWithLifecycle()
     val updateData by viewModel.updateResponse.collectAsStateWithLifecycle()
     val intent by viewModel.intent.collectAsStateWithLifecycle()
     val intentSeq by viewModel.intentSeq.collectAsStateWithLifecycle()
@@ -469,7 +470,8 @@ private fun MainAppContent(
     val isShowMiniPlayer by remember {
         derivedStateOf {
             val item = nowPlayingData?.mediaItem
-            item != null && item != GenericMediaItem.EMPTY
+            (item != null && item != GenericMediaItem.EMPTY) ||
+                (playbackSurface.isRemoteControlling && playbackSurface.remoteTrack != null)
         }
     }
 

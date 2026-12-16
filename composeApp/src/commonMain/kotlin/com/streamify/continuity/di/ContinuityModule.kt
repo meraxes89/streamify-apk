@@ -7,6 +7,7 @@ import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.continuity.bridge.ConnectPlayerPort
 import com.streamify.continuity.bridge.MediaPlayerHandlerConnectPort
 import com.streamify.continuity.bridge.SupabaseConnectTransport
+import com.streamify.continuity.router.PlaybackSurfaceRouter
 import com.streamify.supabase.realtime.SupabaseRealtimeClient
 import com.streamify.supabase.resolvePlatformDeviceInfo
 import org.koin.dsl.module
@@ -53,6 +54,13 @@ val continuityModule = module {
             mediaPlayerHandler = getOrNull(),
             rpcExecutor = getOrNull(),
             presenceClient = getOrNull(),
+        )
+    }
+
+    single {
+        PlaybackSurfaceRouter(
+            bridge = get(),
+            realtimeClient = get(),
         )
     }
 }

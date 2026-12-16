@@ -193,6 +193,12 @@ class SharedViewModel(
     private val vaultQuarantineCoordinator: com.streamify.vault.bridge.VaultPlaybackQuarantineCoordinator? by lazy {
         getKoin().getOrNull()
     }
+    private val playbackSurfaceRouter: com.streamify.continuity.router.PlaybackSurfaceRouter? by lazy {
+        getKoin().getOrNull()
+    }
+    val playbackSurface: StateFlow<com.streamify.continuity.router.PlaybackSurfaceState> by lazy {
+        playbackSurfaceRouter?.state ?: MutableStateFlow(com.streamify.continuity.router.PlaybackSurfaceState()).asStateFlow()
+    }
     private val artUpgradeResolver by lazy { AmazonArtUpgradeResolver(amazonCatalog) }
     private val lyricsLadderStore by lazy {
         LyricsLadderSettingsStore(runCatching { createPlatformBrainSegmentWriter() }.getOrNull())
@@ -1323,6 +1329,9 @@ class SharedViewModel(
                 runCatching { vaultApi?.releasePlaybackLease(previousVaultId) }
             }
             originGate.enterCatalog()
+            if (type != RECOVER_TRACK_QUEUE && playbackSurfaceRouter?.onPlayTrackRequested(track.videoId) == true) {
+                return@launch
+            }
             if (type != RECOVER_TRACK_QUEUE) {
                 val surface = when {
                     type.contains("ALBUM", ignoreCase = true) -> com.streamify.telemetry.SourceSurface.ALBUM
@@ -1445,6 +1454,7 @@ class SharedViewModel(
                 }
 
                 UIEvent.PlayPause -> {
+                    if (playbackSurfaceRouter?.onPlayPause() == true) return@launch
                     val activeId = nowPlayingState.value?.let { it.mediaItem?.mediaId ?: it.songEntity?.videoId }
                     if (controllerState.value.isPlaying && !originGate.isVaultPrivateMedia(activeId)) {
                         playbackBrainObserver?.onPlaybackPaused()
@@ -1455,16 +1465,19 @@ class SharedViewModel(
                 }
 
                 UIEvent.Next -> {
+                    if (playbackSurfaceRouter?.onSkipNext() == true) return@launch
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.Next)
                 }
 
                 UIEvent.Previous -> {
+                    if (playbackSurfaceRouter?.onSkipPrevious() == true) return@launch
                     mediaPlayerHandler.onPlayerEvent(
                         PlayerEvent.Previous,
                     )
                 }
 
                 UIEvent.SkipToPrevious -> {
+                    if (playbackSurfaceRouter?.onSkipPrevious() == true) return@launch
                     mediaPlayerHandler.onPlayerEvent(
                         PlayerEvent.SkipToPrevious,
                     )
@@ -1475,10 +1488,16 @@ class SharedViewModel(
                 }
 
                 is UIEvent.UpdateProgress -> {
+                    val surface = playbackSurface.value
+                    if (surface.isRemoteControlling && surface.durationMs > 0L) {
+                        val targetMs = ((uiEvent.newProgress.coerceIn(0f, 100f) / 100f) * surface.durationMs).toLong()
+                        if (playbackSurfaceRouter?.onSeekTo(targetMs) == true) return@launch
+                    }
                     applyProgressPercent(uiEvent.newProgress)
                 }
 
                 is UIEvent.SeekToPositionMs -> {
+                    if (playbackSurfaceRouter?.onSeekTo(uiEvent.positionMs) == true) return@launch
                     val total = _timeline.value.total
                     if (total > 0L) {
                         applyProgressPercent(
@@ -1488,10 +1507,12 @@ class SharedViewModel(
                 }
 
                 UIEvent.Repeat -> {
+                    if (playbackSurfaceRouter?.onCycleRepeat() == true) return@launch
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.Repeat)
                 }
 
                 UIEvent.Shuffle -> {
+                    if (playbackSurfaceRouter?.onToggleShuffle() == true) return@launch
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.Shuffle)
                 }
 
