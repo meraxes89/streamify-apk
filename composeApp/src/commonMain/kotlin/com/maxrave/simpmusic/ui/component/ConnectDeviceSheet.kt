@@ -77,6 +77,30 @@ fun ConnectDeviceSheet(
                     )
                 }
             } else {
+                if (state.role == ConnectRole.ACTIVE_SPEAKER) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = SimpIcons.Speaker,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = "Listening on this device",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
                 if (state.role == ConnectRole.CONTROLLER) {
                     val activeTrack = state.windowTracks.firstOrNull { it.queueItemId == state.currentQueueItemId }
                         ?: state.windowTracks.firstOrNull()
@@ -153,14 +177,22 @@ fun ConnectDeviceSheet(
                     )
                 } else {
                     devices.forEach { dev ->
+                        val isSelf = dev.deviceId == state.selfDeviceId
+                        val isActive = dev.isActiveSpeaker || dev.deviceId == state.activeDeviceId
                         Surface(
-                            color = if (dev.isActiveSpeaker) {
+                            onClick = {
+                                if (!isActive) {
+                                    viewModel.transferPlaybackToDevice(dev.deviceId)
+                                }
+                            },
+                            enabled = !isActive,
+                            color = if (isActive) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainer
                             },
                             shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -169,9 +201,15 @@ fun ConnectDeviceSheet(
                             ) {
                                 Icon(SimpIcons.Speaker, contentDescription = null)
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(dev.deviceName, style = MaterialTheme.typography.bodyLarge)
                                     Text(
-                                        text = if (dev.isActiveSpeaker) "${dev.platform} · Active" else dev.platform,
+                                        text = if (isSelf) "${dev.deviceName} (This device)" else dev.deviceName,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                    Text(
+                                        text = when {
+                                            isActive -> "${dev.platform} · Active"
+                                            else -> "${dev.platform} · Tap to transfer"
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
                                     )
                                 }

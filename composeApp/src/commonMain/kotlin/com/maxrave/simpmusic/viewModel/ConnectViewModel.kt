@@ -52,4 +52,8 @@ class ConnectViewModel(
     fun transferPlaybackToThisDevice() {
         coordinator.requestHandoffToSelf()
     }
+
+    fun transferPlaybackToDevice(targetDeviceId: String) {
+        coordinator.requestTransferToDevice(targetDeviceId)
+    }
 }

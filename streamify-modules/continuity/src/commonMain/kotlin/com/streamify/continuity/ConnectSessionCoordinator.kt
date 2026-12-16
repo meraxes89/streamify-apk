@@ -274,6 +274,31 @@ class ConnectSessionCoordinator(
     }
 
     /**
+     * Transfers playback to [targetDeviceId] (either self via [requestHandoffToSelf],
+     * or a remote online device via `TRANSFER_TO_DEVICE` command).
+     */
+    fun requestTransferToDevice(targetDeviceId: String) {
+        val cur = _state.value
+        if (cur.role == ConnectRole.QUARANTINED) return
+        if (targetDeviceId == cur.selfDeviceId) {
+            requestHandoffToSelf()
+            return
+        }
+        val cmd = ConnectCommand(
+            cmdId = idGenerator(),
+            controllerDeviceId = cur.selfDeviceId,
+            targetDeviceId = targetDeviceId,
+            expectedEpoch = cur.handoffEpoch,
+            cmdSeq = arbitrator.nextCmdSeq(),
+            type = ConnectCommandType.TRANSFER_TO_DEVICE,
+        )
+        transport.broadcast(
+            ConnectEventNames.CMD,
+            json.parseToJsonElement(json.encodeToString(cmd)).jsonObject,
+        )
+    }
+
+    /**
      * Two-phase instant handoff:
      * 1. Broadcast `HANDOFF_INTENT` (~25ms pre-mute) + start muted pre-buffer.
      * 2. Execute atomic `claimEpoch` CAS in Postgres; unmute on win or revert on conflict.
@@ -370,9 +395,18 @@ class ConnectSessionCoordinator(
 
         when (eventName) {
             ConnectEventNames.CMD -> {
-                if (cur.role != ConnectRole.ACTIVE_SPEAKER) return
                 val cmd = runCatching { json.decodeFromJsonElement<ConnectCommand>(payload) }.getOrNull() ?: return
                 if (cmd.targetDeviceId != cur.selfDeviceId) return
+                if (cmd.type == ConnectCommandType.TRANSFER_TO_DEVICE) {
+                    if (cur.role != ConnectRole.ACTIVE_SPEAKER &&
+                        cur.role != ConnectRole.HANDOFF_PENDING &&
+                        arbitrator.shouldAcceptInbound(cmd, cur.handoffEpoch)
+                    ) {
+                        requestHandoffToSelf()
+                    }
+                    return
+                }
+                if (cur.role != ConnectRole.ACTIVE_SPEAKER) return
                 if (!arbitrator.shouldAcceptInbound(cmd, cur.handoffEpoch)) return
                 applyAuthoritativeQueueCommandIfNeeded(cmd)
                 val token = arbitrator.nextCausalMutationToken()

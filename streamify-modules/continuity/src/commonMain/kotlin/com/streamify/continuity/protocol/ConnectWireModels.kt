@@ -35,6 +35,7 @@ enum class ConnectCommandType {
     QUEUE_MOVE,
     QUEUE_DELETE,
     SET_QUEUE,
+    TRANSFER_TO_DEVICE,
 }
 
 @Serializable

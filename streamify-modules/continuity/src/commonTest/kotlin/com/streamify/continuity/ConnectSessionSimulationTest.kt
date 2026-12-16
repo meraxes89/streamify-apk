@@ -418,4 +418,61 @@ class ConnectSessionSimulationTest {
         coord.onRemoteDeviceJoined(setOf("dev-3"))
         assertEquals(1, broadcasts.count { it.first == ConnectEventNames.STATE_SYNC })
     }
+
+    @Test
+    fun requestTransferToDeviceTriggersHandoffOnTargetDevice() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val broadcastsToC = mutableListOf<Pair<String, JsonObject>>()
+        val transportA = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcastsToC.add(eventName to payload)
+                return true
+            }
+
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coordA = ConnectSessionCoordinator(transportA, { 1_000L }, dispatcher = dispatcher)
+        val coordC = ConnectSessionCoordinator(transportA, { 1_000L }, dispatcher = dispatcher)
+        coordA.initialize("dev-a")
+        coordC.initialize("dev-c")
+
+        val syncPayload = json.parseToJsonElement(
+            json.encodeToString(
+                ConnectStateSync(
+                    activeDeviceId = "dev-b",
+                    handoffEpoch = 4L,
+                    stateSeq = 1L,
+                    isPlaying = true,
+                    anchorPosMs = 20_000L,
+                    anchorServerMs = 1_000L,
+                    durationMs = 180_000L,
+                    currentQueueItemId = "q1",
+                    windowTracks = listOf(ConnectQueueWindowItem("q1", "V", "vid-1", title = "Track 1")),
+                ),
+            ),
+        ).jsonObject
+        coordA.onBroadcastReceived(ConnectEventNames.STATE_SYNC, syncPayload)
+        coordC.onBroadcastReceived(ConnectEventNames.STATE_SYNC, syncPayload)
+
+        // Device A transfers playback from Device B to Device C
+        coordA.requestTransferToDevice("dev-c")
+        val transferCmd = broadcastsToC.lastOrNull { it.first == ConnectEventNames.CMD }?.second
+        coordC.onBroadcastReceived(ConnectEventNames.CMD, transferCmd!!)
+        runCurrent()
+
+        assertEquals(ConnectRole.ACTIVE_SPEAKER, coordC.state.value.role)
+        assertEquals("dev-c", coordC.state.value.activeDeviceId)
+        assertEquals(5L, coordC.state.value.handoffEpoch)
+    }
 }

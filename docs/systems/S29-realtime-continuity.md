@@ -34,6 +34,7 @@ S29 carries two facets, merged into this single page when PR #667 (Plane G playl
 - **Connect Bridge & Metadata Phase 1:** `ConnectSessionCoordinator.requestHandoffToSelf` and `SupabaseConnectTransport.claimEpoch` forward `trackTitle`, `artistName`, and `artworkUrl` to `claimActivePlaybackEpoch`; `ConnectPlaybackBridge` publishes `STATE_SYNC` on `ACTIVE_SPEAKER` track changes, shuffle/repeat transitions, and `onLocalSeek`; `handleEffect` wires `SET_SHUFFLE`, `SET_REPEAT`, and authoritative `QUEUE_INSERT`/`QUEUE_MOVE`/`QUEUE_DELETE`/`SET_QUEUE` mutations; `NtpClockFilter.seedOffsetMs` seeds initial clock skew from `SupabaseRpcExecutor.estimatedClockOffsetMs`. Pinned by `ConnectSessionSimulationTest`, `ConnectQuarantineAndBridgeTest`, and `SupabaseRealtimeClientTest`.
 - **Cold-Boot & Late-Join Hydration Phase 2:** `ConnectPlaybackBridge` invokes `PlaneCPresenceClient.getLivePresence` on `RealtimeEvent.Connected` and hydrates `ConnectSessionCoordinator` (`hydrateFromRemoteSnapshot` with `stateSeq = 0L`) when the handoff owner is live (falling back to `dormantHandoff` when offline); `ACTIVE_SPEAKER` re-broadcasts `STATE_SYNC` on `PresenceDiff.joins` (`onRemoteDeviceJoined`), with `(epoch, seq)` fencing preventing stale DB snapshots from overwriting newer WebSocket `STATE_SYNC` frames. Pinned by `ConnectSessionSimulationTest` and `ConnectQuarantineAndBridgeTest`.
 - **PlaybackSurfaceRouter & UI Parity Phase 3:** Added `PlaybackSurfaceRouter` (`PlaybackSurfaceState` with 250 ms dead-reckoning playhead ticker and `"Playing on <Device>"` `activeTargetBanner`), wired into `SharedViewModel` (`playbackSurface`, `onUIEvent`, and `loadMediaItemFromTrack` remote `PLAY_TRACK` interception), `App.kt` (`isShowMiniPlayer` reveals MiniPlayer when `CONTROLLER`), `MiniPlayer.kt` (Android + Desktop remote track/playhead projection), and `NowPlayingScreen.kt` (clickable `"Playing on <Device>"` pill). Pinned by `PlaybackSurfaceRouterTest`.
+- **Multi-Device Target Transfer Phase 4:** Added `ConnectCommandType.TRANSFER_TO_DEVICE` and `ConnectSessionCoordinator.requestTransferToDevice(targetDeviceId)` so any device can transfer playback to another online device (triggering `requestHandoffToSelf()` on the target), wired `ConnectViewModel.transferPlaybackToDevice`, and updated `ConnectDeviceSheet` with an `"Listening on this device"` active-speaker header and clickable `"Tap to transfer"` device rows. Pinned by `ConnectSessionSimulationTest`.
 
 ### Interfaces
 
@@ -46,7 +47,7 @@ S29 carries two facets, merged into this single page when PR #667 (Plane G playl
 
 ### Known limits / debt
 
-- Multi-device target transfer (`TRANSFER_TO_DEVICE` by tapping any device row in `ConnectDeviceSheet`) is tracked in Phase 4.
+- Periodic `user_playback_handoff` checkpointing on 500 ms-debounced track boundaries / pause (without incrementing `handoff_epoch`) remains a follow-up optimization for cold-boot position accuracy during solo sessions.
 
 ## Playlist Collaboration (Plane G)
 
@@ -82,4 +83,4 @@ S29 carries two facets, merged into this single page when PR #667 (Plane G playl
 
 - Room v30 `LocalPlaylistEntity.tracks` JSON column removal remains deferred until legacy library/sidebar/brain readers (`LibrarySidebarViewModel`, `RoomLibraryAdapter`, `RoomBrainBootstrapMiner`, `ModalBottomSheet`) migrate exclusively to `PairSongLocalPlaylist`.
 
-<!-- doc-verified-against: 56c13177e278071c2811581813f4e8ddf34c7065 -->
+<!-- doc-verified-against: b222687e4b227fc27896acd8a4dd9a5b60792153 -->
