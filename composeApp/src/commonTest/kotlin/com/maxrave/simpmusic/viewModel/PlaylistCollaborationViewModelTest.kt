@@ -18,11 +18,15 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -34,10 +38,11 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaylistCollaborationViewModelTest {
-    private val testDispatcher = StandardTestDispatcher()
+    private lateinit var testDispatcher: TestDispatcher
 
     @BeforeTest
     fun setUp() {
+        testDispatcher = StandardTestDispatcher()
         Dispatchers.setMain(testDispatcher)
     }
 
@@ -45,6 +50,16 @@ class PlaylistCollaborationViewModelTest {
     fun tearDown() {
         Dispatchers.resetMain()
         SupabaseClient.clearSession()
+    }
+
+    private suspend fun awaitCondition(predicate: () -> Boolean) {
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000L) {
+                while (!predicate()) {
+                    delay(10L)
+                }
+            }
+        }
     }
 
     @Test
@@ -124,6 +139,7 @@ class PlaylistCollaborationViewModelTest {
 
             vm.resumePendingJoinIfSignedIn(isAuthenticated = true)
             advanceUntilIdle()
+            awaitCondition { vm.uiState.value.previewCard != null }
             assertNull(vm.uiState.value.pendingJoinStash)
             assertEquals("Shared Mix", vm.uiState.value.previewCard?.playlistName)
         }
@@ -211,6 +227,7 @@ class PlaylistCollaborationViewModelTest {
 
             vm.refreshPlaylist("pl-1")
             advanceUntilIdle()
+            awaitCondition { store.getPendingOps("pl-1").isEmpty() && vm.uiState.value.isCollaborative }
 
             assertTrue(store.getPendingOps("pl-1").isEmpty())
             assertTrue(vm.uiState.value.isCollaborative)
@@ -263,6 +280,14 @@ class PlaylistCollaborationViewModelTest {
             vm.loadTrashedPlaylists()
             vm.reportPlaylist("pl-1", "spam", "test")
             advanceUntilIdle()
+            awaitCondition {
+                vm.uiState.value.activityEntries.isNotEmpty() &&
+                    vm.uiState.value.candidates.isNotEmpty() &&
+                    "u2" in vm.uiState.value.invitedUserIds &&
+                    vm.uiState.value.pendingInvites.isNotEmpty() &&
+                    vm.uiState.value.trashedPlaylists.isNotEmpty() &&
+                    vm.uiState.value.reportSubmitted
+            }
 
             assertEquals(1, vm.uiState.value.activityEntries.size)
             assertEquals("Bob", vm.uiState.value.candidates.single().displayName)
@@ -276,6 +301,7 @@ class PlaylistCollaborationViewModelTest {
             var restored = false
             vm.restoreTrashedPlaylist("pl-3") { restored = true }
             advanceUntilIdle()
+            awaitCondition { joinedId != null && restored }
 
             assertEquals("pl-2", joinedId)
             assertTrue(vm.uiState.value.pendingInvites.isEmpty())

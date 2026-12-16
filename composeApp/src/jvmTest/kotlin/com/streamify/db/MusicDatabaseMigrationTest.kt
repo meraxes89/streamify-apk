@@ -40,14 +40,14 @@ class MusicDatabaseMigrationTest {
                         .build()
 
                 try {
-                    val playlists = db.getDatabaseDao().getAllLocalPlaylist()
+                    val playlists = db.getDatabaseDao().getAllLocalPlaylists(limit = 50, offset = 0)
                     assertEquals(1, playlists.size)
                     val playlist = playlists.single()
                     assertEquals(1L, playlist.id)
                     assertEquals("Roadtrip", playlist.title)
                     assertNull(playlist.syncId)
 
-                    val pairs = db.getDatabaseDao().getPlaylistPairSong(1L)
+                    val pairs = db.getDatabaseDao().getPlaylistPairSong(playlistId = 1L, limit = 50, offset = 0)
                     assertEquals(2, pairs.size)
                     assertEquals(listOf("vid-a", "vid-b"), pairs.map { it.songId })
                     assertEquals(listOf(0, 1), pairs.map { it.position })
@@ -64,7 +64,7 @@ class MusicDatabaseMigrationTest {
                             hasSyncChangeTable = stmt.step()
                         }
                     }
-                    assertEquals(28, userVersion)
+                    assertEquals(29, userVersion)
                     assertTrue(hasSyncChangeTable, "v28 migration must create sync_change table")
                 } finally {
                     db.close()
@@ -89,7 +89,7 @@ class MusicDatabaseMigrationTest {
                 try {
                     assertNotNull(db.getDatabaseDao())
                     assertNotNull(db.getSyncDao())
-                    assertEquals(0, db.getDatabaseDao().getAllLocalPlaylist().size)
+                    assertEquals(0, db.getDatabaseDao().getAllLocalPlaylists(limit = 50, offset = 0).size)
                 } finally {
                     db.close()
                 }
