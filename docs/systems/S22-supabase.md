@@ -48,9 +48,14 @@ tests: [supabase/sql/tests/]
 
 - Historical audits found RLS exposure and catalog cascade defects; see RFC-002.
 - Planes B, C, D, and F migrations are next in sequence under `ADR-011`.
+- **2026-12-16 Phase 0/1 Live DB & Realtime Spike Verification (`dbgtvzgwixerhnwvhtil`, `ap-south-1`):**
+  - **Migrations & Dead Columns:** Verified live that `vault_files` (S28), `log_admin_action` (admin audit), and `get_admin_listener_devices` are deployed on `dbgtvzgwixerhnwvhtil`, and `public.playlists.collaborator_ids` has `0` non-empty rows across all live playlists (safe to drop in `Plane G`).
+  - **Backups & Pooler:** `walg_enabled = true`, **`pitr_enabled = false`**, `backups = []` (no automated PITR on current plan), and Supavisor `pool_mode = transaction` on port `6543` (SCRAM auth). Because PITR is disabled, `Plane G` relies on 180-day `playlist_oplog` retention, 30-day soft-delete trash, and non-evicting client dead-letter recovery.
+  - **M1 Realtime Private-Channel Authz Spike & Phase 3 Provisioning (`dbgtvzgwixerhnwvhtil`):** `realtime.messages` has `relrowsecurity = true` and daily partitions (`messages_2026_12_13..19`); Phase 3 (`20261216010000_plane_g_phase3_fast_follows.sql`) provisioned the `playlist_collab_realtime_select` RLS policy (`^playlist:<uuid>$` + `private.playlist_role(...) IS NOT NULL`) and `tg_plane_g_broadcast_head_seq` trigger (`realtime.send`). Live Phoenix v1 TLS WebSocket `phx_join` verified fail-closed `Unauthorized` for non-members. Pull-Only (`sync_playlist_heads()` + 30s active-screen poll) remains the resilient fallback behind `PlaylistRealtimeDoorbell`.
 
 ## Refinement backlog
 
 - Keep migration numbering and RLS tests in the same PR as RPC changes.
+- Verify and record live Supabase PITR RPO and Supavisor pooler mode before `Plane G` schema rollout.
 
-<!-- doc-verified-against: 7db2fd2a03d3b1e70d568bac3809bddca3c669d2 -->
+<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->

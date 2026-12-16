@@ -76,6 +76,8 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.collab_pending_invites_title
+import simpmusic.composeapp.generated.resources.collab_trash_restore
 import simpmusic.composeapp.generated.resources.create
 import simpmusic.composeapp.generated.resources.create_playlist_description
 import simpmusic.composeapp.generated.resources.create_room_description
@@ -342,13 +344,17 @@ fun CreateLocalPlaylistSheet(
     onCreate: (String) -> Unit,
     sharedViewModel: SharedViewModel = koinInject(),
     playlistImportManager: PlaylistImportManager = koinInject(),
+    collabViewModel: com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel = org.koin.compose.viewmodel.koinViewModel(),
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val collabUiState by collabViewModel.uiState.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableStateOf(0) }
     var newTitle by remember { mutableStateOf("") }
     var importUrl by remember { mutableStateOf("") }
     var importProgress by remember { mutableStateOf<PlaylistImportProgress?>(null) }
     var isImporting by remember { mutableStateOf(false) }
+    var showPendingInvitesSheet by remember { mutableStateOf(false) }
+    var showTrashSheet by remember { mutableStateOf(false) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -415,6 +421,7 @@ fun CreateLocalPlaylistSheet(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 if (selectedTab == 0) {
+                    var isCollaborative by remember { mutableStateOf(false) }
                     OutlinedTextField(
                         value = newTitle,
                         onValueChange = { s -> newTitle = s },
@@ -427,13 +434,46 @@ fun CreateLocalPlaylistSheet(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp),
                     )
+                    if (com.streamify.sync.playlist.CollabFeatureFlags.isCollabAvailable()) {
+                        CollaborativePlaylistSwitchRow(
+                            checked = isCollaborative,
+                            onCheckedChange = { isCollaborative = it },
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    collabViewModel.loadPendingInvites()
+                                    showPendingInvitesSheet = true
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(simpmusic.composeapp.generated.resources.Res.string.collab_pending_invites_title))
+                            }
+                            TextButton(
+                                onClick = {
+                                    collabViewModel.loadTrashedPlaylists()
+                                    showTrashSheet = true
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(simpmusic.composeapp.generated.resources.Res.string.collab_trash_restore))
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     TextButton(
                         onClick = {
                             if (newTitle.isBlank()) {
                                 coroutineScope.launch { sharedViewModel.makeToast(getString(Res.string.playlist_name_cannot_be_empty)) }
                             } else {
-                                onCreate(newTitle)
+                                if (isCollaborative) {
+                                    sharedViewModel.createLocalPlaylist(newTitle, isCollaborative = true)
+                                } else {
+                                    onCreate(newTitle)
+                                }
                                 coroutineScope.launch {
                                     sheetState.hide()
                                     onDismiss()
@@ -556,5 +596,28 @@ fun CreateLocalPlaylistSheet(
                 EndOfModalBottomSheet()
             }
         }
+    }
+    if (showPendingInvitesSheet) {
+        PendingInvitesModalSheet(
+            invites = collabUiState.pendingInvites,
+            onAccept = { inviteId ->
+                collabViewModel.acceptTargetedInvite(inviteId) {
+                    showPendingInvitesSheet = false
+                }
+            },
+            onDecline = { inviteId -> collabViewModel.declineTargetedInvite(inviteId) },
+            onDismiss = { showPendingInvitesSheet = false },
+        )
+    }
+    if (showTrashSheet) {
+        TrashPlaylistsModalSheet(
+            playlists = collabUiState.trashedPlaylists,
+            onRestore = { playlistId ->
+                collabViewModel.restoreTrashedPlaylist(playlistId) {
+                    showTrashSheet = false
+                }
+            },
+            onDismiss = { showTrashSheet = false },
+        )
     }
 }

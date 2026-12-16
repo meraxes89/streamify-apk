@@ -1,0 +1,170 @@
+package com.streamify.supabase.v5
+
+import com.streamify.supabase.SupabaseClient
+import com.streamify.supabase.SupabaseConfig
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.websocket.Frame
+import io.ktor.websocket.readText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+data class PlaneGRealtimeDoorbellEvent(
+    val playlistId: String,
+    val headSeq: Long,
+)
+
+object PhoenixFrameCodec {
+    private val json = SupabaseRpcExecutor.DefaultJson
+
+    fun buildWebSocketUrl(
+        supabaseUrl: String = SupabaseConfig.SUPABASE_URL,
+        anonKey: String = SupabaseConfig.ANON_KEY,
+    ): String {
+        val base =
+            supabaseUrl
+                .trimEnd('/')
+                .replaceFirst("https://", "wss://")
+                .replaceFirst("http://", "ws://")
+        return "$base/realtime/v1/websocket?apikey=$anonKey&vsn=1.0.0"
+    }
+
+    fun encodePhxJoin(
+        playlistId: String,
+        accessToken: String,
+        ref: String,
+    ): String {
+        val frame =
+            buildJsonObject {
+                put("topic", "realtime:playlist:$playlistId")
+                put("event", "phx_join")
+                put(
+                    "payload",
+                    buildJsonObject {
+                        put(
+                            "config",
+                            buildJsonObject {
+                                put("broadcast", buildJsonObject { put("self", false) })
+                                put("private", true)
+                            },
+                        )
+                        put("access_token", accessToken)
+                    },
+                )
+                put("ref", ref)
+            }
+        return json.encodeToString(JsonObject.serializer(), frame)
+    }
+
+    fun encodeHeartbeat(ref: String): String {
+        val frame =
+            buildJsonObject {
+                put("topic", "phoenix")
+                put("event", "heartbeat")
+                put("payload", buildJsonObject {})
+                put("ref", ref)
+            }
+        return json.encodeToString(JsonObject.serializer(), frame)
+    }
+
+    fun parseHeadSeqBroadcast(rawText: String): PlaneGRealtimeDoorbellEvent? {
+        val root =
+            runCatching { json.parseToJsonElement(rawText).jsonObject }.getOrNull()
+                ?: return null
+        val event = root["event"]?.jsonPrimitive?.contentOrNull ?: return null
+        if (event != "broadcast") return null
+
+        val outerPayload = root["payload"]?.jsonObject ?: return null
+        val broadcastEvent = outerPayload["event"]?.jsonPrimitive?.contentOrNull ?: return null
+        if (broadcastEvent != "head_seq") return null
+
+        val inner = outerPayload["payload"]?.jsonObject ?: return null
+        val playlistId = inner["playlist_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+        val headSeq = inner["head_seq"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: return null
+        return PlaneGRealtimeDoorbellEvent(playlistId = playlistId, headSeq = headSeq)
+    }
+}
+
+/**
+ * Content-free Phoenix v1 WebSocket client for Supabase Realtime private playlist channels.
+ * Never carries track metadata or member lists; only emits {playlistId, headSeq} doorbell pings.
+ */
+class PlaneGRealtimeClient(
+    private val supabaseUrl: String = SupabaseConfig.SUPABASE_URL,
+    private val anonKey: String = SupabaseConfig.ANON_KEY,
+    private val tokenProvider: () -> String? = { SupabaseClient.accessToken.value },
+) {
+    private val wsClient: HttpClient by lazy {
+        HttpClient {
+            install(WebSockets)
+        }
+    }
+
+    fun observeHeadSeqPings(playlistIds: Set<String>): Flow<PlaneGRealtimeDoorbellEvent> {
+        if (playlistIds.isEmpty()) return emptyFlow()
+        val wsUrl = PhoenixFrameCodec.buildWebSocketUrl(supabaseUrl, anonKey)
+        return flow {
+            var backoffMs = 2_000L
+            var nextRef = 1L
+            while (currentCoroutineContext().isActive) {
+                val token = tokenProvider()?.takeIf { it.isNotBlank() && it != anonKey }
+                if (token == null) {
+                    delay(5_000L)
+                    continue
+                }
+                try {
+                    wsClient.webSocket(urlString = wsUrl) {
+                        backoffMs = 2_000L
+                        playlistIds.forEach { playlistId ->
+                            val ref = (nextRef++).toString()
+                            send(Frame.Text(PhoenixFrameCodec.encodePhxJoin(playlistId, token, ref)))
+                        }
+                        coroutineScope {
+                            val heartbeatJob =
+                                launch {
+                                    while (isActive) {
+                                        delay(25_000L)
+                                        val ref = (nextRef++).toString()
+                                        send(Frame.Text(PhoenixFrameCodec.encodeHeartbeat(ref)))
+                                    }
+                                }
+                            try {
+                                for (frame in incoming) {
+                                    if (frame is Frame.Text) {
+                                        val ping = PhoenixFrameCodec.parseHeadSeqBroadcast(frame.readText())
+                                        if (ping != null) {
+                                            emit(ping)
+                                        }
+                                    }
+                                }
+                            } finally {
+                                heartbeatJob.cancel()
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Best-effort doorbell: fall back to polling during backoff
+                }
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
+            }
+        }
+    }
+}

@@ -1,0 +1,334 @@
+package com.streamify.sync.playlist
+
+import com.maxrave.domain.sync.PlaylistSyncWriteGuard
+import com.streamify.supabase.v5.PlaneGPlaylistClient
+import com.streamify.supabase.v5.PlaneGPushOpDto
+import com.streamify.supabase.v5.RpcResult
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlin.math.min
+import kotlin.time.Clock
+
+data class PlaylistSyncDiagnostic(
+    val timestampMs: Long,
+    val playlistSyncId: String,
+    val rpcName: String,
+    val resultCode: String,
+    val localSeqBefore: Long,
+    val localSeqAfter: Long,
+    val serverHeadSeq: Long,
+)
+
+/**
+ * Unified Plane G playlist sync coordinator:
+ * - Pull-first (`sync_playlist_heads` + `pull_playlist_delta` / `pull_playlist_snapshot`)
+ * - Isolated outbox drain (`push_playlist_ops`) with zero `DataStoreSyncV5Store` cliff
+ * - Non-evicting dead-letter recovery (`Keep a Copy` / `Discard`)
+ * - Circuit breaker on consecutive 429/5xx responses
+ * - Bounded 50-entry privacy-safe diagnostic ring buffer
+ */
+class PlaylistSyncEngine(
+    private val client: PlaneGPlaylistClient,
+    private val store: PlaylistSyncStore,
+    private val doorbell: PlaylistRealtimeDoorbell = NoOpPlaylistRealtimeDoorbell(),
+    private val json: Json = Json { ignoreUnknownKeys = true },
+    private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) {
+    private val _diagnostics = MutableStateFlow<List<PlaylistSyncDiagnostic>>(emptyList())
+    val diagnostics: StateFlow<List<PlaylistSyncDiagnostic>> = _diagnostics.asStateFlow()
+
+    private var consecutiveFailures = 0
+    private var circuitOpenUntilMs = 0L
+    private var hlcOffsetMs = 0L
+
+    fun isCircuitOpen(): Boolean = nowMs() < circuitOpenUntilMs
+
+    fun estimatedClockOffsetMs(): Long = hlcOffsetMs
+
+    suspend fun syncHeadsAndCatchUp(): Boolean {
+        if (isCircuitOpen()) return false
+
+        when (val res = client.syncPlaylistHeads()) {
+            is RpcResult.Ok -> {
+                resetCircuit()
+                val heads = res.data.heads
+                for (head in heads) {
+                    val localSeq = store.getCursor(head.playlistId)
+                    if (head.deleted) {
+                        store.setAccessState(
+                            playlistSyncId = head.playlistId,
+                            state = PlaylistSyncAccessState.TRASHED,
+                            role = head.role,
+                            isCollaborative = head.isCollaborative,
+                            memberCount = head.memberCount,
+                        )
+                    } else if (head.headSeq > localSeq || localSeq == 0L) {
+                        syncPlaylist(head.playlistId)
+                    }
+                }
+                for (pendingPlaylistId in store.getAllPendingPlaylistIds()) {
+                    pushPendingForPlaylist(pendingPlaylistId)
+                }
+                return true
+            }
+            is RpcResult.RateLimited -> {
+                tripCircuit(res.retryAfterMs)
+                return false
+            }
+            is RpcResult.TransientFailure -> {
+                recordFailure()
+                return false
+            }
+            else -> return false
+        }
+    }
+
+    suspend fun syncPlaylist(playlistSyncId: String): Boolean {
+        if (isCircuitOpen()) return false
+        val localSeq = store.getCursor(playlistSyncId)
+        if (localSeq == 0L) {
+            return pullSnapshot(playlistSyncId)
+        }
+
+        var cursor = localSeq
+        while (true) {
+            when (val res = client.pullPlaylistDelta(playlistSyncId, cursor)) {
+                is RpcResult.Ok -> {
+                    resetCircuit()
+                    val body = res.data
+                    when (body.status) {
+                        "SEQ_EXPIRED" -> return pullSnapshot(playlistSyncId)
+                        "ACCESS_REVOKED" -> {
+                            handleAccessRevoked(playlistSyncId, "ACCESS_REVOKED")
+                            return false
+                        }
+                        "OK" -> {
+                            if (body.headSeq < cursor) {
+                                recordDiagnostic(playlistSyncId, "pull_playlist_delta", "cursor_regression_detected", cursor, cursor, body.headSeq)
+                                return pullSnapshot(playlistSyncId)
+                            }
+                            var needsSnapshot = false
+                            withContext(PlaylistSyncWriteGuard("plane_g_delta")) {
+                                for (op in body.ops) {
+                                    val applied = store.applyDeltaOp(playlistSyncId, op)
+                                    if (!applied) {
+                                        needsSnapshot = true
+                                        break
+                                    }
+                                    cursor = op.seq
+                                }
+                            }
+                            if (needsSnapshot) {
+                                return pullSnapshot(playlistSyncId)
+                            }
+                            val nextCursor = maxOf(cursor, body.headSeq)
+                            store.setCursor(playlistSyncId, nextCursor, nowMs())
+                            recordDiagnostic(playlistSyncId, "pull_playlist_delta", "OK", localSeq, nextCursor, body.headSeq)
+                            if (!body.hasMore) return true
+                            cursor = nextCursor
+                        }
+                        else -> return false
+                    }
+                }
+                is RpcResult.CursorExpired -> return pullSnapshot(playlistSyncId)
+                is RpcResult.RateLimited -> {
+                    tripCircuit(res.retryAfterMs)
+                    return false
+                }
+                is RpcResult.TransientFailure -> {
+                    recordFailure()
+                    return false
+                }
+                else -> return false
+            }
+        }
+    }
+
+    suspend fun pushPendingForPlaylist(playlistSyncId: String): Boolean {
+        if (isCircuitOpen()) return false
+        val pending = store.getPendingOps(playlistSyncId)
+        if (pending.isEmpty()) return true
+
+        val localBefore = store.getCursor(playlistSyncId)
+        val batch = pending.take(200)
+        val deviceId = batch.first().deviceId
+        val dtos =
+            batch.map { op ->
+                PlaneGPushOpDto(
+                    mutationId = op.mutationId,
+                    opKind = op.opKind,
+                    targetKey = op.targetKey,
+                    hlc = op.hlc,
+                    payload = json.parseToJsonElement(op.payloadJson).jsonObject,
+                    expectedEntryEpoch = op.expectedEntryEpoch?.toString(),
+                )
+            }
+
+        when (val res = client.pushPlaylistOps(playlistSyncId, deviceId, dtos)) {
+            is RpcResult.Ok -> {
+                resetCircuit()
+                val body = res.data
+                if (body.status == "ACCESS_REVOKED") {
+                    handleAccessRevoked(playlistSyncId, "ACCESS_REVOKED")
+                    return false
+                }
+
+                var needsDelta = body.rebalanced
+                var appliedCount = 0
+                for (item in body.results) {
+                    when (item.status) {
+                        "applied", "duplicate" -> {
+                            store.markAcked(item.mutationId)
+                            appliedCount++
+                        }
+                        "stale", "stale_move" -> {
+                            store.markAcked(item.mutationId)
+                            needsDelta = true
+                        }
+                        "rejected" -> {
+                            when (item.errorCode) {
+                                "FORBIDDEN_TRACK", "FORBIDDEN_META", "ACCESS_REVOKED", "NOT_OWNER" -> {
+                                    handleAccessRevoked(playlistSyncId, item.errorCode ?: "FORBIDDEN")
+                                    return false
+                                }
+                                "PLAYLIST_DELETED" -> {
+                                    store.markPlaylistDeadLetter(playlistSyncId, "PLAYLIST_DELETED")
+                                    store.setAccessState(playlistSyncId, PlaylistSyncAccessState.TRASHED)
+                                    recordDiagnostic(playlistSyncId, "push_playlist_ops", "PLAYLIST_DELETED", localBefore, localBefore, body.headSeq)
+                                    return false
+                                }
+                                "CLOCK_SKEW_EXCESSIVE" -> {
+                                    val srvMs = item.serverTimeMs ?: body.serverTimeMs
+                                    if (srvMs != null) {
+                                        hlcOffsetMs = srvMs - nowMs()
+                                    }
+                                    recordDiagnostic(playlistSyncId, "push_playlist_ops", "CLOCK_SKEW_EXCESSIVE", localBefore, localBefore, body.headSeq)
+                                    return false
+                                }
+                                else -> store.markAcked(item.mutationId)
+                            }
+                        }
+                    }
+                }
+
+                if (needsDelta || body.headSeq > localBefore + appliedCount) {
+                    syncPlaylist(playlistSyncId)
+                } else if (body.headSeq > localBefore) {
+                    store.setCursor(playlistSyncId, body.headSeq, nowMs())
+                }
+                recordDiagnostic(playlistSyncId, "push_playlist_ops", "OK", localBefore, store.getCursor(playlistSyncId), body.headSeq)
+                return true
+            }
+            is RpcResult.RateLimited -> {
+                tripCircuit(res.retryAfterMs)
+                return false
+            }
+            is RpcResult.TransientFailure -> {
+                recordFailure()
+                return false
+            }
+            else -> return false
+        }
+    }
+
+    suspend fun keepCopyOfRevokedPlaylist(
+        revokedSyncId: String,
+        newSyncId: String,
+        newOwnerId: String,
+        newTitle: String,
+    ): Boolean = store.cloneRevokedToPersonal(revokedSyncId, newSyncId, newOwnerId, newTitle)
+
+    suspend fun discardRevokedPlaylist(revokedSyncId: String) {
+        store.discardRevoked(revokedSyncId)
+    }
+
+    suspend fun resetForAccountSwitch(newUserId: String?) {
+        doorbell.unsubscribe()
+        store.resetForAccountSwitch(newUserId)
+        consecutiveFailures = 0
+        circuitOpenUntilMs = 0L
+        hlcOffsetMs = 0L
+    }
+
+    private suspend fun pullSnapshot(playlistSyncId: String): Boolean =
+        when (val res = client.pullPlaylistSnapshot(playlistSyncId)) {
+            is RpcResult.Ok -> {
+                resetCircuit()
+                val body = res.data
+                if (body.status == "ACCESS_REVOKED") {
+                    handleAccessRevoked(playlistSyncId, "ACCESS_REVOKED")
+                    false
+                } else {
+                    withContext(PlaylistSyncWriteGuard("plane_g_snapshot")) {
+                        store.applySnapshot(body)
+                    }
+                    recordDiagnostic(playlistSyncId, "pull_playlist_snapshot", body.status, 0L, body.snapshotSeq, body.snapshotSeq)
+                    true
+                }
+            }
+            is RpcResult.RateLimited -> {
+                tripCircuit(res.retryAfterMs)
+                false
+            }
+            is RpcResult.TransientFailure -> {
+                recordFailure()
+                false
+            }
+            else -> false
+        }
+
+    private suspend fun handleAccessRevoked(
+        playlistSyncId: String,
+        errorCode: String,
+    ) {
+        store.markPlaylistDeadLetter(playlistSyncId, errorCode)
+        store.setAccessState(playlistSyncId, PlaylistSyncAccessState.REVOKED)
+        val seq = store.getCursor(playlistSyncId)
+        recordDiagnostic(playlistSyncId, "access_revoked", errorCode, seq, seq, seq)
+    }
+
+    private fun resetCircuit() {
+        consecutiveFailures = 0
+        circuitOpenUntilMs = 0L
+    }
+
+    private fun recordFailure() {
+        consecutiveFailures++
+        if (consecutiveFailures >= 3) {
+            val expShift = min(consecutiveFailures - 3, 5)
+            val backoffMs = min(60_000L, 2_000L shl expShift)
+            circuitOpenUntilMs = nowMs() + backoffMs
+        }
+    }
+
+    private fun tripCircuit(retryAfterMs: Long) {
+        consecutiveFailures = maxOf(consecutiveFailures + 1, 3)
+        circuitOpenUntilMs = nowMs() + retryAfterMs.coerceIn(2_000L, 60_000L)
+    }
+
+    private fun recordDiagnostic(
+        playlistSyncId: String,
+        rpcName: String,
+        resultCode: String,
+        localBefore: Long,
+        localAfter: Long,
+        serverHeadSeq: Long,
+    ) {
+        val entry =
+            PlaylistSyncDiagnostic(
+                timestampMs = nowMs(),
+                playlistSyncId = playlistSyncId,
+                rpcName = rpcName,
+                resultCode = resultCode,
+                localSeqBefore = localBefore,
+                localSeqAfter = localAfter,
+                serverHeadSeq = serverHeadSeq,
+            )
+        val updated = (_diagnostics.value + entry).takeLast(50)
+        _diagnostics.value = updated
+    }
+}

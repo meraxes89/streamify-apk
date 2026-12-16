@@ -505,17 +505,13 @@ class LocalPlaylistViewModel(
             showLoadingDialog(message = deleteText)
             val playlistResource = localPlaylistRepository.getLocalPlaylist(id).firstOrNull()
             val playlist = playlistResource?.data
-            val syncId = if (!playlist?.syncId.isNullOrBlank()) {
-                playlist.syncId
-            } else {
-                "00000000-0000-4000-8000-${id.toString(16).padStart(12, '0')}"
-            }
+            val syncId = resolveCloudDeleteSyncId(playlist?.syncId)
             _uiState.value = LocalPlaylistState.initial()
             localPlaylistRepository
                 .deleteLocalPlaylist(id, deleteText)
                 .collectLatestResource(
                     onSuccess = {
-                        if (!syncId.isNullOrBlank()) {
+                        if (syncId != null) {
                             viewModelScope.launch {
                                 com.streamify.supabase.SupabaseLibrarySync.deleteCloudPlaylist(syncId)
                             }
@@ -1002,6 +998,7 @@ class LocalPlaylistViewModel(
                                     downloadState = pl.downloadState,
                                     syncState = pl.syncState,
                                     ytPlaylistId = pl.youtubePlaylistId,
+                                    syncId = pl.syncId,
                                     trackCount = pl.tracks?.size ?: 0,
                                     tracks = pl.tracks ?: emptyList(),
                                 )
@@ -1143,6 +1140,7 @@ data class LocalPlaylistState(
     val downloadState: Int = DownloadState.STATE_NOT_DOWNLOADED,
     val syncState: Int = LocalPlaylistEntity.YouTubeSyncState.NotSynced,
     val ytPlaylistId: String? = null,
+    val syncId: String? = null,
     val trackCount: Int = 0,
     val page: Int = 0,
     val isLoadedFull: Boolean = false,
@@ -1187,3 +1185,14 @@ data class LocalPlaylistState(
             )
     }
 }
+
+private const val LEGACY_DETERMINISTIC_SYNC_ID_PREFIX = "00000000-0000-4000-8000-"
+
+/**
+ * Returns a durable cloud `syncId` eligible for remote playlist deletion, or `null` when
+ * the playlist has no `syncId` or only carries a legacy colliding deterministic prefix.
+ */
+internal fun resolveCloudDeleteSyncId(syncId: String?): String? =
+    syncId
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() && !it.startsWith(LEGACY_DETERMINISTIC_SYNC_ID_PREFIX) }

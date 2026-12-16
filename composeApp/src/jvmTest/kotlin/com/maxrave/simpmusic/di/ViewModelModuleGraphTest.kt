@@ -46,8 +46,11 @@ import com.streamify.brain.spi.LibraryPort
 import com.streamify.search.LocalSearchEngine
 import com.streamify.sdui.SduiScreenCoordinator
 import com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector
+import com.maxrave.data.db.PlaylistCollabDao
 import com.streamify.supabase.v5.PlaneBEventClient
 import com.streamify.supabase.v5.PlaneFCompanionClient
+import com.streamify.supabase.v5.PlaneGPlaylistClient
+import com.streamify.sync.playlist.PlaylistSyncEngine
 import com.streamify.telemetry.FrozenCatalogStore
 import com.streamify.telemetry.MonthlyTelemetryLedger
 import com.streamify.wrapped.audio.MainPlaybackBridge
@@ -185,6 +188,9 @@ class ViewModelModuleGraphTest {
             WrappedSoundtrackBackend::class,
             MainPlaybackBridge::class,
             VaultApi::class,
+            PlaneGPlaylistClient::class,
+            PlaylistSyncEngine::class,
+            PlaylistCollabDao::class,
         )
     }
 }

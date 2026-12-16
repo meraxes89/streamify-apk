@@ -31,6 +31,7 @@ import com.maxrave.simpmusic.viewModel.MoodViewModel
 import com.maxrave.simpmusic.viewModel.MoreAlbumsViewModel
 import com.maxrave.simpmusic.viewModel.NotificationViewModel
 import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetViewModel
+import com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel
 import com.maxrave.simpmusic.viewModel.PlaylistViewModel
 import com.maxrave.simpmusic.viewModel.PodcastViewModel
 import com.maxrave.simpmusic.viewModel.SearchViewModel
@@ -385,6 +386,9 @@ val viewModelModule =
         }
         viewModel {
             VaultPreviewViewModel(vaultApi = get())
+        }
+        viewModel {
+            PlaylistCollaborationViewModel(client = get(), syncEngine = get())
         }
 
     }

@@ -43,6 +43,7 @@ decision requires a new ADR that links back.
 | [ADR-033](ADR-033-vault-v3-storage-architecture.md) | Streamify Vault V3 zero-cost multi-tenant storage architecture | Accepted |
 | [ADR-034](ADR-034-playback-contract-phase0-freeze.md) | Phase 0 playback contract freeze (`:streamify-playback-contract`) | Accepted |
 | [ADR-035](ADR-035-vault-ui-foundation.md) | Vault UI foundation — TeleDrive `:ui` transplant into `:streamify-vault-ui` | Accepted |
+| [ADR-036](ADR-036-plane-g-playlist-collaboration.md) | Plane G unified per-playlist aggregate sync & collaboration | Accepted |
 
 ## Format
 
@@ -80,4 +81,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: 069daca487619ab9edbdcde7522f200841acca20 -->
+<!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->
