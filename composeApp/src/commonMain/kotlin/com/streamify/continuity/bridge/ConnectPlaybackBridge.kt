@@ -85,7 +85,11 @@ class MediaPlayerHandlerConnectPort(
     }
 
     override fun seekTo(positionMs: Long) {
-        handler.player.seekTo(positionMs.coerceAtLeast(0L))
+        // Main, like play/pause above: Media3 throws if the player is touched off its
+        // application thread, and callers here may be on any dispatcher.
+        portScope.launch {
+            handler.player.seekTo(positionMs.coerceAtLeast(0L))
+        }
     }
 
     override fun skipNext() {
@@ -101,36 +105,41 @@ class MediaPlayerHandlerConnectPort(
     }
 
     override fun setVolumePercent(volumePct: Int) {
-        handler.player.volume = (volumePct.coerceIn(0, 100) / 100f)
+        portScope.launch {
+            handler.player.volume = (volumePct.coerceIn(0, 100) / 100f)
+        }
     }
 
     override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
-        handler.player.volume = if (mutedPreBuffer) 0f else 1f
-        val currentId = handler.nowPlayingState.value.songEntity?.videoId
-        if (currentId == trackId) {
-            seekTo(positionMs)
-            if (!mutedPreBuffer) play()
-        } else {
-            val stubTrack = com.maxrave.domain.data.model.browse.album.Track(
-                album = null,
-                artists = null,
-                duration = null,
-                durationSeconds = null,
-                isAvailable = true,
-                isExplicit = false,
-                likeStatus = null,
-                thumbnails = null,
-                title = trackId,
-                videoId = trackId,
-                videoType = null,
-                category = null,
-                feedbackTokens = null,
-                resultType = null,
-            )
-            portScope.launch {
-                handler.loadMoreCatalog(arrayListOf(stubTrack), isAddToQueue = false)
-                if (positionMs > 0L) {
-                    handler.player.seekTo(positionMs)
+        // Whole body on Main (see seekTo): volume/seek touch the player directly.
+        portScope.launch {
+            handler.player.volume = if (mutedPreBuffer) 0f else 1f
+            val currentId = handler.nowPlayingState.value.songEntity?.videoId
+            if (currentId == trackId) {
+                handler.player.seekTo(positionMs.coerceAtLeast(0L))
+                if (!mutedPreBuffer) play()
+            } else {
+                val stubTrack = com.maxrave.domain.data.model.browse.album.Track(
+                    album = null,
+                    artists = null,
+                    duration = null,
+                    durationSeconds = null,
+                    isAvailable = true,
+                    isExplicit = false,
+                    likeStatus = null,
+                    thumbnails = null,
+                    title = trackId,
+                    videoId = trackId,
+                    videoType = null,
+                    category = null,
+                    feedbackTokens = null,
+                    resultType = null,
+                )
+                portScope.launch {
+                    handler.loadMoreCatalog(arrayListOf(stubTrack), isAddToQueue = false)
+                    if (positionMs > 0L) {
+                        handler.player.seekTo(positionMs)
+                    }
                 }
             }
         }
@@ -201,6 +210,11 @@ class ConnectPlaybackBridge(
     private val listenTogetherRepository: ListenTogetherRepository? = null,
     private val mediaPlayerHandler: MediaPlayerHandler? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    // Player-touching jobs (effects, handler observers) run here, not on [dispatcher]:
+    // Media3 players are confined to their application thread, and reading
+    // `getPlayerDuration()`/`player.volume` or seeking from Dispatchers.Default
+    // throws IllegalStateException ("Player is accessed on the wrong thread").
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val _onlineDevices = MutableStateFlow<List<ConnectOnlineDevice>>(emptyList())
@@ -268,15 +282,17 @@ class ConnectPlaybackBridge(
         }
 
         // 3. Coordinator effects -> MediaPlayerHandler (with causal token tagging)
-        jobs += scope.launch {
+        // On mainDispatcher: handleEffect seeks/volumes and reads player position/duration.
+        jobs += scope.launch(mainDispatcher) {
             coordinator.effects.collect { effect ->
                 handleEffect(effect)
             }
         }
 
         // 4. Observe local player transitions when ACTIVE_SPEAKER
+        // On mainDispatcher: the collectors read getProgress()/getPlayerDuration()/player.volume.
         mediaPlayerHandler?.let { handler ->
-            jobs += scope.launch {
+            jobs += scope.launch(mainDispatcher) {
                 handler.controlState
                     .map { it.isPlaying }
                     .distinctUntilChanged()
@@ -301,7 +317,7 @@ class ConnectPlaybackBridge(
                     }
             }
 
-            jobs += scope.launch {
+            jobs += scope.launch(mainDispatcher) {
                 handler.nowPlayingState
                     .map { it.songEntity?.videoId to it.songEntity?.title }
                     .distinctUntilChanged()
