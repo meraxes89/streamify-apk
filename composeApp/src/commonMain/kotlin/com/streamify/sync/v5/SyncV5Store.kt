@@ -42,8 +42,10 @@ data class SyncCheckpointRow(
     val userId: String,
     val deviceId: String,
     val pullCursorRev: Long = 0L,
+    val activityCursorRev: Long = 0L,
     val lastHlc: Long = 0L,
     val bootstrapComplete: Boolean = false,
+    val v4Drained: Boolean = false,
     val lastSyncedAtMs: Long = 0L,
 )
 
@@ -254,8 +256,10 @@ class InMemorySyncV5Store : SyncV5Store {
                     userId = cp.userId,
                     deviceId = cp.deviceId,
                     pullCursorRev = cp.pullCursorRev,
+                    activityCursorRev = cp.activityCursorRev,
                     lastHlc = cp.lastHlc,
                     bootstrapComplete = cp.bootstrapComplete,
+                    v4Drained = cp.v4Drained,
                     lastSyncedAtMs = cp.lastSyncedAtMs,
                 )
             },
@@ -286,8 +290,10 @@ class InMemorySyncV5Store : SyncV5Store {
                 userId = cp.userId,
                 deviceId = cp.deviceId,
                 pullCursorRev = cp.pullCursorRev,
+                activityCursorRev = cp.activityCursorRev,
                 lastHlc = cp.lastHlc,
                 bootstrapComplete = cp.bootstrapComplete,
+                v4Drained = cp.v4Drained,
                 lastSyncedAtMs = cp.lastSyncedAtMs,
             )
         }
@@ -318,8 +324,11 @@ internal data class PersistedV5Checkpoint(
     @Serializable(with = LongAsStringSerializer::class)
     val pullCursorRev: Long = 0L,
     @Serializable(with = LongAsStringSerializer::class)
+    val activityCursorRev: Long = 0L,
+    @Serializable(with = LongAsStringSerializer::class)
     val lastHlc: Long = 0L,
     val bootstrapComplete: Boolean = false,
+    val v4Drained: Boolean = false,
     @Serializable(with = LongAsStringSerializer::class)
     val lastSyncedAtMs: Long = 0L,
 )

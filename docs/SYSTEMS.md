@@ -1,4 +1,4 @@
-# Streamify subsystem index (S01–S28)
+# Streamify subsystem index (S01–S29)
 
 This is the single entry point for understanding the codebase. Every subsystem
 has a stable ID, one page in [systems/](systems/), and an owner. IDs are never
@@ -59,6 +59,7 @@ Read order:
 | S26 | SDUI platform | client | active | Signed Ed25519 SDUI contract, core runtime, Compose Multiplatform renderer, Studio CLI, and `composeApp` host adapters | `streamify-modules/sdui-contract/`, `streamify-modules/sdui-core/`, `streamify-modules/sdui-compose/`, `tools/sdui-studio/` | — | [ADR-019](adr/ADR-019-server-driven-ui-platform.md) |
 | S27 | Admin Command Center | client | active | `is_admin`-gated dashboard: Plane F stats/top-tracks RPC DTOs, per-section honest states, Settings entry card | `composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/AdminDashboardScreen.kt`, `streamify-modules/supabase/` | — | — |
 | S28 | Streamify Vault Storage | feature | active | Zero-cost zero-knowledge private cloud drive: Supabase idempotent metadata/keyring, `vault-gateway` CF Worker, private GitHub Releases Packfiles, BLAKE3 subtree folding (`streamify-modules/vault-storage`) | `supabase/migrations/20261214000000_s28_vault_v3.sql`, `supabase/migrations/20261215000000_s28_vault_v3_1_idempotent_upload.sql`, `workers/vault-gateway/` | — | [ADR-033](adr/ADR-033-vault-v3-storage-architecture.md) |
+| S29 | Real-time continuity | feature | planned | Same-account real-time playback control, dead-reckoned playhead, remote volume, fractional queue sync, and two-phase epoch-fenced handoff over Supabase Realtime | `supabase/migrations/20261216000000_s11_s29_watermarks_and_partitions.sql`, `streamify-modules/supabase/` | [RFC-010](rfc/RFC-010-realtime-continuity-and-sync-v5.md) | — |
 
 ## Adding or retiring a subsystem
 
@@ -70,4 +71,4 @@ Read order:
 4. On removal, set `status: removed`, record the removal commit and successor,
    and keep the page. Never delete the page or renumber the ID.
 
-<!-- doc-verified-against: 8c8aba8d3ad5127c54f4d63a35cb4f2e5b366bb0 -->
+<!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->

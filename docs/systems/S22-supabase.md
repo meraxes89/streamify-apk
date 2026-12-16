@@ -32,6 +32,10 @@ tests: [supabase/sql/tests/]
 - S20 Phase 2 Targeted User Announcements (`20261202000000_s20_user_announcements.sql`) is deployed on `dbgtvzgwixerhnwvhtil`: `public.user_announcements` with `FORCE ROW LEVEL SECURITY` (`user_id IS NULL OR user_id = auth.uid()` read, `is_admin` write) and `SECURITY DEFINER` RPC `public.get_targeted_announcements()` for `authenticated`.
 - Phase 5 of the testing initiative (#622) pins the client side of the REST/RPC surface in `streamify-modules/supabase/src/commonTest/`: `SupabaseLibrarySyncClientTest`, `SupabaseFriendSyncClientTest`, and `SupabaseWrappedSyncClientTest` round-trip the legacy HTTP clients through the `SupabaseClient.setTestingEnvironment` MockEngine seam (paginated `user_likes` fetch with bearer headers, HTTP 5xx → `Result.failure`, signed-out no-ops, `v_live_presence`+`profiles` join filtering, deterministic Wrapped event UUIDs with duration clamps, and `applied=false`/foreign-user upload gates), all gated by CI via `:streamify-supabase:jvmTest` (desktop) and `:streamify-supabase:testAndroidHostTest` (Android).
 
+- **Phase 1 Continuity & Partitioned Retention (`20261216000000_s11_s29_watermarks_and_partitions.sql`):** Deployed on `dbgtvzgwixerhnwvhtil`: added `user_sync_state.activity_head_rev` + `tg_user_listening_daily_bump_rev` trigger, backfilled `playback_telemetry_v5.user_telemetry_rev` (10,305 rows) with `telemetry_pull_v5(p_since_rev, p_limit)`, converted `sync_changelog_v5` (101,949 rows) and `sync_mutations_applied` (105,939 rows) to monthly range-partitioned tables with `pg_cron` job `sync_v5_partition_retention` (`maintain_sync_v5_partitions` 60-day `DROP TABLE` retention), added `source_context`/`source_id`/`continuation_token` to `user_handoff_queue_snapshot`, and shipped `claim_active_playback_epoch` CAS RPC; covered by `supabase/sql/tests/09_sync_v5_watermarks_and_handoff.sql`.
+
+- **Phase 2 Realtime Publication (`20261216010000_s29_realtime_publication.sql`):** Deployed on `dbgtvzgwixerhnwvhtil`: published `public.user_sync_state` and `public.user_playback_handoff` to `supabase_realtime` (`REPLICA IDENTITY DEFAULT`, `user_id = auth.uid()` RLS).
+
 ## Interfaces
 
 - RPC/realtime → RLS-scoped rows → client sync cursor.
@@ -53,4 +57,4 @@ tests: [supabase/sql/tests/]
 
 - Keep migration numbering and RLS tests in the same PR as RPC changes.
 
-<!-- doc-verified-against: 42d53e0b674d9c9652e2dd55f5d32c1d957d9124 -->
+<!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->

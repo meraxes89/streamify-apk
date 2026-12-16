@@ -1,0 +1,119 @@
+package com.streamify.supabase.realtime
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SupabaseRealtimeClientTest {
+    @Test
+    fun ntpClockFilterSelectsMinimumRttSample() {
+        val filter = NtpClockFilter(maxSamples = 4)
+        // High-jitter 200ms RTT sample -> offset ~ +100ms
+        filter.recordSample(t1LocalSentMs = 1000L, t2ServerMs = 1200L, t3ServerMs = 1200L, t4LocalRecvMs = 1200L)
+        // Clean 10ms RTT sample -> offset = +50ms
+        val best = filter.recordSample(t1LocalSentMs = 2000L, t2ServerMs = 2055L, t3ServerMs = 2055L, t4LocalRecvMs = 2010L)
+        assertEquals(50L, best)
+        assertEquals(10L, filter.bestRttMs)
+        assertEquals(3050L, filter.currentServerTimeMs(3000L))
+    }
+
+    @Test
+    fun heartbeatWatchdogTearsDownZombieSocketAfterFourSeconds() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var connectCount = 0
+        var closedReasons = mutableListOf<String>()
+        val incoming = Channel<String>(Channel.UNLIMITED)
+
+        val factory = object : RealtimeSocketFactory {
+            override suspend fun connect(url: String): RealtimeSocketSession {
+                connectCount++
+                return object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? =
+                        if (connectCount == 1) incoming.receiveCatching().getOrNull() else null
+                    override suspend fun close(reason: String) {
+                        closedReasons.add(reason)
+                        incoming.close()
+                    }
+                }
+            }
+        }
+
+        val monitor = InMemoryNetworkMonitor(
+            NetworkSnapshot(isOnline = true, transport = NetworkTransport.CELLULAR),
+        )
+        var fakeTime = 1_000L
+        val client = SupabaseRealtimeClient(
+            socketFactory = factory,
+            networkMonitor = monitor,
+            nowMs = { fakeTime },
+            dispatcher = dispatcher,
+        )
+
+        client.start(userId = "u-1", deviceId = "dev-1", accessToken = "jwt-1")
+        runCurrent()
+        assertEquals(RealtimeConnectionState.CONNECTED, client.connectionState.value)
+
+        // Advance past 20s cellular heartbeat + 4s watchdog without phx_reply
+        fakeTime += 24_500L
+        advanceTimeBy(24_500L)
+        runCurrent()
+
+        assertTrue(closedReasons.contains("heartbeat_watchdog_timeout"), "Expected watchdog close, got $closedReasons")
+        client.stop()
+    }
+
+    @Test
+    fun inBandTokenRotationAndPostgresChangeEmitEvents() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val sentFrames = mutableListOf<String>()
+        val incoming = Channel<String>(Channel.UNLIMITED)
+
+        val factory = object : RealtimeSocketFactory {
+            override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                override suspend fun sendText(text: String) {
+                    sentFrames.add(text)
+                }
+
+                override suspend fun receiveTextOrNull(): String? = incoming.receiveCatching().getOrNull()
+                override suspend fun close(reason: String) {
+                    incoming.close()
+                }
+            }
+        }
+
+        val client = SupabaseRealtimeClient(
+            socketFactory = factory,
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        client.start(userId = "u-1", deviceId = "dev-1", accessToken = "jwt-1")
+        runCurrent()
+
+        client.updateAccessToken("jwt-2")
+        client.sendBroadcast("STATE_SYNC", buildJsonObject { put("state_seq", 3) })
+        runCurrent()
+
+        assertTrue(sentFrames.any { it.contains("access_token") && it.contains("jwt-2") })
+        assertTrue(sentFrames.any { it.contains("STATE_SYNC") })
+
+        incoming.trySend(
+            """{"topic":"realtime:user:u-1","event":"postgres_changes","payload":{"data":{"table":"user_sync_state","type":"UPDATE","record":{"head_rev":"42","activity_head_rev":"9"}}},"ref":null}""",
+        )
+        val pgEvent = client.events.first { it is RealtimeEvent.PostgresChange } as RealtimeEvent.PostgresChange
+        assertEquals("user_sync_state", pgEvent.table)
+        assertEquals("UPDATE", pgEvent.eventType)
+
+        client.stop()
+    }
+}
