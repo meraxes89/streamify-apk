@@ -217,6 +217,9 @@ class AdminListenerDetailViewModelTest {
             planeF = PlaneFCompanionClient(FakeExecutor()),
             isAdminProvider = { true },
             profileLoader = { Result.failure(IllegalStateException("Admin privileges required")) },
+            auditLoader = { Result.success(emptyList()) },
+            auditLogger = { _, _ -> },
+            currentUserIdProvider = { "u-admin-self" },
         )
 
         vm.updateUserId("u-ada")
@@ -329,6 +332,13 @@ class AdminListenerDetailViewModelTest {
                     Result.success(listenerAda)
                 }
             },
+            // Hermetic fakes: the defaults hit SupabaseAdminClient, which gates on
+            // the global SupabaseClient.isAdmin and dispatches on the real IO
+            // dispatcher outside the test scheduler - a race that flips `forbidden`
+            // mid-test.
+            auditLoader = { Result.success(emptyList()) },
+            auditLogger = { _, _ -> },
+            currentUserIdProvider = { "u-admin-self" },
         )
         vm.updateUserId("u-ada")
         advanceUntilIdle()
@@ -541,6 +551,9 @@ class AdminListenerDetailViewModelTest {
             planeF = PlaneFCompanionClient(FakeExecutor()),
             isAdminProvider = { admin },
             profileLoader = { Result.success(listenerAda) },
+            auditLoader = { Result.success(emptyList()) },
+            auditLogger = { _, _ -> },
+            currentUserIdProvider = { "u-admin-self" },
         )
         vm.updateUserId("u-ada")
         advanceUntilIdle()

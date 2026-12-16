@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.ui.component
 
 import androidx.compose.ui.graphics.vector.VectorPath
+import com.maxrave.simpmusic.SkikoComposeTestRuntime
 import com.maxrave.simpmusic.ui.icon.FastForward
 import com.maxrave.simpmusic.ui.icon.FastRewind
 import com.maxrave.simpmusic.ui.icon.Pause
@@ -23,7 +24,7 @@ import kotlin.test.assertTrue
  * `commonMain`/`commonTest` change, so a contour regression still fails
  * the build — nothing is excluded or skipped.
  */
-class PlayerTransportMotionGraphicsTest {
+class PlayerTransportMotionGraphicsTest : SkikoComposeTestRuntime() {
     @Test
     fun morphContoursCoverBothHalvesAtFullChainResolution() {
         // Streamify's Pause opens its right bar first; buildMorphContours must
