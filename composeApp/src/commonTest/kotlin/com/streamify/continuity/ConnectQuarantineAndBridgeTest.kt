@@ -78,6 +78,7 @@ class ConnectQuarantineAndBridgeTest {
             deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
             originGate = originGate,
             dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
         )
 
         bridge.start("dev-a")

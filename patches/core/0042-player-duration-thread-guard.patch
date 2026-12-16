@@ -1,0 +1,19 @@
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index 304ce77..d2901d9 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -1981,8 +1981,12 @@ internal class CrossfadeExoPlayerAdapter(
+             castRemotePlayer?.let { remote ->
+                 return remote.duration.takeIf { it > 0 } ?: 0L
+             }
+-            // Timeline player, matching currentPosition during crossfade (#573 review).
+-            return timelinePlayer()?.duration?.takeIf { it > 0 } ?: cachedDuration
++            // Timeline player, matching currentPosition during crossfade (#573 review), and
++            // looper-guarded like it: off-thread callers (Dispatchers.Default/IO collectors)
++            // keep the poll-cached duration instead of tripping ExoPlayer's thread check
++            // ("Player is accessed on the wrong thread").
++            return timelinePlayer()?.takeIf { Looper.myLooper() === it.applicationLooper }?.duration?.takeIf { it > 0 }
++                ?: cachedDuration
+         }
+ 
+     override val bufferedPosition: Long
