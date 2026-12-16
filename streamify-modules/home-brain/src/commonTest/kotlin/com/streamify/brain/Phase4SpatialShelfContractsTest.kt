@@ -178,4 +178,23 @@ class Phase4SpatialShelfContractsTest {
             "Expected JumpBackInShelf to surface 4h active rotation track",
         )
     }
+
+    @Test
+    fun unclickedViewportDecayRotatesUnclickedQuickPicksDown() {
+        val tracks = listOf(
+            ranked("impressed_1x", "a1", SlotPool.DISCOVERY, score = 10.0),
+            ranked("fresh_unseen", "a2", SlotPool.DISCOVERY, score = 8.5),
+        )
+        val picked = ShelfComposer().composeQuickPicks(
+            ranked = tracks,
+            spec = HomeBrainConfig().quickPicksShelf.copy(targetCount = 2),
+            identityResolver = DefaultIdentityResolver(),
+            unclickedImpressionsByTrack = mapOf(TrackKey("impressed_1x") to 1),
+        )
+        assertTrue(picked.size == 2)
+        assertTrue(
+            picked.first().candidate.trackKey == TrackKey("fresh_unseen"),
+            "Expected fresh_unseen (8.5) to outrank 1x unclicked impressed_1x (10.0 * 0.82 = 8.2)",
+        )
+    }
 }

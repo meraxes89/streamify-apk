@@ -707,6 +707,9 @@ class DefaultHomeBrain(
                     )
                 attributionLedger.recordImpression(event.trackKey, resolvedToken, now)
                 if (isExamined) {
+                    if (event.shelfId == config.quickPicksShelf.id) {
+                        discoveryRingBuffer.recordImpression(event.trackKey, now)
+                    }
                     recordPropensityIdempotent(
                         PropensityRecord(
                             token = resolvedToken,
@@ -1576,6 +1579,13 @@ class DefaultHomeBrain(
             null
         }
 
+        val unclickedImpressions = HashMap<TrackKey, Int>()
+        for (entry in discoveryRingBuffer.entries()) {
+            val lastImpressed = entry.lastImpressedMs ?: continue
+            if (entry.impressionCount > 0 && (now - lastImpressed) >= 600_000L) {
+                unclickedImpressions[entry.track.trackKey] = entry.impressionCount
+            }
+        }
         val shelves = shelfComposer.compose(
             rankedTracks = rankedTracks,
             artists = filteredArtists,
@@ -1604,6 +1614,7 @@ class DefaultHomeBrain(
             framingKey = framingKey,
             exposures = exposures,
             nowPlayingTrackKey = sessionContext?.activeAnchorTracks?.firstOrNull(),
+            unclickedImpressionsByTrack = unclickedImpressions,
         )
 
         val guardedShelves = if (

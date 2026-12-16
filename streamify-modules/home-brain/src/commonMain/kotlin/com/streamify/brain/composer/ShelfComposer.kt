@@ -42,6 +42,7 @@ import com.streamify.brain.taste.SessionContext
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.pow
 
 private const val MS_PER_HOUR = 3_600_000.0
 
@@ -74,6 +75,7 @@ internal class ShelfComposer {
         framingKey: ShelfFramingKey? = null,
         exposures: List<ExposureRecord> = emptyList(),
         nowPlayingTrackKey: TrackKey? = null,
+        unclickedImpressionsByTrack: Map<TrackKey, Int> = emptyMap(),
     ): List<HomeShelf> {
         val shelves = ArrayList<HomeShelf>()
         val secondaryShelves = ArrayList<HomeShelf>()
@@ -181,6 +183,7 @@ internal class ShelfComposer {
             identityResolver = identityResolver,
             similarityPolicy = config.similarity,
             forbidFamiliarBackfill = config.spatialShelves.enabled && nowEpochMs > 0L,
+            unclickedImpressionsByTrack = unclickedImpressionsByTrack,
         )
         if (quickPicksItems.isNotEmpty()) {
             val quickPicksSubtitle = resolveShelfSubtitleReason(
@@ -770,11 +773,22 @@ internal class ShelfComposer {
         identityResolver: IdentityResolver? = null,
         similarityPolicy: SimilarityPolicy = SimilarityPolicy(),
         forbidFamiliarBackfill: Boolean = false,
+        unclickedImpressionsByTrack: Map<TrackKey, Int> = emptyMap(),
     ): List<RankedTrackItem> {
         if (ranked.isEmpty() || spec.targetCount <= 0) return emptyList()
 
-        val eligible = ranked.filter { it.candidate.originTag in spec.allowedOrigins || it.originTags.any { o -> o in spec.allowedOrigins } }
-        if (eligible.isEmpty()) return emptyList()
+        val eligibleRaw = ranked.filter { it.candidate.originTag in spec.allowedOrigins || it.originTags.any { o -> o in spec.allowedOrigins } }
+        if (eligibleRaw.isEmpty()) return emptyList()
+        val eligible = if (unclickedImpressionsByTrack.isEmpty()) {
+            eligibleRaw
+        } else {
+            eligibleRaw
+                .map { item ->
+                    val count = (unclickedImpressionsByTrack[item.candidate.trackKey] ?: 0).coerceAtLeast(0)
+                    if (count == 0) item else item.copy(score = item.score * 0.82.pow(count.toDouble()))
+                }
+                .sortedByDescending { it.score }
+        }
 
         val target = minOf(spec.targetCount, eligible.size)
         val quotas = allocateQuotasLargestRemainder(target, spec.slotRules)

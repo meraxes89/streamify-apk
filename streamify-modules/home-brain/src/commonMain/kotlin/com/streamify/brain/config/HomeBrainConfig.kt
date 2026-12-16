@@ -261,7 +261,7 @@ data class PolicyAdaptationConfig(
 data class AffectConfig(
     val enabled: Boolean = true,
     val moodAwareRankingEnabled: Boolean = true,
-    val psychologyWeight: Double = 0.0,
+    val psychologyWeight: Double = 0.15,
     val maxPsychologyWeight: Double = 0.45,
     val antiRuminationMaxLowValenceShare: Double = 0.65,
     val lowValenceThreshold: Double = 0.35,
