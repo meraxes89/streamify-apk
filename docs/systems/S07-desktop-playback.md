@@ -26,6 +26,8 @@ tests: [core/media/media-jvm/src/test/]
 - Same stored EQ/echo/reverb settings produce ffmpeg `lavfi` graphs on desktop and Kotlin processors on Android.
 - The desktop slot driver (Phase 2D, #658, [RFC-009](../rfc/RFC-009-playback-core-and-stream-plan.md), [ADR-034](../adr/ADR-034-playback-contract-phase0-freeze.md), patch `0044-desktop-libmpv-slot-driver`) runs on the exact same pure-Kotlin `:streamify-playback-core` state machine as Android: `SlotTargetSpec` reconciliation (fresh-lease prepare, role-only retune, `IDLE` = release), `RampGain` on the per-handle software `volume`, DSP-sink ownership on the `af` tier, and `ActivePlaybackQuality` plus `StreamQualityUpgraded` / `LogicalTrackChanged` surfaced identically to the upcoming Android host. It is not yet wired into the live desktop app — that is the Phase 2 Shadow-Mode cutover; the legacy `MpvPlayerAdapter` remains the active backend.
 
+- Libmpv driver hardening (#663, patch `0044`): timers and broker resolves are no longer silently dropped — `LibMpvSlotDriver.Callbacks` is a required constructor dependency (compile-forced host wiring); natural EOF forwards as `EngineIntent.SlotEnded`; pump-thread events capture (handle, generation) at prepare and fence-check on the adapter thread before any report; position telemetry is conflated per slot; seeks arriving mid-load defer to the first restart instead of racing `loadfile`; release silences the handle synchronously before destroy; DSP writes are diff-before-write; the clock is a required injected monotonic source; domain-event emission defers instead of dropping on a full buffer. Known remaining limits: no master-volume/mute/audio-device/looping surface on the handle seam (volume slider/sleep-fade stay legacy-only under FSM_V2), audio-only handles (no video), and no PRECACHE prepare watchdog (a load that never fires restart/error stalls that slot until re-task).
+
 ## Interfaces
 
 - Adapter → mpv property/commands → libmpv → OS audio output.
@@ -45,4 +47,4 @@ tests: [core/media/media-jvm/src/test/]
 - Use per-band `af-command` updates and add output hotplug observation.
 - Wire the slot driver behind `PlaybackEngineMode` (`LEGACY` vs `FSM_V2`) for the read-only Shadow-Mode verification, then cutover.
 
-<!-- doc-verified-against: 9026320c9ba1e8fd473d4b9b370d9cbacbe15780 -->
+<!-- doc-verified-against: d5b75162d36103a2fd227e8d5abe60c51239c719 -->

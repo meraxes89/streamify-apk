@@ -40,6 +40,7 @@ class StreamResolutionBrokerTest {
         var refreshOutcome: String? = null
         var refreshError: Exception? = null
         var initialDelayMs: Long = 0L
+        var upgradeDelayMs: Long = 0L
         var initialOrigin: ResolutionOrigin? = null
             private set
         var upgradeOrigin: ResolutionOrigin? = null
@@ -60,6 +61,7 @@ class StreamResolutionBrokerTest {
             mediaId: String,
             origin: ResolutionOrigin,
         ): StreamCandidateOutcome {
+            if (upgradeDelayMs > 0L) delay(upgradeDelayMs)
             upgradeOrigin = origin
             return upgradeOutcome
                 ?: StreamCandidateOutcome.Missed("no candidate", isTransient = false)
@@ -272,6 +274,98 @@ class StreamResolutionBrokerTest {
         }
 
     @Test
+    fun unknownBitrateUpgradeOverKnownInitialIsNotAnUpgrade() =
+        runTest {
+            val source = FakeSource()
+            source.initialOutcome = StreamCandidateOutcome.Won(youTubeLease()) // known 160k
+            // The JioSaavn impl reports an unknown bitrate: it must never
+            // "upgrade" blind over the known initial rendition.
+            source.upgradeOutcome =
+                StreamCandidateOutcome.Won(
+                    saavnLease().copy(format = AudioFormatDescriptor(mimeType = "audio/mp4", bitrateBps = null)),
+                )
+            val broker = DefaultStreamResolutionBroker(source)
+
+            val events = broker.resolve("track-1", EpochId(3L), ResolutionOrigin.FOREGROUND_PLAY).toList()
+
+            assertEquals(1, events.size)
+            assertIs<StreamPlanEvent.InitialLease>(events[0])
+        }
+
+    @Test
+    fun expiredInitialLeaseIsTransientMissNotStampedOver() =
+        runTest {
+            val source = FakeSource()
+            source.initialOutcome =
+                StreamCandidateOutcome.Won(youTubeLease().copy(expiresAtMs = 100L))
+            val broker = DefaultStreamResolutionBroker(source, nowMs = { 1_000L })
+
+            val events = broker.resolve("track-1", EpochId(3L), ResolutionOrigin.FOREGROUND_PLAY).toList()
+
+            val failed = assertIs<StreamPlanEvent.ResolutionFailed>(events.single())
+            assertTrue(failed.isTransient)
+        }
+
+    @Test
+    fun foreignLeaseIsNeverRelabelledAsRequestedTrack() =
+        runTest {
+            val source = FakeSource()
+            source.initialOutcome = StreamCandidateOutcome.Won(youTubeLease(mediaId = "track-2"))
+            val broker = DefaultStreamResolutionBroker(source)
+
+            val events = broker.resolve("track-1", EpochId(3L), ResolutionOrigin.FOREGROUND_PLAY).toList()
+
+            val failed = assertIs<StreamPlanEvent.ResolutionFailed>(events.single())
+            assertEquals("track-1", failed.mediaId)
+        }
+
+    @Test
+    fun blankMediaIdFailsTerminallyWithoutConsultingSource() =
+        runTest {
+            val source = FakeSource()
+            val broker = DefaultStreamResolutionBroker(source)
+
+            val events = broker.resolve("", EpochId(3L), ResolutionOrigin.FOREGROUND_PLAY).toList()
+
+            val failed = assertIs<StreamPlanEvent.ResolutionFailed>(events.single())
+            assertTrue(!failed.isTransient)
+            assertNull(source.initialOrigin)
+        }
+
+    @Test
+    fun refreshReturningTheFailedUriVerbatimIsAFailure() =
+        runTest {
+            val key = ContentKeys.saavn("track-1", bitrateBps = 320_000)
+            val failed = "https://failed.example.com/expired.mp4"
+            val source = FakeSource()
+            source.refreshOutcome = failed // resolver hands back the identical dead URL
+            val broker = DefaultStreamResolutionBroker(source)
+
+            assertTrue(broker.refreshExpiredUrl(key, failed).isFailure)
+        }
+
+    @Test
+    fun upgradeSlowerThanBudgetEmitsOnlyTheInitialLease() =
+        runTest {
+            val source = FakeSource()
+            source.initialOutcome = StreamCandidateOutcome.Won(youTubeLease())
+            source.upgradeOutcome = StreamCandidateOutcome.Won(saavnLease())
+            source.upgradeDelayMs = 3_000L // beyond the 2_500ms default budget
+            val broker = DefaultStreamResolutionBroker(source)
+
+            val events = broker.resolve("track-1", EpochId(3L), ResolutionOrigin.FOREGROUND_PLAY).toList()
+
+            assertEquals(1, events.size)
+            assertIs<StreamPlanEvent.InitialLease>(events[0])
+        }
+
+    @Test
+    fun epochNextSaturatesAtMaxInsteadOfThrowing() {
+        assertEquals(EpochId(Long.MAX_VALUE), EpochId(Long.MAX_VALUE).next())
+        assertEquals(EpochId(1L), EpochId.INITIAL.next())
+    }
+
+    @Test
     fun budgetsMustBePositive() {
         val source = FakeSource()
         assertTrue(
@@ -279,6 +373,9 @@ class StreamResolutionBrokerTest {
         )
         assertTrue(
             runCatching { DefaultStreamResolutionBroker(source, upgradeBudgetMs = -1L) }.isFailure,
+        )
+        assertTrue(
+            runCatching { DefaultStreamResolutionBroker(source, refreshBudgetMs = 0L) }.isFailure,
         )
     }
 }

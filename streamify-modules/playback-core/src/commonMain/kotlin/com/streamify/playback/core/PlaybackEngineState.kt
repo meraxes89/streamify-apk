@@ -29,6 +29,8 @@ data class PlaybackEngineConfig(
     val hotSwapMaxPrepareAttempts: Int = 2,
     /** Bounded retries for transient stream resolution of a fresh logical track. */
     val maxResolveAttempts: Int = 2,
+    /** Watchdog for a PRECACHE slot that never reports READY (driver stall/load silence). */
+    val precachePrepareBudgetMs: Long = 8_000L,
 ) {
     init {
         require(slotCount >= 2) { "slotCount must be >= 2, got $slotCount" }
@@ -37,6 +39,7 @@ data class PlaybackEngineConfig(
         require(hotSwapRampMs > 0L) { "hotSwapRampMs must be positive" }
         require(crossfadeTickMs > 0L) { "crossfadeTickMs must be positive" }
         require(duckGain > 0f && duckGain <= 1f) { "duckGain must be in (0f..1f], got $duckGain" }
+        require(precachePrepareBudgetMs > 0L) { "precachePrepareBudgetMs must be positive" }
         require(hotSwapMaxPrepareAttempts >= 1) { "hotSwapMaxPrepareAttempts must be >= 1" }
         require(maxResolveAttempts >= 1) { "maxResolveAttempts must be >= 1" }
     }
@@ -76,14 +79,28 @@ data class PlaybackEngineState(
     val audioRoute: AudioRoute = AudioRoute.SPEAKER,
     /** Diagnostics counter of epoch/generation-fenced async callbacks. */
     val droppedStaleEvents: Int = 0,
+    /**
+     * Content keys of hot-swap promotions that failed and reverted inside the
+     * watch window (#663): re-candidating the same failed key under the new
+     * epoch would loop revert → re-upgrade → revert. Cleared on every new
+     * logical track (load/crossfade boundaries).
+     */
+    val revertedContentKeys: Set<ContentKey> = emptySet(),
 ) {
     init {
         require(slots.size == config.slotCount) {
             "state.slots must mirror the fixed pool (${config.slotCount}), got ${slots.size}"
         }
+        require(slots.withIndex().all { (index, slot) -> slot.slotId.index == index }) {
+            "state.slots must be indexed by slotId.index"
+        }
     }
 
     fun slot(slotId: SlotId): SlotRuntimeState = slots[slotId.index]
+
+    /** Bounds-checked slot lookup for driver-reported ids — out-of-pool reports fence instead of crashing the inbox. */
+    fun slotOrNull(slotId: SlotId): SlotRuntimeState? =
+        slots.getOrNull(slotId.index)?.takeIf { it.slotId == slotId }
 
     /** The single slot currently holding [SlotRole.PRIMARY], if any. */
     val primarySlot: SlotRuntimeState?

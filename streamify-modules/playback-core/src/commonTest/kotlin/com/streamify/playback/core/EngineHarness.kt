@@ -168,6 +168,8 @@ class EngineHarness(
                     EngineTimer.HotSwapRampTimer -> EngineIntent.HotSwapCommit(effect.atMs)
                     is EngineTimer.HotSwapPrepareTimer ->
                         EngineIntent.HotSwapPrepareTimeout(timer.slotId, effect.generation, effect.atMs)
+                    is EngineTimer.PrecachePrepareTimer ->
+                        EngineIntent.PrecachePrepareTimeout(timer.slotId, effect.generation, effect.atMs)
                 },
             )
             flush()
@@ -223,7 +225,10 @@ class FakePlayerSlotDriver(private val harness: EngineHarness) {
         // change is the reliable prepare trigger — a role-only change (promotion,
         // watch demotion, revert) never re-prepares an already READY player.
         val freshContent = mirror.lease != spec.lease && spec.lease != null && spec.role != SlotRole.IDLE
-        mirror.generation = engineState.slots[spec.slotId.index].generation
+        // T1 protocol (#663): drivers adopt the SPEC's generation verbatim —
+        // the engine is the only counter. (Previously the fake copied engine
+        // state directly, masking the Media3 driver's +2 desync.)
+        mirror.generation = spec.generation
         mirror.role = spec.role
         mirror.lease = spec.lease
         mirror.playWhenReady = spec.playWhenReady

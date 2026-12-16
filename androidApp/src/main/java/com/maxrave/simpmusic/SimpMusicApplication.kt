@@ -166,11 +166,15 @@ class SimpMusicApplication :
                 com.streamify.media.hal.di.mediaHalModule,
                 com.streamify.lyrics.slyr.di.slyrModule,
                 com.streamify.supabase.di.supabaseModule,
-                // S06 Phase 2B (#657): the PlaybackEngineModeProvider behind the
-                // LEGACY/FSM_V2 service-construction toggle (defaults to LEGACY).
-                com.streamify.playback.session.mode.playbackSessionAndroidModule,
             ),
         )
+        // S06 Phase 2B (#657/#663): the PlaybackEngineModeProvider behind the
+        // LEGACY/FSM_V2 service-construction toggle — debug builds only, so a
+        // dev-set/restored preference can never select the experimental
+        // engine on a release install (unregistered ⇒ factory falls back LEGACY).
+        if (BuildConfig.DEBUG) {
+            loadKoinModules(com.streamify.playback.session.mode.playbackSessionAndroidModule)
+        }
         loadKoinModules(com.streamify.graphics.di.streamifyGraphicsModule)
         loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
         loadKoinModules(com.streamify.sync.v5.di.syncV5Module)

@@ -19,10 +19,10 @@ index 0422c1e..650ec17 100644
 \ No newline at end of file
 diff --git a/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriver.kt b/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriver.kt
 new file mode 100644
-index 0000000..c04e135
+index 0000000..8316905
 --- /dev/null
 +++ b/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriver.kt
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,564 @@
 +package com.simpmusic.media_jvm.mpv
 +
 +import com.maxrave.domain.data.player.AudioEffects
@@ -33,9 +33,12 @@ index 0000000..c04e135
 +import com.streamify.playback.contract.SlotRole
 +import com.streamify.playback.contract.SlotTargetSpec
 +import com.streamify.playback.contract.StreamLease
++import com.streamify.playback.contract.EpochId
++import com.streamify.playback.contract.ResolutionOrigin
 +import com.streamify.playback.core.ActivePlaybackQuality
 +import com.streamify.playback.core.DriverEffect
 +import com.streamify.playback.core.EngineIntent
++import com.streamify.playback.core.EngineTimer
 +import com.streamify.playback.core.PlaybackEngineConfig
 +import com.streamify.playback.core.PlaybackEngineState
 +import com.streamify.playback.core.Transition
@@ -56,6 +59,9 @@ index 0000000..c04e135
 +
 +/** Cadence of the [DriverEffect.RampGain] fade-volume stepping on the adapter thread. */
 +private const val RAMP_TICK_MS = 50L
++
++/** Minimum spacing between posted position telemetries per slot (conflation, H7). */
++private const val POSITION_MIN_INTERVAL_MS = 100L
 +
 +/**
 + * The S07 desktop slot driver of the S06/S12 re-architecture (RFC-009 Phase 2D, #658):
@@ -95,18 +101,22 @@ index 0000000..c04e135
 + *    `StreamQualityUpgraded` / `LogicalTrackChanged` reach observers with the exact
 + *    payloads the shared engine produced — identical to what the Android host will
 + *    publish from the same effect, per ADR-034's frozen contract.
-+ *  - [DriverEffect.ArmTimer] / [CancelTimer] / [ResolveStream] — host-owned (the
-+ *    runtime's timers and the S12 broker); the driver ignores them.
++ *  - [DriverEffect.ArmTimer] / [CancelTimer] / [ResolveStream] — forwarded to the
++ *    required [Callbacks] host plane (the runtime's timers and the S12 broker).
++ *    There is deliberately no silent-drop path: a host that forgets timers gets
++ *    a compile error here, not double audio at runtime.
 + *
 + * ## Driver reports ("async callback plane" of the engine)
 + *  - first `MPV_EVENT_PLAYBACK_RESTART` after a fresh load → [EngineIntent.SlotReady]
 + *    (once per prepare; seek restarts never re-report),
 + *  - `END_FILE(reason=error)` → [EngineIntent.SlotError],
-+ *  - every observed `time-pos` → [EngineIntent.SlotPositionUpdate]
-+ *    (`syncPositionFromSlot`), keeping the engine's `positionMs` mirror live for
-+ *    the queue orchestrator's crossfade staging.
-+ *  Each report is fenced with the slot's [SlotMirror.generation] as read at event
-+ *  time; the reducer drops anything a re-task has superseded.
++ *  - natural `END_FILE` (EOF) → [EngineIntent.SlotEnded],
++ *  - observed `time-pos` → [EngineIntent.SlotPositionUpdate] (conflated to
++ *    ≤10 Hz per slot), keeping the engine's `positionMs` mirror live for the
++ *    queue orchestrator's crossfade staging.
++ *  Each report is fenced by the (handle, generation) pair captured at prepare
++ *  time and re-checked on the adapter thread; the reducer drops anything a
++ *  re-task has superseded.
 + *
 + * ## Quality surfacing
 + * [onTransition] re-publishes [PlaybackEngineState.activePlaybackQuality] — the
@@ -120,10 +130,33 @@ index 0000000..c04e135
 +    private val handleFactory: (index: Int) -> LibMpvSlotHandle? = ::libMpvSlotHandleFactory,
 +    /** The S08 chain applied to whichever slot owns the DSP sink; [LibMpvSlotDsp.NONE] keeps every handle neutral. */
 +    var dsp: LibMpvSlotDsp = LibMpvSlotDsp.NONE,
-+    private val nowMs: () -> Long = System::currentTimeMillis,
++    /**
++     * Monotonic clock in ms (REQUIRED, no default): report timestamps must be
++     * on the same clock the engine stamps intents with — a wall-clock default
++     * silently corrupted watch/timer fencing when hosts passed monotonic time.
++     */
++    private val nowMs: () -> Long,
 +    /** Driver reports — dispatch these into the engine inbox on the adapter thread. */
 +    private val onReport: (EngineIntent) -> Unit,
++    /**
++     * Host-owned timer/resolve plane (H2): required so a cutover host cannot
++     * silently inherit dropped timers (double audio forever) — the constructor
++     * forces the wiring decision.
++     */
++    private val callbacks: Callbacks,
 +) {
++    /** Host-owned timers + broker resolves (the runtime arm of the engine). */
++    interface Callbacks {
++        fun armTimer(timer: EngineTimer, generation: Long, atMs: Long)
++
++        fun cancelTimer(timer: EngineTimer)
++
++        fun onResolveStream(mediaId: String, epoch: EpochId, origin: ResolutionOrigin)
++    }
++
++    init {
++        require(config.slotCount >= 2) { "slotCount must be >= 2, got ${config.slotCount}" }
++    }
 +    /** Last applied [AudioOutputLease] (diagnostics; see the effect guide above). */
 +    var audioLease: AudioOutputLease? = null
 +        private set
@@ -150,6 +183,10 @@ index 0000000..c04e135
 +        var pendingSeekMs: Long? = null
 +        /** True between a fresh load and its first restart — gates the one `SlotReady` per prepare. */
 +        var awaitingReady = false
++        /** Adapter-thread clock of the last posted position update (conflation). */
++        var lastPositionPostMs = Long.MIN_VALUE
++        /** DSP tier last written to this handle; `null` = unknown/never written, [LibMpvSlotDsp.NONE] = neutral confirmed (diff-before-write). */
++        var appliedDsp: LibMpvSlotDsp? = null
 +    }
 +
 +    private val mirrors = Array(config.slotCount) { SlotMirror(SlotId(it)) }
@@ -167,9 +204,16 @@ index 0000000..c04e135
 +                is DriverEffect.SeekSlot -> seek(effect.slotId, effect.positionMs)
 +                is DriverEffect.RampGain -> rampGain(effect.slotId, effect.fromGain, effect.toGain, effect.durationMs)
 +                is DriverEffect.ApplyAudioLease -> applyAudioLease(effect.lease)
-+                is DriverEffect.EmitDomainEvent -> _domainEvents.tryEmit(effect.event)
++                is DriverEffect.EmitDomainEvent ->
++                    if (!_domainEvents.tryEmit(effect.event)) {
++                        // Never lose a domain event to a stalled collector: defer
++                        // the emission (order preserved by the single-thread scope).
++                        scope.launch { _domainEvents.emit(effect.event) }
++                    }
 +                is DriverEffect.DroppedStaleEvent -> Logger.d(TAG, "engine dropped: ${effect.description}")
-+                is DriverEffect.ArmTimer, is DriverEffect.CancelTimer, is DriverEffect.ResolveStream -> Unit
++                is DriverEffect.ArmTimer -> callbacks.armTimer(effect.timer, effect.generation, effect.atMs)
++                is DriverEffect.CancelTimer -> callbacks.cancelTimer(effect.timer)
++                is DriverEffect.ResolveStream -> callbacks.onResolveStream(effect.mediaId, effect.epoch, effect.origin)
 +            }
 +        }
 +    }
@@ -177,11 +221,14 @@ index 0000000..c04e135
 +    // ───────────────────────── ConfigureSlot ─────────────────────────
 +
 +    private fun configure(spec: SlotTargetSpec, state: PlaybackEngineState) {
-+        val mirror = mirrors[spec.slotId.index]
++        val mirror = mirrors.getOrNull(spec.slotId.index)
++        if (mirror == null) {
++            Logger.w(TAG, "configure for out-of-pool slot ${spec.slotId.index} dropped (pool=${config.slotCount})")
++            return
++        }
 +        val freshContent = mirror.lease != spec.lease && spec.lease != null && spec.role != SlotRole.IDLE
-+        val wasPlayWhenReady = mirror.playWhenReady
-+        val wasOwner = mirror.ownsDspSink
-+        mirror.generation = state.slots[spec.slotId.index].generation
++        // T1 protocol: adopt the spec's generation verbatim (engine is the only counter).
++        mirror.generation = spec.generation
 +        mirror.role = spec.role
 +        mirror.lease = spec.lease
 +        mirror.playWhenReady = spec.playWhenReady
@@ -190,7 +237,7 @@ index 0000000..c04e135
 +        when {
 +            spec.role == SlotRole.IDLE || spec.lease == null -> releaseSlot(mirror)
 +            freshContent -> prepare(mirror, spec)
-+            else -> retune(mirror, spec, playWhenReadyChanged = wasPlayWhenReady != spec.playWhenReady, dspChanged = wasOwner != spec.ownsDspSink)
++            else -> retune(mirror, spec)
 +        }
 +    }
 +
@@ -203,10 +250,19 @@ index 0000000..c04e135
 +        mirror.awaitingReady = false
 +        mirror.ramp?.cancel()
 +        mirror.ramp = null
++        mirror.appliedDsp = null
++        mirror.lastPositionPostMs = Long.MIN_VALUE
 +        val handle = mirror.handle
 +        if (handle == null) return
 +        mirror.handle = null
 +        handle.setEventListener(null)
++        // Silence synchronously BEFORE the async destroy: release() joins the
++        // pump thread unboundedly, and until it lands the outgoing file keeps
++        // sounding through the new topology (effect order ≠ audio order).
++        runCatching {
++            handle.setFadeVolume(0)
++            handle.pause()
++        }
 +        Logger.d(TAG, "release slot ${mirror.slotId.index}: ${mirror.lease?.contentKey?.cacheKey ?: "no lease"}")
 +        // The house teardown (MpvPlayerAdapter.cleanupPlayerInternal): just release();
 +        // MpvPlayer.release stops the pump off-thread and destroys the core. With the
@@ -224,7 +280,15 @@ index 0000000..c04e135
 +        val index = mirror.slotId.index
 +        var handle = mirror.handle
 +        if (handle == null || handle.isReleased) {
-+            handle = handleFactory(index)
++            handle =
++                try {
++                    handleFactory(index)
++                } catch (e: Exception) {
++                    // Missing/wrong-arch libmpv must fence as a slot error, not
++                    // propagate LinkageError into the host loop.
++                    Logger.e(TAG, "slot $index: handle factory threw: ${e.message}")
++                    null
++                }
 +            if (handle == null) {
 +                Logger.e(TAG, "slot $index: no libmpv handle (create failed) — reporting SlotError")
 +                post(
@@ -239,15 +303,34 @@ index 0000000..c04e135
 +                return
 +            }
 +            mirror.handle = handle
-+            handle.setEventListener(listenerOf(mirror))
 +        }
++        // Fresh listener per prepare, capturing handle identity + generation:
++        // pump-thread callbacks only capture and post; the fence check runs
++        // on this (adapter) thread inside postFenced.
++        handle.setEventListener(listenerOf(mirror, handle, mirror.generation))
 +        val startMs = mirror.pendingSeekMs ?: 0L
 +        mirror.pendingSeekMs = null
 +        mirror.awaitingReady = true
++        mirror.lastPositionPostMs = Long.MIN_VALUE
 +        Logger.d(TAG, "prepare slot $index: ${lease.contentKey.cacheKey} startMs=$startMs paused=${!spec.playWhenReady}")
-+        handle.loadFile(lease.uri, startPaused = !spec.playWhenReady, startMs = startMs)
++        try {
++            handle.loadFile(lease.uri, startPaused = !spec.playWhenReady, startMs = startMs)
++        } catch (e: Exception) {
++            mirror.awaitingReady = false
++            Logger.e(TAG, "slot $index: loadFile failed: ${e.message}")
++            post(
++                EngineIntent.SlotError(
++                    slotId = mirror.slotId,
++                    generation = mirror.generation,
++                    error = "load failed: ${e.message ?: e::class.simpleName}",
++                    positionMs = startMs,
++                    atMs = nowMs(),
++                ),
++            )
++            return
++        }
 +        handle.setFadeVolume(fadePercentOf(spec.volume))
-+        if (spec.ownsDspSink) applyDsp(handle) else clearDsp(handle)
++        if (spec.ownsDspSink) applyDsp(mirror, handle) else clearDsp(mirror, handle)
 +    }
 +
 +    /**
@@ -255,27 +338,43 @@ index 0000000..c04e135
 +     * refresh. Never reloads — the harness' re-task rule — just retunes the live
 +     * handle in place.
 +     */
-+    private fun retune(mirror: SlotMirror, spec: SlotTargetSpec, playWhenReadyChanged: Boolean, dspChanged: Boolean) {
-+        val handle = mirror.handle ?: return
-+        if (playWhenReadyChanged) {
-+            if (spec.playWhenReady) handle.play() else handle.pause()
++    private fun retune(mirror: SlotMirror, spec: SlotTargetSpec) {
++        val handle = mirror.handle
++        if (handle == null || handle.isReleased) {
++            // Never let the mirror claim success the physical handle can't back:
++            // surface a fenced SlotError so the engine retries/resolves.
++            post(
++                EngineIntent.SlotError(
++                    slotId = mirror.slotId,
++                    generation = mirror.generation,
++                    error = "retune target handle missing",
++                    positionMs = mirror.pendingSeekMs ?: 0L,
++                    atMs = nowMs(),
++                ),
++            )
++            return
 +        }
-+        // A ramp in flight owns the fade tier (see the class guide); otherwise the
-+        // declarative volume is the truth and lands immediately.
-+        if (mirror.ramp?.isActive != true) {
-+            handle.setFadeVolume(fadePercentOf(spec.volume))
-+        }
-+        if (dspChanged) {
-+            if (spec.ownsDspSink) applyDsp(handle) else clearDsp(handle)
-+        }
++        // Assert play state unconditionally: mirror-diff gating let physical
++        // divergence (EOF self-pause, failed set) stand uncorrected forever.
++        if (spec.playWhenReady) handle.play() else handle.pause()
++        // Spec volume always wins: a ConfigureSlot supersedes any in-flight
++        // ramp (the commit-time spec must not be overwritten by the next tick).
++        mirror.ramp?.cancel()
++        mirror.ramp = null
++        handle.setFadeVolume(fadePercentOf(spec.volume))
++        if (spec.ownsDspSink) applyDsp(mirror, handle) else clearDsp(mirror, handle)
 +    }
 +
 +    // ───────────────────────── other effects ─────────────────────────
 +
 +    private fun seek(slotId: SlotId, positionMs: Long) {
-+        val mirror = mirrors[slotId.index]
++        val mirror = mirrors.getOrNull(slotId.index) ?: return
 +        val handle = mirror.handle
-+        if (handle == null || handle.isReleased) {
++        if (handle == null || handle.isReleased || mirror.awaitingReady) {
++            // No handle yet, or load still in flight: a time-pos issued now
++            // races loadfile (dropped, or applied to the OLD file on a reused
++            // handle). Defer: it rides the next load's start, or applies on
++            // the first PLAYBACK_RESTART (see listenerOf).
 +            mirror.pendingSeekMs = positionMs
 +            return
 +        }
@@ -283,7 +382,7 @@ index 0000000..c04e135
 +    }
 +
 +    private fun rampGain(slotId: SlotId, fromGain: Float, toGain: Float, durationMs: Long) {
-+        val mirror = mirrors[slotId.index]
++        val mirror = mirrors.getOrNull(slotId.index) ?: return
 +        mirror.ramp?.cancel()
 +        if (durationMs <= 0L) {
 +            mirror.ramp = null
@@ -291,14 +390,15 @@ index 0000000..c04e135
 +            return
 +        }
 +        mirror.ramp = scope.launch {
-+            // Tick-counted, not clock-read: the elapsed time is the number of
-+            // completed ticks, so a ramp is testable against any clock (including a
-+            // frozen test clock) and always lands on exactly ceil(duration/tick)
-+            // delays.
++            // Evenly stepped so the final write lands within one step of
++            // durationMs (the old fixed 50 ms ticks overshot a 125 ms ramp to
++            // ~150 ms, past the engine's commit point).
++            val totalTicks = maxOf(1L, (durationMs + RAMP_TICK_MS - 1L) / RAMP_TICK_MS)
++            val stepMs = maxOf(1L, durationMs / totalTicks)
 +            var ticks = 0L
-+            while (ticks * RAMP_TICK_MS < durationMs && mirror.role != SlotRole.IDLE) {
-+                mirror.handle?.setFadeVolume(fadePercentOf(rampGainAt(fromGain, toGain, ticks * RAMP_TICK_MS, durationMs)))
-+                delay(RAMP_TICK_MS)
++            while (ticks < totalTicks && mirror.role != SlotRole.IDLE) {
++                mirror.handle?.setFadeVolume(fadePercentOf(rampGainAt(fromGain, toGain, ticks * stepMs, durationMs)))
++                delay(stepMs)
 +                ticks += 1L
 +            }
 +            // Land exactly on the target (never the last tick's rounding) — unless the
@@ -317,63 +417,127 @@ index 0000000..c04e135
 +
 +    // ───────────────────────── DSP sink tier ─────────────────────────
 +
-+    private fun applyDsp(handle: LibMpvSlotHandle) {
++    private fun applyDsp(mirror: SlotMirror, handle: LibMpvSlotHandle) {
++        // Diff-before-write: each setter rewrites the whole `af` chain, and an
++        // af rewrite while playing can force a refresh-seek dropping audio —
++        // never pay it for a tier the handle already carries.
++        if (mirror.appliedDsp == dsp) return
 +        handle.setVolumeBoost(dsp.volumeBoost)
 +        handle.setEqualizer(dsp.equalizerBandsDb, dsp.equalizerPreampDb)
 +        handle.setAudioEffects(dsp.effects, dsp.reverbIrPath)
++        mirror.appliedDsp = dsp
 +    }
 +
-+    private fun clearDsp(handle: LibMpvSlotHandle) {
++    private fun clearDsp(mirror: SlotMirror, handle: LibMpvSlotHandle) {
++        // `null` = never written to this handle (unknown tier) → write the
++        // neutral tier once; NONE = neutral confirmed → skip the af rewrite.
++        if (mirror.appliedDsp == LibMpvSlotDsp.NONE) return
 +        handle.setVolumeBoost(1f)
 +        handle.setEqualizer(emptyList(), 0f)
 +        handle.setAudioEffects(AudioEffects.NONE, null)
++        mirror.appliedDsp = LibMpvSlotDsp.NONE
 +    }
 +
 +    /** Re-apply the DSP tier after a host-side settings change. */
 +    fun refreshDsp() {
 +        mirrors.forEach { mirror ->
-+            if (mirror.ownsDspSink) mirror.handle?.let(::applyDsp)
++            if (mirror.ownsDspSink) {
++                mirror.appliedDsp = null // force the write even if `dsp` is unchanged
++                mirror.handle?.let { applyDsp(mirror, it) }
++            }
 +        }
 +    }
 +
 +    // ───────────────────────── handle events ─────────────────────────
 +
-+    private fun listenerOf(mirror: SlotMirror) = object : LibMpvSlotHandle.Listener {
-+        override fun onRestarted(handle: LibMpvSlotHandle) {
-+            if (!mirror.awaitingReady) return // seek/loop restarts never re-report
-+            mirror.awaitingReady = false
-+            post(
-+                EngineIntent.SlotReady(
-+                    slotId = mirror.slotId,
-+                    generation = mirror.generation,
-+                    positionMs = handle.time,
-+                    atMs = nowMs(),
-+                ),
-+            )
++    /**
++     * Pump-thread listener: captures (handle, generation) at prepare time and
++     * ONLY posts — every mirror/handle read happens inside the posted block
++     * on the adapter thread, where mirror state is confined. A dying handle's
++     * queued event is fenced by identity+generation there, so stale time-pos
++     * can never poison the slot's new occupant (H3).
++     */
++    private fun listenerOf(mirror: SlotMirror, handle: LibMpvSlotHandle, generation: Long) =
++        object : LibMpvSlotHandle.Listener {
++            override fun onRestarted(handle: LibMpvSlotHandle) {
++                postFenced(mirror, handle, generation) {
++                    if (!mirror.awaitingReady) return@postFenced // seek/loop restarts never re-report
++                    mirror.awaitingReady = false
++                    val positionMs = handle.time
++                    post(
++                        EngineIntent.SlotReady(
++                            slotId = mirror.slotId,
++                            generation = generation,
++                            positionMs = positionMs,
++                            atMs = nowMs(),
++                        ),
++                    )
++                    // Deferred seek (arrived mid-load) applies now that the
++                    // load has actually started playing this file.
++                    mirror.pendingSeekMs?.let { pending ->
++                        mirror.pendingSeekMs = null
++                        handle.seekTo(pending)
++                    }
++                }
++            }
++
++            override fun onError(handle: LibMpvSlotHandle) {
++                postFenced(mirror, handle, generation) {
++                    mirror.awaitingReady = false
++                    post(
++                        EngineIntent.SlotError(
++                            slotId = mirror.slotId,
++                            generation = generation,
++                            error = "mpv end-file error",
++                            positionMs = handle.time,
++                            atMs = nowMs(),
++                        ),
++                    )
++                }
++            }
++
++            override fun onEnded(handle: LibMpvSlotHandle) {
++                postFenced(mirror, handle, generation) {
++                    mirror.awaitingReady = false
++                    post(
++                        EngineIntent.SlotEnded(
++                            slotId = mirror.slotId,
++                            generation = generation,
++                            positionMs = handle.time,
++                            atMs = nowMs(),
++                        ),
++                    )
++                }
++            }
++
++            override fun onTimeChanged(handle: LibMpvSlotHandle, newTimeMs: Long) {
++                postFenced(mirror, handle, generation) {
++                    if (mirror.role == SlotRole.IDLE) return@postFenced
++                    // Conflation (<=10 Hz per slot): telemetry must never starve
++                    // SlotReady/SlotError behind hundreds of stale positions.
++                    val now = nowMs()
++                    if (mirror.lastPositionPostMs != Long.MIN_VALUE &&
++                        now - mirror.lastPositionPostMs < POSITION_MIN_INTERVAL_MS
++                    ) {
++                        return@postFenced
++                    }
++                    mirror.lastPositionPostMs = now
++                    post(
++                        EngineIntent.SlotPositionUpdate(
++                            slotId = mirror.slotId,
++                            generation = generation,
++                            positionMs = newTimeMs,
++                            atMs = now,
++                        ),
++                    )
++                }
++            }
 +        }
 +
-+        override fun onError(handle: LibMpvSlotHandle) {
-+            post(
-+                EngineIntent.SlotError(
-+                    slotId = mirror.slotId,
-+                    generation = mirror.generation,
-+                    error = "mpv end-file error",
-+                    positionMs = handle.time,
-+                    atMs = nowMs(),
-+                ),
-+            )
-+        }
-+
-+        override fun onTimeChanged(handle: LibMpvSlotHandle, newTimeMs: Long) {
-+            if (mirror.role == SlotRole.IDLE) return
-+            post(
-+                EngineIntent.SlotPositionUpdate(
-+                    slotId = mirror.slotId,
-+                    generation = mirror.generation,
-+                    positionMs = newTimeMs,
-+                    atMs = nowMs(),
-+                ),
-+            )
++    /** Runs [block] on the adapter scope iff the captured handle+generation are still current. */
++    private fun postFenced(mirror: SlotMirror, handle: LibMpvSlotHandle, generation: Long, block: () -> Unit) {
++        scope.launch {
++            if (mirror.handle === handle && mirror.generation == generation) block()
 +        }
 +    }
 +
@@ -425,10 +589,10 @@ index 0000000..c04e135
 +}
 diff --git a/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/LibMpvSlotHandle.kt b/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/LibMpvSlotHandle.kt
 new file mode 100644
-index 0000000..9da2a7a
+index 0000000..00099fc
 --- /dev/null
 +++ b/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/LibMpvSlotHandle.kt
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,129 @@
 +package com.simpmusic.media_jvm.mpv
 +
 +import com.maxrave.domain.data.player.AudioEffects
@@ -441,10 +605,10 @@ index 0000000..9da2a7a
 + *
 + * [MpvSlotHandle] adapts one [MpvPlayer] — one `mpv_handle` of the driver's
 + * fixed pool — and translates the handle's [MpvPlayerEventAdapter] callbacks
-+ * into [Listener], keeping `MpvPlayer` itself untouched. The three events the
-+ * driver contract needs are the three the engine can consume: the rest
-+ * (pause/play edges, buffering, EOF) have no [com.streamify.playback.core.EngineIntent]
-+ * form yet, so they are deliberately not forwarded.
++ * into [Listener], keeping `MpvPlayer` itself untouched. The four events the
++ * driver contract needs are the four the engine can consume (restart → ready,
++ * error, end-file → ended, time-pos); pause/play edges and buffering have no
++ * [com.streamify.playback.core.EngineIntent] form and are not forwarded.
 + */
 +interface LibMpvSlotHandle {
 +    /** Mirrors [MpvPlayer.isReleased] — a released handle ignores commands. */
@@ -501,6 +665,9 @@ index 0000000..9da2a7a
 +        /** `MPV_EVENT_END_FILE` with `MPV_END_FILE_REASON_ERROR`. */
 +        fun onError(handle: LibMpvSlotHandle) {}
 +
++        /** `MPV_EVENT_END_FILE` natural completion (EOF) — `SlotEnded` reports. */
++        fun onEnded(handle: LibMpvSlotHandle) {}
++
 +        /** Observed `time-pos`, in milliseconds. */
 +        fun onTimeChanged(handle: LibMpvSlotHandle, newTimeMs: Long) {}
 +    }
@@ -537,6 +704,8 @@ index 0000000..9da2a7a
 +
 +                    override fun error(player: MpvPlayer) = listener.onError(this@MpvSlotHandle)
 +
++                    override fun finished(player: MpvPlayer) = listener.onEnded(this@MpvSlotHandle)
++
 +                    override fun timeChanged(player: MpvPlayer, newTimeMs: Long) =
 +                        listener.onTimeChanged(this@MpvSlotHandle, newTimeMs)
 +                }
@@ -555,10 +724,10 @@ index 0000000..9da2a7a
 +    MpvPlayer.create(audioOnly = true)?.let(::MpvSlotHandle)
 diff --git a/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt b/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt
 new file mode 100644
-index 0000000..e588373
+index 0000000..9aa08b8
 --- /dev/null
 +++ b/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt
-@@ -0,0 +1,499 @@
+@@ -0,0 +1,601 @@
 +package com.simpmusic.media_jvm.mpv
 +
 +import com.maxrave.domain.data.player.AudioEffects
@@ -662,6 +831,9 @@ index 0000000..e588373
 +        /** Fire `MPV_EVENT_PLAYBACK_RESTART` for this handle. */
 +        fun restart() = listener?.onRestarted(this)
 +
++        /** Fire natural `END_FILE` (EOF) for this handle. */
++        fun finish() = listener?.onEnded(this)
++
 +        /** Fire `END_FILE(reason=error)` for this handle. */
 +        fun fail() = listener?.onError(this)
 +
@@ -686,6 +858,9 @@ index 0000000..e588373
 +        val created = mutableListOf<FakeHandle>()
 +        val reports = mutableListOf<EngineIntent>()
 +        val domainEvents = mutableListOf<PlaybackDomainEvent>()
++        val armedTimers = mutableListOf<Triple<com.streamify.playback.core.EngineTimer, Long, Long>>()
++        val cancelledTimers = mutableListOf<com.streamify.playback.core.EngineTimer>()
++        val resolveRequests = mutableListOf<Triple<String, com.streamify.playback.contract.EpochId, com.streamify.playback.contract.ResolutionOrigin>>()
 +        private val inbox = ArrayDeque<EngineIntent>()
 +        private var fakeNow = 0L
 +        var state = PlaybackEngine.initial(config)
@@ -700,6 +875,24 @@ index 0000000..e588373
 +                reports += intent
 +                inbox += intent
 +            },
++            callbacks =
++                object : LibMpvSlotDriver.Callbacks {
++                    override fun armTimer(timer: com.streamify.playback.core.EngineTimer, generation: Long, atMs: Long) {
++                        armedTimers += Triple(timer, generation, atMs)
++                    }
++
++                    override fun cancelTimer(timer: com.streamify.playback.core.EngineTimer) {
++                        cancelledTimers += timer
++                    }
++
++                    override fun onResolveStream(
++                        mediaId: String,
++                        epoch: com.streamify.playback.contract.EpochId,
++                        origin: com.streamify.playback.contract.ResolutionOrigin,
++                    ) {
++                        resolveRequests += Triple(mediaId, epoch, origin)
++                    }
++                },
 +        )
 +
 +        init {
@@ -857,8 +1050,12 @@ index 0000000..e588373
 +        assertTrue(oldHandle.calls.contains("release"))
 +        val newHandle = host.handle(host.state.slots.first { it.role == SlotRole.PRECACHE }.slotId.index)
 +        assertTrue(newHandle.calls.contains("loadFile|https://example.test/yt/m2/251|paused=false|start=0"))
-+        assertTrue(newHandle.calls.contains("seekTo|500"))
 +        assertTrue(newHandle.calls.contains("fade|0"))
++        // The alignment seek arrived mid-load: it is deferred (never raced into
++        // loadfile) and applies on the first PLAYBACK_RESTART.
++        newHandle.restart()
++        host.pump()
++        assertTrue(newHandle.calls.contains("seekTo|500"))
 +    }
 +
 +    // ───────────────────────── position sync & failure reports ─────────────────────────
@@ -979,7 +1176,6 @@ index 0000000..e588373
 +        val stagingHandle = host.handle(stagingSlot)
 +        // Staging prepares muted at the live position — aligned by the engine.
 +        assertTrue(stagingHandle.calls.contains("loadFile|https://example.test/yt/m1/401|paused=false|start=0"))
-+        assertTrue(stagingHandle.calls.contains("seekTo|4200"))
 +        assertTrue(stagingHandle.calls.contains("fade|0"))
 +        // The staging slot does not own the DSP sink yet; the old primary still does.
 +        assertTrue(stagingHandle.calls.contains("boost|1.0"))
@@ -987,6 +1183,8 @@ index 0000000..e588373
 +        stagingHandle.timeValue = 4200L
 +        stagingHandle.restart()
 +        host.pump()
++        // The alignment seek deferred during load lands on the first restart.
++        assertTrue(stagingHandle.calls.contains("seekTo|4200"))
 +        // RampGain(0 -> 1): let the (1 ms) ramp land on the staging handle.
 +        Thread.sleep(150L)
 +        assertTrue(stagingHandle.calls.contains("fade|100"))
@@ -1056,5 +1254,78 @@ index 0000000..e588373
 +        val handle = host.handle(2)
 +        assertTrue(handle.calls.contains("loadFile|https://example.test/yt/m9/251|paused=false|start=4321"))
 +        assertFalse(handle.calls.contains("seekTo|4321"))
++    }
++
++    @Test
++    fun timersAndResolvesAreForwardedToCallbacksNotDropped() {
++        val host = TestHost()
++        host.driver.onTransition(
++            Transition(
++                host.state,
++                listOf(
++                    DriverEffect.ArmTimer(com.streamify.playback.core.EngineTimer.HotSwapPrepareTimer(SlotId(1)), generation = 7L, atMs = 999L),
++                    DriverEffect.ResolveStream("m1", EpochId(3L), com.streamify.playback.contract.ResolutionOrigin.FOREGROUND_PLAY),
++                    DriverEffect.CancelTimer(com.streamify.playback.core.EngineTimer.HotSwapRampTimer),
++                ),
++            ),
++        )
++        assertEquals(
++            listOf(Triple(com.streamify.playback.core.EngineTimer.HotSwapPrepareTimer(SlotId(1)), 7L, 999L)),
++            host.armedTimers,
++        )
++        assertEquals(listOf(com.streamify.playback.core.EngineTimer.HotSwapRampTimer), host.cancelledTimers)
++        assertEquals(
++            listOf(Triple("m1", EpochId(3L), com.streamify.playback.contract.ResolutionOrigin.FOREGROUND_PLAY)),
++            host.resolveRequests,
++        )
++    }
++
++    @Test
++    fun naturalEndReportsSlotEndedForThePrimary() {
++        val host = TestHost()
++        val (_, handle) = host.loadAndPromote("m1")
++        val reportsBefore = host.reports.size
++
++        handle.finish()
++        host.pump()
++
++        assertEquals(1, host.reports.size - reportsBefore)
++        val ended = host.reports.filterIsInstance<EngineIntent.SlotEnded>().single()
++        assertEquals(handle.index, ended.slotId.index)
++        // The engine released the served slot on natural end (no revert).
++        assertEquals(null, host.state.primarySlot)
++    }
++
++    @Test
++    fun staleHandleEventsAfterRetaskAreFenced() {
++        val host = TestHost()
++        val (slot, first) = host.loadAndPromote("m1")
++        val staleListener = first.listener
++        // Retask the same slot with fresh content: a new prepare captures a new
++        // generation; events from the FIRST handle must never be reported, even
++        // if its (already detached) listener somehow fires late.
++        host.dispatch(
++            EngineIntent.LoadTrack(
++                mediaId = "m2",
++                queueIndex = 0,
++                lease = lease("m2", epoch = EpochId(9L)),
++                startPositionMs = 0L,
++                atMs = host.now(),
++                reason = TrackChangeReason.USER_SELECT,
++            ),
++        )
++        val second = host.handle(slot)
++        val reportsBefore = host.reports.size
++
++        staleListener?.onEnded(first)
++        staleListener?.onRestarted(first)
++        host.pump()
++
++        assertEquals(reportsBefore, host.reports.size)
++        // The current handle's restart still reports normally.
++        second.restart()
++        host.pump()
++        assertEquals(reportsBefore + 1, host.reports.size)
++        assertTrue(host.reports.last() is EngineIntent.SlotReady)
 +    }
 +}

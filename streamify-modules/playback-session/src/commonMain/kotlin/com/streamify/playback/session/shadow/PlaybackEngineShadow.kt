@@ -107,6 +107,14 @@ class PlaybackEngineShadowComparator(
     /** The mediaId the shadow currently mirrors (null before the first snapshot). */
     private var mirroredMediaId: String? = null
 
+    /** The live epoch the shadow's current load was taken at (heal/resync fence). */
+    private var mirroredEpoch: EpochId = EpochId.INITIAL
+
+    /** Divergences already reported and still occurring — transition-only reporting. */
+    private val reportedDivergences = mutableSetOf<ShadowDivergence>()
+
+    private var divergencesThisPass: MutableSet<ShadowDivergence>? = null
+
     /** Observe a live domain event (the handler's `PlaybackDomainEvent` flow). */
     fun onLiveDomainEvent(event: PlaybackDomainEvent) {
         if (event is PlaybackDomainEvent.LogicalTrackChanged) {
@@ -130,6 +138,8 @@ class PlaybackEngineShadowComparator(
         state = PlaybackEngine.initial(config)
         liveEpoch = EpochId.INITIAL
         mirroredMediaId = null
+        mirroredEpoch = EpochId.INITIAL
+        reportedDivergences.clear()
     }
 
     private fun mirrorSnapshot(
@@ -143,19 +153,29 @@ class PlaybackEngineShadowComparator(
             step(EngineIntent.WatchElapsed(now))
         }
 
-        if (live.mediaId != mirroredMediaId) {
+        // Load on media change OR epoch drift (heal): attaching mid-session or
+        // missing transitions leaves the shadow's fence behind the live one;
+        // without resync the EPOCH divergence would repeat forever. Each
+        // LoadTrack bumps the shadow epoch by one toward liveEpoch (bounded
+        // catch-up per snapshot; remaining gap converges on later ticks).
+        val epochDrifted = liveEpoch != EpochId.INITIAL && mirroredEpoch != liveEpoch
+        if (live.mediaId != mirroredMediaId || epochDrifted) {
             // The engine's real load path: epoch fence + staged promotion.
             mirroredMediaId = live.mediaId
-            step(
-                EngineIntent.LoadTrack(
-                    mediaId = live.mediaId,
-                    queueIndex = live.queueIndex,
-                    lease = shadowLease(live),
-                    startPositionMs = live.positionMs,
-                    atMs = now,
-                    reason = TrackChangeReason.USER_SELECT,
-                ),
-            )
+            mirroredEpoch = liveEpoch
+            var guard = 0
+            do {
+                step(
+                    EngineIntent.LoadTrack(
+                        mediaId = live.mediaId,
+                        queueIndex = live.queueIndex,
+                        lease = shadowLease(live),
+                        startPositionMs = live.positionMs,
+                        atMs = now,
+                        reason = TrackChangeReason.USER_SELECT,
+                    ),
+                )
+            } while (state.epoch.value < liveEpoch.value && ++guard < 64)
             // The shadow owns no driver: drive the staged slot to READY directly so
             // the primary/lease/projection mirror the live topology.
             state.slots.firstOrNull { it.role == SlotRole.PRECACHE }?.let { staged ->
@@ -214,6 +234,18 @@ class PlaybackEngineShadowComparator(
     }
 
     private fun checkDivergences(live: LivePlaybackSnapshot) {
+        val thisPass = mutableSetOf<ShadowDivergence>()
+        divergencesThisPass = thisPass
+        checkDivergencesPass(live)
+        divergencesThisPass = null
+        // Transition-only reporting: a divergence that persists across ticks is
+        // reported once, then forgotten when it resolves (and re-reported if
+        // it recurs). A permanent offset at a 5 s tick otherwise logs ~720
+        // lines/hour/kind.
+        reportedDivergences.retainAll(thisPass)
+    }
+
+    private fun checkDivergencesPass(live: LivePlaybackSnapshot) {
         // 1. Epoch fence: the FSM's logical-track fence must match the live count.
         if (state.epoch != liveEpoch && liveEpoch != EpochId.INITIAL) {
             report(
@@ -234,7 +266,7 @@ class PlaybackEngineShadowComparator(
                 detail = "shadow holds more than one PRIMARY slot",
             )
         }
-        if (live.isPlaying && primaries != 1) {
+        if (live.isPlaying && primaries == 0) {
             report(
                 ShadowDivergenceKind.PRIMARY_COUNT,
                 live = "1",
@@ -293,7 +325,11 @@ class PlaybackEngineShadowComparator(
         shadow: String,
         detail: String,
     ) {
-        sink.onDivergence(ShadowDivergence(kind = kind, live = live, shadow = shadow, detail = detail))
+        val divergence = ShadowDivergence(kind = kind, live = live, shadow = shadow, detail = detail)
+        divergencesThisPass?.add(divergence)
+        if (reportedDivergences.add(divergence)) {
+            sink.onDivergence(divergence)
+        }
     }
 
     companion object {

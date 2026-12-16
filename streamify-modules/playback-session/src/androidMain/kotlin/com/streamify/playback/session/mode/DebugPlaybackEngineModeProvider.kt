@@ -9,11 +9,15 @@ import org.koin.dsl.module
  * the `streamify_developer` preferences selects `FSM_V2`; anything else —
  * missing preference, fresh install, other platforms — is [PlaybackEngineMode.LEGACY].
  *
- * The media service factory reads it once at construction, so the switch takes
- * effect on the next service start: flip the flag, restart playback. Until
- * Phase 2A's `Media3SlotDriver` lands, selecting FSM_V2 is an observed no-op —
- * the factory logs and stays on the legacy adapter, which is what makes the
- * toggle safe to ship dark.
+ * The media service factory reads it once at construction (a singleton), so
+ * flipping the flag mid-process does nothing until the process dies and
+ * restarts — there is intentionally no live mode switch (ownership transfer
+ * of players/focus/queue mid-playback is undefined; see the S06 mode-switch
+ * notes). Selecting FSM_V2 before the slot driver is wired into the factory
+ * is an observed no-op — the factory logs and stays on the legacy adapter.
+ * Registered in debug builds only (see `SimpMusicApplication`): a dev-set or
+ * restored preference on a release install can never select the experimental
+ * engine, whose factory fallback is LEGACY when no provider is registered.
  */
 class DebugPlaybackEngineModeProvider(
     context: Context,

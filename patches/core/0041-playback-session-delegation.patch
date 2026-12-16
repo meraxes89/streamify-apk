@@ -16,7 +16,7 @@ index 14c8e2b..86386c7 100644
          }
  
 diff --git a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
-index 70f71ca..89a7579 100644
+index 70f71ca..3d5513e 100644
 --- a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
 +++ b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
 @@ -82,6 +82,11 @@ import com.maxrave.domain.utils.toListName
@@ -42,7 +42,7 @@ index 70f71ca..89a7579 100644
  import kotlinx.coroutines.flow.asStateFlow
  import kotlinx.coroutines.flow.cancellable
  import kotlinx.coroutines.flow.collectLatest
-@@ -314,6 +321,51 @@ internal class MediaServiceHandlerImpl(
+@@ -314,6 +321,88 @@ internal class MediaServiceHandlerImpl(
  
      private val rpcSnapshotFlow = MutableStateFlow<RpcSnapshot?>(null)
  
@@ -53,6 +53,19 @@ index 70f71ca..89a7579 100644
 +    // stays completely silent, which is what retires the MEDIA_ITEM_TRANSITION_REASON_HOT_SWAP
 +    // special-casing around tracking.
 +    private val _playbackDomainEvents = MutableSharedFlow<PlaybackDomainEvent>(extraBufferCapacity = 64)
++
++    /**
++     * Emits a domain event without ever silently dropping it: on a full buffer
++     * (stalled collector) the emission is deferred on the handler scope instead
++     * of being lost — a dropped LogicalTrackChanged would credit the next
++     * playthrough-end to the wrong track.
++     */
++    private fun emitDomainEvent(event: PlaybackDomainEvent) {
++        if (!_playbackDomainEvents.tryEmit(event)) {
++            Logger.w(TAG, "domain event buffer full; deferring ${event::class.simpleName}")
++            coroutineScope.launch { _playbackDomainEvents.emit(event) }
++        }
++    }
 +
 +    /** Monotonic epoch fencing every emitted logical track change (ADR-034). */
 +    private val domainEpoch = AtomicLong(0L)
@@ -65,14 +78,35 @@ index 70f71ca..89a7579 100644
 +     */
 +    private val sessionTracker = PlaybackSessionTracker(
 +        object : SessionSideEffects {
++            // Resolve by the EVENT's mediaId, never the ambient now-playing song:
++            // by callback time the ambient entity may already describe the next
++            // track (async DB load) or still the previous one, crediting listened
++            // positions and scrobbles to the wrong song on rapid skips. Retries
++            // briefly because a brand-new track's row is inserted by
++            // getDataOfNowPlayingState on this same handler.
++            private suspend fun resolveSong(mediaId: String): SongEntity? {
++                repeat(20) {
++                    songRepository.getSongById(mediaId).cancellable().singleOrNull()?.let { return it }
++                    val stripped = mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
++                    if (stripped != mediaId) {
++                        songRepository.getSongById(stripped).cancellable().singleOrNull()?.let { return it }
++                    }
++                    delay(50)
++                }
++                return null
++            }
++
 +            override fun onScrobbleStart(mediaId: String) {
-+                val song = nowPlayingState.value.songEntity ?: return
-+                coroutineScope.launch { lastfmScrobbler.onTrackStarted(song) }
++                coroutineScope.launch {
++                    val song = resolveSong(mediaId) ?: return@launch
++                    lastfmScrobbler.onTrackStarted(song)
++                }
 +            }
 +
 +            override fun onPlaythroughEnded(mediaId: String, lastPositionMs: Long, lastDurationMs: Long) {
-+                val song = nowPlayingState.value.songEntity ?: return
-+                if (lastDurationMs > 0L) {
++                if (lastDurationMs <= 0L) return
++                coroutineScope.launch {
++                    val song = resolveSong(mediaId) ?: return@launch
 +                    mayBeTrackingListeningLocal(song, lastPositionMs)
 +                }
 +            }
@@ -82,7 +116,10 @@ index 70f71ca..89a7579 100644
 +            }
 +
 +            override fun onDiscordRpcUpdate(mediaId: String) {
-+                nowPlayingState.value.songEntity?.let { updateDiscordRpc(it) }
++                coroutineScope.launch {
++                    val song = resolveSong(mediaId) ?: return@launch
++                    updateDiscordRpc(song)
++                }
 +            }
 +
 +            override fun onSleepTick(remainingMs: Long) {
@@ -94,7 +131,7 @@ index 70f71ca..89a7579 100644
      @Volatile
      private var rpcSenderJob: Job? = null
  
-@@ -337,6 +389,11 @@ internal class MediaServiceHandlerImpl(
+@@ -337,6 +426,11 @@ internal class MediaServiceHandlerImpl(
      //
      init {
          player.addListener(this)
@@ -106,7 +143,35 @@ index 70f71ca..89a7579 100644
          progressJob = Job()
          bufferedJob = Job()
          sleepTimerJob = Job()
-@@ -1026,7 +1083,18 @@ internal class MediaServiceHandlerImpl(
+@@ -716,10 +810,9 @@ internal class MediaServiceHandlerImpl(
+                                     ),
+                             )
+                         }
+-                        updateDiscordRpc(songEntity)
+-                        // Launched separately: "now playing" is a network round trip, and this job
+-                        // still has the rest of the track state to publish.
+-                        coroutineScope.launch { lastfmScrobbler.onTrackStarted(songEntity) }
++                        // Scrobble start + RPC reset are fired by the session-tracker
++                        // bridge (resolved by mediaId) — firing them here too
++                        // double-scrobbled every track.
+                     } else {
+                         _controlState.update { it.copy(isLiked = false) }
+                         var thumbUrl =
+@@ -743,10 +836,9 @@ internal class MediaServiceHandlerImpl(
+                                 songEntity = songEntity,
+                             )
+                         }
+-                        updateDiscordRpc(songEntity)
+-                        // Launched separately: "now playing" is a network round trip, and this job
+-                        // still has the rest of the track state to publish.
+-                        coroutineScope.launch { lastfmScrobbler.onTrackStarted(songEntity) }
++                        // Scrobble start + RPC reset are fired by the session-tracker
++                        // bridge (resolved by mediaId) — firing them here too
++                        // double-scrobbled every track.
+                     }
+                 }
+                 songEntityJob?.cancel()
+@@ -1026,7 +1118,22 @@ internal class MediaServiceHandlerImpl(
                      val positionMs = player.currentPosition
                      _simpleMediaState.value = SimpleMediaState.Progress(positionMs)
                      if (TimeSource.Monotonic.markNow() >= nextPersistAt) {
@@ -114,19 +179,23 @@ index 70f71ca..89a7579 100644
 +                        // S06 Phase 1C (issue #650): forward the sample to the session tracker
 +                        // on the SAME 5 s monotonic cadence — the tracker owns the cadence guard,
 +                        // so this is one emit per persist deadline, never per 50 ms tick.
-+                        _playbackDomainEvents.tryEmit(
-+                            PlaybackDomainEvent.PlaybackProgress(
-+                                epoch = EpochId(domainEpoch.get()),
-+                                mediaId = player.currentMediaItem?.mediaId ?: "",
-+                                positionMs = positionMs,
-+                                durationMs = player.duration,
-+                                isPlaying = player.isPlaying,
-+                            ),
-+                        )
++                        // No current item (idle gap between tracks): there is no
++                        // logical track to sample — never emit a blank mediaId.
++                        player.currentMediaItem?.mediaId?.let { currentMediaId ->
++                            emitDomainEvent(
++                                PlaybackDomainEvent.PlaybackProgress(
++                                    epoch = EpochId(domainEpoch.get()),
++                                    mediaId = currentMediaId,
++                                    positionMs = positionMs,
++                                    durationMs = player.duration,
++                                    isPlaying = player.isPlaying,
++                                ),
++                            )
++                        }
                          nextPersistAt = TimeSource.Monotonic.markNow() + positionPersistIntervalMs.milliseconds
                          // Riding the existing 5s tick instead of adding one: the scrobble point is
                          // half the track or four minutes, so five seconds of granularity is plenty
-@@ -1299,9 +1367,14 @@ internal class MediaServiceHandlerImpl(
+@@ -1299,6 +1406,11 @@ internal class MediaServiceHandlerImpl(
                              it.copy(isDone = true, timeRemaining = 0)
                          }
                      } else {
@@ -138,10 +207,7 @@ index 70f71ca..89a7579 100644
                          _sleepTimerState.update {
                              it.copy(isDone = false, timeRemaining = minutes)
                          }
-                         var count = minutes
-                         while (count > 0) {
-                             // The fade belongs inside the final minute, so shorten that wait by its length.
-@@ -2448,11 +2521,13 @@ internal class MediaServiceHandlerImpl(
+@@ -2448,11 +2560,13 @@ internal class MediaServiceHandlerImpl(
       * Unlike [mayBeSaveRecentSong] this does NOT rewrite the whole saved queue, so it is
       * cheap enough to call every few seconds while a track plays uninterrupted. The saved
       * media id + position are what [mayBeRestoreQueue] reads to resume after a process kill.
@@ -157,18 +223,32 @@ index 70f71ca..89a7579 100644
          }
      }
  
-@@ -2717,6 +2792,10 @@ internal class MediaServiceHandlerImpl(
+@@ -2717,6 +2831,12 @@ internal class MediaServiceHandlerImpl(
              mayBeSaveRecentSong(true)
              mayBeSavePlaybackState()
  
-+            // S06 Phase 1C: stop observing domain events before the player goes away, so a
-+            // late transition never fires tracking into a released pipeline.
++            // S06 Phase 1C: close the final playthrough terminally, then stop
++            // observing domain events before the player goes away, so a late
++            // transition never fires tracking into a released pipeline.
++            sessionTracker.flush()
 +            sessionTracker.detach()
 +
              // Stop and release player
              player.removeListener(this)
  
-@@ -2855,26 +2934,31 @@ internal class MediaServiceHandlerImpl(
+@@ -2801,6 +2921,11 @@ internal class MediaServiceHandlerImpl(
+                 _simpleMediaState.value = SimpleMediaState.Ended
+                 PlaybackTelemetryBridge.emitTrackEnded(player.currentMediaItem?.mediaId, player.duration)
+                 Logger.d(TAG, "onPlaybackStateChanged: Ended")
++                // Queue finished on this track: no further LogicalTrackChanged
++                // will close the playthrough — flush it terminally here.
++                if (!player.hasNextMediaItem()) {
++                    sessionTracker.flush()
++                }
+             }
+ 
+             PlayerConstants.STATE_READY -> {
+@@ -2855,18 +2980,23 @@ internal class MediaServiceHandlerImpl(
          // (listening tracking, recent-song save, endless-queue refill) may fire.
          val isHotSwap = reason == PlayerConstants.MEDIA_ITEM_TRANSITION_REASON_HOT_SWAP
          if (!isHotSwap) {
@@ -178,7 +258,7 @@ index 70f71ca..89a7579 100644
 +            // promotion emits nothing at all, so the tracker (which ignores
 +            // StreamQualityUpgraded by design) never sees a session boundary and the old
 +            // inline isHotSwap tracking guard above drops away.
-+            _playbackDomainEvents.tryEmit(
++            emitDomainEvent(
 +                PlaybackDomainEvent.LogicalTrackChanged(
 +                    epoch = EpochId(domainEpoch.incrementAndGet()),
 +                    mediaId = mediaItem?.mediaId ?: "",
@@ -201,15 +281,7 @@ index 70f71ca..89a7579 100644
          mayBeNormalizeVolume()
          Logger.w(TAG, "REASON onMediaItemTransition: $reason")
          Logger.d(TAG, "Media Item Transition Media Item: ${mediaItem?.metadata?.title}")
-         if (mediaItem?.mediaId != _nowPlaying.value?.mediaId) {
-             _nowPlaying.value = mediaItem
-         }
-         if (mediaItem?.mediaId != nowPlayingState.value.mediaItem.mediaId) {
-             Logger.w(TAG, "onMediaItemTransition: ${mediaItem?.mediaId}")
-             if (mediaItem != null) {
-                 getDataOfNowPlayingState(mediaItem)
-             } else {
-@@ -2909,6 +2993,16 @@ internal class MediaServiceHandlerImpl(
+@@ -2909,6 +3039,16 @@ internal class MediaServiceHandlerImpl(
          }
      }
  

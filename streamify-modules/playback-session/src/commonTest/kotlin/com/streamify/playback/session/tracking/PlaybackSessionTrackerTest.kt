@@ -77,7 +77,7 @@ class PlaybackSessionTrackerTest {
     @Test
     fun logicalTrackChangedFiresScrobbleAndRpc() = runTest(UnconfinedTestDispatcher()) {
         val fx = RecordingEffects()
-        val tracker = PlaybackSessionTracker(fx, monotonicClock = { 0L })
+        val tracker = PlaybackSessionTracker(fx)
         val events = MutableSharedFlow<PlaybackDomainEvent>()
         tracker.attach(this, events)
         events.emit(changed("t1", EpochId(0L)))
@@ -91,7 +91,7 @@ class PlaybackSessionTrackerTest {
     fun trackChangeClosesThePreviousPlaythrough() = runTest(UnconfinedTestDispatcher()) {
         var now = 0L
         val fx = RecordingEffects()
-        val tracker = PlaybackSessionTracker(fx, monotonicClock = { now })
+        val tracker = PlaybackSessionTracker(fx)
         val events = MutableSharedFlow<PlaybackDomainEvent>()
         tracker.attach(this, events)
         events.emit(changed("t1", EpochId(0L)))
@@ -108,7 +108,7 @@ class PlaybackSessionTrackerTest {
     fun streamQualityUpgradedNeverResetsScrobbleHistoryOrRpc() = runTest(UnconfinedTestDispatcher()) {
         var now = 0L
         val fx = RecordingEffects()
-        val tracker = PlaybackSessionTracker(fx, monotonicClock = { now })
+        val tracker = PlaybackSessionTracker(fx)
         val events = MutableSharedFlow<PlaybackDomainEvent>()
         tracker.attach(this, events)
         events.emit(changed("t1", EpochId(0L)))
@@ -128,38 +128,37 @@ class PlaybackSessionTrackerTest {
     }
 
     @Test
-    fun progressEventsArePersistedOnMonotonicCadence() = runTest(UnconfinedTestDispatcher()) {
-        var now = 0L
+    fun progressEventsPersistPerEmitterCadence() = runTest(UnconfinedTestDispatcher()) {
         val fx = RecordingEffects()
-        val tracker = PlaybackSessionTracker(fx, monotonicClock = { now })
+        val tracker = PlaybackSessionTracker(fx)
         val events = MutableSharedFlow<PlaybackDomainEvent>()
         tracker.attach(this, events)
         events.emit(changed("t1", EpochId(0L)))
-        // Samples at 0s, 3s, 5s, 6s, 10s: persist fires exactly at the ≥5s deadlines.
-        listOf(0L, 3L, 5L, 6L, 10L).forEach { t ->
-            now = t * 1_000_000_000L
-            events.emit(progress("t1", EpochId(0L), positionMs = t * 1000))
+        // Single cadence owner: the emitter (handler ticker) already paces these
+        // events on the 5 s monotonic deadline, so the tracker persists per event.
+        listOf(5_000L, 10_000L, 15_000L).forEach { position ->
+            events.emit(progress("t1", EpochId(0L), positionMs = position))
         }
         tracker.detach()
-        assertEquals(2, fx.persists.size) // at 5s and 10s — not the 0s, 3s, 6s samples
+        assertEquals(3, fx.persists.size)
         assertEquals("t1", fx.persists.first().first)
         assertEquals(5_000L, fx.persists.first().second)
     }
 
     @Test
     fun sleepTimerCountsDownOnCadenceAndExpires() = runTest(UnconfinedTestDispatcher()) {
-        var now = 0L
         val fx = RecordingEffects()
-        val tracker = PlaybackSessionTracker(fx, monotonicClock = { now })
+        val tracker = PlaybackSessionTracker(fx)
         val events = MutableSharedFlow<PlaybackDomainEvent>()
         tracker.attach(this, events)
         tracker.armSleepTimer(10_000L)
         repeat(4) { i ->
-            now = (i + 1) * 5_000_000_000L // 5 s apart — each is a cadence boundary (t=0 is not one)
-            events.emit(progress("t1", EpochId(0L), positionMs = now / 1_000_000))
+            events.emit(progress("t1", EpochId(0L), positionMs = (i + 1) * 5_000L))
         }
         tracker.detach()
-        assertEquals(listOf(5_000L, 0L, 0L, 0L), fx.sleepTicks) // 10s armed − 4 cadence steps
+        // 10s armed − one 5s step per playing progress event; disarms at 0, so
+        // later events emit no further ticks (previously [5000, 0, 0, 0] forever).
+        assertEquals(listOf(5_000L, 0L), fx.sleepTicks)
         assertTrue(fx.sleepExpired)
     }
 
@@ -167,7 +166,7 @@ class PlaybackSessionTrackerTest {
     fun sleepTimerOnlyCountsWhilePlaying() = runTest(UnconfinedTestDispatcher()) {
         var now = 0L
         val fx = RecordingEffects()
-        val tracker = PlaybackSessionTracker(fx, monotonicClock = { now })
+        val tracker = PlaybackSessionTracker(fx)
         val events = MutableSharedFlow<PlaybackDomainEvent>()
         tracker.attach(this, events)
         tracker.armSleepTimer(10_000L)
@@ -183,7 +182,7 @@ class PlaybackSessionTrackerTest {
     fun sleepTimerCanBeCancelled() = runTest(UnconfinedTestDispatcher()) {
         var now = 0L
         val fx = RecordingEffects()
-        val tracker = PlaybackSessionTracker(fx, monotonicClock = { now })
+        val tracker = PlaybackSessionTracker(fx)
         val events = MutableSharedFlow<PlaybackDomainEvent>()
         tracker.attach(this, events)
         tracker.armSleepTimer(10_000L)
@@ -197,7 +196,7 @@ class PlaybackSessionTrackerTest {
     @Test
     fun repeatOneReplayRestartsRpcAndScrobbleAndClosesThePlaythrough() = runTest(UnconfinedTestDispatcher()) {
         val fx = RecordingEffects()
-        val tracker = PlaybackSessionTracker(fx, monotonicClock = { 0L })
+        val tracker = PlaybackSessionTracker(fx)
         val events = MutableSharedFlow<PlaybackDomainEvent>()
         tracker.attach(this, events)
         events.emit(changed("t1", EpochId(0L)))
@@ -211,7 +210,7 @@ class PlaybackSessionTrackerTest {
     @Test
     fun recoveryRevertIsStillASessionBoundaryForRpcAndScrobble() = runTest(UnconfinedTestDispatcher()) {
         val fx = RecordingEffects()
-        val tracker = PlaybackSessionTracker(fx, monotonicClock = { 0L })
+        val tracker = PlaybackSessionTracker(fx)
         val events = MutableSharedFlow<PlaybackDomainEvent>()
         tracker.attach(this, events)
         events.emit(changed("t2", EpochId(1L), reason = TrackChangeReason.RECOVERY_REVERT))
@@ -224,7 +223,7 @@ class PlaybackSessionTrackerTest {
     @Test
     fun autoAdvanceAndQueueMutationAreTrackedLikeUserSelect() = runTest(UnconfinedTestDispatcher()) {
         val fx = RecordingEffects()
-        val tracker = PlaybackSessionTracker(fx, monotonicClock = { 0L })
+        val tracker = PlaybackSessionTracker(fx)
         val events = MutableSharedFlow<PlaybackDomainEvent>()
         tracker.attach(this, events)
         events.emit(changed("t1", EpochId(0L), reason = TrackChangeReason.AUTO_ADVANCE))
@@ -239,7 +238,7 @@ class PlaybackSessionTrackerTest {
     fun detachStopsTracking() = runTest(UnconfinedTestDispatcher()) {
         var now = 0L
         val fx = RecordingEffects()
-        val tracker = PlaybackSessionTracker(fx, monotonicClock = { now })
+        val tracker = PlaybackSessionTracker(fx)
         val events = MutableSharedFlow<PlaybackDomainEvent>()
         tracker.attach(this, events)
         events.emit(changed("t1", EpochId(0L)))
@@ -249,6 +248,78 @@ class PlaybackSessionTrackerTest {
         events.emit(changed("t2", EpochId(1L)))
         assertEquals(listOf("t1"), fx.scrobbles)
         assertTrue(fx.persists.isEmpty())
+    }
+
+    @Test
+    fun flushClosesTheFinalPlaythroughExactlyOnce() = runTest(UnconfinedTestDispatcher()) {
+        val fx = RecordingEffects()
+        val tracker = PlaybackSessionTracker(fx)
+        val events = MutableSharedFlow<PlaybackDomainEvent>()
+        tracker.attach(this, events)
+        events.emit(changed("t1", EpochId(0L)))
+        events.emit(progress("t1", EpochId(0L), positionMs = 200_000L))
+        tracker.flush()
+        tracker.flush() // second flush is a no-op: the playthrough is already closed
+        tracker.detach()
+        assertEquals(listOf(Triple("t1", 200_000L, 240_000L)), fx.ended)
+    }
+
+    @Test
+    fun queueMutationOfSameTrackIsNotAPlaythroughBoundary() = runTest(UnconfinedTestDispatcher()) {
+        val fx = RecordingEffects()
+        val tracker = PlaybackSessionTracker(fx)
+        val events = MutableSharedFlow<PlaybackDomainEvent>()
+        tracker.attach(this, events)
+        events.emit(changed("t1", EpochId(0L)))
+        events.emit(progress("t1", EpochId(0L), positionMs = 100_000L))
+        // Pure reorder: same current track, QUEUE_MUTATION reason — no ended/start pair.
+        events.emit(changed("t1", EpochId(1L), reason = TrackChangeReason.QUEUE_MUTATION))
+        tracker.detach()
+        assertEquals(listOf("t1"), fx.scrobbles)
+        assertEquals(listOf("t1"), fx.rpc)
+        assertTrue(fx.ended.isEmpty())
+    }
+
+    @Test
+    fun staleEpochProgressDoesNotOverwriteActiveTrack() = runTest(UnconfinedTestDispatcher()) {
+        val fx = RecordingEffects()
+        val tracker = PlaybackSessionTracker(fx)
+        val events = MutableSharedFlow<PlaybackDomainEvent>()
+        tracker.attach(this, events)
+        events.emit(changed("t1", EpochId(0L)))
+        events.emit(progress("t1", EpochId(0L), positionMs = 100_000L))
+        events.emit(changed("t2", EpochId(1L)))
+        // Late progress stamped with the previous epoch must be fenced out.
+        events.emit(progress("t1", EpochId(0L), positionMs = 240_000L))
+        events.emit(changed("t3", EpochId(2L)))
+        tracker.detach()
+        assertEquals(
+            listOf(Triple("t1", 100_000L, 240_000L), Triple("t2", 0L, 0L)),
+            fx.ended,
+        )
+    }
+
+    @Test
+    fun nonPositiveDurationSamplesNeverOverwriteAKnownDuration() = runTest(UnconfinedTestDispatcher()) {
+        val fx = RecordingEffects()
+        val tracker = PlaybackSessionTracker(fx)
+        val events = MutableSharedFlow<PlaybackDomainEvent>()
+        tracker.attach(this, events)
+        events.emit(changed("t1", EpochId(0L)))
+        events.emit(progress("t1", EpochId(0L), positionMs = 60_000L))
+        // C.TIME_UNSET (-1) while buffering: must not clobber the known duration.
+        events.emit(
+            PlaybackDomainEvent.PlaybackProgress(
+                epoch = EpochId(0L),
+                mediaId = "t1",
+                positionMs = 90_000L,
+                durationMs = -1L,
+                isPlaying = true,
+            ),
+        )
+        events.emit(changed("t2", EpochId(1L)))
+        tracker.detach()
+        assertEquals(listOf(Triple("t1", 90_000L, 240_000L)), fx.ended)
     }
 
     @Test

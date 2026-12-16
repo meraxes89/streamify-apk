@@ -164,9 +164,16 @@ class QueueOrchestrator(
      * queue would end. Repeat ONE stays on the current track; OFF and ALL advance, but only ALL
      * wraps at the end.
      */
-    fun nextIndex(current: Int = _state.value.currentIndex): Int? {
-        val st = _state.value
+    fun nextIndex(current: Int = _state.value.currentIndex): Int? = nextIndexIn(_state.value, current)
+
+    private fun nextIndexIn(
+        st: State,
+        current: Int,
+    ): Int? {
         if (st.tracks.isEmpty()) return null
+        // Nothing current yet (-1): the next target is the first track, not the
+        // track after a clamped-to-0 phantom current.
+        if (current < 0) return 0
         val clamped = current.coerceIn(0, st.tracks.size - 1)
         return when (st.repeatMode) {
             RepeatMode.ONE ->
@@ -229,9 +236,11 @@ class QueueOrchestrator(
     )
 
     fun currentAndNext(): Selection {
+        // One snapshot for both halves: re-reading state for the next-index half
+        // could pair a stale current with a freshly mutated next.
         val st = _state.value
         val current = st.tracks.getOrNull(st.currentIndex)
-        val next = nextIndex()?.let { st.tracks.getOrNull(it) }
+        val next = nextIndexIn(st, st.currentIndex)?.let { st.tracks.getOrNull(it) }
         return Selection(current, next)
     }
 
@@ -254,21 +263,29 @@ class QueueOrchestrator(
     ): Boolean {
         val st = _state.value
         if (from == to || from !in st.tracks.indices || to !in st.tracks.indices) return false
-        if (!shuffledViewActive(st)) {
-            mutate { s ->
+        // Revalidated inside the atomic mutate: the snapshot check above can race
+        // a concurrent mutation, and an unchecked removeAt would throw out of
+        // the update instead of reporting false. `moved` resets per attempt so a
+        // CAS retry re-derives it from the state it actually applies to.
+        var moved = false
+        mutate { s ->
+            moved = false
+            if (!shuffledViewActive(s)) {
+                if (from !in s.tracks.indices || to !in s.tracks.indices) return@mutate s
                 val list = s.tracks.toMutableList()
                 list.add(to, list.removeAt(from))
+                moved = true
                 s.copy(tracks = list, currentIndex = reindexAfterMove(s.currentIndex, from, to))
-            }
-        } else {
-            mutate { s ->
+            } else {
+                if (from !in s.shuffleOrder.indices || to !in s.shuffleOrder.indices) return@mutate s
                 val view = s.shuffleOrder.toMutableList()
                 val logicalFrom = view.removeAt(from)
                 view.add(to, logicalFrom)
+                moved = true
                 s.copy(shuffleOrder = view)
             }
         }
-        return true
+        return moved
     }
 
     private fun reindexAfterMove(current: Int, from: Int, to: Int): Int =
@@ -286,6 +303,9 @@ class QueueOrchestrator(
     fun removeAtView(viewIndex: Int): QueueEntry? {
         var removed: QueueEntry? = null
         mutate { st ->
+            // Reset per attempt: StateFlow.update may re-execute this lambda on a
+            // newer state, and a stale capture would return an entry never removed.
+            removed = null
             if (st.tracks.isEmpty()) return@mutate st
             if (shuffledViewActive(st)) {
                 if (viewIndex !in st.shuffleOrder.indices) return@mutate st

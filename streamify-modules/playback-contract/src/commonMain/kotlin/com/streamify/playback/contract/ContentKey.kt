@@ -34,8 +34,28 @@ data class ContentKey(
     init {
         require(trackId.isNotBlank()) { "ContentKey.trackId must not be blank" }
         require(variant.isNotBlank()) { "ContentKey.variant must not be blank" }
-        require(':' !in trackId) { "ContentKey.trackId must not contain ':'" }
-        require(':' !in variant) { "ContentKey.variant must not contain ':'" }
+        // The cacheKey doubles as a cache file key: separators, whitespace and
+        // control characters would fragment segments or collide namespaces.
+        require(trackId.none { it == ':' || it == '/' || it == '\\' || it.isWhitespace() || it.code < 0x20 }) {
+            "ContentKey.trackId contains an illegal character: $trackId"
+        }
+        require(variant.none { it == ':' || it == '/' || it == '\\' || it.isWhitespace() || it.code < 0x20 }) {
+            "ContentKey.variant contains an illegal character: $variant"
+        }
+        // Per-provider variant shape (S12 hardening): YouTube is a positive itag
+        // (or the single "video" stream slot), JioSaavn a positive bitrate in
+        // bps (or the explicit unknown slot) — lookalikes like "0320000" or a
+        // YouTube itag 0 must never alias a real rendition's slot.
+        if (provider == StreamProvider.YOUTUBE) {
+            require(variant == "video" || variant.isCanonicalPositiveInt()) {
+                "ContentKey YouTube variant must be a positive itag or \"video\": $variant"
+            }
+        }
+        if (provider == StreamProvider.SAAVN) {
+            require(variant == ContentKeys.UNKNOWN_VARIANT || variant.isCanonicalPositiveInt()) {
+                "ContentKey JioSaavn variant must be a positive bitrate or \"${ContentKeys.UNKNOWN_VARIANT}\": $variant"
+            }
+        }
     }
 
     /** Canonical string representation safe for cache keys and diagnostics. */
@@ -53,7 +73,12 @@ data class ContentKey(
             val trackId = parts[1]
             val variant = parts[2]
             if (trackId.isBlank() || variant.isBlank()) return null
-            return ContentKey(provider = provider, trackId = trackId, variant = variant)
+            // Malformed per-provider variants parse as null, never throw.
+            return runCatching { ContentKey(provider = provider, trackId = trackId, variant = variant) }.getOrNull()
         }
     }
 }
+
+/** Digits only, positive, and already in canonical form (no leading zeros / signs). */
+private fun String.isCanonicalPositiveInt(): Boolean =
+    isNotEmpty() && all { it.isDigit() } && toIntOrNull()?.let { it > 0 && it.toString() == this } == true

@@ -137,6 +137,19 @@ sealed interface EngineIntent {
         val atMs: Long,
     ) : EngineIntent
 
+    /**
+     * Driver reports the slot's media drained to the end (natural completion,
+     * not a failure) — dropped on stale [generation]. A PRIMARY end releases
+     * the served slot and lease without reverting (revert is failure-only);
+     * non-primary ends degrade to the corresponding [SlotError] recovery.
+     */
+    data class SlotEnded(
+        val slotId: SlotId,
+        val generation: Long,
+        val positionMs: Long,
+        val atMs: Long,
+    ) : EngineIntent
+
     // ─────────────────────── 3. Virtual-time timer plane ──────────────────
 
     /** Crossfade fade cadence tick — dropped unless a fade is in flight for the current generation. */
@@ -158,6 +171,13 @@ sealed interface EngineIntent {
 
     /** The 10 s `OUTGOING_WATCH` window expired — release the watched slot. */
     data class WatchElapsed(
+        val atMs: Long,
+    ) : EngineIntent
+
+    /** A PRECACHE slot produced no READY within the prepare budget — bounded retry/re-resolve. */
+    data class PrecachePrepareTimeout(
+        val slotId: SlotId,
+        val generation: Long,
         val atMs: Long,
     ) : EngineIntent
 }

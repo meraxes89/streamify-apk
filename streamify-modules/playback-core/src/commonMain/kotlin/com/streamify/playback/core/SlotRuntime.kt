@@ -35,9 +35,14 @@ enum class SlotPlayerState {
 /**
  * Engine-side mirror of one physical player slot in the fixed `0..N` pool.
  *
- * A slot is **re-tasked** whenever the engine assigns it new work (new role or
- * new [lease]); every re-task bumps [generation] so late driver callbacks
- * tagged with the previous generation are fenced off by the reducer.
+ * [generation] fences driver callbacks: it bumps on every **re-task** — a new
+ * assignment of work (role change onto fresh content, or release to IDLE) —
+ * so late callbacks from the previous task are dropped by the reducer. Pure
+ * promotions/demotions of the *same* task (PRECACHE→PRIMARY, staging→PRIMARY,
+ * PRIMARY→OUTGOING_WATCH, revert) keep the generation: the driver keeps
+ * serving the same prepared player, and a callback racing the promotion is
+ * still current-task work. The generation travels verbatim on every
+ * `SlotTargetSpec` (issue #663 T1) — drivers never invent their own counter.
  */
 data class SlotRuntimeState(
     val slotId: SlotId,

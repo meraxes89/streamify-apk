@@ -153,7 +153,10 @@ class MediaSessionBridgeTest {
             map(MediaTransportCommand.SKIP_PREVIOUS, playing),
         )
         assertEquals(
-            listOf(BridgeAction.QueueOperation(QueueBridgeOperation.Stop)),
+            listOf(
+                BridgeAction.DispatchEngine(EngineIntent.Pause(atMs = now)),
+                BridgeAction.QueueOperation(QueueBridgeOperation.Stop),
+            ),
             map(MediaTransportCommand.STOP, playing),
         )
     }
@@ -262,8 +265,73 @@ class MediaSessionBridgeTest {
             ),
             sinks.queueOps,
         )
-        assertEquals(listOf<EngineIntent>(EngineIntent.Seek(positionMs = 5_000L, atMs = now)), sinks.engineIntents)
+        assertEquals(
+            listOf<EngineIntent>(
+                EngineIntent.Pause(atMs = now), // STOP pauses the engine before the queue op
+                EngineIntent.Seek(positionMs = 5_000L, atMs = now),
+            ),
+            sinks.engineIntents,
+        )
         assertEquals(listOf(Triple("track-9", 256, 256)), sinks.artwork)
+    }
+
+    @Test
+    fun playPauseToggleToPauseClearsAutoResumeMemory() {
+        val sinks = RecordingSinks()
+        val bridge = bridge(sinks)
+        bridge.onSystemEvent(MediaSystemEvent.AudioFocusChanged(AudioFocusState.LOSS_TRANSIENT), playing)
+        // Headset PLAY_PAUSE resolves to Pause (still armed): that IS a user
+        // pause — a later GAINED must not auto-resume over it.
+        bridge.onSystemEvent(MediaSystemEvent.TransportCommand(MediaTransportCommand.PLAY_PAUSE), playing)
+        bridge.onSystemEvent(MediaSystemEvent.AudioFocusChanged(AudioFocusState.GAINED), paused)
+        assertEquals(
+            listOf<EngineIntent>(EngineIntent.Pause(atMs = now), EngineIntent.Pause(atMs = now)),
+            sinks.engineIntents,
+        )
+    }
+
+    @Test
+    fun bufferingArmedStatePausesOnTransientLossAndTogglesToPause() {
+        // Buffering: playWhenReady=true, isPlaying=false. Focus/noisy gating and
+        // the toggle key on the armed state, not the rendering state.
+        val buffering = BridgeContext(isPlaying = false, playWhenReady = true)
+        assertEquals(
+            listOf(BridgeAction.DispatchEngine(EngineIntent.Pause(atMs = now))),
+            MediaSessionBridge.mapMediaSystemEvent(
+                MediaSystemEvent.AudioFocusChanged(AudioFocusState.LOSS_TRANSIENT),
+                buffering,
+                now,
+            ),
+        )
+        assertEquals(
+            listOf(BridgeAction.DispatchEngine(EngineIntent.Pause(atMs = now))),
+            MediaSessionBridge.mapMediaSystemEvent(
+                MediaSystemEvent.AudioBecomingNoisy,
+                buffering,
+                now,
+            ),
+        )
+        assertEquals(
+            listOf(BridgeAction.DispatchEngine(EngineIntent.Pause(atMs = now))),
+            MediaSessionBridge.mapMediaSystemEvent(
+                MediaSystemEvent.TransportCommand(MediaTransportCommand.PLAY_PAUSE),
+                buffering,
+                now,
+            ),
+        )
+    }
+
+    @Test
+    fun skipPreviousBeyondThreeSecondsRestartsTrack() {
+        val late = BridgeContext(isPlaying = true, positionMs = 42_000L)
+        assertEquals(
+            listOf(BridgeAction.DispatchEngine(EngineIntent.Seek(positionMs = 0L, atMs = now))),
+            MediaSessionBridge.mapMediaSystemEvent(
+                MediaSystemEvent.TransportCommand(MediaTransportCommand.SKIP_PREVIOUS),
+                late,
+                now,
+            ),
+        )
     }
 
     @Test

@@ -103,4 +103,26 @@ class ContentKeyIsolationTest {
         assertEquals(video, ContentKeys.forTrack(video.cacheKey, "Video$TRACK"))
         assertNull(ContentKeys.forTrack(video.cacheKey, TRACK))
     }
+
+    @Test
+    fun malformedVariantsAndIdsAreRejected() {
+        // Cache file-key safety: separators, whitespace and control characters
+        // can never fragment or collide a ContentKey slot.
+        assertTrue(runCatching { ContentKey(StreamProvider.YOUTUBE, "a/b", "251") }.isFailure)
+        assertTrue(runCatching { ContentKey(StreamProvider.YOUTUBE, "a b", "251") }.isFailure)
+        assertTrue(runCatching { ContentKey(StreamProvider.SAAVN, TRACK, "32/0000") }.isFailure)
+        // Per-provider variant shapes: itag 0 / signed bitrates / leading-zero
+        // lookalikes must never alias a real rendition slot.
+        assertTrue(runCatching { ContentKeys.youTube(TRACK, itag = 0) }.isFailure)
+        assertTrue(runCatching { ContentKey(StreamProvider.SAAVN, TRACK, "0320000") }.isFailure)
+        assertTrue(runCatching { ContentKey(StreamProvider.YOUTUBE, TRACK, "320000 ") }.isFailure)
+        // Parse stays total: malformed keys read as null, never throw.
+        assertNull(ContentKey.parse("yt:$TRACK:0320000"))
+        assertNull(ContentKey.parse("saavn:$TRACK:0"))
+        assertNull(ContentKey.parse("yt:a/b:251"))
+        // The legitimate slots keep working.
+        assertEquals("video", ContentKey(StreamProvider.YOUTUBE, TRACK, "video").variant)
+        assertEquals(ContentKeys.UNKNOWN_VARIANT, ContentKeys.saavn(TRACK, bitrateBps = null).variant)
+        assertEquals(TRACK, ContentKey.parse("yt:$TRACK:251")?.trackId)
+    }
 }

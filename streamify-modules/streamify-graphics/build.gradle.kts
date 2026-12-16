@@ -187,3 +187,38 @@ tasks.register<Test>("testSoftwareRasterFallback") {
     environment("LIBGL_ALWAYS_SOFTWARE", "1")
     shouldRunAfter("desktopTest")
 }
+
+// Robolectric offline runtime: ShaderProviderApi27Test pins SDK 27, whose
+// android-all jar Robolectric otherwise fetches at test runtime via its own
+// Maven fetcher — which fails in the sandboxed CI network
+// (MavenArtifactFetcher IOException). Resolve the exact instrumented
+// android-all for API 27 through Gradle and copy it into a flat offline dir
+// that robolectric.dependency.dir points at (cached by setup-gradle).
+// A Copy task wired via dependsOn — not a doFirst capturing the detached
+// Configuration — because configuration cache cannot serialize script-object
+// references captured in task actions (Gradle 9 removed
+// ResolvedConfiguration too, so resolvedConfiguration.* no longer compiles).
+// Separate detached configurations per version: two versions of the same
+// module in ONE configuration conflict-resolve to the newest only.
+val robolectricAndroidAll27 =
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:8.1.0-robolectric-4611349-i7"),
+    )
+// SDK 35 jar included as a safety net: if the runner still selects the
+// manifest targetSdk sandbox, LocalDependencyResolver finds its jar instead
+// of failing on a missing file (assertions then pinpoint the selection bug).
+val robolectricAndroidAll35 =
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7"),
+    )
+val robolectricOfflineDir = layout.buildDirectory.dir("generated/robolectric-offline")
+val copyRobolectricAndroidAll =
+    tasks.register<Copy>("copyRobolectricAndroidAll") {
+        from(robolectricAndroidAll27, robolectricAndroidAll35)
+        into(robolectricOfflineDir)
+    }
+tasks.withType<Test> {
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricOfflineDir.get().asFile.absolutePath)
+    dependsOn(copyRobolectricAndroidAll)
+}
