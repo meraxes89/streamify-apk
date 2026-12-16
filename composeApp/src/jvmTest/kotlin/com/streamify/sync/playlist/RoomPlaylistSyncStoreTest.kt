@@ -116,7 +116,19 @@ class RoomPlaylistSyncStoreTest {
         runTest {
             val songs =
                 mutableMapOf(
-                    "existing-1" to SongEntity(videoId = "existing-1", title = "Already Hydrated"),
+                    "existing-1" to
+                        SongEntity(
+                            videoId = "existing-1",
+                            title = "Already Hydrated",
+                            duration = "",
+                            durationSeconds = 0,
+                            isAvailable = true,
+                            isExplicit = false,
+                            likeStatus = "INDIFFERENT",
+                            videoType = "MUSIC_VIDEO_TYPE_ATV",
+                            category = null,
+                            resultType = null,
+                        ),
                 )
             val events = mutableListOf<String>()
 
