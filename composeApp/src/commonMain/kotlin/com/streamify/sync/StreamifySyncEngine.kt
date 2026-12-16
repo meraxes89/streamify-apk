@@ -2672,6 +2672,7 @@ object StreamifySyncEngine : KoinComponent {
                         deviceId = deviceId,
                     )
                 )
+                scheduleV5DebouncedFlush(deviceId)
             } catch (_: Exception) {
             }
         }
@@ -2692,9 +2693,22 @@ object StreamifySyncEngine : KoinComponent {
                         deviceId = deviceId,
                     )
                     syncOutboxRepository.recordPending(change)
+                    scheduleV5DebouncedFlush(deviceId)
                 } catch (_: Exception) {
                 }
             }
+        }
+    }
+
+    private var debouncedFlushJob: kotlinx.coroutines.Job? = null
+
+    private fun scheduleV5DebouncedFlush(deviceId: String) {
+        debouncedFlushJob?.cancel()
+        debouncedFlushJob = scope.launch {
+            kotlinx.coroutines.delay(200L)
+            org.koin.mp.KoinPlatform.getKoin()
+                .getOrNull<com.streamify.sync.v5.SyncCoordinator>()
+                ?.triggerPlaneASync(deviceId)
         }
     }
 

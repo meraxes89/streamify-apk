@@ -971,9 +971,10 @@ private fun MainAppContent(
                             v5Coordinator.triggerPlaneASync(deviceId)
                             val token = com.streamify.supabase.SupabaseClient.currentSession?.accessToken
                             if (!token.isNullOrBlank()) {
-                                org.koin.mp.KoinPlatform.getKoin()
+                                val wakeup = org.koin.mp.KoinPlatform.getKoin()
                                     .getOrNull<com.streamify.sync.v5.RealtimeSyncWakeupCoordinator>()
-                                    ?.start(userId = auth.user.id, deviceId = deviceId, accessToken = token)
+                                wakeup?.start(userId = auth.user.id, deviceId = deviceId, accessToken = token)
+                                wakeup?.updateAccessToken(token)
                                 org.koin.mp.KoinPlatform.getKoin()
                                     .getOrNull<com.streamify.continuity.bridge.ConnectPlaybackBridge>()
                                     ?.start(selfDeviceId = deviceId)

@@ -218,6 +218,38 @@ val syncV5Module = module {
             store = get(),
             planeBClient = get(),
             triggerPlaneASync = { deviceId -> get<SyncCoordinator>().triggerPlaneASync(deviceId) },
+            onTelemetryPulled = { events ->
+                val ledger = getOrNull<com.streamify.telemetry.MonthlyTelemetryLedger>()
+                if (ledger != null && events.isNotEmpty()) {
+                    var recordedAny = false
+                    for (ev in events) {
+                        val ym = com.streamify.telemetry.MonthlyTelemetryLedger.yearMonthForUtc(ev.utcMs)
+                        val existing = ledger.readMonth(ym)
+                        if (existing.none { it.eventId == ev.eventId }) {
+                            val outcome = runCatching {
+                                com.streamify.telemetry.PlayOutcome.valueOf(ev.outcome)
+                            }.getOrDefault(com.streamify.telemetry.PlayOutcome.COMPLETED)
+                            val recorded = ledger.record(
+                                com.streamify.telemetry.WrappedPlaybackEvent(
+                                    eventId = ev.eventId,
+                                    utcMs = ev.utcMs,
+                                    tzOffsetMin = ev.tzOffsetMin,
+                                    videoId = ev.videoId,
+                                    listenedMs = ev.listenedMs,
+                                    outcome = outcome,
+                                    platform = ev.platform,
+                                    qualifiedForCore = ev.qualifiedForCore,
+                                ),
+                            )
+                            if (recorded) recordedAny = true
+                        }
+                    }
+                    if (recordedAny) {
+                        getOrNull<com.streamify.analytics.AnalyticsInvalidationBus>()
+                            ?.notifyChanged(com.streamify.analytics.AnalyticsInvalidationReason.SYNC_APPLIED)
+                    }
+                }
+            },
         )
     }
 

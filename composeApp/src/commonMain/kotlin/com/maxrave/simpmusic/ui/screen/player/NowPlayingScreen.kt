@@ -29,7 +29,13 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -1031,11 +1037,31 @@ fun NowPlayingScreenContent(
                     actions = actions,
                 )
 
-            else ->
-                NowPlayingContentSpotify(
-                    state = state,
-                    actions = actions,
+        } else {
+            NowPlayingContentSpotify(
+                state = state,
+                actions = actions,
+            )
+        }
+
+        Surface(
+            color = Color.Black.copy(alpha = 0.45f),
+            shape = androidx.compose.foundation.shape.CircleShape,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 12.dp, end = 12.dp),
+        ) {
+            IconButton(
+                onClick = { showConnectSheet = true },
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Devices,
+                    contentDescription = "Streamify Connect",
+                    tint = Color.White,
                 )
+            }
         }
     }
 
