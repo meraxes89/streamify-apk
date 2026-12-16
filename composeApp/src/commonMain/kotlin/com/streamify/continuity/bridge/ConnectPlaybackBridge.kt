@@ -66,29 +66,38 @@ interface ConnectPlayerPort {
 
 class MediaPlayerHandlerConnectPort(
     private val handler: MediaPlayerHandler,
+    private val portScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) : ConnectPlayerPort {
     override fun play() {
         if (!handler.controlState.value.isPlaying) {
-            handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.PlayPause)
+            portScope.launch {
+                handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.PlayPause)
+            }
         }
     }
 
     override fun pause() {
         if (handler.controlState.value.isPlaying) {
-            handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.PlayPause)
+            portScope.launch {
+                handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.PlayPause)
+            }
         }
     }
 
     override fun seekTo(positionMs: Long) {
-        handler.seekTo(positionMs.toString())
+        handler.player.seekTo(positionMs.coerceAtLeast(0L))
     }
 
     override fun skipNext() {
-        handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.Next)
+        portScope.launch {
+            handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.Next)
+        }
     }
 
     override fun skipPrev() {
-        handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.Previous)
+        portScope.launch {
+            handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.Previous)
+        }
     }
 
     override fun setVolumePercent(volumePct: Int) {
@@ -96,17 +105,34 @@ class MediaPlayerHandlerConnectPort(
     }
 
     override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
-        if (mutedPreBuffer) {
-            handler.player.volume = 0f
-        } else {
-            handler.player.volume = 1f
-        }
+        handler.player.volume = if (mutedPreBuffer) 0f else 1f
         val currentId = handler.nowPlayingState.value.songEntity?.videoId
         if (currentId == trackId) {
             seekTo(positionMs)
             if (!mutedPreBuffer) play()
         } else {
-            handler.loadMoreCatalog(arrayListOf(trackId), isRadio = false)
+            val stubTrack = com.maxrave.domain.data.model.browse.album.Track(
+                album = null,
+                artists = null,
+                duration = null,
+                durationSeconds = null,
+                isAvailable = true,
+                isExplicit = false,
+                likeStatus = null,
+                thumbnails = null,
+                title = trackId,
+                videoId = trackId,
+                videoType = null,
+                category = null,
+                feedbackTokens = null,
+                resultType = null,
+            )
+            portScope.launch {
+                handler.loadMoreCatalog(arrayListOf(stubTrack), isAddToQueue = false)
+                if (positionMs > 0L) {
+                    handler.player.seekTo(positionMs)
+                }
+            }
         }
     }
 }
@@ -151,7 +177,13 @@ class SupabaseConnectTransport(
                     )
                 }
             }
-            is RpcResult.Error -> HandoffClaimOutcome.Failed(res.message)
+            is RpcResult.DeviceRevoked -> HandoffClaimOutcome.Failed("Device revoked")
+            is RpcResult.CursorExpired -> HandoffClaimOutcome.Failed("Cursor expired")
+            is RpcResult.ClockSkew -> HandoffClaimOutcome.Failed("Clock skew: ${res.deltaMs}ms")
+            is RpcResult.RateLimited -> HandoffClaimOutcome.Failed("Rate limited: ${res.retryAfterMs}ms")
+            is RpcResult.Unauthorized -> HandoffClaimOutcome.Failed(res.reason)
+            is RpcResult.TransientFailure -> HandoffClaimOutcome.Failed(res.message)
+            is RpcResult.TerminalError -> HandoffClaimOutcome.Failed(res.message)
         }
     }
 }
@@ -246,20 +278,20 @@ class ConnectPlaybackBridge(
         mediaPlayerHandler?.let { handler ->
             jobs += scope.launch {
                 handler.controlState
-                    .map { it.isPlaying to it.isLoading }
+                    .map { it.isPlaying }
                     .distinctUntilChanged()
-                    .collect { (isPlaying, isLoading) ->
+                    .collect { isPlaying ->
                         if (activeCausalToken != 0L) {
                             activeCausalToken = 0L
                             return@collect
                         }
                         if (coordinator.state.value.role == ConnectRole.ACTIVE_SPEAKER) {
-                            val pos = handler.getPlayerPosition().coerceAtLeast(0L)
+                            val pos = handler.getProgress().coerceAtLeast(0L)
                             val dur = handler.getPlayerDuration().coerceAtLeast(0L)
                             val vol = (handler.player.volume * 100f).toInt().coerceIn(0, 100)
                             coordinator.publishLocalPlayerState(
                                 isPlaying = isPlaying,
-                                isBuffering = isLoading,
+                                isBuffering = false,
                                 positionMs = pos,
                                 durationMs = dur,
                                 volumePct = vol,
@@ -289,7 +321,7 @@ class ConnectPlaybackBridge(
                                 epoch = coordinator.state.value.handoffEpoch.coerceAtLeast(1L),
                                 track = item,
                                 isPlaying = handler.controlState.value.isPlaying,
-                                positionMs = handler.getPlayerPosition().coerceAtLeast(0L),
+                                positionMs = handler.getProgress().coerceAtLeast(0L),
                             )
                             announcePresence(selfDeviceId)
                         }
@@ -324,8 +356,8 @@ class ConnectPlaybackBridge(
                 val handler = mediaPlayerHandler
                 coordinator.publishLocalPlayerState(
                     isPlaying = if (cmd.type == ConnectCommandType.PLAY) true else if (cmd.type == ConnectCommandType.PAUSE) false else handler?.controlState?.value?.isPlaying ?: false,
-                    isBuffering = handler?.controlState?.value?.isLoading ?: false,
-                    positionMs = cmd.positionMs ?: handler?.getPlayerPosition()?.coerceAtLeast(0L) ?: 0L,
+                    isBuffering = false,
+                    positionMs = cmd.positionMs ?: handler?.getProgress()?.coerceAtLeast(0L) ?: 0L,
                     durationMs = handler?.getPlayerDuration()?.coerceAtLeast(0L) ?: coordinator.state.value.durationMs,
                     volumePct = cmd.volumePct ?: coordinator.state.value.volumePct,
                     currentQueueItemId = coordinator.state.value.currentQueueItemId,

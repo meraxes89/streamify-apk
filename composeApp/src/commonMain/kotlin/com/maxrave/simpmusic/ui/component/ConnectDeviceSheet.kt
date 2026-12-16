@@ -8,13 +8,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Speaker
+import com.maxrave.simpmusic.ui.icon.MusicCast
+import com.maxrave.simpmusic.ui.icon.Pause
+import com.maxrave.simpmusic.ui.icon.PlayArrow
+import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.icon.SkipNext
+import com.maxrave.simpmusic.ui.icon.SkipPrevious
+import com.maxrave.simpmusic.ui.icon.Speaker
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -56,7 +56,7 @@ fun ConnectDeviceSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Rounded.Devices, contentDescription = null)
+                Icon(SimpIcons.MusicCast, contentDescription = null)
                 Text(
                     text = "Streamify Connect",
                     style = MaterialTheme.typography.titleLarge,
@@ -102,14 +102,14 @@ fun ConnectDeviceSheet(
                                     onClick = viewModel::skipPrev,
                                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                 ) {
-                                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous track")
+                                    Icon(SimpIcons.SkipPrevious, contentDescription = "Previous track")
                                 }
                                 IconButton(
                                     onClick = viewModel::togglePlayPause,
                                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                 ) {
                                     Icon(
-                                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        imageVector = if (state.isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
                                         contentDescription = if (state.isPlaying) "Pause" else "Play",
                                     )
                                 }
@@ -117,7 +117,7 @@ fun ConnectDeviceSheet(
                                     onClick = viewModel::skipNext,
                                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                 ) {
-                                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next track")
+                                    Icon(SimpIcons.SkipNext, contentDescription = "Next track")
                                 }
                             }
                             Text(
@@ -167,7 +167,7 @@ fun ConnectDeviceSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(Icons.Rounded.Speaker, contentDescription = null)
+                                Icon(SimpIcons.Speaker, contentDescription = null)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(dev.deviceName, style = MaterialTheme.typography.bodyLarge)
                                     Text(

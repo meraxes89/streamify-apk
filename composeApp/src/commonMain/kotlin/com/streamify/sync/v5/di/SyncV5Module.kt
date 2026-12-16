@@ -229,15 +229,23 @@ val syncV5Module = module {
                             val outcome = runCatching {
                                 com.streamify.telemetry.PlayOutcome.valueOf(ev.outcome)
                             }.getOrDefault(com.streamify.telemetry.PlayOutcome.COMPLETED)
+                            val platform = com.streamify.telemetry.DevicePlatform.entries.firstOrNull {
+                                it.name.equals(ev.platform, ignoreCase = true)
+                            } ?: com.streamify.telemetry.DevicePlatform.UNKNOWN
                             val recorded = ledger.record(
                                 com.streamify.telemetry.WrappedPlaybackEvent(
                                     eventId = ev.eventId,
                                     utcMs = ev.utcMs,
-                                    tzOffsetMin = ev.tzOffsetMin,
+                                    tzOffsetMin = ev.tzOffsetMin.toShort(),
+                                    deviceId = "",
+                                    platform = platform,
                                     videoId = ev.videoId,
-                                    listenedMs = ev.listenedMs,
+                                    sessionId = ev.eventId,
+                                    sessionSeq = 0,
                                     outcome = outcome,
-                                    platform = ev.platform,
+                                    exitReason = com.streamify.telemetry.ExitReason.UNKNOWN,
+                                    listenedMs = ev.listenedMs,
+                                    durationMs = ev.listenedMs,
                                     qualifiedForCore = ev.qualifiedForCore,
                                 ),
                             )

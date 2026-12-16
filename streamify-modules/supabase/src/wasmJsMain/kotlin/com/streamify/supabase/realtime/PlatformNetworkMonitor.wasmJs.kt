@@ -44,7 +44,7 @@ private class WasmJsPlatformNetworkMonitor : PlatformNetworkMonitor {
             _events.tryEmit(NetworkChangeEvent.InterfaceSwitched(next))
         }
         val onVisibility: (Event) -> Unit = {
-            if (document.visibilityState == "visible") {
+            if (isDocumentVisible()) {
                 _events.tryEmit(NetworkChangeEvent.BecameVisible)
             }
         }
@@ -65,5 +65,7 @@ private class WasmJsPlatformNetworkMonitor : PlatformNetworkMonitor {
         visibilityListener = null
     }
 }
+
+private fun isDocumentVisible(): Boolean = js("document.visibilityState === 'visible'")
 
 actual fun createPlatformNetworkMonitor(): PlatformNetworkMonitor = WasmJsPlatformNetworkMonitor()
