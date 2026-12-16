@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.di
 
 import com.maxrave.common.AppIdentity
+import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.vault.api.VaultApi
 import com.maxrave.data.listentogether.ListenTogetherPlaybackBridge
 import com.maxrave.domain.manager.DataStoreManager
@@ -185,6 +186,7 @@ class ViewModelModuleGraphTest {
             WrappedSoundtrackBackend::class,
             MainPlaybackBridge::class,
             VaultApi::class,
+            ConnectPlaybackBridge::class,
         )
     }
 }
