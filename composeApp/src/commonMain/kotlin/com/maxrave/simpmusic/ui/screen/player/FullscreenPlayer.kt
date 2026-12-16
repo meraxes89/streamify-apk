@@ -39,6 +39,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -730,8 +731,10 @@ private fun FullscreenSeekBarLeaf(
             }
         }
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+            val sliderState = rememberSliderState(value = sliderValueState.floatValue / 100f)
+            sliderState.value = sliderValueState.floatValue / 100f
             Slider(
-                value = sliderValueState.floatValue / 100f,
+                state = sliderState,
                 onValueChange = { value ->
                     onSlidingChange(true)
                     onSliderValueChange(value * 100f)

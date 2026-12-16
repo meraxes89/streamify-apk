@@ -51,6 +51,7 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -704,8 +705,10 @@ private fun FullscreenLyricsTimelineSection(sharedViewModel: SharedViewModel) {
                     }
                 }
                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                    val sliderState = rememberSliderState(value = progressState.sliderValue / 100f)
+                    sliderState.value = progressState.sliderValue / 100f
                     Slider(
-                        value = progressState.sliderValue / 100f,
+                        state = sliderState,
                         onValueChange = { progressState.onValueChange(it * 100f) },
                         onValueChangeFinished = progressState.onValueChangeFinished,
                         modifier =
@@ -1063,8 +1066,10 @@ private fun FullscreenLyricsDesktopChrome(
                 )
             }
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                val sliderState = rememberSliderState(value = volumeValue, trackRange = 0f..1f)
+                sliderState.value = volumeValue
                 Slider(
-                    value = volumeValue,
+                    state = sliderState,
                     onValueChangeFinished = {
                         isVolumeSliding = false
                         sharedViewModel.onUIEvent(
@@ -1075,7 +1080,6 @@ private fun FullscreenLyricsDesktopChrome(
                         isVolumeSliding = true
                         volumeValue = it
                     },
-                    valueRange = 0f..1f,
                     modifier = Modifier.width(CHROME_VOLUME_SLIDER_WIDTH),
                     track = { sliderState ->
                         SliderDefaults.Track(

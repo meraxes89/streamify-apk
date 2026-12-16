@@ -23,6 +23,7 @@ class AdminSourceGuardTest {
 
     private val adminFiles = listOf(
         "composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/AdminDashboardScreen.kt",
+        "composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/AdminListenerProfileScreen.kt",
         "composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/AdminCommandCenterCard.kt",
     )
 
@@ -52,6 +53,30 @@ class AdminSourceGuardTest {
         assertFalse(
             Regex("""Text\(\s*\"""").containsMatchIn(screen),
             "AdminDashboardScreen must not hardcode Text literals",
+        )
+    }
+
+    @Test
+    fun promotionUndoSnackbarMustNotExpireOnShortDuration() {
+        // The Undo action is the only reversal path for a promotion; a Short
+        // snackbar (~4s) can expire before a screen-reader user reaches it.
+        for (path in adminFiles.take(2)) {
+            val source = repoFile(path)
+            assertFalse(
+                source.contains("SnackbarDuration.Short"),
+                "$path must use SnackbarDuration.Long when an Undo action is offered",
+            )
+        }
+    }
+
+    @Test
+    fun listenerProfileCopyComesFromStringResources() {
+        val screen = repoFile(adminFiles[1])
+        val localizedCalls = Regex("stringResource\\(").findAll(screen).count()
+        assertTrue(localizedCalls > 20, "AdminListenerProfileScreen should localize its copy (found $localizedCalls)")
+        assertFalse(
+            Regex("""Text\(\s*\"""").containsMatchIn(screen),
+            "AdminListenerProfileScreen must not hardcode Text literals",
         )
     }
 }

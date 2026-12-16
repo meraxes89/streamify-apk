@@ -26,6 +26,7 @@ val abis = arrayOf("arm64-v8a", "armeabi-v7a")
 android {
     namespace = "com.maxrave.simpmusic"
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.soundcloud.android"

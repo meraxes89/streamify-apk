@@ -65,7 +65,6 @@ class AdminViewModelTest {
         val calls = mutableListOf<Pair<String, String>>()
         var dashboard: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(DASHBOARD_JSON)) }
         var fleetOverview: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(FLEET_JSON)) }
-        var listenerDevices: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(LISTENER_DEVICES_JSON)) }
         var topTracks: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(TOP_TRACKS_JSON)) }
 
         override suspend fun <T> invoke(
@@ -78,7 +77,6 @@ class AdminViewModelTest {
             val result = when (rpcName) {
                 "get_admin_dashboard_stats" -> dashboard()
                 "get_admin_fleet_overview" -> fleetOverview()
-                "get_admin_listener_devices" -> listenerDevices()
                 else -> topTracks()
             }
             return when (result) {
@@ -209,14 +207,10 @@ class AdminViewModelTest {
     private fun listenersViewModel(
         executor: FakeExecutor,
         usersLoader: suspend (String, Int, Int) -> Result<AdminUsersPage>,
-        roleSetter: suspend (String, Boolean) -> Result<Boolean> = { _, _ -> Result.success(true) },
-        currentUserId: String? = "u-admin-self",
     ): AdminViewModel = AdminViewModel(
         planeF = PlaneFCompanionClient(executor),
         isAdminProvider = { true },
         usersLoader = usersLoader,
-        roleSetter = roleSetter,
-        currentUserIdProvider = { currentUserId },
     )
 
     @Test
@@ -265,52 +259,6 @@ class AdminViewModelTest {
         content = vm.uiState.value.listeners as AdminSectionState.Content
         assertEquals(listOf("u-ada", "u-bo", "u-cy"), content.data.users.map { it.id })
         assertFalse(vm.uiState.value.listenersLoadingMore)
-    }
-
-    @Test
-    fun confirmPromoteFlipsRoleAndEmitsEvent() = runTest(testDispatcher) {
-        val roleCalls = mutableListOf<Pair<String, Boolean>>()
-        val vm = listenersViewModel(
-            FakeExecutor(),
-            usersLoader = { _, _, _ -> Result.success(AdminUsersPage(users = listOf(listenerAda), totalCount = 1)) },
-            roleSetter = { id, isAdmin ->
-                roleCalls += id to isAdmin
-                Result.success(true)
-            },
-        )
-        advanceUntilIdle()
-
-        vm.openListenerDetail(listenerAda)
-        vm.requestRoleChange(listenerAda, newIsAdmin = true)
-        assertEquals(PendingRoleChange(listenerAda, true), vm.uiState.value.pendingRoleChange)
-
-        val event = async { vm.events.first() }
-        vm.confirmRoleChange()
-        advanceUntilIdle()
-
-        assertEquals(listOf("u-ada" to true), roleCalls)
-        assertEquals(AdminEvent.RolePromoted(userId = "u-ada", name = "Ada"), event.await())
-        val content = vm.uiState.value.listeners as AdminSectionState.Content
-        assertTrue(content.data.users.single().isAdmin)
-        assertTrue(vm.uiState.value.detailUser?.isAdmin == true)
-        assertEquals(null, vm.uiState.value.pendingRoleChange)
-    }
-
-    @Test
-    fun selfDemotionIsBlockedInViewModel() = runTest(testDispatcher) {
-        val self = listenerAda.copy(id = "u-admin-self", isAdmin = true)
-        val vm = listenersViewModel(
-            FakeExecutor(),
-            usersLoader = { _, _, _ -> Result.success(AdminUsersPage(users = listOf(self), totalCount = 1)) },
-            currentUserId = "u-admin-self",
-        )
-        advanceUntilIdle()
-
-        vm.openListenerDetail(self)
-        assertTrue(vm.uiState.value.detailIsSelf)
-
-        vm.requestRoleChange(self, newIsAdmin = false)
-        assertEquals(null, vm.uiState.value.pendingRoleChange)
     }
 
     private class FakeHomeBrain : HomeBrain {
@@ -445,27 +393,7 @@ class AdminViewModelTest {
     }
 
     @Test
-    fun failedRoleChangeEmitsFailureAndLeavesStateUnchanged() = runTest(testDispatcher) {
-        val vm = listenersViewModel(
-            FakeExecutor(),
-            usersLoader = { _, _, _ -> Result.success(AdminUsersPage(users = listOf(listenerAda), totalCount = 1)) },
-            roleSetter = { _, _ -> Result.failure(Exception("HTTP 500")) },
-        )
-        advanceUntilIdle()
-
-        vm.requestRoleChange(listenerAda, newIsAdmin = true)
-        val event = async { vm.events.first() }
-        vm.confirmRoleChange()
-        advanceUntilIdle()
-
-        assertEquals(AdminEvent.RoleChangeFailed(name = "Ada"), event.await())
-        val content = vm.uiState.value.listeners as AdminSectionState.Content
-        assertFalse(content.data.users.single().isAdmin)
-        assertFalse(vm.uiState.value.roleActionInFlight)
-    }
-
-    @Test
-    fun fleetOverviewAndListenerDetailDevicesLoad() = runTest(testDispatcher) {
+    fun fleetOverviewLoads() = runTest(testDispatcher) {
         val vm = listenersViewModel(
             FakeExecutor(),
             usersLoader = { _, _, _ -> Result.success(AdminUsersPage(users = listOf(listenerAda), totalCount = 1)) },
@@ -475,21 +403,9 @@ class AdminViewModelTest {
         val fleet = vm.uiState.value.fleetOverview as AdminSectionState.Content
         assertEquals("2.0.0", fleet.data.fleet.single().appVersion)
         assertEquals(72, fleet.data.fleet.single().versionCode)
-
-        vm.openListenerDetail(listenerAda)
-        advanceUntilIdle()
-
-        val devices = vm.uiState.value.detailDevices as AdminSectionState.Content
-        assertEquals("2.0.0", devices.data.single().appVersion)
-        assertEquals("android", devices.data.single().platform)
-
-        vm.closeListenerDetail()
-        assertEquals(null, vm.uiState.value.detailUser)
-        assertTrue(vm.uiState.value.detailDevices is AdminSectionState.Loading)
     }
 
     private companion object {
         const val FLEET_JSON = """{"computed_at":"2026-12-14T10:00:00Z","fleet":[{"app_version":"2.0.0","version_code":72,"platform":"android","build_flavor":"standard","active_devices_24h":5,"online_users_5m":2,"total_registered_devices":10}]}"""
-        const val LISTENER_DEVICES_JSON = """{"user_id":"u-ada","devices":[{"device_id":"d1","platform":"android","app_version":"2.0.0","version_code":72,"build_flavor":"standard","last_active_at":"2026-12-14T09:50:00Z","is_revoked":false}]}"""
     }
 }

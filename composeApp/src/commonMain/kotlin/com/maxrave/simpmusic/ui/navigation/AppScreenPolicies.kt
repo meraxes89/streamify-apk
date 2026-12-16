@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.ui.navigation
 
 import com.maxrave.simpmusic.ui.navigation.destination.home.AdminDashboardDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.AdminListenerDetailDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.AnnouncementInboxDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.AppLogDestination
@@ -42,7 +43,7 @@ import com.streamify.navigation.policyResolverOf
 import kotlinx.serialization.serializer
 
 /**
- * App-owned route-to-[ScreenPolicy] mapping for all 30 destinations across the 5 graphs.
+ * App-owned route-to-[ScreenPolicy] mapping for all 35 destinations across the 5 graphs.
  */
 object AppScreenPolicies {
     inline fun <reified T : Any> routeKey(): String = serializer<T>().descriptor.serialName
@@ -95,6 +96,7 @@ object AppScreenPolicies {
         routeKey<BrowseDestination>() to detailScreen,
         routeKey<MoodDestination>() to detailScreen,
         routeKey<VaultWorkspaceDestination>() to detailScreen,
+        routeKey<AdminListenerDetailDestination>() to detailScreen,
         routeKey<VaultStorageSettingsDestination>() to detailScreen,
         // Secondary / utility screens
         routeKey<SettingsDestination>() to secondaryScreen,
