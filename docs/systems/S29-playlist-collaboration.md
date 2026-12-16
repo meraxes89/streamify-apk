@@ -1,0 +1,44 @@
+---
+id: S29
+title: Playlist Collaboration (Plane G)
+tier: feature
+status: active
+owner: core-engineering
+sources: [supabase/migrations/20261216000000_plane_g_playlist_collaboration.sql]
+tests: [supabase/sql/tests/09_playlist_collaboration.sql]
+---
+
+# S29 — Playlist Collaboration (`Plane G`)
+
+Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md](../README.md).
+
+## Owns
+
+- **Cloud Aggregate Log (`Plane G`, `supabase/migrations/20261216000000_plane_g_playlist_collaboration.sql`):**
+  - `playlists.head_seq`, `playlists.member_count`, server-maintained `playlists.is_collaborative`, and `playlist_tracks.entry_epoch`.
+  - `playlist_members`, `playlist_invites` (SHA-256 `token_hash`), `playlist_oplog` (180-day retention), `collab_rate_limits` (zero client grants), and `playlist_reports`.
+  - Recursion-safe `private.playlist_role(playlist_id)` helper and `SELECT`-only `FORCE ROW LEVEL SECURITY` policies.
+  - `SECURITY DEFINER` RPCs: `sync_playlist_heads`, `pull_playlist_snapshot`, `pull_playlist_delta`, `push_playlist_ops` (with `entry_epoch` anti-ABA protection and server-atomic `order_rebalanced` when `sort_key` > 64 chars), `create_playlist_invite`, `preview_playlist_invite` (sanitized 8-field preview card), `accept_playlist_invite`, `revoke_playlist_invite`, `set_member_role`, `remove_member`, `leave_playlist`, and `restore_playlist` (30-day trash window).
+  - Legacy `sync_push_v5` fence returning `UPGRADE_REQUIRED` when targeting collaborative playlists.
+
+## Does not own
+
+- Personal sync planes A–F (owned by S11/S22).
+- Core Room v29 local persistence (`patches/core/0040`, scheduled for Phase 2B).
+- Client `PlaneGPlaylistClient`, `PlaylistSyncEngine`, and collaborative UI surfaces (scheduled for Phases 2B–2C).
+
+## Current truth
+
+- **Phase 2A Complete:** Migration `20261216000000_plane_g_playlist_collaboration.sql` is applied live on `dbgtvzgwixerhnwvhtil`, dropping the unused `playlists.collaborator_ids` column (`0` non-empty rows) and deploying all `Plane G` tables, `FORCE RLS` policies, and RPCs.
+- `supabase/sql/tests/09_playlist_collaboration.sql` is wired into `.github/workflows/ci.yml` (`supabase-rls`) and passed against live `dbgtvzgwixerhnwvhtil`, verifying private-playlist preview isolation, the Owner/Editor/Viewer/Stranger permission matrix, `entry_epoch` anti-ABA protection, server-atomic `order_rebalanced`, `sync_push_v5` `UPGRADE_REQUIRED` rejection, and `restore_playlist`.
+- Pull-Only sync (`sync_playlist_heads()` + 30s active-screen poll) is locked for v1 per the M1 Realtime spike ([S22](S22-supabase.md)).
+
+## Decisions and specs
+
+- [ADR-036: Plane G Unified Per-Playlist Aggregate Sync & Collaboration](../adr/ADR-036-plane-g-playlist-collaboration.md)
+
+## Known limits / debt
+
+- Client Room v29 (`patches/core/0040`), `PlaneGPlaylistClient`, `PlaylistSyncEngine`, and collaborative UI surfaces are pending Phases 2B–2C.
+
+<!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->
