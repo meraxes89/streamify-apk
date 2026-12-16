@@ -1,0 +1,185 @@
+package com.streamify.continuity
+
+import com.streamify.continuity.arbiter.PlaybackCommandArbitrator
+import com.streamify.continuity.protocol.ConnectCommand
+import com.streamify.continuity.protocol.ConnectCommandType
+import com.streamify.continuity.protocol.ConnectEventNames
+import com.streamify.continuity.protocol.ConnectQueueWindowItem
+import com.streamify.continuity.protocol.ConnectStateSync
+import com.streamify.continuity.queue.FractionalQueueEngine
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConnectSessionSimulationTest {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    @Test
+    fun discreteRingDeduplicatesAndConflatedScrubRejectsStaleSeq() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val arbiter = PlaybackCommandArbitrator(ringCapacity = 128, scrubThrottleMs = 40L)
+
+        // Discrete 128-slot dedup
+        val cmd1 = ConnectCommand(
+            cmdId = "c-1",
+            controllerDeviceId = "ctrl",
+            targetDeviceId = "spk",
+            expectedEpoch = 1L,
+            cmdSeq = 1L,
+            type = ConnectCommandType.SKIP_NEXT,
+        )
+        assertTrue(arbiter.shouldAcceptInbound(cmd1, currentEpoch = 1L))
+        assertFalse(arbiter.shouldAcceptInbound(cmd1, currentEpoch = 1L))
+
+        // Out-of-order SET_VOLUME rejected
+        val volNew = cmd1.copy(cmdId = "v-2", type = ConnectCommandType.SET_VOLUME, cmdSeq = 10L, volumePct = 80)
+        val volOld = cmd1.copy(cmdId = "v-1", type = ConnectCommandType.SET_VOLUME, cmdSeq = 9L, volumePct = 30)
+        assertTrue(arbiter.shouldAcceptInbound(volNew, currentEpoch = 1L))
+        assertFalse(arbiter.shouldAcceptInbound(volOld, currentEpoch = 1L))
+
+        // 40 ms trailing-edge conflation collapses 5 rapid scrubs into 1 emission
+        val emitted = mutableListOf<ConnectCommand>()
+        for (i in 1..5) {
+            arbiter.dispatchOutbound(
+                this,
+                cmd1.copy(cmdId = "s-$i", type = ConnectCommandType.SEEK, cmdSeq = i.toLong(), positionMs = i * 1_000L),
+            ) { emitted.add(it) }
+        }
+        assertEquals(0, emitted.size)
+        advanceTimeBy(45L)
+        runCurrent()
+        assertEquals(1, emitted.size)
+        assertEquals(5_000L, emitted.single().positionMs)
+    }
+
+    @Test
+    fun fractionalQueueOrdersAndHashesDeterministically() {
+        val q = FractionalQueueEngine()
+        val k1 = FractionalQueueEngine.keyBetween(null, null)
+        val k3 = FractionalQueueEngine.keyBetween(k1, null)
+        val k2 = FractionalQueueEngine.keyBetween(k1, k3)
+        assertTrue(k1 < k2 && k2 < k3)
+
+        val i1 = ConnectQueueWindowItem("id-1", k1, "vid-1", "One")
+        val i3 = ConnectQueueWindowItem("id-3", k3, "vid-3", "Three")
+        val i2 = ConnectQueueWindowItem("id-2", k2, "vid-2", "Two")
+        q.insert(i1)
+        q.insert(i3)
+        q.insert(i2)
+
+        assertEquals(listOf("vid-1", "vid-2", "vid-3"), q.orderedItems().map { it.trackId })
+        assertNotNull(q.deltasSince(0L))
+        assertEquals(3, q.deltasSince(0L)!!.size)
+
+        // Payload diet check: STATE_SYNC with 4 window tracks stays well under 1.5 KB
+        val syncPayload = ConnectStateSync(
+            activeDeviceId = "dev-a",
+            handoffEpoch = 4L,
+            stateSeq = 12L,
+            isPlaying = true,
+            anchorPosMs = 45_000L,
+            anchorServerMs = 1_765_000_000_000L,
+            durationMs = 210_000L,
+            currentQueueItemId = "id-1",
+            sourceContext = "playlist",
+            sourceId = "pl-123",
+            queueVersion = q.version,
+            queueHash = q.queueHash(),
+            windowTracks = q.windowAround("id-1"),
+        )
+        val bytes = json.encodeToString(syncPayload).encodeToByteArray().size
+        assertTrue(bytes < 1536, "STATE_SYNC payload too large: $bytes bytes")
+    }
+
+    @Test
+    fun twoPhaseHandoffConflictAndPartitionSelfFencing() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var nowMs = 1_000_000L
+        val broadcasts = mutableListOf<Pair<String, JsonObject>>()
+
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcasts.add(eventName to payload)
+                return true
+            }
+
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Conflict(winnerDeviceId = "dev-c", winnerEpoch = expectedEpoch + 1L)
+        }
+
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { nowMs },
+            dispatcher = dispatcher,
+        )
+        coord.initialize("dev-b")
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-a",
+                        handoffEpoch = 5L,
+                        stateSeq = 1L,
+                        isPlaying = true,
+                        anchorPosMs = 10_000L,
+                        anchorServerMs = nowMs,
+                        durationMs = 180_000L,
+                    ),
+                ),
+            ).jsonObject,
+        )
+
+        // Dead-reckoning advances playhead smoothly
+        nowMs += 5_000L
+        assertEquals(15_000L, coord.state.value.computePlayheadMs(nowMs))
+
+        val effects = mutableListOf<ContinuityEffect>()
+        val collectJob = launch { coord.effects.take(2).toList(effects) }
+        runCurrent()
+
+        coord.requestHandoffToSelf()
+        runCurrent()
+
+        // Conflict aborts muted pre-buffer and snaps to winner dev-c @ epoch 6
+        assertTrue(effects.any { it is ContinuityEffect.StartMutedPreBuffer })
+        assertTrue(effects.any { it is ContinuityEffect.AbortMutedPreBuffer })
+        assertEquals(ConnectRole.CONTROLLER, coord.state.value.role)
+        assertEquals("dev-c", coord.state.value.activeDeviceId)
+        assertEquals(6L, coord.state.value.handoffEpoch)
+        collectJob.cancel()
+
+        // Partition self-fencing: active speaker yields when authoritative row has higher epoch
+        coord.becomeActiveSpeaker(epoch = 6L, track = null, isPlaying = true, positionMs = 0L)
+        assertEquals(ConnectRole.ACTIVE_SPEAKER, coord.state.value.role)
+        coord.onAuthoritativeHandoffRow(ownerDeviceId = "dev-d", remoteEpoch = 7L)
+        assertEquals(ConnectRole.CONTROLLER, coord.state.value.role)
+        assertEquals(7L, coord.state.value.handoffEpoch)
+
+        // Quarantine air-gap detaches cleanly
+        coord.setQuarantined(true, "VAULT_PRIVATE")
+        assertEquals(ConnectRole.QUARANTINED, coord.state.value.role)
+    }
+}

@@ -1,0 +1,56 @@
+package com.streamify.continuity.di
+
+import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+import com.streamify.continuity.ConnectSessionCoordinator
+import com.streamify.continuity.ConnectTransportPort
+import com.streamify.continuity.bridge.ConnectPlaybackBridge
+import com.streamify.continuity.bridge.ConnectPlayerPort
+import com.streamify.continuity.bridge.MediaPlayerHandlerConnectPort
+import com.streamify.continuity.bridge.SupabaseConnectTransport
+import com.streamify.supabase.realtime.SupabaseRealtimeClient
+import com.streamify.supabase.resolvePlatformDeviceInfo
+import org.koin.dsl.module
+import kotlin.time.Clock
+
+val continuityModule = module {
+    single<ConnectTransportPort> {
+        SupabaseConnectTransport(
+            realtimeClient = get(),
+            presenceClient = get(),
+            deviceInfo = resolvePlatformDeviceInfo(),
+        )
+    }
+
+    single {
+        val rt = get<SupabaseRealtimeClient>()
+        ConnectSessionCoordinator(
+            transport = get(),
+            nowServerMs = { rt.clockFilter.currentServerTimeMs(Clock.System.now().toEpochMilliseconds()) },
+        )
+    }
+
+    single<ConnectPlayerPort?> {
+        getOrNull<MediaPlayerHandler>()?.let { MediaPlayerHandlerConnectPort(it) }
+    }
+
+    single {
+        val port = getOrNull<ConnectPlayerPort>() ?: object : ConnectPlayerPort {
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun seekTo(positionMs: Long) = Unit
+            override fun skipNext() = Unit
+            override fun skipPrev() = Unit
+            override fun setVolumePercent(volumePct: Int) = Unit
+            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        ConnectPlaybackBridge(
+            coordinator = get(),
+            realtimeClient = get(),
+            playerPort = port,
+            deviceInfo = resolvePlatformDeviceInfo(),
+            originGate = getOrNull(),
+            listenTogetherRepository = getOrNull(),
+            mediaPlayerHandler = getOrNull(),
+        )
+    }
+}

@@ -1,6 +1,8 @@
 package com.maxrave.simpmusic.di
 
 import com.maxrave.common.AppIdentity
+import com.streamify.continuity.bridge.ConnectPlaybackBridge
+import com.streamify.supabase.realtime.SupabaseRealtimeClient
 import com.streamify.vault.api.VaultApi
 import com.maxrave.data.listentogether.ListenTogetherPlaybackBridge
 import com.maxrave.domain.manager.DataStoreManager
@@ -188,6 +190,8 @@ class ViewModelModuleGraphTest {
             WrappedSoundtrackBackend::class,
             MainPlaybackBridge::class,
             VaultApi::class,
+            ConnectPlaybackBridge::class,
+            SupabaseRealtimeClient::class,
             PlaneGPlaylistClient::class,
             PlaylistSyncEngine::class,
             PlaylistCollabDao::class,

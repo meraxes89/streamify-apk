@@ -16,6 +16,7 @@ immutable. Keep rejected RFCs — the "why not" is the valuable part.
 | [RFC-007](RFC-007-sovereign-notifications.md) | Sovereign zero-Firebase notification architecture | Proposed | [ADR-015](../adr/ADR-015-sovereign-notification-architecture.md) | Core engineering |
 | [RFC-008](RFC-008-vault-ui-foundation.md) | Vault UI foundation — adapt TeleDrive `:ui` (+ Findex/AdbFileManager donors) | Accepted | [ADR-035](../adr/ADR-035-vault-ui-foundation.md) | Vault UI team |
 | [RFC-009](RFC-009-playback-core-and-stream-plan.md) | Pure-Kotlin Playback Core & Ahead-of-Time StreamPlan | Accepted | [ADR-034](../adr/ADR-034-playback-contract-phase0-freeze.md) | Core engineering / playback |
+| [RFC-010](RFC-010-realtime-continuity-and-sync-v5.md) | Real-Time Multi-Device Continuity (`S29`) & Sync v5 Remediation | Accepted | — | Core engineering / sync |
 
 ## Rules
 
@@ -32,4 +33,4 @@ Former paths `docs/BACKEND_ARCHITECTURE_RFC.md` and
 `docs/architecture/GPU_DIRECT_DRIVER_OFFLOAD_RFC.md` are retired; both RFCs now
 live only in this directory.
 
-<!-- doc-verified-against: 069daca487619ab9edbdcde7522f200841acca20 -->
+<!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->

@@ -55,4 +55,4 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 - The entry gate is evaluated once at ViewModel init: if the session resolves after VM creation, `forbidden` stays sticky until the screen is recreated (refresh is a no-op while forbidden; re-seeding the listener profile with a new user id re-checks it).
 - Role changes made on the listener profile are not reflected in the Listeners tab row until the list is refreshed (the old sheet flipped it in place); the presence tile is a point-in-time read shown with its capture time, so it can outlive the 45-second lease while the screen stays open.
 
-<!-- doc-verified-against: e6ed98c2803f13ca9e2a2c15814a77e093567ed1 -->
+<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->

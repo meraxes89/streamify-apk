@@ -1,0 +1,444 @@
+package com.streamify.continuity.bridge
+
+import com.maxrave.domain.data.player.GenericMediaItem
+import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+import com.maxrave.domain.repository.ListenTogetherRepository
+import com.streamify.continuity.ConnectRole
+import com.streamify.continuity.ConnectSessionCoordinator
+import com.streamify.continuity.ConnectTransportPort
+import com.streamify.continuity.ContinuityEffect
+import com.streamify.continuity.HandoffClaimOutcome
+import com.streamify.continuity.protocol.ConnectCommand
+import com.streamify.continuity.protocol.ConnectCommandType
+import com.streamify.continuity.protocol.ConnectQueueWindowItem
+import com.streamify.continuity.protocol.ConnectRepeatMode
+import com.streamify.continuity.queue.FractionalQueueEngine
+import com.streamify.playback.PlaybackOrigin
+import com.streamify.playback.PlaybackOriginGate
+import com.streamify.supabase.PlatformDeviceInfo
+import com.streamify.supabase.realtime.RealtimeEvent
+import com.streamify.supabase.realtime.SupabaseRealtimeClient
+import com.streamify.supabase.v5.PlaneCPresenceClient
+import com.streamify.supabase.v5.RpcResult
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
+
+data class ConnectOnlineDevice(
+    val deviceId: String,
+    val deviceName: String,
+    val platform: String,
+    val isActiveSpeaker: Boolean = false,
+)
+
+/**
+ * Seam over `core/`'s [MediaPlayerHandler] so `ConnectPlaybackBridge` stays testable
+ * without Media3/libmpv runtimes and never edits `core/`.
+ */
+interface ConnectPlayerPort {
+    fun play()
+    fun pause()
+    fun seekTo(positionMs: Long)
+    fun skipNext()
+    fun skipPrev()
+    fun setVolumePercent(volumePct: Int)
+    fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean)
+}
+
+class MediaPlayerHandlerConnectPort(
+    private val handler: MediaPlayerHandler,
+    private val portScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+) : ConnectPlayerPort {
+    override fun play() {
+        if (!handler.controlState.value.isPlaying) {
+            portScope.launch {
+                handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.PlayPause)
+            }
+        }
+    }
+
+    override fun pause() {
+        if (handler.controlState.value.isPlaying) {
+            portScope.launch {
+                handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.PlayPause)
+            }
+        }
+    }
+
+    override fun seekTo(positionMs: Long) {
+        handler.player.seekTo(positionMs.coerceAtLeast(0L))
+    }
+
+    override fun skipNext() {
+        portScope.launch {
+            handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.Next)
+        }
+    }
+
+    override fun skipPrev() {
+        portScope.launch {
+            handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.Previous)
+        }
+    }
+
+    override fun setVolumePercent(volumePct: Int) {
+        handler.player.volume = (volumePct.coerceIn(0, 100) / 100f)
+    }
+
+    override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
+        handler.player.volume = if (mutedPreBuffer) 0f else 1f
+        val currentId = handler.nowPlayingState.value.songEntity?.videoId
+        if (currentId == trackId) {
+            seekTo(positionMs)
+            if (!mutedPreBuffer) play()
+        } else {
+            val stubTrack = com.maxrave.domain.data.model.browse.album.Track(
+                album = null,
+                artists = null,
+                duration = null,
+                durationSeconds = null,
+                isAvailable = true,
+                isExplicit = false,
+                likeStatus = null,
+                thumbnails = null,
+                title = trackId,
+                videoId = trackId,
+                videoType = null,
+                category = null,
+                feedbackTokens = null,
+                resultType = null,
+            )
+            portScope.launch {
+                handler.loadMoreCatalog(arrayListOf(stubTrack), isAddToQueue = false)
+                if (positionMs > 0L) {
+                    handler.player.seekTo(positionMs)
+                }
+            }
+        }
+    }
+}
+
+class SupabaseConnectTransport(
+    private val realtimeClient: SupabaseRealtimeClient,
+    private val presenceClient: PlaneCPresenceClient,
+    private val deviceInfo: PlatformDeviceInfo,
+) : ConnectTransportPort {
+    override fun broadcast(eventName: String, payload: JsonObject): Boolean =
+        realtimeClient.sendBroadcast(eventName, payload)
+
+    override suspend fun claimEpoch(
+        expectedEpoch: Long,
+        deviceId: String,
+        trackId: String?,
+        positionMs: Long,
+        durationMs: Long?,
+        sourceContext: String,
+        sourceId: String?,
+    ): HandoffClaimOutcome {
+        return when (
+            val res = presenceClient.claimActivePlaybackEpoch(
+                expectedEpoch = expectedEpoch,
+                deviceId = deviceId,
+                deviceName = deviceInfo.deviceModel,
+                platform = deviceInfo.platform,
+                trackId = trackId,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                sourceContext = sourceContext,
+                sourceId = sourceId,
+            )
+        ) {
+            is RpcResult.Ok -> {
+                if (res.data.status == "OK") {
+                    HandoffClaimOutcome.Won(res.data.handoffEpoch)
+                } else {
+                    HandoffClaimOutcome.Conflict(
+                        winnerDeviceId = res.data.activeDeviceId ?: "unknown",
+                        winnerEpoch = res.data.handoffEpoch,
+                    )
+                }
+            }
+            is RpcResult.DeviceRevoked -> HandoffClaimOutcome.Failed("Device revoked")
+            is RpcResult.CursorExpired -> HandoffClaimOutcome.Failed("Cursor expired")
+            is RpcResult.ClockSkew -> HandoffClaimOutcome.Failed("Clock skew: ${res.deltaMs}ms")
+            is RpcResult.RateLimited -> HandoffClaimOutcome.Failed("Rate limited: ${res.retryAfterMs}ms")
+            is RpcResult.Unauthorized -> HandoffClaimOutcome.Failed(res.reason)
+            is RpcResult.TransientFailure -> HandoffClaimOutcome.Failed(res.message)
+            is RpcResult.TerminalError -> HandoffClaimOutcome.Failed(res.message)
+        }
+    }
+}
+
+/**
+ * Bridges [ConnectSessionCoordinator] (`S29`), [SupabaseRealtimeClient], [MediaPlayerHandler],
+ * and the `VAULT_PRIVATE` (`S28`) / `ListenTogether` quarantine gates.
+ */
+class ConnectPlaybackBridge(
+    val coordinator: ConnectSessionCoordinator,
+    private val realtimeClient: SupabaseRealtimeClient,
+    private val playerPort: ConnectPlayerPort,
+    private val deviceInfo: PlatformDeviceInfo,
+    private val originGate: PlaybackOriginGate? = null,
+    private val listenTogetherRepository: ListenTogetherRepository? = null,
+    private val mediaPlayerHandler: MediaPlayerHandler? = null,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val _onlineDevices = MutableStateFlow<List<ConnectOnlineDevice>>(emptyList())
+    val onlineDevices: StateFlow<List<ConnectOnlineDevice>> = _onlineDevices.asStateFlow()
+
+    @Volatile
+    private var activeCausalToken: Long = 0L
+
+    @Volatile
+    private var started: Boolean = false
+
+    private var jobs = mutableListOf<Job>()
+
+    fun start(selfDeviceId: String) {
+        if (started) return
+        started = true
+        coordinator.initialize(selfDeviceId)
+
+        // 1. Quarantine air-gap: VAULT_PRIVATE or ListenTogether detaches S29 before serialization.
+        if (originGate != null || listenTogetherRepository != null) {
+            jobs += scope.launch {
+                val originFlow = originGate?.origin ?: MutableStateFlow(PlaybackOrigin.CATALOG)
+                val roomFlow = listenTogetherRepository?.room?.map { it.inRoom }?.distinctUntilChanged()
+                    ?: MutableStateFlow(false)
+                combine(originFlow, roomFlow) { origin, inRoom ->
+                    when {
+                        origin == PlaybackOrigin.VAULT_PRIVATE -> "VAULT_PRIVATE"
+                        inRoom -> "LISTEN_TOGETHER"
+                        else -> null
+                    }
+                }.distinctUntilChanged().collect { reason ->
+                    coordinator.setQuarantined(reason != null, reason)
+                }
+            }
+        }
+
+        // 2. Inbound Realtime events -> ConnectSessionCoordinator & Presence roster
+        jobs += scope.launch {
+            realtimeClient.events.collect { ev ->
+                when (ev) {
+                    is RealtimeEvent.Connected -> {
+                        announcePresence(selfDeviceId)
+                    }
+                    is RealtimeEvent.BroadcastMessage -> {
+                        coordinator.onBroadcastReceived(ev.event, ev.payload)
+                    }
+                    is RealtimeEvent.PostgresChange -> {
+                        if (ev.table == "user_playback_handoff") {
+                            val owner = ev.record["device_id"]?.jsonPrimitive?.contentOrNull
+                            val epoch = ev.record["handoff_epoch"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                            if (owner != null && epoch != null) {
+                                coordinator.onAuthoritativeHandoffRow(owner, epoch)
+                            }
+                        }
+                    }
+                    is RealtimeEvent.PresenceState -> {
+                        updatePresenceRoster(ev.state)
+                    }
+                    is RealtimeEvent.PresenceDiff -> {
+                        applyPresenceDiff(ev.joins, ev.leaves)
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        // 3. Coordinator effects -> MediaPlayerHandler (with causal token tagging)
+        jobs += scope.launch {
+            coordinator.effects.collect { effect ->
+                handleEffect(effect)
+            }
+        }
+
+        // 4. Observe local player transitions when ACTIVE_SPEAKER
+        mediaPlayerHandler?.let { handler ->
+            jobs += scope.launch {
+                handler.controlState
+                    .map { it.isPlaying }
+                    .distinctUntilChanged()
+                    .collect { isPlaying ->
+                        if (activeCausalToken != 0L) {
+                            activeCausalToken = 0L
+                            return@collect
+                        }
+                        if (coordinator.state.value.role == ConnectRole.ACTIVE_SPEAKER) {
+                            val pos = handler.getProgress().coerceAtLeast(0L)
+                            val dur = handler.getPlayerDuration().coerceAtLeast(0L)
+                            val vol = (handler.player.volume * 100f).toInt().coerceIn(0, 100)
+                            coordinator.publishLocalPlayerState(
+                                isPlaying = isPlaying,
+                                isBuffering = false,
+                                positionMs = pos,
+                                durationMs = dur,
+                                volumePct = vol,
+                                currentQueueItemId = coordinator.state.value.currentQueueItemId,
+                            )
+                        }
+                    }
+            }
+
+            jobs += scope.launch {
+                handler.nowPlayingState
+                    .map { it.songEntity?.videoId to it.songEntity?.title }
+                    .distinctUntilChanged()
+                    .collect { (videoId, title) ->
+                        if (videoId == null || coordinator.state.value.role == ConnectRole.QUARANTINED) return@collect
+                        if (coordinator.state.value.role == ConnectRole.IDLE) {
+                            val item = ConnectQueueWindowItem(
+                                queueItemId = FractionalQueueEngine.generateUuidV7(Clock.System.now().toEpochMilliseconds()),
+                                sortKey = FractionalQueueEngine.keyBetween(null, null),
+                                trackId = videoId,
+                                title = title.orEmpty(),
+                                artist = handler.nowPlayingState.value.songEntity?.artistName?.joinToString(", ").orEmpty(),
+                                artworkUrl = handler.nowPlayingState.value.songEntity?.thumbnails,
+                                durationMs = (handler.nowPlayingState.value.songEntity?.durationSeconds ?: 0) * 1000L,
+                            )
+                            coordinator.becomeActiveSpeaker(
+                                epoch = coordinator.state.value.handoffEpoch.coerceAtLeast(1L),
+                                track = item,
+                                isPlaying = handler.controlState.value.isPlaying,
+                                positionMs = handler.getProgress().coerceAtLeast(0L),
+                            )
+                            announcePresence(selfDeviceId)
+                        }
+                    }
+            }
+        }
+    }
+
+    fun stop() {
+        jobs.forEach { it.cancel() }
+        jobs.clear()
+        started = false
+    }
+
+    private fun handleEffect(effect: ContinuityEffect) {
+        when (effect) {
+            is ContinuityEffect.ApplyInboundCommand -> {
+                activeCausalToken = effect.causalToken
+                val cmd = effect.command
+                when (cmd.type) {
+                    ConnectCommandType.PLAY -> playerPort.play()
+                    ConnectCommandType.PAUSE -> playerPort.pause()
+                    ConnectCommandType.SEEK -> cmd.positionMs?.let { playerPort.seekTo(it) }
+                    ConnectCommandType.SKIP_NEXT -> playerPort.skipNext()
+                    ConnectCommandType.SKIP_PREV -> playerPort.skipPrev()
+                    ConnectCommandType.SET_VOLUME -> cmd.volumePct?.let { playerPort.setVolumePercent(it) }
+                    ConnectCommandType.PLAY_TRACK -> cmd.trackId?.let {
+                        playerPort.loadTrackAndPlay(it, cmd.positionMs ?: 0L, mutedPreBuffer = false)
+                    }
+                    else -> Unit
+                }
+                val handler = mediaPlayerHandler
+                coordinator.publishLocalPlayerState(
+                    isPlaying = if (cmd.type == ConnectCommandType.PLAY) true else if (cmd.type == ConnectCommandType.PAUSE) false else handler?.controlState?.value?.isPlaying ?: false,
+                    isBuffering = false,
+                    positionMs = cmd.positionMs ?: handler?.getProgress()?.coerceAtLeast(0L) ?: 0L,
+                    durationMs = handler?.getPlayerDuration()?.coerceAtLeast(0L) ?: coordinator.state.value.durationMs,
+                    volumePct = cmd.volumePct ?: coordinator.state.value.volumePct,
+                    currentQueueItemId = coordinator.state.value.currentQueueItemId,
+                    lastCmdId = cmd.cmdId,
+                )
+            }
+            is ContinuityEffect.PreMuteForHandoff -> {
+                activeCausalToken = coordinator.arbitrator.nextCausalMutationToken()
+                playerPort.setVolumePercent(0)
+                playerPort.pause()
+            }
+            is ContinuityEffect.RestoreAudioAfterRollback -> {
+                activeCausalToken = coordinator.arbitrator.nextCausalMutationToken()
+                playerPort.setVolumePercent(coordinator.state.value.volumePct)
+                playerPort.play()
+            }
+            is ContinuityEffect.StartMutedPreBuffer -> {
+                effect.trackId?.let { playerPort.loadTrackAndPlay(it, effect.positionMs, mutedPreBuffer = true) }
+            }
+            is ContinuityEffect.UnmuteAndPlay -> {
+                activeCausalToken = coordinator.arbitrator.nextCausalMutationToken()
+                playerPort.setVolumePercent(coordinator.state.value.volumePct)
+                playerPort.seekTo(effect.positionMs)
+                playerPort.play()
+            }
+            ContinuityEffect.AbortMutedPreBuffer -> {
+                playerPort.pause()
+                playerPort.setVolumePercent(coordinator.state.value.volumePct)
+            }
+            ContinuityEffect.YieldAndPauseLocalAudio -> {
+                activeCausalToken = coordinator.arbitrator.nextCausalMutationToken()
+                playerPort.pause()
+            }
+        }
+    }
+
+    private fun announcePresence(selfDeviceId: String) {
+        val isActive = coordinator.state.value.role == ConnectRole.ACTIVE_SPEAKER
+        realtimeClient.trackPresence(
+            buildJsonObject {
+                put("device_id", selfDeviceId)
+                put("device_name", deviceInfo.deviceModel)
+                put("platform", deviceInfo.platform)
+                put("is_active_speaker", isActive)
+            },
+        )
+    }
+
+    private fun updatePresenceRoster(stateObj: JsonObject) {
+        val parsed = mutableListOf<ConnectOnlineDevice>()
+        for ((key, value) in stateObj) {
+            val metas = value.jsonObject["metas"]?.jsonArray ?: continue
+            val first = metas.firstOrNull()?.jsonObject ?: continue
+            parsed.add(
+                ConnectOnlineDevice(
+                    deviceId = first["device_id"]?.jsonPrimitive?.contentOrNull ?: key,
+                    deviceName = first["device_name"]?.jsonPrimitive?.contentOrNull ?: "Unknown Device",
+                    platform = first["platform"]?.jsonPrimitive?.contentOrNull ?: "unknown",
+                    isActiveSpeaker = first["is_active_speaker"]?.jsonPrimitive?.booleanOrNull ?: false,
+                ),
+            )
+        }
+        _onlineDevices.value = parsed
+    }
+
+    private fun applyPresenceDiff(joins: JsonObject, leaves: JsonObject) {
+        val map = _onlineDevices.value.associateBy { it.deviceId }.toMutableMap()
+        for ((key, _) in leaves) {
+            map.remove(key)
+        }
+        for ((key, value) in joins) {
+            val metas = value.jsonObject["metas"]?.jsonArray ?: continue
+            val first = metas.firstOrNull()?.jsonObject ?: continue
+            val devId = first["device_id"]?.jsonPrimitive?.contentOrNull ?: key
+            map[devId] = ConnectOnlineDevice(
+                deviceId = devId,
+                deviceName = first["device_name"]?.jsonPrimitive?.contentOrNull ?: "Unknown Device",
+                platform = first["platform"]?.jsonPrimitive?.contentOrNull ?: "unknown",
+                isActiveSpeaker = first["is_active_speaker"]?.jsonPrimitive?.booleanOrNull ?: false,
+            )
+        }
+        _onlineDevices.value = map.values.toList()
+    }
+}

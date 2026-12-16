@@ -90,7 +90,7 @@ jobs:
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
             :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
-            :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest \
+            :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest :streamify-continuity:jvmTest \
             :streamify-vault-ui:jvmTest \
             :desktopApp:jvmMainClasses \
             --parallel --build-cache --configuration-cache --stacktrace
@@ -210,7 +210,7 @@ jobs:
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
             :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
-            :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest \
+            :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest :streamify-continuity:jvmTest \
             :desktopApp:jvmMainClasses \
             --parallel --build-cache --configuration-cache --stacktrace
 
@@ -327,7 +327,7 @@ jobs:
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
             :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
-            :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest \
+            :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest :streamify-continuity:jvmTest \
             :desktopApp:jvmMainClasses \
             --parallel --build-cache --configuration-cache --stacktrace
 

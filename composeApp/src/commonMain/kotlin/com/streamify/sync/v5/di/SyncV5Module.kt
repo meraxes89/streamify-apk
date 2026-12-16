@@ -22,6 +22,8 @@ import com.streamify.sync.v5.CoreSyncBridge
 import com.streamify.sync.v5.CoreSyncSource
 import com.streamify.sync.v5.DataStoreSyncV5Store
 import com.streamify.sync.v5.DefaultSyncSessionLifecycle
+import com.streamify.sync.v5.LegacyV4DrainBarrier
+import com.streamify.sync.v5.RealtimeSyncWakeupCoordinator
 import com.streamify.sync.v5.SettingsSyncObserver
 import com.streamify.sync.v5.StreamifySyncCoordinator
 import com.streamify.sync.v5.SyncCoordinator
@@ -39,6 +41,7 @@ import com.streamify.sync.v5.planea.SyncOutboxProcessor
 import com.streamify.sync.v5.planea.buildDefaultPlaneAAppliers
 import com.streamify.sync.v5.planeb.InMemoryPlaybackEventStorage
 import com.streamify.sync.v5.planeb.InMemorySearchHistoryStorage
+import com.streamify.sync.v5.planeb.PersistentPlaybackEventStorage
 import com.streamify.sync.v5.planeb.PlaybackEventPipeline
 import com.streamify.sync.v5.planeb.PlaybackEventStorage
 import com.streamify.sync.v5.planeb.SearchHistoryCoordinator
@@ -86,7 +89,17 @@ val syncV5Module = module {
     single<PlaylistSyncStore> { createPlatformPlaylistSyncStore() }
     single { PlaylistSyncEngine(client = get(), store = get(), doorbell = get()) }
 
-    single<PlaybackEventStorage> { InMemoryPlaybackEventStorage() }
+    single<PlaybackEventStorage> {
+        val ds = getOrNull<DataStoreManager>()
+        if (ds != null) {
+            PersistentPlaybackEventStorage(
+                readSnapshot = { ds.getString("streamify_sync_v5_playback_events_v1").firstOrNull() },
+                writeSnapshot = { payload -> ds.putString("streamify_sync_v5_playback_events_v1", payload) },
+            )
+        } else {
+            InMemoryPlaybackEventStorage()
+        }
+    }
     single<SearchHistoryStorage> { InMemorySearchHistoryStorage() }
     single<SongCatalogStore> { RoomBackedSongCatalogStore(songRepository = getOrNull(), l1Cache = InMemorySongCatalogStore()) }
 
@@ -191,6 +204,8 @@ val syncV5Module = module {
         )
     }
 
+    single { LegacyV4DrainBarrier(store = get(), coreBridge = getOrNull()) }
+
     single<SyncCoordinator> {
         StreamifySyncCoordinator(
             lifecycle = get(),
@@ -202,9 +217,59 @@ val syncV5Module = module {
             deviceRegistrar = get(),
             catalogHydrator = get(),
             coreBridge = getOrNull(),
+            v4DrainBarrier = getOrNull(),
             rpcExecutor = get(),
             songRepository = getOrNull(),
             onRevokedTeardown = { SupabaseClient.clearSession() },
+        )
+    }
+
+    single {
+        RealtimeSyncWakeupCoordinator(
+            realtimeClient = get(),
+            store = get(),
+            planeBClient = get(),
+            triggerPlaneASync = { deviceId -> get<SyncCoordinator>().triggerPlaneASync(deviceId) },
+            onTelemetryPulled = { events ->
+                val ledger = getOrNull<com.streamify.telemetry.MonthlyTelemetryLedger>()
+                if (ledger != null && events.isNotEmpty()) {
+                    var recordedAny = false
+                    for (ev in events) {
+                        val ym = com.streamify.telemetry.MonthlyTelemetryLedger.yearMonthForUtc(ev.utcMs)
+                        val existing = ledger.readMonth(ym)
+                        if (existing.none { it.eventId == ev.eventId }) {
+                            val outcome = runCatching {
+                                com.streamify.telemetry.PlayOutcome.valueOf(ev.outcome)
+                            }.getOrDefault(com.streamify.telemetry.PlayOutcome.COMPLETED)
+                            val platform = com.streamify.telemetry.DevicePlatform.entries.firstOrNull {
+                                it.name.equals(ev.platform, ignoreCase = true)
+                            } ?: com.streamify.telemetry.DevicePlatform.UNKNOWN
+                            val recorded = ledger.record(
+                                com.streamify.telemetry.WrappedPlaybackEvent(
+                                    eventId = ev.eventId,
+                                    utcMs = ev.utcMs,
+                                    tzOffsetMin = ev.tzOffsetMin.toShort(),
+                                    deviceId = "",
+                                    platform = platform,
+                                    videoId = ev.videoId,
+                                    sessionId = ev.eventId,
+                                    sessionSeq = 0,
+                                    outcome = outcome,
+                                    exitReason = com.streamify.telemetry.ExitReason.UNKNOWN,
+                                    listenedMs = ev.listenedMs,
+                                    durationMs = ev.listenedMs,
+                                    qualifiedForCore = ev.qualifiedForCore,
+                                ),
+                            )
+                            if (recorded) recordedAny = true
+                        }
+                    }
+                    if (recordedAny) {
+                        getOrNull<com.streamify.analytics.AnalyticsInvalidationBus>()
+                            ?.notifyChanged(com.streamify.analytics.AnalyticsInvalidationReason.SYNC_APPLIED)
+                    }
+                }
+            },
         )
     }
 

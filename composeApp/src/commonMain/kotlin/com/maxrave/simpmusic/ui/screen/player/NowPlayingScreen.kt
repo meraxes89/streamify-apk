@@ -23,13 +23,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import com.maxrave.simpmusic.ui.icon.MusicCast
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -481,6 +489,10 @@ fun NowPlayingScreenContent(
     var commentDraft by rememberSaveable { mutableStateOf("") }
 
     var showVoteDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    var showConnectSheet by rememberSaveable {
         mutableStateOf(false)
     }
 
@@ -1033,12 +1045,38 @@ fun NowPlayingScreenContent(
                     actions = actions,
                 )
         }
+
+        Surface(
+            color = Color.Black.copy(alpha = 0.45f),
+            shape = androidx.compose.foundation.shape.CircleShape,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 12.dp, end = 12.dp),
+        ) {
+            IconButton(
+                onClick = { showConnectSheet = true },
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Icon(
+                    imageVector = SimpIcons.MusicCast,
+                    contentDescription = "Streamify Connect",
+                    tint = Color.White,
+                )
+            }
+        }
     }
 
     if (showLyricsProvidersState.value) {
         LyricsProviderSheetHost(
             sharedViewModel = sharedViewModel,
             onDismiss = { showLyricsProvidersState.value = false },
+        )
+    }
+
+    if (showConnectSheet) {
+        com.maxrave.simpmusic.ui.component.ConnectDeviceSheet(
+            onDismiss = { showConnectSheet = false },
         )
     }
 }

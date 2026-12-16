@@ -122,6 +122,18 @@ data class GetMyDevicesResponse(
     @SerialName("devices") val devices: List<MyDeviceDto> = emptyList(),
 )
 
+@Serializable
+data class ClaimActivePlaybackEpochResponse(
+    @SerialName("status") val status: String,
+    @Serializable(with = LongAsStringSerializer::class)
+    @SerialName("handoff_epoch") val handoffEpoch: Long = 0L,
+    @SerialName("active_device_id") val activeDeviceId: String? = null,
+    @SerialName("track_id") val trackId: String? = null,
+    @SerialName("position_ms") val positionMs: Long? = null,
+    @Serializable(with = LongAsStringSerializer::class)
+    @SerialName("server_time_ms") val serverTimeMs: Long? = null,
+)
+
 /**
  * Plane C Supabase RPC transport for presence leases, Connect handoff, and device fleet management.
  */
@@ -256,4 +268,37 @@ class PlaneCPresenceClient(
         executor.invoke("get_my_devices", "{}") { root ->
             json.decodeFromJsonElement<GetMyDevicesResponse>(root)
         }
+
+    suspend fun claimActivePlaybackEpoch(
+        expectedEpoch: Long,
+        deviceId: String,
+        deviceName: String = "Unknown Device",
+        platform: String = "android",
+        trackId: String? = null,
+        positionMs: Long = 0L,
+        durationMs: Long? = null,
+        sourceContext: String = "unknown",
+        sourceId: String? = null,
+        trackTitle: String? = null,
+        artistName: String? = null,
+        artworkUrl: String? = null,
+    ): RpcResult<ClaimActivePlaybackEpochResponse> {
+        val body = buildJsonObject {
+            put("p_expected_epoch", expectedEpoch)
+            put("p_device_id", deviceId)
+            put("p_device_name", deviceName)
+            put("p_platform", platform)
+            if (trackId != null) put("p_track_id", trackId)
+            put("p_position_ms", positionMs)
+            if (durationMs != null) put("p_duration_ms", durationMs)
+            put("p_source_context", sourceContext)
+            if (sourceId != null) put("p_source_id", sourceId)
+            if (trackTitle != null) put("p_track_title", trackTitle)
+            if (artistName != null) put("p_artist_name", artistName)
+            if (artworkUrl != null) put("p_artwork_url", artworkUrl)
+        }
+        return executor.invoke("claim_active_playback_epoch", json.encodeToString(body), deviceId) { root ->
+            json.decodeFromJsonElement<ClaimActivePlaybackEpochResponse>(root)
+        }
+    }
 }

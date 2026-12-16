@@ -990,7 +990,6 @@ private fun MainAppContent(
                             .getOrNull<com.streamify.sync.playlist.PlaylistSyncEngine>()
                             ?.syncHeadsAndCatchUp()
                         com.streamify.sync.StreamifySyncEngine.onAuthenticatedUser(auth.user.id)
-                        com.streamify.sync.StreamifySyncEngine.triggerSync(auth.user.id)
                         if (v5Coordinator != null) {
                             val info = com.streamify.supabase.resolvePlatformDeviceInfo()
                             val deviceId = com.streamify.sync.StreamifySyncEngine.getOrCreateDeviceId()
@@ -1005,11 +1004,29 @@ private fun MainAppContent(
                                 ),
                             )
                             v5Coordinator.triggerPlaneASync(deviceId)
+                            val token = com.streamify.supabase.SupabaseClient.accessToken.value
+                            if (!token.isNullOrBlank()) {
+                                val wakeup = org.koin.mp.KoinPlatform.getKoin()
+                                    .getOrNull<com.streamify.sync.v5.RealtimeSyncWakeupCoordinator>()
+                                wakeup?.start(userId = auth.user.id, deviceId = deviceId, accessToken = token)
+                                wakeup?.updateAccessToken(token)
+                                org.koin.mp.KoinPlatform.getKoin()
+                                    .getOrNull<com.streamify.continuity.bridge.ConnectPlaybackBridge>()
+                                    ?.start(selfDeviceId = deviceId)
+                            }
+                        } else {
+                            com.streamify.sync.StreamifySyncEngine.triggerSync(auth.user.id)
                         }
                     }
                 }
                 is AuthState.Unauthenticated -> {
                     com.streamify.sync.StreamifySyncEngine.resetForAccountSwitch()
+                    org.koin.mp.KoinPlatform.getKoin()
+                        .getOrNull<com.streamify.continuity.bridge.ConnectPlaybackBridge>()
+                        ?.stop()
+                    org.koin.mp.KoinPlatform.getKoin()
+                        .getOrNull<com.streamify.sync.v5.RealtimeSyncWakeupCoordinator>()
+                        ?.stop()
                     v5Coordinator?.onAccountSignedOut(com.streamify.sync.v5.SignOutReason.USER_SIGN_OUT)
                 }
                 else -> Unit

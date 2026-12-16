@@ -176,6 +176,31 @@ data class ComputeWrappedSnapshotResponse(
     @SerialName("snapshot") val snapshot: WrappedSnapshotDto? = null,
 )
 
+@Serializable
+data class TelemetryPullEventDto(
+    @Serializable(with = LongAsStringSerializer::class)
+    @SerialName("rev") val rev: Long = 0L,
+    @SerialName("event_id") val eventId: String,
+    @SerialName("record_type") val recordType: String = "play",
+    @SerialName("utc_ms") val utcMs: Long,
+    @SerialName("tz_offset_min") val tzOffsetMin: Int = 0,
+    @SerialName("video_id") val videoId: String,
+    @SerialName("listened_ms") val listenedMs: Long = 0L,
+    @SerialName("outcome") val outcome: String = "UNKNOWN",
+    @SerialName("platform") val platform: String = "UNKNOWN",
+    @SerialName("qualified_for_core") val qualifiedForCore: Boolean = false,
+    @SerialName("ext") val ext: JsonObject = JsonObject(emptyMap()),
+)
+
+@Serializable
+data class TelemetryPullResponse(
+    @SerialName("status") val status: String,
+    @SerialName("events") val events: List<TelemetryPullEventDto> = emptyList(),
+    @Serializable(with = LongAsStringSerializer::class)
+    @SerialName("head_rev") val headRev: Long = 0L,
+    @SerialName("has_more") val hasMore: Boolean = false,
+)
+
 /**
  * Plane B Supabase RPC transport for append-only playback events, search history, and Wrapped snapshots.
  */
@@ -313,6 +338,19 @@ class PlaneBEventClient(
         }
         return executor.invoke("compute_wrapped_snapshot", json.encodeToString(body)) { root ->
             json.decodeFromJsonElement<ComputeWrappedSnapshotResponse>(root)
+        }
+    }
+
+    suspend fun telemetryPullV5(
+        sinceRev: Long = 0L,
+        limit: Int = 200,
+    ): RpcResult<TelemetryPullResponse> {
+        val body = buildJsonObject {
+            put("p_since_rev", sinceRev)
+            put("p_limit", limit.coerceIn(1, 500))
+        }
+        return executor.invoke("telemetry_pull_v5", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<TelemetryPullResponse>(root)
         }
     }
 }

@@ -58,6 +58,7 @@ class StreamifySyncCoordinator(
     private val deviceRegistrar: DeviceSessionRegistrar,
     private val catalogHydrator: CatalogHydrationCoordinator,
     private val coreBridge: CoreSyncBridge? = null,
+    private val v4DrainBarrier: LegacyV4DrainBarrier? = null,
     private val rpcExecutor: SupabaseRpcExecutor? = null,
     private val songRepository: SongRepository? = null,
     private val onRevokedTeardown: suspend (DeviceRevokedEvent) -> Unit = {},
@@ -97,6 +98,9 @@ class StreamifySyncCoordinator(
 
     override suspend fun triggerPlaneASync(deviceId: String): PlaneAFsmState {
         val userId = lifecycle.activeEpoch.value.userId ?: return PlaneAFsmState.IDLE
+        if (v4DrainBarrier != null) {
+            v4DrainBarrier.ensureDrained(userId, deviceId)
+        }
         coreBridge?.drainCoreMutationsIntoV5()
         val state = planeA.syncOnce(userId, deviceId)
         if (state == PlaneAFsmState.CONVERGED) {
