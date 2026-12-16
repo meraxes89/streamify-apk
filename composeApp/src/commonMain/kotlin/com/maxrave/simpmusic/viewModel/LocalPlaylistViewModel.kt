@@ -998,6 +998,7 @@ class LocalPlaylistViewModel(
                                     downloadState = pl.downloadState,
                                     syncState = pl.syncState,
                                     ytPlaylistId = pl.youtubePlaylistId,
+                                    syncId = pl.syncId,
                                     trackCount = pl.tracks?.size ?: 0,
                                     tracks = pl.tracks ?: emptyList(),
                                 )
@@ -1139,6 +1140,7 @@ data class LocalPlaylistState(
     val downloadState: Int = DownloadState.STATE_NOT_DOWNLOADED,
     val syncState: Int = LocalPlaylistEntity.YouTubeSyncState.NotSynced,
     val ytPlaylistId: String? = null,
+    val syncId: String? = null,
     val trackCount: Int = 0,
     val page: Int = 0,
     val isLoadedFull: Boolean = false,

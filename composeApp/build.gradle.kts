@@ -1012,7 +1012,14 @@ val sqliteIntelMacNative by tasks.registering {
 
 kotlin {
     sourceSets {
+        androidMain {
+            kotlin.srcDir("src/nonWasmMain/kotlin")
+        }
+        iosMain {
+            kotlin.srcDir("src/nonWasmMain/kotlin")
+        }
         jvmMain {
+            kotlin.srcDir("src/nonWasmMain/kotlin")
             resources.srcDir(sqliteIntelMacNative)
         }
     }

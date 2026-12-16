@@ -415,6 +415,7 @@ fun CreateLocalPlaylistSheet(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 if (selectedTab == 0) {
+                    var isCollaborative by remember { mutableStateOf(false) }
                     OutlinedTextField(
                         value = newTitle,
                         onValueChange = { s -> newTitle = s },
@@ -427,6 +428,12 @@ fun CreateLocalPlaylistSheet(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp),
                     )
+                    if (com.streamify.sync.playlist.CollabFeatureFlags.isCollabAvailable()) {
+                        CollaborativePlaylistSwitchRow(
+                            checked = isCollaborative,
+                            onCheckedChange = { isCollaborative = it },
+                        )
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     TextButton(
                         onClick = {

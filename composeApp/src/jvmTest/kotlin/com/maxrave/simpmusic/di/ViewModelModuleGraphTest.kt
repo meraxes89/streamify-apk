@@ -46,6 +46,7 @@ import com.streamify.brain.spi.LibraryPort
 import com.streamify.search.LocalSearchEngine
 import com.streamify.sdui.SduiScreenCoordinator
 import com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector
+import com.maxrave.data.db.PlaylistCollabDao
 import com.streamify.supabase.v5.PlaneBEventClient
 import com.streamify.supabase.v5.PlaneFCompanionClient
 import com.streamify.supabase.v5.PlaneGPlaylistClient
@@ -189,6 +190,7 @@ class ViewModelModuleGraphTest {
             VaultApi::class,
             PlaneGPlaylistClient::class,
             PlaylistSyncEngine::class,
+            PlaylistCollabDao::class,
         )
     }
 }
