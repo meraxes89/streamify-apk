@@ -210,6 +210,14 @@ internal class ViewportLockMerger {
                     }
                     if (items.isEmpty()) null else shelf.copy(items = items)
                 }
+                is HomeShelf.MicroVibeShelf -> {
+                    val items = shelf.items.filterNot { it.candidate.trackKey == trackKey }
+                    if (items.isEmpty()) null else shelf.copy(items = items)
+                }
+                is HomeShelf.JumpBackInShelf -> {
+                    val items = shelf.items.filterNot { it.candidate.trackKey == trackKey }
+                    if (items.isEmpty()) null else shelf.copy(items = items)
+                }
                 is HomeShelf.ArtistCarouselShelf,
                 is HomeShelf.MixGridShelf,
                 -> shelf
@@ -282,6 +290,18 @@ internal class ViewportLockMerger {
                 is HomeShelf.SpeedDialShelf -> {
                     val items = shelf.items.filterNot {
                         it.kind == SpeedDialKind.ARTIST && matchesArtist(listOf(ArtistId(it.id)), listOf(it.title))
+                    }
+                    if (items.isEmpty()) null else shelf.copy(items = items)
+                }
+                is HomeShelf.MicroVibeShelf -> {
+                    val items = shelf.items.filterNot {
+                        matchesArtist(it.candidate.artistIds, it.candidate.artistNames)
+                    }
+                    if (items.isEmpty()) null else shelf.copy(items = items)
+                }
+                is HomeShelf.JumpBackInShelf -> {
+                    val items = shelf.items.filterNot {
+                        matchesArtist(it.candidate.artistIds, it.candidate.artistNames)
                     }
                     if (items.isEmpty()) null else shelf.copy(items = items)
                 }

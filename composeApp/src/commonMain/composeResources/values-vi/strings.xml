@@ -1050,6 +1050,8 @@
     <string name="calibration_save_failed">Could not save your taste preferences.</string>
     <string name="brain_shelf_top_related_artists">Top &amp; related artists</string>
     <string name="brain_shelf_new_releases">New releases for you</string>
+    <string name="brain_shelf_jump_back_in">Jump back in</string>
+    <string name="brain_shelf_micro_vibe_fmt">More like %1$s</string>
     <string name="brain_shelf_genre_mixes">Genre &amp; mood mixes</string>
     <string name="brain_shelf_regional_charts">Regional charts</string>
     <string name="brain_shelf_personal_playlists">From your playlists</string>
