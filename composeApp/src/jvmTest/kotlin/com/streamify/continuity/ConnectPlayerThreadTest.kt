@@ -231,8 +231,12 @@ class ConnectPlayerThreadTest {
         }
         scheduler.runCurrent()
 
+        // Dispatchers rename the executing thread ("Test worker @coroutine#…"), so
+        // compare thread families: port-scope execution must not be on Default.
         val callerThread = Thread.currentThread().name
-        assertEquals(listOf(callerThread), seekThreads.toList())
-        assertEquals(listOf(callerThread), volumeThreads.toList())
+        assertEquals(1, seekThreads.size)
+        assertEquals(1, volumeThreads.size)
+        assertTrue(seekThreads.single().startsWith(callerThread), "seek ran on ${seekThreads.single()}")
+        assertTrue(volumeThreads.single().startsWith(callerThread), "volume ran on ${volumeThreads.single()}")
     }
 }
