@@ -238,6 +238,9 @@ kotlin {
             // no production dependency is added.
             implementation(libs.koin.test)
             implementation(project.dependencies.platform(libs.koin.bom))
+            // Phase 0 Room migration test harness (test-only, uses BundledSQLiteDriver).
+            implementation(libs.room.runtime)
+            implementation(libs.androidx.sqlite.bundled)
         }
         jvmMain.dependencies {
             // Desktop app entry (main.kt), jpackage/Conveyor

@@ -150,3 +150,10 @@ SELECT COUNT(*) FROM pg_publication_tables WHERE pubname='supabase_realtime'
 SELECT pg_get_functiondef(oid) LIKE '%sireenyadav%' AS still_bypassed
  FROM pg_proc WHERE proname='is_admin';                                 -- want f
 ```
+
+## 2026-12-16 Phase 0 Pre-Collab Operability Checklist
+
+Before applying `Plane G` (collaborative playlist) migrations to live `dbgtvzgwixerhnwvhtil`:
+
+1. **Reconcile post-`20261206` migrations:** Verify whether `20261209000000_admin_audit_log.sql`, `20261214000000_admin_listener_devices.sql`, `20261214000000_s28_vault_v3.sql`, `20261214010000_s28_vault_reserve_file_id.sql`, and `20261215000000_s28_vault_v3_1_idempotent_upload.sql` are applied live (`supabase_migrations.schema_migrations` / `pg_policies` / `pg_proc`).
+2. **Verify Backup / PITR RPO & Pooler Mode:** Record the active Supabase plan's PITR/daily backup RPO, IOPS/egress limits, and Supavisor pooler mode (transaction vs. session) in [S22-supabase.md](../systems/S22-supabase.md).

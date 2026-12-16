@@ -5,7 +5,7 @@ tier: client
 status: active
 owner: data
 sources: [core/data/]
-tests: [core/data/src/jvmTest/]
+tests: [core/data/src/jvmTest/, composeApp/src/jvmTest/kotlin/com/streamify/db/MusicDatabaseMigrationTest.kt]
 ---
 
 # S10 — Local persistence
@@ -40,9 +40,10 @@ tests: [core/data/src/jvmTest/]
 
 - `runBlocking` DataStore reads on service/main threads were flagged in the Phase-1 audit.
 - Pagined/limited song queries are deterministic (#567, `patches/core/0015-deterministic-paging-order.patch`): `getDownloadedSongs`/`getDownloadingSongs` previously had no `ORDER BY`, so the 100-per-page read loop walked physical row order and a download completing mid-loop shifted offsets (duplicate/dropped rows); `getMostPlayedSongs`, `getLikedSongsByArtist`, `getAllSongs`, and the sibling limited queries (liked songs/thumbnails, canvas songs, liked albums/playlists) resolved ties physically, flipping top-50 membership after VACUUM/restore. All now order by their display key plus a primary-key tie-break matching the downstream ViewModel sorts. Covered by `DatabasePagingOrderTest`.
+- Room v27 → v28 migration harness (`composeApp/src/jvmTest/kotlin/com/streamify/db/MusicDatabaseMigrationTest.kt`): verifies `MusicDatabase` schema upgrades via `BundledSQLiteDriver` on JVM (preserving `local_playlist` and `pair_song_local_playlist` rows and validating `sync_change` and `syncId` columns) ahead of the Room v29 collaborative playlist schema.
 
 ## Refinement backlog
 
 - Replace blocking reads with cached settings snapshots.
 
-<!-- doc-verified-against: 068bce49275b040e923314a32132f4e0fec96d13 -->
+<!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->

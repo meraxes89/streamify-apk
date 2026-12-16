@@ -48,9 +48,11 @@ tests: [supabase/sql/tests/]
 
 - Historical audits found RLS exposure and catalog cascade defects; see RFC-002.
 - Planes B, C, D, and F migrations are next in sequence under `ADR-011`.
+- **2026-12-16 Phase 0 Drift & Operability Audit:** Repo `supabase/migrations/` contains post-`20261206` migrations (`20261209000000_admin_audit_log.sql`, `20261214000000_admin_listener_devices.sql`, `20261214000000_s28_vault_v3.sql`, `20261214010000_s28_vault_reserve_file_id.sql`, `20261215000000_s28_vault_v3_1_idempotent_upload.sql`) that must be verified against live `dbgtvzgwixerhnwvhtil` before `Plane G` rollout. Supabase PITR/backup RPO and Supavisor connection-pooler mode (transaction vs. session) are **unverified** and remain a pre-Phase-2A operational check (see [BACKEND_DB_SYNC.md](../playbooks/BACKEND_DB_SYNC.md)).
 
 ## Refinement backlog
 
 - Keep migration numbering and RLS tests in the same PR as RPC changes.
+- Verify and record live Supabase PITR RPO and Supavisor pooler mode before `Plane G` schema rollout.
 
-<!-- doc-verified-against: 42d53e0b674d9c9652e2dd55f5d32c1d957d9124 -->
+<!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->
