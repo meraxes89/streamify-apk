@@ -1,5 +1,6 @@
 package com.streamify.graphics.engine
 
+import com.streamify.graphics.SkikoComposeTestRuntime
 import com.streamify.graphics.engine.adapter.ShaderTierLadder
 import com.streamify.graphics.governor.CapabilityProbe
 import com.streamify.graphics.governor.RenderTier
@@ -32,7 +33,7 @@ import kotlin.test.assertTrue
  *  4. The Tier 4 lane is the flat solid-tint engine with a zero
  *     shader-program execution plan.
  */
-class SoftwareRasterFallbackGateTest {
+class SoftwareRasterFallbackGateTest : SkikoComposeTestRuntime() {
 
     @Test
     fun forcedSoftwareEnvironmentClampsTheLiveProbeToTier4Safe() {

@@ -38,6 +38,17 @@ data class AdminUsersPage(
     val totalCount: Long,
 )
 
+/** One row of `admin_audit_log` as read by the listener-profile audit trail. */
+@Serializable
+data class AdminAuditLogEntryDto(
+    val id: Long = 0L,
+    @SerialName("actor_id") val actorId: String? = null,
+    val action: String = "",
+    @SerialName("target_id") val targetId: String? = null,
+    val metadata: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
 @Serializable
 data class CloudTrack(
     val id: String = "",

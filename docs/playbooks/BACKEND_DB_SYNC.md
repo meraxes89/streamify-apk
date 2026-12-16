@@ -150,3 +150,11 @@ SELECT COUNT(*) FROM pg_publication_tables WHERE pubname='supabase_realtime'
 SELECT pg_get_functiondef(oid) LIKE '%sireenyadav%' AS still_bypassed
  FROM pg_proc WHERE proname='is_admin';                                 -- want f
 ```
+
+## 2026-12-16 Phase 0/1 Pre-Collab Operability Verification
+
+Verified live against `dbgtvzgwixerhnwvhtil` (`ap-south-1`) on 2026-12-16:
+
+1. **Post-`20261206` migrations:** `vault_files` (S28), `log_admin_action` (admin audit), and `get_admin_listener_devices` are present live; `playlists.collaborator_ids` has `0` non-empty rows.
+2. **Backup / PITR RPO & Pooler Mode:** `walg_enabled = true`, `pitr_enabled = false`, `backups = []` (no automated PITR on current plan); Supavisor `pool_mode = transaction` on port `6543`.
+3. **M1 Realtime Spike:** `realtime.messages` has RLS enabled (`0` policies), raw Phoenix v1 WS handshake succeeds (`688.9 ms`), and `phx_join` with `private: true` fails closed (`MissingPartition`). v1 locks Pull-Only behind `PlaylistRealtimeDoorbell` (see [S22-supabase.md](../systems/S22-supabase.md)).

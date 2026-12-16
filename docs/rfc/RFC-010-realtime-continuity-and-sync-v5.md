@@ -22,4 +22,4 @@
 3. **Privacy & Quarantine Invariants:**
    - `VAULT_PRIVATE` (`S28`) and active `ListenTogether` rooms detach `S29` before serialization.
 
-<!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->
+<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->

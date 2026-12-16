@@ -2,6 +2,7 @@ package com.maxrave.simpmusic.ui.navigation
 
 import androidx.navigation.NavDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.AdminDashboardDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.AdminListenerDetailDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.AnnouncementInboxDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.AppLogDestination
@@ -51,6 +52,7 @@ class AppScreenPoliciesTest {
         AppScreenPolicies.routeKey<WrappedDestination>(),
         AppScreenPolicies.routeKey<FullscreenDestination>(),
         AppScreenPolicies.routeKey<AdminDashboardDestination>(),
+        AppScreenPolicies.routeKey<AdminListenerDetailDestination>(),
         AppScreenPolicies.routeKey<CreditDestination>(),
         AppScreenPolicies.routeKey<AnnouncementInboxDestination>(),
         AppScreenPolicies.routeKey<AppLogDestination>(),
@@ -87,9 +89,9 @@ class AppScreenPoliciesTest {
         )
 
     @Test
-    fun all34DestinationsHaveExplicitPolicies() {
-        assertEquals(34, allRouteKeys.size)
-        assertEquals(34, AppScreenPolicies.routes.size)
+    fun all35DestinationsHaveExplicitPolicies() {
+        assertEquals(35, allRouteKeys.size)
+        assertEquals(35, AppScreenPolicies.routes.size)
         for (key in allRouteKeys) {
             assertTrue(AppScreenPolicies.routes.containsKey(key), "Missing policy for $key")
         }

@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic
 
+import org.koin.compose.viewmodel.koinViewModel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
@@ -419,6 +420,9 @@ private fun MainAppContent(
     val showNotificationPermissionDialog by viewModel.showNotificationPermissionDialog.collectAsStateWithLifecycle()
 
     val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(initialThemeSnapshot.enableLiquidGlass)
+    val collabViewModel: com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel = koinViewModel()
+    val collabUiState by collabViewModel.uiState.collectAsStateWithLifecycle()
+    var activeJoinDeepLink by remember { mutableStateOf<com.maxrave.simpmusic.utils.PlaylistJoinDeepLink?>(null) }
     val sovereignGraphicsBetaController: SovereignGraphicsBetaController = koinInject()
     LaunchedEffect(sovereignGraphicsBetaController) {
         sovereignGraphicsBetaController.observeDataStore()
@@ -612,6 +616,14 @@ private fun MainAppContent(
                 Logger.d("MainActivity", "Discord callback, code present: ${!data.getQueryParameter("code").isNullOrEmpty()}")
                 viewModel.setIntent(null)
                 viewModel.completeDiscordLogin(data.toString())
+            } else if (com.maxrave.simpmusic.utils.parsePlaylistJoinDeepLink(data.toString()) != null) {
+                val joinLink = com.maxrave.simpmusic.utils.parsePlaylistJoinDeepLink(data.toString())!!
+                activeJoinDeepLink = joinLink
+                viewModel.setIntent(null)
+                collabViewModel.handleIncomingJoinLink(
+                    deepLink = joinLink,
+                    isAuthenticated = streamifyAuthState is AuthState.Authenticated,
+                )
             } else if (streamifyAuthState !is AuthState.Authenticated) {
                 // Defer navigation deep links until AppNavigationGraph is mounted.
                 return@LaunchedEffect
@@ -949,11 +961,34 @@ private fun MainAppContent(
                 com.streamify.wrapped.audio.sweepWrappedAudioOrphanCache()
             }
         }
+        val previewCard = collabUiState.previewCard
+        val pendingLink = activeJoinDeepLink
+        if (previewCard != null && pendingLink != null) {
+            com.maxrave.simpmusic.ui.component.JoinPlaylistPreviewModalSheet(
+                preview = previewCard,
+                onAccept = {
+                    collabViewModel.acceptInvite(pendingLink) {
+                        activeJoinDeepLink = null
+                    }
+                },
+                onDismiss = {
+                    activeJoinDeepLink = null
+                    collabViewModel.dismissPreview()
+                },
+            )
+        }
         LaunchedEffect(streamifyAuthState, bootStage) {
+            if (streamifyAuthState is AuthState.Authenticated) {
+                collabViewModel.resumePendingJoinIfSignedIn(isAuthenticated = true)
+            }
             val v5Coordinator = org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.sync.v5.SyncCoordinator>()
             when (val auth = streamifyAuthState) {
                 is AuthState.Authenticated -> {
                     if (bootStage == BootStage.INTERACTIVE_READY) {
+                        com.streamify.sync.StreamifySyncEngine.planeGPlaylistFenceEnabled = true
+                        org.koin.mp.KoinPlatform.getKoin()
+                            .getOrNull<com.streamify.sync.playlist.PlaylistSyncEngine>()
+                            ?.syncHeadsAndCatchUp()
                         com.streamify.sync.StreamifySyncEngine.onAuthenticatedUser(auth.user.id)
                         if (v5Coordinator != null) {
                             val info = com.streamify.supabase.resolvePlatformDeviceInfo()

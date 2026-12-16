@@ -1,4 +1,4 @@
-# ADR-036: S29 Real-Time Continuity Protocol & Sync v5 Watermarks
+# ADR-037: S29 Real-Time Continuity Protocol & Sync v5 Watermarks
 
 * Status: Accepted
 * Date: 2026-12-16
@@ -24,6 +24,6 @@ Prior to this decision, multi-device sync relied on boot-only `StreamifySyncEngi
 
 ## Compliance
 
-- Enforced by `09_sync_v5_watermarks_and_handoff.sql`, `SupabaseRealtimeClientTest`, `RealtimeSyncWakeupCoordinatorTest`, `LegacyV4DrainAndWatermarkTest`, `ConnectSessionSimulationTest`, and `ConnectQuarantineAndBridgeTest`.
+- Enforced by `11_sync_v5_watermarks_and_handoff.sql`, `SupabaseRealtimeClientTest`, `RealtimeSyncWakeupCoordinatorTest`, `LegacyV4DrainAndWatermarkTest`, `ConnectSessionSimulationTest`, and `ConnectQuarantineAndBridgeTest`.
 
-<!-- doc-verified-against: 0f4d4c91a6eff40fe9a97e719cf81fcaa79e6e6a -->
+<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->

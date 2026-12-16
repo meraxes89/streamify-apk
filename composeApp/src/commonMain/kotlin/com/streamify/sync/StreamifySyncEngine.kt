@@ -973,9 +973,16 @@ object StreamifySyncEngine : KoinComponent {
     }
 
     /**
+     * When true, Plane G ([com.streamify.sync.playlist.PlaylistSyncEngine]) owns all cloud
+     * playlist sync and legacy full-set playlist sync is fenced off.
+     */
+    internal var planeGPlaylistFenceEnabled: Boolean = false
+
+    /**
      * Phase 2 / Phase 3 Playlists Synchronization (Full Inbound & Outbound with UUID linkage).
      */
     private suspend fun syncPlaylistsInternal(targetUserId: String): Boolean {
+        if (planeGPlaylistFenceEnabled) return true
         try {
             // 1. Inbound: fetch cloud playlists
             val cloudPlaylists = SupabaseLibrarySync.fetchCloudPlaylistsResult(targetUserId)

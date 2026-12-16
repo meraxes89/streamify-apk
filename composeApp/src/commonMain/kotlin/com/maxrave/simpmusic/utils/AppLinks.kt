@@ -7,7 +7,56 @@ import com.maxrave.simpmusic.getPlatform
 
 // Every path the deep-link router in App.kt opens; anything else gets its "link not supported" toast.
 // A path added there must be added here too, or no launch banner can point at it.
-private val APP_LINK_PATHS = setOf("notification", "watch", "playlist", "channel", "c", "album", "library", "analytics", "taste", "recognize")
+private val APP_LINK_PATHS = setOf("notification", "watch", "playlist", "channel", "c", "album", "library", "analytics", "taste", "recognize", "join")
+
+data class PlaylistJoinDeepLink(
+    val playlistId: String,
+    val rawToken: String,
+)
+
+private val UUID_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+/**
+ * Parses `simpmusic://join/<playlistId>#t=<rawToken>` or
+ * `https://simpmusic.org/app/join/<playlistId>#t=<rawToken>`.
+ *
+ * Security invariant: raw tokens are only accepted in the URL fragment (`#t=`),
+ * never in query parameters, so they do not hit server/CDN access logs or Referer headers.
+ */
+fun parsePlaylistJoinDeepLink(link: String): PlaylistJoinDeepLink? {
+    val trimmed = link.trim()
+    val fragmentIdx = trimmed.indexOf('#')
+    if (fragmentIdx < 0) return null
+    val base = trimmed.substring(0, fragmentIdx)
+    val fragment = trimmed.substring(fragmentIdx + 1)
+
+    val rawToken =
+        fragment
+            .split('&')
+            .firstOrNull { it.startsWith("t=") }
+            ?.removePrefix("t=")
+            ?.takeIf { it.length in 16..256 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }
+            ?: return null
+
+    val uri = runCatching { Uri.parse(base) }.getOrNull() ?: return null
+    val playlistId =
+        when {
+            base.startsWith("simpmusic://", ignoreCase = true) && uri.host == "join" ->
+                uri.pathSegments.firstOrNull()
+            base.startsWith("https://", ignoreCase = true) -> {
+                val segments = uri.pathSegments
+                val joinIdx = segments.indexOf("join")
+                if (joinIdx >= 0 && joinIdx + 1 < segments.size) segments[joinIdx + 1] else null
+            }
+            else -> null
+        } ?: return null
+
+    return if (UUID_REGEX.matches(playlistId)) {
+        PlaylistJoinDeepLink(playlistId = playlistId.lowercase(), rawToken = rawToken)
+    } else {
+        null
+    }
+}
 
 /**
  * Whether the screen a `simpmusic://` link opens exists for this user right now. Analytics, the

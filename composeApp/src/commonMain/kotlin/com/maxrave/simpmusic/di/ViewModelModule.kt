@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.di
 
+import com.maxrave.simpmusic.viewModel.AdminListenerDetailViewModel
 import com.maxrave.simpmusic.viewModel.AdminViewModel
 import com.maxrave.simpmusic.viewModel.AlbumViewModel
 import com.maxrave.simpmusic.utils.VersionManager
@@ -31,6 +32,7 @@ import com.maxrave.simpmusic.viewModel.MoodViewModel
 import com.maxrave.simpmusic.viewModel.MoreAlbumsViewModel
 import com.maxrave.simpmusic.viewModel.NotificationViewModel
 import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetViewModel
+import com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel
 import com.maxrave.simpmusic.viewModel.PlaylistViewModel
 import com.maxrave.simpmusic.viewModel.PodcastViewModel
 import com.maxrave.simpmusic.viewModel.SearchViewModel
@@ -337,6 +339,7 @@ val viewModelModule =
                 sduiCoordinator = getOrNull(),
             )
         }
+        viewModel { AdminListenerDetailViewModel(planeF = get()) }
         viewModel {
             WrappedViewModel(
                 get(),
@@ -387,6 +390,9 @@ val viewModelModule =
         }
         viewModel {
             ConnectViewModel(bridge = get(), realtimeClient = get())
+        }
+        viewModel {
+            PlaylistCollaborationViewModel(client = get(), syncEngine = get())
         }
 
     }

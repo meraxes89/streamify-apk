@@ -73,6 +73,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -1004,8 +1005,10 @@ fun MiniPlayer(
                                                 // A vertical Slider is a horizontal one rotated a quarter
                                                 // turn: graphicsLayer rotates the drawing AND the pointer
                                                 // input, so drag direction follows the visual.
+                                                val sliderState = rememberSliderState(value = volumeValue, trackRange = 0f..1f)
+                                                sliderState.value = volumeValue
                                                 Slider(
-                                                    value = volumeValue,
+                                                    state = sliderState,
                                                     onValueChangeFinished = {
                                                         isVolumeSliding = false
                                                         sharedViewModel.onUIEvent(
@@ -1016,7 +1019,6 @@ fun MiniPlayer(
                                                         isVolumeSliding = true
                                                         volumeValue = it
                                                     },
-                                                    valueRange = 0f..1f,
                                                     modifier =
                                                         Modifier
                                                             .graphicsLayer {
@@ -1148,10 +1150,11 @@ private fun CapsuleProgress(
                             strokeCap = StrokeCap.Round,
                         )
                     } else {
+                        val sliderState = rememberSliderState(value = sliderValue / 100f)
+                        sliderState.value = sliderValue / 100f
                         Slider(
-                            // Fraction, not 0..100 — see the note in NowPlayingScreen: material3 alpha25
-                            // drops valueRange on its binary-compatibility overload.
-                            value = sliderValue / 100f,
+                            // Fraction, not 0..100: SliderState.trackRange is 0f..1f here.
+                            state = sliderState,
                             onValueChange = onValueChange,
                             onValueChangeFinished = onValueChangeFinished,
                             modifier = Modifier.fillMaxWidth(),

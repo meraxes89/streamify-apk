@@ -207,6 +207,7 @@ import simpmusic.composeapp.generated.resources.album_length
 import simpmusic.composeapp.generated.resources.back
 import simpmusic.composeapp.generated.resources.baseline_downloaded
 import simpmusic.composeapp.generated.resources.cancel
+import simpmusic.composeapp.generated.resources.collab_invite_link_title
 import simpmusic.composeapp.generated.resources.created_at
 import simpmusic.composeapp.generated.resources.download
 import simpmusic.composeapp.generated.resources.downloaded
@@ -244,10 +245,33 @@ fun LocalPlaylistScreen(
     id: Long,
     sharedViewModel: SharedViewModel = koinInject(),
     viewModel: LocalPlaylistViewModel = koinViewModel(),
+    collabViewModel: com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel = koinViewModel(),
     navController: NavController,
 ) {
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val collabUiState by collabViewModel.uiState.collectAsStateWithLifecycle()
+    val addedByMap by collabViewModel.addedByMap.collectAsStateWithLifecycle()
+    var showManageCollabSheet by rememberSaveable { mutableStateOf(false) }
+    var showInviteLinkSheet by rememberSaveable { mutableStateOf(false) }
+    var showActivitySheet by rememberSaveable { mutableStateOf(false) }
+    var showReportDialog by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.syncId) {
+        val syncId = uiState.syncId
+        if (!syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
+            collabViewModel.loadPlaylistCollabState(syncId)
+        }
+    }
+    LaunchedEffect(collabUiState.isCollaborative, uiState.syncId) {
+        val syncId = uiState.syncId
+        if (collabUiState.isCollaborative && !syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
+            while (true) {
+                kotlinx.coroutines.delay(30_000L)
+                collabViewModel.refreshPlaylist(syncId)
+            }
+        }
+    }
 
     val aiPainter = rememberVectorPainter(SimpIcons.TipsAndUpdates)
     val limit = 1.5f
@@ -1421,6 +1445,46 @@ fun LocalPlaylistScreen(
                 }
             }
         }
+        if (collabUiState.isCollaborative || collabUiState.accessState != com.streamify.sync.playlist.PlaylistSyncAccessState.ACTIVE) {
+            item(key = "collab_header_bar") {
+                com.maxrave.simpmusic.ui.component.PlaylistCollabHeaderBar(
+                    members = collabUiState.members,
+                    role = collabUiState.role,
+                    isSyncing = collabUiState.isSyncing,
+                    accessState = collabUiState.accessState,
+                    deadLetterCount = collabUiState.deadLetterCount,
+                    onManageClick = { showManageCollabSheet = true },
+                    onKeepCopyClick = {
+                        val syncId = uiState.syncId ?: return@PlaylistCollabHeaderBar
+                        collabViewModel.keepCopyOfRevoked(
+                            revokedSyncId = syncId,
+                            newSyncId = com.streamify.sync.HybridLogicalClock.randomUuid(),
+                            newOwnerId = "",
+                            newTitle = "${uiState.title} (Copy)",
+                        )
+                    },
+                    onDiscardClick = {
+                        val syncId = uiState.syncId ?: return@PlaylistCollabHeaderBar
+                        collabViewModel.discardRevoked(syncId) { navController.navigateUp() }
+                    },
+                    onActivityClick = {
+                        val syncId = uiState.syncId ?: return@PlaylistCollabHeaderBar
+                        collabViewModel.loadActivity(syncId, reset = true)
+                        showActivitySheet = true
+                    },
+                    onReportClick = { showReportDialog = true },
+                )
+            }
+        } else if (collabViewModel.isCollabAvailable() && !uiState.syncId.isNullOrBlank() && collabUiState.canManageMembers) {
+            item(key = "collab_invite_cta") {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { showInviteLinkSheet = true },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text(text = stringResource(simpmusic.composeapp.generated.resources.Res.string.collab_invite_link_title))
+                }
+            }
+        }
         items(count = trackPagingItems.itemCount, key = { index ->
             val pair = trackPagingItems[index]
             localPlaylistTrackItemKey(
@@ -1489,6 +1553,7 @@ fun LocalPlaylistScreen(
                                 } else {
                                     emptyList()
                                 },
+                            addedBy = if (collabUiState.isCollaborative) addedByMap[item.videoId] else null,
                             modifier = mod,
                         )
                     } else {
@@ -1548,6 +1613,7 @@ fun LocalPlaylistScreen(
                                 } else {
                                     emptyList()
                                 },
+                            addedBy = if (collabUiState.isCollaborative) addedByMap[item.videoId] else null,
                             modifier = mod,
                         )
                     }
@@ -1699,6 +1765,80 @@ fun LocalPlaylistScreen(
                     Text(text = stringResource(Res.string.cancel))
                 }
             },
+        )
+    }
+    if (showManageCollabSheet) {
+        com.maxrave.simpmusic.ui.component.ManageCollaboratorsModalSheet(
+            members = collabUiState.members,
+            isOwner = collabUiState.canManageMembers,
+            show50EditorWarning = collabUiState.show50EditorWarning,
+            onCreateInvite = {
+                showManageCollabSheet = false
+                showInviteLinkSheet = true
+            },
+            onRemoveMember = { targetUserId, removeTracks ->
+                val syncId = uiState.syncId ?: return@ManageCollaboratorsModalSheet
+                collabViewModel.removeMember(syncId, targetUserId, removeTracks)
+            },
+            onLeavePlaylist = {
+                val syncId = uiState.syncId ?: return@ManageCollaboratorsModalSheet
+                collabViewModel.leavePlaylist(syncId) {
+                    showManageCollabSheet = false
+                    navController.navigateUp()
+                }
+            },
+            onDismiss = { showManageCollabSheet = false },
+        )
+    }
+    if (showInviteLinkSheet) {
+        val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+        com.maxrave.simpmusic.ui.component.LinkInviteModalSheet(
+            generatedUrl = collabUiState.generatedInviteUrl,
+            onCopyLink = { url ->
+                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(url))
+                showInviteLinkSheet = false
+            },
+            onCreateEditorLink = {
+                val syncId = uiState.syncId ?: return@LinkInviteModalSheet
+                collabViewModel.createInviteLink(syncId, role = "editor")
+            },
+            onCreateViewerLink = {
+                val syncId = uiState.syncId ?: return@LinkInviteModalSheet
+                collabViewModel.createInviteLink(syncId, role = "viewer")
+            },
+            candidates = collabUiState.candidates,
+            invitedUserIds = collabUiState.invitedUserIds,
+            onSearchCandidates = { query ->
+                val syncId = uiState.syncId ?: return@LinkInviteModalSheet
+                collabViewModel.searchCandidates(syncId, query)
+            },
+            onInviteCandidate = { userId, role ->
+                val syncId = uiState.syncId ?: return@LinkInviteModalSheet
+                collabViewModel.inviteCandidate(syncId, userId, role)
+            },
+            onDismiss = { showInviteLinkSheet = false },
+        )
+    }
+    if (showActivitySheet) {
+        com.maxrave.simpmusic.ui.component.ActivityHistoryModalSheet(
+            entries = collabUiState.activityEntries,
+            hasMore = collabUiState.activityHasMore,
+            isLoading = collabUiState.isLoadingActivity,
+            onLoadMore = {
+                val syncId = uiState.syncId ?: return@ActivityHistoryModalSheet
+                collabViewModel.loadActivity(syncId, reset = false)
+            },
+            onDismiss = { showActivitySheet = false },
+        )
+    }
+    if (showReportDialog) {
+        com.maxrave.simpmusic.ui.component.ReportPlaylistDialog(
+            onSubmit = { reason, details ->
+                val syncId = uiState.syncId ?: return@ReportPlaylistDialog
+                collabViewModel.reportPlaylist(syncId, reason, details)
+                showReportDialog = false
+            },
+            onDismiss = { showReportDialog = false },
         )
     }
     if (showUnsyncAlertDialog) {

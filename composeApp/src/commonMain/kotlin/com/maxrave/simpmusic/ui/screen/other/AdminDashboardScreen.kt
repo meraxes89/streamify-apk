@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,17 +29,12 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.ElevatedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,13 +58,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -102,13 +98,13 @@ import com.maxrave.simpmusic.ui.icon.Info
 import com.maxrave.simpmusic.ui.icon.MusicNote
 import com.maxrave.simpmusic.ui.icon.PeopleAlt
 import com.maxrave.simpmusic.ui.icon.Person
-import com.maxrave.simpmusic.ui.icon.PersonAdd
 import com.maxrave.simpmusic.ui.icon.Refresh
 import com.maxrave.simpmusic.ui.icon.Search
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.TrendingUp
 import com.maxrave.simpmusic.ui.icon.UnfoldLess
 import com.maxrave.simpmusic.ui.icon.UnfoldMore
+import com.maxrave.simpmusic.ui.navigation.destination.home.AdminListenerDetailDestination
 import com.maxrave.simpmusic.ui.screen.home.analytics.formatChartDay
 import com.maxrave.simpmusic.ui.screen.home.analytics.formatChartDayShort
 import com.maxrave.simpmusic.ui.screen.home.analytics.formatListeningTime
@@ -130,9 +126,7 @@ import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.AdminDashboardStatsDto
 import com.streamify.supabase.v5.AdminFleetOverviewResponseDto
 import com.streamify.supabase.v5.AdminFleetRowDto
-import com.streamify.supabase.v5.AdminListenerDeviceDto
 import com.streamify.supabase.v5.AdminTopTrackDto
-import kotlinx.coroutines.launch
 import multiplatform.network.cmptoast.ToastGravity
 import multiplatform.network.cmptoast.showToast
 import kotlinx.datetime.Instant
@@ -144,8 +138,8 @@ import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.*
 import kotlin.time.Clock
 
-private val AdminCardShape = RoundedCornerShape(24.dp)
-private val AdminInnerShape = RoundedCornerShape(8.dp)
+internal val AdminCardShape = RoundedCornerShape(24.dp)
+internal val AdminInnerShape = RoundedCornerShape(8.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -173,20 +167,15 @@ fun AdminDashboardScreen(
         }
         null -> ""
     }
-    val undoLabel = stringResource(Res.string.admin_undo)
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event -> announcement = event }
     }
     LaunchedEffect(announcement) {
-        val event = announcement ?: return@LaunchedEffect
-        val result = snackbarHostState.showSnackbar(
+        announcement ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(
             message = announcementText,
-            actionLabel = if (event is AdminEvent.RolePromoted) undoLabel else null,
-            duration = SnackbarDuration.Short,
+            duration = SnackbarDuration.Long,
         )
-        if (result == SnackbarResult.ActionPerformed && event is AdminEvent.RolePromoted) {
-            viewModel.undoRoleChange(event.userId, event.name)
-        }
     }
 
     if (state.forbidden) {
@@ -321,7 +310,9 @@ fun AdminDashboardScreen(
                         onQueryChange = viewModel::onListenersQueryChange,
                         onRetry = viewModel::retryListeners,
                         onLoadMore = viewModel::loadMoreListeners,
-                        onOpenDetail = viewModel::openListenerDetail,
+                        onOpenDetail = { user ->
+                            navController.navigate(AdminListenerDetailDestination(user.id))
+                        },
                     )
                     else -> AdminDiagnosticsTab(
                         state = state,
@@ -345,28 +336,10 @@ fun AdminDashboardScreen(
         }
     }
 
-    state.detailUser?.let { user ->
-        AdminListenerDetailSheet(
-            user = user,
-            isSelf = state.detailIsSelf,
-            devices = state.detailDevices,
-            roleActionInFlight = state.roleActionInFlight,
-            onDismiss = viewModel::closeListenerDetail,
-            onRequestRoleChange = viewModel::requestRoleChange,
-        )
-    }
-    state.pendingRoleChange?.let { pending ->
-        AdminRoleConfirmDialog(
-            pending = pending,
-            inFlight = state.roleActionInFlight,
-            onConfirm = viewModel::confirmRoleChange,
-            onCancel = viewModel::cancelRoleChange,
-        )
-    }
 }
 
 @Composable
-private fun AdminForbiddenContent(
+internal fun AdminForbiddenContent(
     paddingValues: PaddingValues,
     onBack: () -> Unit,
 ) {
@@ -423,7 +396,7 @@ private fun adminFreshnessSubtitle(overview: AdminSectionState<AdminDashboardSta
         }
     }
 
-private fun formatTimeOfDay(isoInstant: String): String = runCatching {
+internal fun formatTimeOfDay(isoInstant: String): String = runCatching {
     val local = Instant.parse(isoInstant).toLocalDateTime(TimeZone.currentSystemDefault())
     local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0')
 }.getOrDefault("")
@@ -692,20 +665,22 @@ private fun AdminVersionFleetSection(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            val countsText = stringResource(
+                                Res.string.admin_fleet_counts,
+                                formatCount(row.activeDevices24h.toLong()),
+                                formatCount(row.onlineUsers5m.toLong()),
+                                formatCount(row.totalRegisteredDevices),
+                            )
                             LinearProgressIndicator(
                                 progress = { fraction },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp)),
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .semantics { contentDescription = countsText },
                             )
                             Text(
-                                text = stringResource(
-                                    Res.string.admin_fleet_counts,
-                                    formatCount(row.activeDevices24h.toLong()),
-                                    formatCount(row.onlineUsers5m.toLong()),
-                                    formatCount(row.totalRegisteredDevices),
-                                ),
+                                text = countsText,
                                 style = typo().bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -738,6 +713,8 @@ private fun AdminTrendChart(trend: List<com.streamify.supabase.v5.AdminTrendDayD
         }
     }
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val expandedText = stringResource(Res.string.admin_state_expanded)
+    val collapsedText = stringResource(Res.string.admin_state_collapsed)
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -836,7 +813,14 @@ private fun AdminTrendChart(trend: List<com.streamify.supabase.v5.AdminTrendDayD
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .clickable { expanded = !expanded },
+                    .toggleable(
+                        value = expanded,
+                        role = Role.Button,
+                        onValueChange = { expanded = it },
+                    )
+                    .semantics {
+                        stateDescription = if (expanded) expandedText else collapsedText
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -940,7 +924,7 @@ private fun trendDateFull(raw: String): String {
 }
 
 @Composable
-private fun AdminSectionHeading(text: String) {
+internal fun AdminSectionHeading(text: String) {
     Text(
         text = text,
         style = typo().titleMedium,
@@ -950,7 +934,7 @@ private fun AdminSectionHeading(text: String) {
 }
 
 @Composable
-private fun AdminStaleBanner(
+internal fun AdminStaleBanner(
     updatedAt: String,
     onRetry: () -> Unit,
 ) {
@@ -987,7 +971,7 @@ private fun AdminStaleBanner(
 }
 
 @Composable
-private fun AdminSectionErrorCard(
+internal fun AdminSectionErrorCard(
     title: String,
     kind: AdminErrorKind,
     retryLabel: String,
@@ -1036,7 +1020,7 @@ private fun AdminSectionErrorCard(
     }
 }
 
-private data class AdminMetric(
+internal data class AdminMetric(
     val label: String,
     val value: String,
     val caption: String,
@@ -1045,7 +1029,7 @@ private data class AdminMetric(
 )
 
 @Composable
-private fun AdminMetricGrid(cards: List<AdminMetric>) {
+internal fun AdminMetricGrid(cards: List<AdminMetric>) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val columns = if (maxWidth < 340.dp) 1 else 2
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1070,7 +1054,7 @@ private fun AdminMetricGrid(cards: List<AdminMetric>) {
 }
 
 @Composable
-private fun AdminMetricCard(
+internal fun AdminMetricCard(
     metric: AdminMetric,
     modifier: Modifier = Modifier,
 ) {
@@ -1131,7 +1115,7 @@ private fun formatOneDecimal(value: Double): String {
 }
 
 @Composable
-private fun AdminSkeletonCards() {
+internal fun AdminSkeletonCards() {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         repeat(3) {
             Row(
@@ -1302,14 +1286,17 @@ private fun AdminTopTrackRow(track: AdminTopTrackDto) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (!track.thumbUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(AdminInnerShape),
-            )
+            AdminOutlinedImage(
+                shape = AdminInnerShape,
+                modifier = Modifier.size(48.dp).clip(AdminInnerShape),
+            ) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
         Column(modifier = Modifier.weight(1f)) {
@@ -1409,7 +1396,7 @@ private fun AdminTopTrackRow(track: AdminTopTrackDto) {
 }
 
 @Composable
-private fun relativeAgoLabel(isoInstant: String): String {
+internal fun relativeAgoLabel(isoInstant: String): String {
     val thenMs = runCatching { Instant.parse(isoInstant).toEpochMilliseconds() }.getOrNull()
         ?: return ""
     val diffMs = (Clock.System.now().toEpochMilliseconds() - thenMs).coerceAtLeast(0L)
@@ -1631,7 +1618,8 @@ private fun AdminListenerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {}
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1687,7 +1675,28 @@ private fun AdminListenerRow(
 }
 
 @Composable
-private fun AdminAvatar(user: UserProfile, size: androidx.compose.ui.unit.Dp) {
+internal fun AdminOutlinedImage(
+    shape: androidx.compose.ui.graphics.Shape,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val outlineColor = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
+        androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.1f)
+    } else {
+        androidx.compose.ui.graphics.Color.White.copy(alpha = 0.1f)
+    }
+    Box(modifier = modifier) {
+        content()
+        Box(
+            Modifier
+                .matchParentSize()
+                .border(1.dp, outlineColor, shape),
+        )
+    }
+}
+
+@Composable
+internal fun AdminAvatar(user: UserProfile, size: androidx.compose.ui.unit.Dp) {
     if (user.avatarUrl.isNotBlank()) {
         val context = LocalPlatformContext.current
         val density = LocalDensity.current
@@ -1701,12 +1710,17 @@ private fun AdminAvatar(user: UserProfile, size: androidx.compose.ui.unit.Dp) {
                 .crossfade(true)
                 .build()
         }
-        AsyncImage(
-            model = request,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        AdminOutlinedImage(
+            shape = CircleShape,
             modifier = Modifier.size(size).clip(CircleShape),
-        )
+        ) {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     } else {
         val initials = user.displayName.trim().split(Regex("\\s+"))
             .take(2)
@@ -1730,7 +1744,7 @@ private fun AdminAvatar(user: UserProfile, size: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-private fun AdminBadge() {
+internal fun AdminBadge() {
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
@@ -1744,263 +1758,8 @@ private fun AdminBadge() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AdminListenerDetailSheet(
-    user: UserProfile,
-    isSelf: Boolean,
-    devices: AdminSectionState<List<AdminListenerDeviceDto>>,
-    roleActionInFlight: Boolean,
-    onDismiss: () -> Unit,
-    onRequestRoleChange: (UserProfile, Boolean) -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val copied = stringResource(Res.string.copied_to_clipboard)
-
-    ModalBottomSheet(
-        onDismissRequest = { if (!roleActionInFlight) onDismiss() },
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 640.dp)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(vertical = 8.dp),
-            ) {
-                AdminAvatar(user = user, size = 48.dp)
-                Column {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = user.displayName.ifBlank { stringResource(Res.string.admin_anonymous_listener) },
-                            style = typo().titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        if (user.isAdmin) {
-                            AdminBadge()
-                        }
-                    }
-                    Text(
-                        text = user.email.ifBlank { stringResource(Res.string.admin_anonymous_listener) },
-                        style = typo().bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            AdminDetailRow(
-                label = stringResource(Res.string.admin_email_label),
-                value = user.email.ifBlank { stringResource(Res.string.admin_anonymous_listener) },
-                copyable = user.email.isNotBlank(),
-                copiedMessage = copied,
-            )
-            AdminDetailRow(
-                label = stringResource(Res.string.admin_member_since),
-                value = formatJoinedDate(user.createdAt),
-            )
-            val lastActive = user.lastActiveAt.takeIf { it.isNotBlank() }?.let { relativeAgoLabel(it) }
-            if (!lastActive.isNullOrBlank()) {
-                AdminDetailRow(
-                    label = stringResource(Res.string.admin_last_active),
-                    value = lastActive,
-                )
-            }
-            AdminDetailRow(
-                label = stringResource(Res.string.admin_listening_time_label),
-                value = formatListeningTime(user.listeningSeconds),
-            )
-            AdminDetailRow(
-                label = stringResource(Res.string.admin_total_plays_label),
-                value = formatCount(user.totalPlays.toLong()),
-            )
-            AdminDetailRow(
-                label = stringResource(Res.string.admin_favorite_genre),
-                value = user.favoriteGenre,
-            )
-            val topTrack = user.topTrack
-            if (!topTrack.isNullOrBlank()) {
-                AdminDetailRow(
-                    label = stringResource(Res.string.admin_top_track_label),
-                    value = topTrack,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            AdminSectionHeading(stringResource(Res.string.admin_listener_devices_heading))
-            Spacer(modifier = Modifier.height(8.dp))
-            AdminListenerDevicesSection(devices = devices)
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            if (user.isAdmin) {
-                if (isSelf) {
-                    Text(
-                        text = stringResource(Res.string.admin_this_is_your_account),
-                        style = typo().bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                }
-                Button(
-                    onClick = { onRequestRoleChange(user, false) },
-                    enabled = !roleActionInFlight && !isSelf,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                ) {
-                    if (roleActionInFlight) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onError,
-                        )
-                    } else {
-                        Icon(
-                            SimpIcons.Person,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = stringResource(Res.string.admin_remove_admin_access))
-                    }
-                }
-            } else {
-                Button(
-                    onClick = { onRequestRoleChange(user, true) },
-                    enabled = !roleActionInFlight,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                ) {
-                    if (roleActionInFlight) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    } else {
-                        Icon(
-                            SimpIcons.PersonAdd,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = stringResource(Res.string.admin_promote_to_admin))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminListenerDevicesSection(
-    devices: AdminSectionState<List<AdminListenerDeviceDto>>,
-) {
-    when (devices) {
-        is AdminSectionState.Loading -> {
-            Text(
-                text = stringResource(Res.string.admin_listener_devices_loading),
-                style = typo().bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        is AdminSectionState.Error -> {
-            Text(
-                text = stringResource(Res.string.admin_listener_devices_error),
-                style = typo().bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        is AdminSectionState.Content -> {
-            val list = devices.data
-            if (list.isEmpty()) {
-                Text(
-                    text = stringResource(Res.string.admin_listener_devices_empty),
-                    style = typo().bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                return
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                list.take(5).forEach { device ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        Res.string.admin_fleet_version_title,
-                                        device.appVersion,
-                                        device.versionCode,
-                                    ),
-                                    style = typo().labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                if (device.isRevoked) {
-                                    Text(
-                                        text = stringResource(Res.string.admin_listener_device_revoked),
-                                        style = typo().labelSmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            }
-                            val lastSeen = device.lastActiveAt?.takeIf { it.isNotBlank() }?.let { relativeAgoLabel(it) }
-                            val subtitle = buildString {
-                                append(
-                                    stringResource(
-                                        Res.string.admin_fleet_platform_flavor,
-                                        device.platform,
-                                        device.buildFlavor,
-                                    ),
-                                )
-                                if (!lastSeen.isNullOrBlank()) {
-                                    append(" · ")
-                                    append(lastSeen)
-                                }
-                            }
-                            Text(
-                                text = subtitle,
-                                style = typo().bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminDetailRow(
+internal fun AdminDetailRow(
     label: String,
     value: String,
     copyable: Boolean = false,
@@ -2017,7 +1776,7 @@ private fun AdminDetailRow(
             text = label,
             style = typo().bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(132.dp),
+            modifier = Modifier.weight(0.35f),
         )
         Text(
             text = value,
@@ -2045,7 +1804,7 @@ private fun AdminDetailRow(
 }
 
 @Composable
-private fun formatJoinedDate(createdAt: String): String {
+internal fun formatJoinedDate(createdAt: String): String {
     if (createdAt.isBlank()) return "—"
     val datePart = createdAt.take(10)
     val parsed = runCatching { kotlinx.datetime.LocalDate.parse(datePart) }.getOrNull() ?: return datePart
@@ -2053,7 +1812,7 @@ private fun formatJoinedDate(createdAt: String): String {
 }
 
 @Composable
-private fun AdminRoleConfirmDialog(
+internal fun AdminRoleConfirmDialog(
     pending: PendingRoleChange,
     inFlight: Boolean,
     onConfirm: () -> Unit,
@@ -2389,11 +2148,9 @@ private fun AdminDiagnosticsTab(
                                         value = formatCount(affect.cravingTraps.size.toLong()),
                                     )
                                     if (affect.cravingTraps.isNotEmpty()) {
-                                        Text(
-                                            text = affect.cravingTraps.joinToString { it.trackKey.value },
-                                            style = typo().bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(start = 144.dp, bottom = 4.dp),
+                                        AdminDetailRow(
+                                            label = "",
+                                            value = affect.cravingTraps.joinToString { it.trackKey.value },
                                         )
                                     }
                                     AdminDetailRow(
@@ -2401,11 +2158,9 @@ private fun AdminDiagnosticsTab(
                                         value = formatCount(affect.safeHarbors.size.toLong()),
                                     )
                                     if (affect.safeHarbors.isNotEmpty()) {
-                                        Text(
-                                            text = affect.safeHarbors.joinToString { it.trackKey.value },
-                                            style = typo().bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(start = 144.dp),
+                                        AdminDetailRow(
+                                            label = "",
+                                            value = affect.safeHarbors.joinToString { it.trackKey.value },
                                         )
                                     }
                                 }

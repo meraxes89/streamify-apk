@@ -1,5 +1,6 @@
 package com.streamify.graphics.engine
 
+import com.streamify.graphics.SkikoComposeTestRuntime
 import com.streamify.graphics.governor.CapabilityProbe
 import com.streamify.graphics.governor.RenderTier
 import com.streamify.graphics.governor.ShaderCapability
@@ -38,7 +39,7 @@ import org.jetbrains.skia.Surface
  *    spatially varying, alpha-preserving output in both the Tier 1
  *    (dispersion) and Tier 2 (single-tap) configurations.
  */
-class SkikoShaderProviderTest {
+class SkikoShaderProviderTest : SkikoComposeTestRuntime() {
 
     @Test
     fun probeValidatesRuntimeShaderCompilationOnThisHost() {

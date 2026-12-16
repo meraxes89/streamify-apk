@@ -33,6 +33,9 @@ object SupabaseAdminClient {
         coerceInputValues = true
     }
 
+    private const val PROFILE_SELECT =
+        "id,email,display_name,avatar_url,bio,is_admin,is_private,total_plays,listening_seconds,favorite_genre,top_track,created_at,last_active_at"
+
     /**
      * One server page of listener profiles (#527 Phase 2): [query] is matched
      * server-side with `ilike` over display name and email, [offset]/[limit]
@@ -47,7 +50,7 @@ object SupabaseAdminClient {
                 }
                 val sanitized = sanitizeSearchQuery(query)
                 val resp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles") {
-                    parameter("select", "id,email,display_name,avatar_url,bio,is_admin,total_plays,listening_seconds,favorite_genre,top_track,created_at,last_active_at")
+                    parameter("select", PROFILE_SELECT)
                     parameter("order", "last_active_at.desc.nullslast")
                     parameter("limit", limit.toString())
                     parameter("offset", offset.coerceAtLeast(0).toString())
@@ -70,9 +73,75 @@ object SupabaseAdminClient {
             }
         }
 
+    /**
+     * One listener profile by id for the full-screen listener profile.
+     * Same admin gate and column set as [getUsersPage]; a missing row is a
+     * null success so the screen can render its own not-found state.
+     */
+    suspend fun getUserById(userId: String): Result<UserProfile?> =
+        withContext(ioDispatcher) {
+            try {
+                if (!SupabaseClient.isAdmin) {
+                    return@withContext Result.failure(IllegalStateException("Admin privileges required"))
+                }
+                val resp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles") {
+                    parameter("select", PROFILE_SELECT)
+                    parameter("id", "eq.${sanitizeIdentifier(userId)}")
+                    parameter("limit", "1")
+                    header("apikey", SupabaseConfig.ANON_KEY)
+                    header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
+                }
+                if (resp.status.isSuccess()) {
+                    val users = json.decodeFromString<List<UserProfile>>(resp.bodyAsText())
+                    Result.success(users.firstOrNull())
+                } else {
+                    Result.failure(Exception("HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Result.failure(e)
+            }
+        }
+
+    /**
+     * Recent `admin_audit_log` entries touching [userId] — actions taken ON
+     * them (`target_id`, written atomically by `set_user_admin_role`) and,
+     * for admins, actions taken BY them (`actor_id`). The table is
+     * admin-select under FORCE RLS; newest first, capped at [limit].
+     */
+    suspend fun getAuditTrailForUser(userId: String, limit: Int = 20): Result<List<AdminAuditLogEntryDto>> =
+        withContext(ioDispatcher) {
+            try {
+                if (!SupabaseClient.isAdmin) {
+                    return@withContext Result.failure(IllegalStateException("Admin privileges required"))
+                }
+                val resp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/admin_audit_log") {
+                    parameter("select", "id,actor_id,action,target_id,metadata,created_at")
+                    val safeId = sanitizeIdentifier(userId)
+                    parameter("or", "(actor_id.eq.$safeId,target_id.eq.$safeId)")
+                    parameter("order", "created_at.desc")
+                    parameter("limit", limit.coerceIn(1, 100).toString())
+                    header("apikey", SupabaseConfig.ANON_KEY)
+                    header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
+                }
+                if (resp.status.isSuccess()) {
+                    Result.success(json.decodeFromString<List<AdminAuditLogEntryDto>>(resp.bodyAsText()))
+                } else {
+                    Result.failure(Exception("HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Result.failure(e)
+            }
+        }
+
     /** Strips PostgREST `or`/`ilike` syntax characters so user input cannot break the filter. */
     private fun sanitizeSearchQuery(query: String): String =
         query.trim().filterNot { it in setOf('%', '_', '*', ',', '(', ')', '\\') }
+
+    /** Keeps only characters a UUID-ish identifier can contain, so it cannot inject PostgREST filter syntax. */
+    private fun sanitizeIdentifier(raw: String): String =
+        raw.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
 
     private fun parseContentRangeCount(headerVal: String?): Long {
         if (headerVal == null) return 0L

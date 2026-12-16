@@ -95,7 +95,7 @@ fun HomeDiscoverSection(
             val heroWidth = (maxWidth * 0.74f).coerceAtMost(HERO_TARGET_WIDTH)
             HorizontalCenteredHeroCarousel(
                 state = state,
-                maxItemWidth = heroWidth,
+                preferredItemWidth = heroWidth,
                 itemSpacing = 8.dp,
                 flingBehavior = flingBehavior,
                 contentPadding = PaddingValues(horizontal = 10.dp),

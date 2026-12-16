@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import com.streamify.graphics.SkikoComposeTestRuntime
 import com.streamify.graphics.api.EffectRenderRequest
 import com.streamify.graphics.api.EffectUniformSlot
 import com.streamify.graphics.engine.LegacyRedirectGlassEngine
@@ -17,7 +18,7 @@ import org.jetbrains.skia.RuntimeEffect
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
-class GraphicsEffectExecutionTest {
+class GraphicsEffectExecutionTest : SkikoComposeTestRuntime() {
 
     @Test
     fun allRegisteredEffectsAreAgslAndSkiaCompatible() {
