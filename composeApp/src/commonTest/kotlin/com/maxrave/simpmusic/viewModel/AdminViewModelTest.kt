@@ -334,7 +334,7 @@ class AdminViewModelTest {
         assertEquals("ucb", state.brainDiagnostics?.activePolicyArm)
         assertEquals(RegulationGoal.FOCUS, state.affectDiagnostics?.goalPosterior?.dominant())
         assertFalse(state.forceStaticPolicyV1)
-        assertFalse(state.affectEnabled)
+        assertTrue(state.affectEnabled)
         assertTrue(state.sduiScreenEnabled.isNotEmpty())
         assertTrue(state.sduiScreenEnabled.values.all { it })
     }

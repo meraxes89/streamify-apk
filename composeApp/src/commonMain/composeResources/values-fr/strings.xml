@@ -1053,6 +1053,8 @@
     <string name="calibration_save_failed">Impossible d'enregistrer vos préférences.</string>
     <string name="brain_shelf_top_related_artists">Artistes principaux et similaires</string>
     <string name="brain_shelf_new_releases">Nouveautés pour vous</string>
+    <string name="brain_shelf_jump_back_in">Jump back in</string>
+    <string name="brain_shelf_micro_vibe_fmt">More like %1$s</string>
     <string name="brain_shelf_genre_mixes">Mixes par genre et ambiance</string>
     <string name="brain_shelf_regional_charts">Classements régionaux</string>
     <string name="brain_shelf_personal_playlists">De vos playlists</string>

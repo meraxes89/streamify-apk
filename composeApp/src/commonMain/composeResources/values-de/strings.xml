@@ -1052,6 +1052,8 @@ In SimpMusic können nur Playlist-Dateien in unserem eigenen Format importiert w
     <string name="calibration_save_failed">Deine Geschmackspräferenzen konnten nicht gespeichert werden.</string>
     <string name="brain_shelf_top_related_artists">Top- &amp; verwandte Künstler</string>
     <string name="brain_shelf_new_releases">Neuerscheinungen für dich</string>
+    <string name="brain_shelf_jump_back_in">Jump back in</string>
+    <string name="brain_shelf_micro_vibe_fmt">More like %1$s</string>
     <string name="brain_shelf_genre_mixes">Genre- &amp; Stimmungsmixe</string>
     <string name="brain_shelf_regional_charts">Regionale Charts</string>
     <string name="brain_shelf_personal_playlists">Aus deinen Playlists</string>
