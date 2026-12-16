@@ -1,9 +1,9 @@
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/db/AutoMigration28_29.kt b/data/src/commonMain/kotlin/com/maxrave/data/db/AutoMigration28_29.kt
 new file mode 100644
-index 0000000..210f881
+index 0000000..fd2f1ff
 --- /dev/null
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/db/AutoMigration28_29.kt
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,32 @@
 +package com.maxrave.data.db
 +
 +import androidx.room.migration.AutoMigrationSpec
@@ -11,18 +11,19 @@ index 0000000..210f881
 +import androidx.sqlite.execSQL
 +
 +/**
-+ * Drops the runtime indexes created by the `DatabaseModule` `onOpen` callback before the
-+ * 28-to-29 automigration validates the schema. The callback indexes are invisible to Room's
-+ * schema bundles (no version declares them), and post-migration TableInfo validation is
-+ * exact-match, so any install that ever opened the database with the callback present fails
-+ * validation with "Migration didn't properly handle" on tables the migration does not touch.
-+ * The callback recreates the indexes on the next open; this spec only clears them for the
++ * Drops the runtime indexes created by the `DatabaseModule` `onOpen` callback before Room
++ * validates the migrated schema. The callback indexes are invisible to Room's schema bundles
++ * (no version declares them), and post-migration TableInfo validation is exact-match, so any
++ * install that ever opened the database with the callback present fails validation with
++ * "Migration didn't properly handle" on tables the migration does not touch. The generated
++ * automigration invokes this callback after its DDL and before the open delegate validates,
++ * and the callback recreates the indexes on the next open; this spec only clears them for the
 + * duration of the migration. Keep this list in sync with the callback in `DatabaseModule`.
 + */
 +@Suppress("ktlint:standard:class-naming")
 +internal class AutoMigration28_29 : AutoMigrationSpec {
-+    override fun onPreMigrate(connection: SQLiteConnection) {
-+        super.onPreMigrate(connection)
++    override fun onPostMigrate(connection: SQLiteConnection) {
++        super.onPostMigrate(connection)
 +        connection.execSQL("DROP INDEX IF EXISTS idx_song_albumId")
 +        connection.execSQL("DROP INDEX IF EXISTS idx_song_liked")
 +        connection.execSQL("DROP INDEX IF EXISTS idx_song_inLibrary")
@@ -36,7 +37,7 @@ index 0000000..210f881
 +    }
 +}
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/db/MusicDatabase.kt b/data/src/commonMain/kotlin/com/maxrave/data/db/MusicDatabase.kt
-index 37fbc6a..f223034 100644
+index 37fbc6a..f881b2f 100644
 --- a/data/src/commonMain/kotlin/com/maxrave/data/db/MusicDatabase.kt
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/db/MusicDatabase.kt
 @@ -109,7 +109,9 @@ import com.maxrave.domain.data.entities.sync.SyncChangeEntity
@@ -45,7 +46,7 @@ index 37fbc6a..f223034 100644
          AutoMigration(25, 28),
 -        AutoMigration(28, 29),
 +        // 29 is Plane G playlist collaboration. The spec drops the DatabaseModule callback
-+        // indexes pre-validation (see AutoMigration28_29); the callback recreates them on open.
++        // indexes before validation (see AutoMigration28_29); the callback recreates them on open.
 +        AutoMigration(28, 29, spec = AutoMigration28_29::class),
      ],
  )
