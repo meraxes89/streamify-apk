@@ -984,6 +984,10 @@ private fun MainAppContent(
             when (val auth = streamifyAuthState) {
                 is AuthState.Authenticated -> {
                     if (bootStage == BootStage.INTERACTIVE_READY) {
+                        com.streamify.sync.StreamifySyncEngine.planeGPlaylistFenceEnabled = true
+                        org.koin.mp.KoinPlatform.getKoin()
+                            .getOrNull<com.streamify.sync.playlist.PlaylistSyncEngine>()
+                            ?.syncHeadsAndCatchUp()
                         com.streamify.sync.StreamifySyncEngine.onAuthenticatedUser(auth.user.id)
                         com.streamify.sync.StreamifySyncEngine.triggerSync(auth.user.id)
                         if (v5Coordinator != null) {

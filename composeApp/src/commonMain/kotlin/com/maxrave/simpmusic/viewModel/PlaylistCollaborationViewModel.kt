@@ -65,6 +65,15 @@ class PlaylistCollaborationViewModel(
 
     fun isCollabAvailable(): Boolean = CollabFeatureFlags.isCollabAvailable()
 
+    fun refreshPlaylist(playlistSyncId: String) {
+        if (!isCollabAvailable()) return
+        viewModelScope.launch {
+            syncEngine.pushPendingForPlaylist(playlistSyncId)
+            syncEngine.syncPlaylist(playlistSyncId)
+            loadPlaylistCollabState(playlistSyncId)
+        }
+    }
+
     fun loadPlaylistCollabState(playlistSyncId: String) {
         if (!isCollabAvailable()) return
         viewModelScope.launch {

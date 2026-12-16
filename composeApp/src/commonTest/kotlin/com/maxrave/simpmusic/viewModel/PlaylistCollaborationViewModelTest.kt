@@ -145,4 +145,74 @@ class PlaylistCollaborationViewModelTest {
             assertEquals(PlaylistSyncAccessState.ACTIVE, vm.uiState.value.accessState)
             assertEquals(listOf("pl-copy"), store.clonedPersonalPlaylists)
         }
+
+    @Test
+    fun refreshPlaylistDrainsPendingOutboxAndRefreshesState() =
+        runTest(testDispatcher) {
+            var calls = 0
+            val engine =
+                MockEngine {
+                    calls++
+                    if (calls == 1) {
+                        respond(
+                            content =
+                                """
+                                {
+                                  "status": "OK",
+                                  "head_seq": "5",
+                                  "rebalanced": false,
+                                  "results": [{ "mutation_id": "m-1", "status": "applied", "seq": "5" }]
+                                }
+                                """.trimIndent(),
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    } else {
+                        respond(
+                            content =
+                                """
+                                {
+                                  "status": "OK",
+                                  "role": "owner",
+                                  "snapshot_seq": "5",
+                                  "playlist": {
+                                    "id": "pl-1",
+                                    "owner_id": "u1",
+                                    "name": "Existing Solo",
+                                    "is_collaborative": true,
+                                    "member_count": 2
+                                  },
+                                  "members": [],
+                                  "tracks": []
+                                }
+                                """.trimIndent(),
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    }
+                }
+            SupabaseClient.setTestingEnvironment(HttpClient(engine), tokenProvider = { "jwt" })
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor())
+            val store = InMemoryPlaylistSyncStore()
+            store.enqueueOp(
+                com.streamify.sync.playlist.QueuedPlaylistOp(
+                    mutationId = "m-1",
+                    playlistSyncId = "pl-1",
+                    opKind = "track_added",
+                    targetKey = "trk-1",
+                    payloadJson = """{"sort_key":"V"}""",
+                    hlc = 100L,
+                    deviceId = "dev-1",
+                ),
+            )
+            val sync = PlaylistSyncEngine(client, store)
+            val vm = PlaylistCollaborationViewModel(client, sync)
+
+            vm.refreshPlaylist("pl-1")
+            advanceUntilIdle()
+
+            assertTrue(store.getPendingOps("pl-1").isEmpty())
+            assertTrue(vm.uiState.value.isCollaborative)
+            assertEquals(2, vm.uiState.value.memberCount)
+        }
 }

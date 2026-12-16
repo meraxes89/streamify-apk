@@ -440,7 +440,11 @@ fun CreateLocalPlaylistSheet(
                             if (newTitle.isBlank()) {
                                 coroutineScope.launch { sharedViewModel.makeToast(getString(Res.string.playlist_name_cannot_be_empty)) }
                             } else {
-                                onCreate(newTitle)
+                                if (isCollaborative) {
+                                    sharedViewModel.createLocalPlaylist(newTitle, isCollaborative = true)
+                                } else {
+                                    onCreate(newTitle)
+                                }
                                 coroutineScope.launch {
                                     sheetState.hide()
                                     onDismiss()

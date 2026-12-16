@@ -260,6 +260,15 @@ fun LocalPlaylistScreen(
             collabViewModel.loadPlaylistCollabState(syncId)
         }
     }
+    LaunchedEffect(collabUiState.isCollaborative, uiState.syncId) {
+        val syncId = uiState.syncId
+        if (collabUiState.isCollaborative && !syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
+            while (true) {
+                kotlinx.coroutines.delay(30_000L)
+                collabViewModel.refreshPlaylist(syncId)
+            }
+        }
+    }
 
     val aiPainter = rememberVectorPainter(SimpIcons.TipsAndUpdates)
     val limit = 1.5f
@@ -1456,6 +1465,15 @@ fun LocalPlaylistScreen(
                         collabViewModel.discardRevoked(syncId) { navController.navigateUp() }
                     },
                 )
+            }
+        } else if (collabViewModel.isCollabAvailable() && !uiState.syncId.isNullOrBlank() && collabUiState.canManageMembers) {
+            item(key = "collab_invite_cta") {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { showInviteLinkSheet = true },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text(text = stringResource(simpmusic.composeapp.generated.resources.Res.string.collab_invite_link_title))
+                }
             }
         }
         items(count = trackPagingItems.itemCount, key = { index ->

@@ -2250,6 +2250,158 @@ index 0000000..b6d04a2
 +        }
 +    }
 +}
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt b/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt
+index d949083..f02e78d 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt
+@@ -4,6 +4,12 @@ import DatabaseDao
+ import com.maxrave.common.Config
+ import com.maxrave.data.db.MusicDatabase
+ import com.maxrave.data.librarysync.SyncChangeRecorder
++import com.maxrave.domain.data.entities.sync.PlaylistOutboxOpEntity
++import com.maxrave.domain.sync.PlaylistSyncWriteGuard
++import com.maxrave.domain.utils.FractionalIndex
++import kotlin.time.Clock
++import kotlin.uuid.ExperimentalUuidApi
++import kotlin.uuid.Uuid
+ import com.maxrave.data.librarysync.SyncKind
+ import com.maxrave.data.librarysync.newSyncId
+ import com.maxrave.domain.data.entities.AlbumEntity
+@@ -478,6 +484,9 @@ internal class LocalDataSource(
+         id: Long,
+     ) {
+         databaseDao.updateLocalPlaylistTitle(title, id)
++        if (!PlaylistSyncWriteGuard.isActive()) {
++            enqueuePlaylistMetaOutbox(id, """{"name":${escapeJsonString(title)}}""")
++        }
+         syncRecorder.playlistMeta(id)
+     }
+ 
+@@ -494,7 +503,10 @@ internal class LocalDataSource(
+     suspend fun updateLocalPlaylistTracks(
+         tracks: List<String>,
+         id: Long,
+-    ) = databaseDao.updateLocalPlaylistTracks(tracks, id)
++    ) {
++        // Legacy `local_playlist.tracks` JSON writer retired in Room v29;
++        // `pair_song_local_playlist` is the single local truth.
++    }
+ 
+     suspend fun updateLocalPlaylistInLibrary(
+         inLibrary: LocalDateTime,
+@@ -604,7 +616,29 @@ internal class LocalDataSource(
+     ) = databaseDao.deleteSetVideoId(videoId, youtubePlaylistId)
+ 
+     suspend fun insertPairSongLocalPlaylist(pairSongLocalPlaylist: PairSongLocalPlaylist) {
+-        databaseDao.insertPairSongLocalPlaylist(pairSongLocalPlaylist)
++        if (PlaylistSyncWriteGuard.isActive()) {
++            databaseDao.insertPairSongLocalPlaylist(pairSongLocalPlaylist)
++            return
++        }
++        val collabDao = musicDatabase.getPlaylistCollabDao()
++        collabDao.backfillSortKeysIfNeeded(pairSongLocalPlaylist.playlistId, null)
++        val playlist = collabDao.getPlaylistById(pairSongLocalPlaylist.playlistId)
++        val lastKey = collabDao.getOrderedPairs(pairSongLocalPlaylist.playlistId).lastOrNull()?.sortKey
++        val sortKey = pairSongLocalPlaylist.sortKey ?: FractionalIndex.between(prev = lastKey, next = null)
++        val enrichedPair = pairSongLocalPlaylist.copy(sortKey = sortKey)
++        val syncId = playlist?.syncId?.takeIf { it.isNotBlank() }
++        val outboxOp =
++            if (syncId != null) {
++                buildPlaylistOutboxOp(
++                    playlistSyncId = syncId,
++                    opKind = "track_added",
++                    targetKey = pairSongLocalPlaylist.songId,
++                    payloadJson = """{"sort_key":"$sortKey"}""",
++                )
++            } else {
++                null
++            }
++        collabDao.upsertPairWithOutbox(enrichedPair, outboxOp)
+         syncRecorder.playlistTrack(pairSongLocalPlaylist.playlistId, pairSongLocalPlaylist.songId, inPlaylist = true)
+     }
+ 
+@@ -731,10 +765,80 @@ internal class LocalDataSource(
+         playlistId: Long,
+         videoId: String,
+     ) {
+-        databaseDao.deletePairSongLocalPlaylist(playlistId, videoId)
++        if (PlaylistSyncWriteGuard.isActive()) {
++            databaseDao.deletePairSongLocalPlaylist(playlistId, videoId)
++            return
++        }
++        val collabDao = musicDatabase.getPlaylistCollabDao()
++        collabDao.backfillSortKeysIfNeeded(playlistId, null)
++        val syncId = collabDao.getPlaylistById(playlistId)?.syncId?.takeIf { it.isNotBlank() }
++        val outboxOp =
++            if (syncId != null) {
++                buildPlaylistOutboxOp(
++                    playlistSyncId = syncId,
++                    opKind = "track_removed",
++                    targetKey = videoId,
++                    payloadJson = "{}",
++                )
++            } else {
++                null
++            }
++        collabDao.removePairWithOutbox(playlistId, videoId, outboxOp)
+         syncRecorder.playlistTrack(playlistId, videoId, inPlaylist = false)
+     }
+ 
++    private suspend fun enqueuePlaylistMetaOutbox(
++        playlistId: Long,
++        payloadJson: String,
++    ) {
++        val collabDao = musicDatabase.getPlaylistCollabDao()
++        val syncId = collabDao.getPlaylistById(playlistId)?.syncId?.takeIf { it.isNotBlank() } ?: return
++        collabDao.upsertOutboxOp(
++            buildPlaylistOutboxOp(
++                playlistSyncId = syncId,
++                opKind = "meta_updated",
++                targetKey = syncId,
++                payloadJson = payloadJson,
++            ),
++        )
++    }
++
++    @OptIn(ExperimentalUuidApi::class)
++    private fun buildPlaylistOutboxOp(
++        playlistSyncId: String,
++        opKind: String,
++        targetKey: String,
++        payloadJson: String,
++    ): PlaylistOutboxOpEntity {
++        val nowMs = Clock.System.now().toEpochMilliseconds()
++        return PlaylistOutboxOpEntity(
++            mutationId = Uuid.random().toString(),
++            playlistSyncId = playlistSyncId,
++            opKind = opKind,
++            targetKey = targetKey,
++            payloadJson = payloadJson,
++            hlc = nowMs shl 22,
++            deviceId = "local",
++            createdAtEpochMs = nowMs,
++        )
++    }
++
++    private fun escapeJsonString(value: String): String =
++        buildString(value.length + 2) {
++            append('"')
++            value.forEach { ch ->
++                when (ch) {
++                    '\\' -> append("\\\\")
++                    '"' -> append("\\\"")
++                    '\n' -> append("\\n")
++                    '\r' -> append("\\r")
++                    '\t' -> append("\\t")
++                    else -> append(ch)
++                }
++            }
++            append('"')
++        }
++
+     suspend fun getGoogleAccounts() = databaseDao.getAllGoogleAccount()
+ 
+     suspend fun insertGoogleAccount(googleAccountEntity: GoogleAccountEntity) = databaseDao.insertGoogleAccount(googleAccountEntity)
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/di/DatabaseModule.kt b/data/src/commonMain/kotlin/com/maxrave/data/di/DatabaseModule.kt
 index cca7841..1113b01 100644
 --- a/data/src/commonMain/kotlin/com/maxrave/data/di/DatabaseModule.kt
@@ -2264,6 +2416,21 @@ index cca7841..1113b01 100644
          single {
              SyncPrefs(createLibrarySyncDataStore())
          }
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt
+index 6659db9..de8735e 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt
+@@ -106,9 +106,7 @@ internal class LocalPlaylistRepositoryImpl(
+         }.flowOn(Dispatchers.IO)
+ 
+     override fun listTrackFlow(id: Long): Flow<List<String>> =
+-        localDataSource
+-            .getListTracksFlowOfLocalPlaylist(id)
+-            .map { Converters().fromString(it.firstOrNull()) ?: emptyList() }
++        localDataSource.getListTracksFlowOfLocalPlaylist(id)
+ 
+     override fun searchTracks(
+         id: Long,
 diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/data/entities/LocalPlaylistEntity.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/data/entities/LocalPlaylistEntity.kt
 index 6c25f81..11d81c0 100644
 --- a/domain/src/commonMain/kotlin/com/maxrave/domain/data/entities/LocalPlaylistEntity.kt

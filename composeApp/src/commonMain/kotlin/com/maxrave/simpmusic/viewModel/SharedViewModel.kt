@@ -1840,7 +1840,10 @@ class SharedViewModel(
         onUIEvent(UIEvent.Stop)
     }
 
-    fun createLocalPlaylist(title: String) {
+    fun createLocalPlaylist(
+        title: String,
+        isCollaborative: Boolean = false,
+    ) {
         viewModelScope.launch {
             val syncId = com.streamify.sync.HybridLogicalClock.randomUuid()
             localPlaylistRepository
@@ -1848,6 +1851,8 @@ class SharedViewModel(
                     LocalPlaylistEntity(
                         title = title,
                         syncId = syncId,
+                        isCollaborative = isCollaborative,
+                        collabRole = "owner",
                     ),
                     getString(Res.string.added_local_playlist),
                 ).lastOrNull()
