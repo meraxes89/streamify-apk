@@ -190,6 +190,7 @@ class ConnectPlayerThreadTest {
                 durationSeconds = 180,
                 isAvailable = true,
                 isExplicit = false,
+                likeStatus = "",
                 title = "Song One",
                 videoType = "song",
                 category = null,

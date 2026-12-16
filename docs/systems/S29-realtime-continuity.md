@@ -79,4 +79,4 @@ S29 carries two facets, merged into this single page when PR #667 (Plane G playl
 
 - Room v30 `LocalPlaylistEntity.tracks` JSON column removal remains deferred until legacy library/sidebar/brain readers (`LibrarySidebarViewModel`, `RoomLibraryAdapter`, `RoomBrainBootstrapMiner`, `ModalBottomSheet`) migrate exclusively to `PairSongLocalPlaylist`.
 
-<!-- doc-verified-against: c77824b6548f44beb68d4994cd6a0df88d356525 -->
+<!-- doc-verified-against: 4cd5cb590eae8a30cf315b3409f3161dbbcdb9d2 -->
