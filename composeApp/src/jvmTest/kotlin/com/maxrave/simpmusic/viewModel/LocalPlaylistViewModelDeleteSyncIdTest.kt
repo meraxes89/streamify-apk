@@ -5,7 +5,7 @@ import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.repository.LocalPlaylistRepository
 import com.maxrave.domain.repository.SongRepository
-import com.maxrave.domain.utils.Resource
+import com.maxrave.domain.utils.LocalResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -84,7 +84,7 @@ class LocalPlaylistViewModelDeleteSyncIdTest {
                     when (method.name) {
                         "getLocalPlaylist" ->
                             flowOf(
-                                Resource.Success(
+                                LocalResource.Success(
                                     LocalPlaylistEntity(
                                         id = 42L,
                                         title = "Offline Only",
@@ -94,7 +94,7 @@ class LocalPlaylistViewModelDeleteSyncIdTest {
                             )
                         "deleteLocalPlaylist" -> {
                             deletedLocalId = args?.get(0) as? Long
-                            flowOf(Resource.Success("Deleted"))
+                            flowOf(LocalResource.Success("Deleted"))
                         }
                         else -> flowOf<Any?>(null)
                     }
