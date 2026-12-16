@@ -1527,6 +1527,8 @@ class DefaultHomeBrain(
             speedDialRotationSeed = speedDialRotationSeed,
             feedChoiceBudget = choiceBudget,
             framingKey = framingKey,
+            exposures = exposures,
+            nowPlayingTrackKey = sessionContext?.activeAnchorTracks?.firstOrNull(),
         )
 
         val guardedShelves = if (

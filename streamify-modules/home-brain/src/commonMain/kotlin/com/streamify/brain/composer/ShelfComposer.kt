@@ -32,8 +32,11 @@ import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.config.ShelfSpec
 import com.streamify.brain.config.SimilarityPolicy
 import com.streamify.brain.config.SlotRule
+import com.streamify.brain.config.SpatialShelfPolicy
 import com.streamify.brain.config.SpeedDialPlacement
 import com.streamify.brain.config.SpeedDialSpec
+import com.streamify.brain.spi.ExposureKind
+import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.IdentityResolver
 import com.streamify.brain.taste.SessionContext
 import kotlin.math.exp
@@ -69,9 +72,35 @@ internal class ShelfComposer {
         speedDialRotationSeed: Long = 0L,
         feedChoiceBudget: FeedChoiceBudget? = null,
         framingKey: ShelfFramingKey? = null,
+        exposures: List<ExposureRecord> = emptyList(),
+        nowPlayingTrackKey: TrackKey? = null,
     ): List<HomeShelf> {
         val shelves = ArrayList<HomeShelf>()
         val secondaryShelves = ArrayList<HomeShelf>()
+        val spatial = if (config.spatialShelves.enabled && nowEpochMs > 0L) {
+            buildSpatialContext(
+                rankedTracks = rankedTracks,
+                history = history,
+                exposures = exposures,
+                nowEpochMs = nowEpochMs,
+                nowPlayingTrackKey = nowPlayingTrackKey,
+                policy = config.spatialShelves,
+                identityResolver = identityResolver,
+            )
+        } else {
+            SpatialShelfContext.EMPTY
+        }
+        val activeNowTracks = spatial.activeNowTracks
+        val speedDialRanked = if (activeNowTracks.isEmpty()) {
+            rankedTracks
+        } else {
+            rankedTracks.filter { it.candidate.trackKey !in activeNowTracks }
+        }
+        val speedDialHistory = if (activeNowTracks.isEmpty()) {
+            history
+        } else {
+            history.filter { it.trackKey !in activeNowTracks }
+        }
 
         val knownArtistThumbnails = HashMap<ArtistId, String>(artists.size)
         for (artistNode in artists) {
@@ -79,8 +108,8 @@ internal class ShelfComposer {
             knownArtistThumbnails[artistNode.artistId] = thumb
         }
         val speedDialItems = composeSpeedDial(
-            rankedTracks = rankedTracks,
-            history = history,
+            rankedTracks = speedDialRanked,
+            history = speedDialHistory,
             playlists = playlists,
             artists = followedArtists,
             taste = taste,
@@ -88,6 +117,8 @@ internal class ShelfComposer {
             nowEpochMs = nowEpochMs,
             knownArtistThumbnails = knownArtistThumbnails,
             rotationSeed = speedDialRotationSeed,
+            dormantGemTracks = spatial.dormantGemTracks,
+            dormantGemQuota = if (config.spatialShelves.enabled) config.spatialShelves.speedDialDormantGemSlots else 0,
         )
         val speedDialIds = speedDialItems.mapTo(HashSet()) { it.id }
         val suppressionAliases = speedDialSpec.ytmTitleSuppressionAliases
@@ -125,11 +156,31 @@ internal class ShelfComposer {
         } else {
             quickPicksSpec
         }
+        val quickPicksPool = rankedTracks.filter { item ->
+            val key = item.candidate.trackKey
+            if (key in activeNowTracks) return@filter false
+            if (config.spatialShelves.enabled && nowEpochMs > 0L) {
+                if (key in spatial.quickPicksVetoedTracks) return@filter false
+                if (item.candidate.sourcePool == SlotPool.FAMILIAR && key in spatial.activeRotationTracks) {
+                    return@filter false
+                }
+                if (spatial.quickPicksVetoedArtistKeys.isNotEmpty()) {
+                    val artistKeys = identityResolver?.canonicalArtistKeys(
+                        item.candidate.artistIds,
+                        item.candidate.artistNames,
+                    ) ?: item.candidate.artistIds.map { "id:${it.value}" }.toSet()
+                    if (artistKeys.any { it in spatial.quickPicksVetoedArtistKeys }) return@filter false
+                }
+                return@filter true
+            }
+            item.breakdown.fatigueMultiplier > 0.0
+        }
         val quickPicksItems = composeQuickPicks(
-            ranked = rankedTracks.filter { it.breakdown.fatigueMultiplier > 0.0 },
+            ranked = quickPicksPool,
             spec = effectiveQuickSpec,
             identityResolver = identityResolver,
             similarityPolicy = config.similarity,
+            forbidFamiliarBackfill = config.spatialShelves.enabled && nowEpochMs > 0L,
         )
         if (quickPicksItems.isNotEmpty()) {
             val quickPicksSubtitle = resolveShelfSubtitleReason(
@@ -193,7 +244,11 @@ internal class ShelfComposer {
         // empty funnel see nothing rather than an empty shelf.
         val secItemCap = feedChoiceBudget?.secondaryShelfMaxItems
         val newReleaseItems = rankedTracks
-            .filter { OriginTag.NEW_RELEASE in it.originTags && it.breakdown.fatigueMultiplier > 0.0 }
+            .filter {
+                OriginTag.NEW_RELEASE in it.originTags &&
+                    it.breakdown.fatigueMultiplier > 0.0 &&
+                    it.candidate.trackKey !in activeNowTracks
+            }
             .let { picks -> enforceArtistDiversity(picks, config.newReleasesShelf, identityResolver) }
             .take(minOf(config.newReleasesShelf.targetCount, secItemCap ?: Int.MAX_VALUE))
         if (newReleaseItems.isNotEmpty()) {
@@ -270,6 +325,38 @@ internal class ShelfComposer {
             )
         }
 
+        if (config.spatialShelves.enabled && nowEpochMs > 0L) {
+            val usedInTopShelves = HashSet<TrackKey>(quickPicksItems.size + speedDialItems.size)
+            quickPicksItems.forEach { usedInTopShelves.add(it.candidate.trackKey) }
+            speedDialItems.forEach { if (it.kind == SpeedDialKind.TRACK) usedInTopShelves.add(TrackKey(it.id)) }
+
+            val microVibes = composeMicroVibeShelves(
+                rankedTracks = rankedTracks,
+                excludedTracks = usedInTopShelves + spatial.quickPicksVetoedTracks + activeNowTracks,
+                dormantGemTracks = spatial.dormantGemTracks,
+                maxShelves = config.spatialShelves.microVibeMaxShelves,
+                itemsPerShelf = minOf(config.spatialShelves.microVibeItemsPerShelf, secItemCap ?: Int.MAX_VALUE),
+                identityResolver = identityResolver,
+            )
+            secondaryShelves.addAll(microVibes)
+
+            val jumpBackInItems = rankedTracks
+                .filter {
+                    it.candidate.trackKey in spatial.jumpBackInTracks &&
+                        it.candidate.trackKey !in activeNowTracks
+                }
+                .take(minOf(12, secItemCap ?: Int.MAX_VALUE))
+            if (jumpBackInItems.isNotEmpty()) {
+                secondaryShelves.add(
+                    HomeShelf.JumpBackInShelf(
+                        id = "jump_back_in",
+                        title = "Jump back in",
+                        items = jumpBackInItems,
+                    ),
+                )
+            }
+        }
+
         val rankedSecondary = secondaryShelves.sortedByDescending { shelf ->
             scoreSecondaryShelf(
                 shelf = shelf,
@@ -311,9 +398,11 @@ internal class ShelfComposer {
         shelfAffinityScores: Map<String, Double>,
     ): Double {
         val basePriority = when (shelf) {
+            is HomeShelf.MicroVibeShelf -> 6.0
             is HomeShelf.NewReleasesShelf -> 5.0
             is HomeShelf.ArtistCarouselShelf -> 4.0
             is HomeShelf.MixGridShelf -> 3.0
+            is HomeShelf.JumpBackInShelf -> 2.5
             is HomeShelf.ChartShelf -> 2.0
             is HomeShelf.PlaylistShelf -> 1.0
             is HomeShelf.QuickPicksShelf,
@@ -353,6 +442,8 @@ internal class ShelfComposer {
         nowEpochMs: Long,
         knownArtistThumbnails: Map<ArtistId, String> = emptyMap(),
         rotationSeed: Long = 0L,
+        dormantGemTracks: Set<TrackKey> = emptySet(),
+        dormantGemQuota: Int = 0,
     ): List<SpeedDialItem> {
         if (!spec.enabled) return emptyList()
         val byTrack = rankedTracks.associateBy { it.candidate.trackKey }
@@ -524,8 +615,23 @@ internal class ShelfComposer {
             item.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { seenThumbnails.add(it) }
         }
 
+        if (dormantGemQuota > 0 && dormantGemTracks.isNotEmpty()) {
+            var dormantAdded = 0
+            for (item in ranked) {
+                if (dormantAdded >= dormantGemQuota || selected.size >= target) break
+                val trackKey = item.seedTrack?.candidate?.trackKey
+                if (item.kind == SpeedDialKind.TRACK && trackKey != null && trackKey in dormantGemTracks) {
+                    if (!thumbnailAvailable(item)) continue
+                    if ((perKind[item.kind] ?: 0) >= kindCap) continue
+                    take(item)
+                    dormantAdded++
+                }
+            }
+        }
+
         for (item in ranked) {
             if (selected.size >= target) break
+            if (item in selected) continue
             if (!thumbnailAvailable(item)) continue
             val capForKind = if (item.kind == SpeedDialKind.ARTIST) artistCap else kindCap
             if ((perKind[item.kind] ?: 0) >= capForKind) continue
@@ -663,6 +769,7 @@ internal class ShelfComposer {
         spec: ShelfSpec,
         identityResolver: IdentityResolver? = null,
         similarityPolicy: SimilarityPolicy = SimilarityPolicy(),
+        forbidFamiliarBackfill: Boolean = false,
     ): List<RankedTrackItem> {
         if (ranked.isEmpty() || spec.targetCount <= 0) return emptyList()
 
@@ -694,8 +801,18 @@ internal class ShelfComposer {
             if (selected.size >= target) break
             val cascade = buildList {
                 add(desiredPool)
-                rulesByPool[desiredPool]?.backfillOrder?.forEach { if (it !in this) add(it) }
-                SlotPool.entries.forEach { if (it !in this) add(it) }
+                rulesByPool[desiredPool]?.backfillOrder?.forEach { pool ->
+                    if (forbidFamiliarBackfill && desiredPool != SlotPool.FAMILIAR && pool == SlotPool.FAMILIAR) {
+                        return@forEach
+                    }
+                    if (pool !in this) add(pool)
+                }
+                SlotPool.entries.forEach { pool ->
+                    if (forbidFamiliarBackfill && desiredPool != SlotPool.FAMILIAR && pool == SlotPool.FAMILIAR) {
+                        return@forEach
+                    }
+                    if (pool !in this) add(pool)
+                }
             }
 
             var picked: RankedTrackItem? = null
@@ -1094,5 +1211,177 @@ internal class ShelfComposer {
             }
             .sortedByDescending { it.score }
             .take(spec.targetCount)
+    }
+
+    private fun composeMicroVibeShelves(
+        rankedTracks: List<RankedTrackItem>,
+        excludedTracks: Set<TrackKey>,
+        dormantGemTracks: Set<TrackKey>,
+        maxShelves: Int,
+        itemsPerShelf: Int,
+        identityResolver: IdentityResolver?,
+    ): List<HomeShelf.MicroVibeShelf> {
+        if (maxShelves <= 0 || itemsPerShelf <= 0) return emptyList()
+        val discoveryBySeed = LinkedHashMap<String, MutableList<RankedTrackItem>>()
+        for (item in rankedTracks) {
+            if (item.candidate.trackKey in excludedTracks) continue
+            if (item.candidate.sourcePool == SlotPool.FAMILIAR && item.candidate.trackKey !in dormantGemTracks) continue
+            val seedLabel = item.candidate.originLabel?.trim()?.takeIf { it.isNotBlank() } ?: continue
+            discoveryBySeed.getOrPut(seedLabel) { ArrayList() }.add(item)
+        }
+        val out = ArrayList<HomeShelf.MicroVibeShelf>(maxShelves)
+        val usedTracks = HashSet<TrackKey>()
+        val sortedGroups = discoveryBySeed.entries
+            .filter { (_, list) -> list.count { it.candidate.sourcePool != SlotPool.FAMILIAR } >= 3 }
+            .sortedByDescending { (_, list) -> list.take(5).sumOf { it.score } }
+
+        for ((seedLabel, group) in sortedGroups) {
+            if (out.size >= maxShelves) break
+            val discoveryItems = group.filter {
+                it.candidate.sourcePool != SlotPool.FAMILIAR && it.candidate.trackKey !in usedTracks
+            }
+            val dormantPeers = group.filter {
+                it.candidate.sourcePool == SlotPool.FAMILIAR &&
+                    it.candidate.trackKey in dormantGemTracks &&
+                    it.candidate.trackKey !in usedTracks
+            }.take(2)
+            val combined = enforceArtistDiversity(
+                picks = (discoveryItems + dormantPeers),
+                spec = ShelfSpec(
+                    id = "micro_vibe",
+                    title = seedLabel,
+                    targetCount = itemsPerShelf,
+                    maxPerArtist = 2,
+                ),
+                identityResolver = identityResolver,
+            ).take(itemsPerShelf)
+            if (combined.size < 3) continue
+            combined.forEach { usedTracks.add(it.candidate.trackKey) }
+            val slug = seedLabel.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+            out.add(
+                HomeShelf.MicroVibeShelf(
+                    id = "micro_vibe_$slug",
+                    title = "More like $seedLabel",
+                    items = combined,
+                    seedTitle = seedLabel,
+                    subtitleReason = combined.firstOrNull()?.reason,
+                ),
+            )
+        }
+        return out
+    }
+
+    private fun buildSpatialContext(
+        rankedTracks: List<RankedTrackItem>,
+        history: List<PlayRecord>,
+        exposures: List<ExposureRecord>,
+        nowEpochMs: Long,
+        nowPlayingTrackKey: TrackKey?,
+        policy: SpatialShelfPolicy,
+        identityResolver: IdentityResolver?,
+    ): SpatialShelfContext {
+        val activeNowMs = policy.activeNowVetoMinutes.coerceAtLeast(0) * 60_000L
+        val trackVetoMs = policy.quickPicksTrackVetoHours.coerceAtLeast(0) * 3_600_000L
+        val artistVetoMs = policy.quickPicksArtistVetoHours.coerceAtLeast(0) * 3_600_000L
+        val dormantMs = policy.dormantGemMinDays.coerceAtLeast(1) * 86_400_000L
+        val jumpMinMs = policy.jumpBackInMinMinutes.coerceAtLeast(0) * 60_000L
+        val jumpMaxMs = policy.jumpBackInMaxHours.coerceAtLeast(1) * 3_600_000L
+
+        val activeNow = HashSet<TrackKey>()
+        if (nowPlayingTrackKey != null) activeNow.add(nowPlayingTrackKey)
+        val quickPicksTracks = HashSet<TrackKey>()
+        val quickPicksArtistKeys = HashSet<String>()
+        val latestPlayByTrack = HashMap<TrackKey, Long>()
+        val latestImpressionByTrack = HashMap<TrackKey, MutableList<Long>>()
+
+        for (rec in exposures) {
+            val age = (nowEpochMs - rec.atEpochMs).coerceAtLeast(0L)
+            when (rec.kind) {
+                ExposureKind.PLAYED -> {
+                    val prev = latestPlayByTrack[rec.trackKey]
+                    if (prev == null || rec.atEpochMs > prev) latestPlayByTrack[rec.trackKey] = rec.atEpochMs
+                    if (age < activeNowMs) activeNow.add(rec.trackKey)
+                    if (age < trackVetoMs) quickPicksTracks.add(rec.trackKey)
+                    if (age < artistVetoMs) {
+                        val keys = identityResolver?.canonicalArtistKeys(rec.artistIds, emptyList())
+                            ?: rec.artistIds.map { "id:${it.value}" }.toSet()
+                        quickPicksArtistKeys.addAll(keys)
+                    }
+                }
+                ExposureKind.SKIPPED -> {
+                    if (age < trackVetoMs) quickPicksTracks.add(rec.trackKey)
+                }
+                ExposureKind.IMPRESSED -> {
+                    if (age < trackVetoMs && rec.visibleFraction >= 0.50f && rec.dwellMs >= 600L) {
+                        latestImpressionByTrack.getOrPut(rec.trackKey) { ArrayList() }.add(rec.atEpochMs)
+                    }
+                }
+                else -> Unit
+            }
+        }
+        for (h in history) {
+            if (h.playedAtEpochMs <= 0L) continue
+            val prev = latestPlayByTrack[h.trackKey]
+            if (prev == null || h.playedAtEpochMs > prev) latestPlayByTrack[h.trackKey] = h.playedAtEpochMs
+            val age = (nowEpochMs - h.playedAtEpochMs).coerceAtLeast(0L)
+            if (age < activeNowMs) activeNow.add(h.trackKey)
+            if (age < trackVetoMs) quickPicksTracks.add(h.trackKey)
+            if (age < artistVetoMs) {
+                val keys = identityResolver?.canonicalArtistKeys(h.artistIds, h.artistNames)
+                    ?: h.artistIds.map { "id:${it.value}" }.toSet()
+                quickPicksArtistKeys.addAll(keys)
+            }
+        }
+        for ((trackKey, impressionTimes) in latestImpressionByTrack) {
+            val latestPlay = latestPlayByTrack[trackKey] ?: Long.MIN_VALUE
+            val unclickedCount = impressionTimes.count { it > latestPlay }
+            if (unclickedCount >= policy.quickPicksMaxIgnoredImpressionsToday) {
+                quickPicksTracks.add(trackKey)
+            }
+        }
+
+        val activeRotation = HashSet<TrackKey>()
+        val dormantGems = HashSet<TrackKey>()
+        val jumpBackIn = HashSet<TrackKey>()
+        for (item in rankedTracks) {
+            val key = item.candidate.trackKey
+            val latestPlay = latestPlayByTrack[key] ?: item.candidate.recencyEpochMs
+            val age = if (latestPlay != null && latestPlay > 0L) (nowEpochMs - latestPlay).coerceAtLeast(0L) else null
+            if (age != null) {
+                if (age < dormantMs) activeRotation.add(key)
+                if (age in jumpMinMs..jumpMaxMs) jumpBackIn.add(key)
+                if (age >= dormantMs && item.candidate.sourcePool == SlotPool.FAMILIAR) dormantGems.add(key)
+            } else if (item.candidate.sourcePool == SlotPool.FAMILIAR) {
+                dormantGems.add(key)
+            }
+        }
+        return SpatialShelfContext(
+            activeNowTracks = activeNow,
+            quickPicksVetoedTracks = quickPicksTracks,
+            quickPicksVetoedArtistKeys = quickPicksArtistKeys,
+            activeRotationTracks = activeRotation,
+            dormantGemTracks = dormantGems,
+            jumpBackInTracks = jumpBackIn,
+        )
+    }
+
+    private data class SpatialShelfContext(
+        val activeNowTracks: Set<TrackKey>,
+        val quickPicksVetoedTracks: Set<TrackKey>,
+        val quickPicksVetoedArtistKeys: Set<String>,
+        val activeRotationTracks: Set<TrackKey>,
+        val dormantGemTracks: Set<TrackKey>,
+        val jumpBackInTracks: Set<TrackKey>,
+    ) {
+        companion object {
+            val EMPTY = SpatialShelfContext(
+                activeNowTracks = emptySet(),
+                quickPicksVetoedTracks = emptySet(),
+                quickPicksVetoedArtistKeys = emptySet(),
+                activeRotationTracks = emptySet(),
+                dormantGemTracks = emptySet(),
+                jumpBackInTracks = emptySet(),
+            )
+        }
     }
 }

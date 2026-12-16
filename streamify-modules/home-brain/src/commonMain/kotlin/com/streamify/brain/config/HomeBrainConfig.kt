@@ -238,7 +238,7 @@ data class PolicyAdaptationConfig(
     val familiarMinRatio: Double = 0.30,
     val familiarMaxRatio: Double = 0.75,
     val discoveryMinRatio: Double = 0.12,
-    val discoveryMaxRatio: Double = 0.45,
+    val discoveryMaxRatio: Double = 0.75,
     val freshnessMinRatio: Double = 0.08,
     val freshnessMaxRatio: Double = 0.30,
     val rankingMultiplierMin: Double = 0.40,
@@ -318,6 +318,21 @@ data class Pillar4Config(
 )
 
 @Serializable
+data class SpatialShelfPolicy(
+    val enabled: Boolean = true,
+    val activeNowVetoMinutes: Int = 20,
+    val dormantGemMinDays: Int = 21,
+    val quickPicksTrackVetoHours: Int = 24,
+    val quickPicksArtistVetoHours: Int = 2,
+    val quickPicksMaxIgnoredImpressionsToday: Int = 2,
+    val jumpBackInMinMinutes: Int = 20,
+    val jumpBackInMaxHours: Int = 72,
+    val microVibeMaxShelves: Int = 2,
+    val microVibeItemsPerShelf: Int = 10,
+    val speedDialDormantGemSlots: Int = 2,
+)
+
+@Serializable
 data class HomeBrainConfig(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val decay: DecayPolicy = DecayPolicy(),
@@ -335,26 +350,21 @@ data class HomeBrainConfig(
     val quickPicksShelf: ShelfSpec = ShelfSpec(
         id = "quick_picks",
         title = "Quick picks",
-        targetCount = 24,
+        targetCount = 20,
         maxPerArtist = 1,
         maxConsecutiveSameGenre = 2,
         sameAlbumPenalty = 0.22,
         mmrLambda = 0.72,
         slotRules = listOf(
             SlotRule(
-                pool = SlotPool.FAMILIAR,
-                ratio = 0.55,
-                backfillOrder = listOf(SlotPool.DISCOVERY, SlotPool.FRESHNESS),
-            ),
-            SlotRule(
                 pool = SlotPool.DISCOVERY,
-                ratio = 0.28,
-                backfillOrder = listOf(SlotPool.FRESHNESS, SlotPool.FAMILIAR),
+                ratio = 0.70,
+                backfillOrder = listOf(SlotPool.FRESHNESS),
             ),
             SlotRule(
-                pool = SlotPool.FRESHNESS,
-                ratio = 0.17,
-                backfillOrder = listOf(SlotPool.DISCOVERY, SlotPool.FAMILIAR),
+                pool = SlotPool.FAMILIAR,
+                ratio = 0.30,
+                backfillOrder = listOf(SlotPool.DISCOVERY, SlotPool.FRESHNESS),
             ),
         ),
     ),
@@ -396,6 +406,7 @@ data class HomeBrainConfig(
         mmrLambda = 0.82,
     ),
     val speedDialShelf: SpeedDialSpec = SpeedDialSpec(),
+    val spatialShelves: SpatialShelfPolicy = SpatialShelfPolicy(),
     val pillar1: Pillar1Config = Pillar1Config(),
     val pillar2: Pillar2Config = Pillar2Config(),
     val pillar4: Pillar4Config = Pillar4Config(),
