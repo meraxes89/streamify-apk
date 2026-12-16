@@ -27,6 +27,7 @@ kotlin {
     android {
         namespace = "com.streamify.graphics"
         compileSdk = 37
+        compileSdkMinor = 1
         // Tier floor per docs/gpu/: acrylic-scrim fallback must cover API 26+
         // (Vivo 1712 ships Android 8.1 / API 27 and pins Tier 3).
         minSdk = 26

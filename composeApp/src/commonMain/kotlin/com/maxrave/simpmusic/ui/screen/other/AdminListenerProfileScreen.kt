@@ -174,6 +174,7 @@ import simpmusic.composeapp.generated.resources.admin_listener_not_found_title
 import simpmusic.composeapp.generated.resources.admin_listener_overview_section
 import simpmusic.composeapp.generated.resources.admin_listener_profile_title
 import simpmusic.composeapp.generated.resources.admin_listener_show_all_devices
+import simpmusic.composeapp.generated.resources.admin_refresh
 import simpmusic.composeapp.generated.resources.admin_listener_show_fewer_devices
 import simpmusic.composeapp.generated.resources.admin_listener_user_id_label
 import simpmusic.composeapp.generated.resources.admin_listener_visibility_label

@@ -483,15 +483,6 @@ ROLLBACK;
 --     carries the identity keys the Kotlin AdminListenerDeviceDto parses.
 --     A device row is seeded first so the row-key assertions actually run.
 BEGIN;
-INSERT INTO public.user_devices (
-    user_id, device_id, platform, app_version, version_code, build_flavor,
-    git_sha, device_model, os_version, architecture, first_seen_at,
-    last_active_at, is_revoked
-) VALUES (
-    '11111111-1111-4111-8111-111111111111', 'audit-dev-1', 'android', '2.0.0',
-    72, 'standard', 'abc123', 'Pixel 9', '16', 'arm64-v8a',
-    now() - INTERVAL '2 days', now(), FALSE
-);
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
 DO $$
@@ -510,6 +501,15 @@ END $$;
 ROLLBACK;
 
 BEGIN;
+INSERT INTO public.user_devices (
+    user_id, device_id, platform, app_version, version_code, build_flavor,
+    git_sha, device_model, os_version, architecture, first_seen_at,
+    last_active_at, is_revoked
+) VALUES (
+    '11111111-1111-4111-8111-111111111111', 'audit-dev-1', 'android', '2.0.0',
+    72, 'standard', 'abc123', 'Pixel 9', '16', 'arm64-v8a',
+    now() - INTERVAL '2 days', now(), FALSE
+);
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
 DO $$
@@ -541,15 +541,6 @@ ROLLBACK;
 --     One daily rollup row and one history row are seeded so the per-row
 --     assertions actually run.
 BEGIN;
-INSERT INTO public.user_listening_daily (user_id, listen_date, play_count, listening_seconds, distinct_tracks)
-VALUES ('11111111-1111-4111-8111-111111111111', CURRENT_DATE - 1, 5, 900, 3);
-INSERT INTO public.user_listening_history (
-    user_id, client_event_id, track_id, played_at, listened_duration_sec,
-    play_counted, track_title, artist_name
-) VALUES (
-    '11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-    'audit-track-1', now() - INTERVAL '1 hour', 120, TRUE, 'Audit Song', 'Audit Artist'
-);
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
 DO $$
@@ -577,6 +568,15 @@ END $$;
 ROLLBACK;
 
 BEGIN;
+INSERT INTO public.user_listening_history (
+    user_id, client_event_id, track_id, played_at, listened_duration_sec,
+    play_counted, track_title, artist_name
+) VALUES (
+    '11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    'audit-track-1', now() - INTERVAL '1 hour', 120, TRUE, 'Audit Song', 'Audit Artist'
+);
+INSERT INTO public.user_listening_daily (user_id, listen_date, play_count, listening_seconds, distinct_tracks)
+VALUES ('11111111-1111-4111-8111-111111111111', CURRENT_DATE - 1, 5, 900, 3);
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
 DO $$
@@ -620,13 +620,6 @@ ROLLBACK;
 --     non-admin denied (42501) on all three; admin envelopes keep the keys
 --     the Kotlin DTOs parse; presence always carries is_live.
 BEGIN;
-INSERT INTO public.user_listening_history (
-    user_id, client_event_id, track_id, played_at, listened_duration_sec,
-    play_counted, track_title, artist_name
-) VALUES (
-    '11111111-1111-4111-8111-111111111111', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-    'audit-track-2', now() - INTERVAL '2 hours', 180, TRUE, 'Audit Song 2', 'Audit Artist'
-);
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
 DO $$
@@ -663,6 +656,13 @@ END $$;
 ROLLBACK;
 
 BEGIN;
+INSERT INTO public.user_listening_history (
+    user_id, client_event_id, track_id, played_at, listened_duration_sec,
+    play_counted, track_title, artist_name
+) VALUES (
+    '11111111-1111-4111-8111-111111111111', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    'audit-track-2', now() - INTERVAL '2 hours', 180, TRUE, 'Audit Song 2', 'Audit Artist'
+);
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
 DO $$

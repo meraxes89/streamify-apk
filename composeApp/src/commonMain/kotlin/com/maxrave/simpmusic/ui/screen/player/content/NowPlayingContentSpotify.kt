@@ -69,6 +69,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -2072,8 +2073,10 @@ internal fun ColumnScope.SpotifyPlaybackControls(
             }
         }
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+            val sliderState = rememberSliderState(value = progressState.sliderValue / 100f)
+            sliderState.value = progressState.sliderValue / 100f
             Slider(
-                value = progressState.sliderValue / 100f,
+                state = sliderState,
                 onValueChangeFinished = {
                     progressState.onValueChangeFinished()
                 },
