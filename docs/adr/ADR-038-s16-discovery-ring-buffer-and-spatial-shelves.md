@@ -2,7 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-16
-* Verified against: e75193e6284181f771b762c5927766e53b6a6dec
+* Verified against: d7f0935bb245a391a3707617b9ce3c9943648944
 
 ## Context
 
@@ -31,4 +31,4 @@ Most Streamify listeners are logged out of YouTube, so `fetchYtmHomeShelves` doe
 
 - Enforced by `Phase4SpatialShelfContractsTest`, `DiscoveryRingBufferAndSeedingTest`, and `VibePropagationKernelTest` in `streamify-modules/home-brain/src/commonTest/`.
 
-<!-- doc-verified-against: e75193e6284181f771b762c5927766e53b6a6dec -->
+<!-- doc-verified-against: d7f0935bb245a391a3707617b9ce3c9943648944 -->
