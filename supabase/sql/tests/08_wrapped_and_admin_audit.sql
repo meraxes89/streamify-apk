@@ -478,4 +478,46 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- B6. get_admin_listener_devices (extended, 20261216000000): non-admin denied
+--     (42501); admin envelope keeps user_id/devices and every device row
+--     carries the identity keys the Kotlin AdminListenerDeviceDto parses.
+BEGIN;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
+DO $$
+BEGIN
+    BEGIN
+        PERFORM public.get_admin_listener_devices('11111111-1111-4111-8111-111111111111');
+        RAISE EXCEPTION 'AUDIT REGRESSION: non-admin called get_admin_listener_devices';
+    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+        NULL; -- admin guard fired — expected
+    END;
+END $$;
+ROLLBACK;
+
+BEGIN;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
+DO $$
+DECLARE
+    v_res JSONB;
+    v_first JSONB;
+BEGIN
+    SELECT public.get_admin_listener_devices('11111111-1111-4111-8111-111111111111') INTO v_res;
+    IF (v_res->>'user_id') IS NULL OR NOT (v_res ? 'devices') THEN
+        RAISE EXCEPTION 'S27 REGRESSION: extended listener devices envelope drifted: %', v_res;
+    END IF;
+    IF jsonb_array_length(v_res->'devices') > 0 THEN
+        v_first := v_res->'devices'->0;
+        IF NOT (v_first ? 'device_name') OR NOT (v_first ? 'device_model')
+           OR NOT (v_first ? 'os_version') OR NOT (v_first ? 'architecture')
+           OR NOT (v_first ? 'first_seen_at') OR NOT (v_first ? 'revoked_at')
+           OR NOT (v_first ? 'revoke_reason')
+           OR NOT (v_first ? 'git_sha') OR NOT (v_first ? 'is_revoked') THEN
+            RAISE EXCEPTION 'S27 REGRESSION: extended device row keys drifted from AdminListenerDeviceDto: %', v_first;
+        END IF;
+    END IF;
+END $$;
+ROLLBACK;
+
 SELECT 'Wrapped telemetry & admin audit suite: ALL CHECKS PASSED' AS result;

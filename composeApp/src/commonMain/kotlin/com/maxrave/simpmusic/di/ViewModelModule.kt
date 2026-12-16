@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.di
 
+import com.maxrave.simpmusic.viewModel.AdminListenerDetailViewModel
 import com.maxrave.simpmusic.viewModel.AdminViewModel
 import com.maxrave.simpmusic.viewModel.AlbumViewModel
 import com.maxrave.simpmusic.utils.VersionManager
@@ -336,6 +337,7 @@ val viewModelModule =
                 sduiCoordinator = getOrNull(),
             )
         }
+        viewModel { AdminListenerDetailViewModel(planeF = get()) }
         viewModel {
             WrappedViewModel(
                 get(),

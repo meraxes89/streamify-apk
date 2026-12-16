@@ -1,0 +1,327 @@
+package com.maxrave.simpmusic.viewModel
+
+import androidx.lifecycle.viewModelScope
+import com.maxrave.logger.Logger
+import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import com.streamify.supabase.SupabaseAdminClient
+import com.streamify.supabase.SupabaseClient
+import com.streamify.supabase.UserProfile
+import com.streamify.supabase.v5.AdminListenerDeviceDto
+import com.streamify.supabase.v5.PlaneFCompanionClient
+import com.streamify.supabase.v5.RpcResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlin.time.TimeSource
+
+data class AdminListenerDetailUiState(
+    val forbidden: Boolean = false,
+    val userId: String = "",
+    val profile: AdminSectionState<UserProfile> = AdminSectionState.Loading,
+    val profileNotFound: Boolean = false,
+    val isSelf: Boolean = false,
+    val devices: AdminSectionState<List<AdminListenerDeviceDto>> = AdminSectionState.Loading,
+    val showAllDevices: Boolean = false,
+    val pendingRoleChange: PendingRoleChange? = null,
+    val roleActionInFlight: Boolean = false,
+    val isRefreshing: Boolean = false,
+) {
+    companion object {
+        const val DEVICES_PREVIEW_COUNT: Int = 5
+    }
+}
+
+/**
+ * State holder for the full-screen listener profile (Admin Command Center).
+ *
+ * Seeded via [updateUserId] from the route argument (AlbumViewModel pattern),
+ * so the destination survives process death without passing a profile object.
+ * The entry gate mirrors AdminViewModel: a non-admin lands on the forbidden
+ * state with zero data calls, and a server 42501 maps to the same state.
+ * Profile and devices load independently; a failed refresh keeps the last
+ * good data marked stale instead of blanking.
+ */
+class AdminListenerDetailViewModel(
+    private val planeF: PlaneFCompanionClient,
+    private val isAdminProvider: () -> Boolean = { SupabaseClient.isAdmin },
+    private val profileLoader: suspend (userId: String) -> Result<UserProfile?> =
+        { userId -> SupabaseAdminClient.getUserById(userId) },
+    private val roleSetter: suspend (userId: String, isAdmin: Boolean) -> Result<Boolean> =
+        { userId, isAdmin -> SupabaseAdminClient.setUserAdminRole(userId, isAdmin) },
+    private val currentUserIdProvider: () -> String? = { SupabaseClient.currentUser.value?.id },
+) : BaseViewModel() {
+
+    private val _uiState = MutableStateFlow(AdminListenerDetailUiState())
+    val uiState: StateFlow<AdminListenerDetailUiState> = _uiState.asStateFlow()
+
+    private val _events = MutableSharedFlow<AdminEvent>(extraBufferCapacity = 4)
+    val events: SharedFlow<AdminEvent> = _events.asSharedFlow()
+
+    fun updateUserId(userId: String) {
+        if (userId == _uiState.value.userId && userId.isNotEmpty()) return
+        _uiState.update {
+            it.copy(
+                userId = userId,
+                profile = AdminSectionState.Loading,
+                profileNotFound = false,
+                devices = AdminSectionState.Loading,
+                showAllDevices = false,
+                pendingRoleChange = null,
+            )
+        }
+        if (!isAdminProvider()) {
+            _uiState.update { it.copy(forbidden = true) }
+            return
+        }
+        viewModelScope.launch { loadProfile(userId) }
+        viewModelScope.launch { loadDevices(userId) }
+    }
+
+    fun refresh() {
+        val state = _uiState.value
+        if (state.forbidden || state.userId.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshing = true) }
+            try {
+                loadProfile(state.userId)
+                loadDevices(state.userId)
+            } finally {
+                _uiState.update { it.copy(isRefreshing = false) }
+            }
+        }
+    }
+
+    fun retryProfile() {
+        val state = _uiState.value
+        if (state.forbidden || state.userId.isEmpty()) return
+        viewModelScope.launch { loadProfile(state.userId) }
+    }
+
+    fun retryDevices() {
+        val state = _uiState.value
+        if (state.forbidden || state.userId.isEmpty()) return
+        viewModelScope.launch { loadDevices(state.userId) }
+    }
+
+    fun setShowAllDevices(showAll: Boolean) {
+        _uiState.update { it.copy(showAllDevices = showAll) }
+    }
+
+    fun requestRoleChange(newIsAdmin: Boolean) {
+        val user = (_uiState.value.profile as? AdminSectionState.Content)?.data ?: return
+        // Self-demotion is blocked here as well as in the UI and server-side.
+        if (!newIsAdmin && user.id == currentUserIdProvider()) return
+        _uiState.update { it.copy(pendingRoleChange = PendingRoleChange(user, newIsAdmin)) }
+    }
+
+    fun cancelRoleChange() {
+        if (!_uiState.value.roleActionInFlight) {
+            _uiState.update { it.copy(pendingRoleChange = null) }
+        }
+    }
+
+    fun confirmRoleChange() {
+        val pending = _uiState.value.pendingRoleChange ?: return
+        if (_uiState.value.roleActionInFlight) return
+        _uiState.update { it.copy(roleActionInFlight = true) }
+        viewModelScope.launch {
+            val updated = try {
+                roleSetter(pending.user.id, pending.newIsAdmin).getOrDefault(false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(TAG, "Role change failed", e)
+                false
+            }
+            _uiState.update { state ->
+                val next = state.copy(
+                    pendingRoleChange = null,
+                    roleActionInFlight = false,
+                )
+                if (updated) {
+                    next.copy(profile = flipAdminInProfile(next.profile, pending.user.id, pending.newIsAdmin))
+                } else {
+                    next
+                }
+            }
+            if (updated) {
+                _events.tryEmit(
+                    if (pending.newIsAdmin) {
+                        AdminEvent.RolePromoted(userId = pending.user.id, name = pending.user.displayName)
+                    } else {
+                        AdminEvent.RoleRemoved(name = pending.user.displayName)
+                    },
+                )
+            } else {
+                _events.tryEmit(AdminEvent.RoleChangeFailed(name = pending.user.displayName))
+            }
+        }
+    }
+
+    /** Reverses a just-made promotion from the snackbar Undo; confirmed-free by design. */
+    fun undoRoleChange(userId: String, name: String) {
+        if (_uiState.value.roleActionInFlight) return
+        _uiState.update { it.copy(roleActionInFlight = true) }
+        viewModelScope.launch {
+            val updated = try {
+                roleSetter(userId, false).getOrDefault(false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(TAG, "Undo role change failed", e)
+                false
+            }
+            _uiState.update { state ->
+                val next = state.copy(roleActionInFlight = false)
+                if (updated) {
+                    next.copy(profile = flipAdminInProfile(next.profile, userId, false))
+                } else {
+                    next
+                }
+            }
+            _events.tryEmit(
+                if (updated) AdminEvent.RoleRemoved(name = name) else AdminEvent.RoleChangeFailed(name = name),
+            )
+        }
+    }
+
+    private fun flipAdminInProfile(
+        profile: AdminSectionState<UserProfile>,
+        userId: String,
+        newIsAdmin: Boolean,
+    ): AdminSectionState<UserProfile> {
+        val content = profile as? AdminSectionState.Content ?: return profile
+        if (content.data.id != userId) return profile
+        return content.copy(data = content.data.copy(isAdmin = newIsAdmin))
+    }
+
+    private suspend fun loadProfile(userId: String) {
+        val mark = TimeSource.Monotonic.markNow()
+        val result = try {
+            profileLoader(userId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(TAG, "Profile load failed", e)
+            Result.failure(e)
+        }
+        if (_uiState.value.userId != userId) return
+        result.fold(
+            onSuccess = { user ->
+                _uiState.update { state ->
+                    if (user == null) {
+                        state.copy(profileNotFound = true, profile = AdminSectionState.Loading)
+                    } else {
+                        state.copy(
+                            profileNotFound = false,
+                            isSelf = user.id == currentUserIdProvider(),
+                            profile = AdminSectionState.Content(
+                                data = user,
+                                requestDurationMs = mark.elapsedNow().inWholeMilliseconds,
+                            ),
+                        )
+                    }
+                }
+            },
+            onFailure = { error ->
+                if (error.message?.contains("Admin privileges required", ignoreCase = true) == true) {
+                    _uiState.update { it.copy(forbidden = true) }
+                    return@fold
+                }
+                val kind = error.toDetailErrorKind()
+                _uiState.update { state ->
+                    val current = state.profile
+                    if (current is AdminSectionState.Content) {
+                        state.copy(profile = current.copy(isStaleRefresh = true))
+                    } else {
+                        state.copy(profile = AdminSectionState.Error(kind))
+                    }
+                }
+            },
+        )
+    }
+
+    private suspend fun loadDevices(userId: String) {
+        val mark = TimeSource.Monotonic.markNow()
+        try {
+            when (val result = planeF.getAdminListenerDevices(userId)) {
+                is RpcResult.Ok -> {
+                    if (_uiState.value.userId != userId) return
+                    _uiState.update {
+                        it.copy(
+                            devices = AdminSectionState.Content(
+                                data = result.data.devices,
+                                requestDurationMs = mark.elapsedNow().inWholeMilliseconds,
+                            ),
+                        )
+                    }
+                }
+                else -> {
+                    if (_uiState.value.userId != userId) return
+                    if (result.isForbiddenFailure()) {
+                        _uiState.update { it.copy(forbidden = true) }
+                        return
+                    }
+                    val kind = result.toErrorKind()
+                    _uiState.update { state ->
+                        val current = state.devices
+                        if (current is AdminSectionState.Content) {
+                            state.copy(devices = current.copy(isStaleRefresh = true))
+                        } else {
+                            state.copy(devices = AdminSectionState.Error(kind))
+                        }
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(TAG, "Listener devices load failed", e)
+            if (_uiState.value.userId == userId) {
+                _uiState.update { state ->
+                    val current = state.devices
+                    if (current is AdminSectionState.Content) {
+                        state.copy(devices = current.copy(isStaleRefresh = true))
+                    } else {
+                        state.copy(devices = AdminSectionState.Error(AdminErrorKind.Offline))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun Throwable.toDetailErrorKind(): AdminErrorKind {
+        val message = message.orEmpty()
+        return when {
+            message.contains("429") -> AdminErrorKind.RateLimited
+            message.contains("HTTP 5") -> AdminErrorKind.Server
+            message.startsWith("HTTP ") -> AdminErrorKind.Unknown
+            else -> AdminErrorKind.Offline
+        }
+    }
+
+    private fun RpcResult<*>.isForbiddenFailure(): Boolean = when (this) {
+        is RpcResult.Unauthorized -> true
+        is RpcResult.TerminalError ->
+            errorCode.contains("42501") || message.contains("42501", ignoreCase = true) ||
+                message.contains("admin privileges required", ignoreCase = true)
+        else -> false
+    }
+
+    private fun RpcResult<*>.toErrorKind(): AdminErrorKind = when (this) {
+        is RpcResult.RateLimited -> AdminErrorKind.RateLimited
+        is RpcResult.TransientFailure -> AdminErrorKind.Server
+        is RpcResult.TerminalError -> AdminErrorKind.Server
+        else -> AdminErrorKind.Unknown
+    }
+
+    private companion object {
+        const val TAG = "AdminListenerDetailViewModel"
+    }
+}

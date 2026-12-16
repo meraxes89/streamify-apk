@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -216,11 +217,23 @@ class AdminDtoTest {
                     "user_id": "u-ada",
                     "devices": [{
                         "device_id": "dev-1",
+                        "device_name": "Pixel 9",
                         "platform": "android",
                         "app_version": "2.0.0",
                         "version_code": 72,
                         "build_flavor": "standard",
+                        "git_sha": "abc123",
+                        "device_model": "Pixel 9",
+                        "os_version": "16",
+                        "architecture": "arm64-v8a",
+                        "first_seen_at": "2026-12-01T10:00:00Z",
                         "last_active_at": "2026-12-14T09:58:00Z",
+                        "is_revoked": true,
+                        "revoked_at": "2026-12-15T11:00:00Z",
+                        "revoke_reason": "replaced"
+                    }, {
+                        "device_id": "dev-2",
+                        "platform": "ios",
                         "is_revoked": false
                     }]
                 }""",
@@ -239,9 +252,26 @@ class AdminDtoTest {
         assertTrue(devices is RpcResult.Ok)
         val sentBody = executor.calls.single { it.first == "get_admin_listener_devices" }.second
         assertEquals("u-ada", SupabaseRpcExecutor.DefaultJson.parseToJsonElement(sentBody).jsonObject["p_user_id"]?.jsonPrimitive?.content)
-        val dev = (devices as RpcResult.Ok).data.devices.single()
+        val devRows = (devices as RpcResult.Ok).data.devices
+        assertEquals(2, devRows.size)
+        val dev = devRows.first()
         assertEquals("2.0.0", dev.appVersion)
         assertEquals(72, dev.versionCode)
         assertEquals("android", dev.platform)
+        assertEquals("Pixel 9", dev.deviceName)
+        assertEquals("Pixel 9", dev.deviceModel)
+        assertEquals("16", dev.osVersion)
+        assertEquals("arm64-v8a", dev.architecture)
+        assertEquals("2026-12-01T10:00:00Z", dev.firstSeenAt)
+        assertEquals("abc123", dev.gitSha)
+        assertTrue(dev.isRevoked)
+        assertEquals("2026-12-15T11:00:00Z", dev.revokedAt)
+        assertEquals("replaced", dev.revokeReason)
+        // Pre-extension payloads (missing identity columns) decode to defaults.
+        val legacy = devRows[1]
+        assertNull(legacy.deviceName)
+        assertNull(legacy.deviceModel)
+        assertNull(legacy.revokedAt)
+        assertFalse(legacy.isRevoked)
     }
 }

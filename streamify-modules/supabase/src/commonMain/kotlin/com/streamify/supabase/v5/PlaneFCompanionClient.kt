@@ -184,13 +184,20 @@ data class AdminFleetOverviewResponseDto(
 @Serializable
 data class AdminListenerDeviceDto(
     @SerialName("device_id") val deviceId: String = "",
+    @SerialName("device_name") val deviceName: String? = null,
     @SerialName("platform") val platform: String = "unknown",
     @SerialName("app_version") val appVersion: String = "unknown",
     @SerialName("version_code") val versionCode: Int = 0,
     @SerialName("build_flavor") val buildFlavor: String = "standard",
     @SerialName("git_sha") val gitSha: String = "",
+    @SerialName("device_model") val deviceModel: String? = null,
+    @SerialName("os_version") val osVersion: String? = null,
+    @SerialName("architecture") val architecture: String? = null,
+    @SerialName("first_seen_at") val firstSeenAt: String? = null,
     @SerialName("last_active_at") val lastActiveAt: String? = null,
     @SerialName("is_revoked") val isRevoked: Boolean = false,
+    @SerialName("revoked_at") val revokedAt: String? = null,
+    @SerialName("revoke_reason") val revokeReason: String? = null,
 )
 
 @Serializable

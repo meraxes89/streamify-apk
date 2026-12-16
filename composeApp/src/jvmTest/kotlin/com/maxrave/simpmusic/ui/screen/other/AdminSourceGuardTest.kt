@@ -23,6 +23,7 @@ class AdminSourceGuardTest {
 
     private val adminFiles = listOf(
         "composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/AdminDashboardScreen.kt",
+        "composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/AdminListenerProfileScreen.kt",
         "composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/AdminCommandCenterCard.kt",
     )
 
@@ -52,6 +53,17 @@ class AdminSourceGuardTest {
         assertFalse(
             Regex("""Text\(\s*\"""").containsMatchIn(screen),
             "AdminDashboardScreen must not hardcode Text literals",
+        )
+    }
+
+    @Test
+    fun listenerProfileCopyComesFromStringResources() {
+        val screen = repoFile(adminFiles[1])
+        val localizedCalls = Regex("stringResource\\(").findAll(screen).count()
+        assertTrue(localizedCalls > 20, "AdminListenerProfileScreen should localize its copy (found $localizedCalls)")
+        assertFalse(
+            Regex("""Text\(\s*\"""").containsMatchIn(screen),
+            "AdminListenerProfileScreen must not hardcode Text literals",
         )
     }
 }

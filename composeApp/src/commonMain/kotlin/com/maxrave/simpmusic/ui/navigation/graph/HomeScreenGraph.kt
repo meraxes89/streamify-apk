@@ -4,6 +4,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.toRoute
 import com.maxrave.simpmusic.ui.navigation.destination.home.AdminDashboardDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.AdminListenerDetailDestination
 import com.streamify.navigation.streamifyComposable
 import com.maxrave.simpmusic.ui.navigation.destination.home.AppLogDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.CreditDestination
@@ -21,6 +22,7 @@ import com.maxrave.simpmusic.ui.screen.home.NotificationScreen
 import com.maxrave.simpmusic.ui.screen.home.SettingScreen
 import com.maxrave.simpmusic.ui.screen.home.TasteCalibrationScreen
 import com.maxrave.simpmusic.ui.screen.other.AdminDashboardScreen
+import com.maxrave.simpmusic.ui.screen.other.AdminListenerProfileScreen
 import com.maxrave.simpmusic.ui.screen.other.AppLogScreen
 import com.maxrave.simpmusic.ui.screen.other.CreditScreen
 
@@ -31,6 +33,13 @@ fun NavGraphBuilder.homeScreenGraph(
         AdminDashboardScreen(
             paddingValues = LocalNavInnerPadding.current,
             navController = navController,
+        )
+    }
+    streamifyComposable<AdminListenerDetailDestination> { entry ->
+        AdminListenerProfileScreen(
+            paddingValues = LocalNavInnerPadding.current,
+            navController = navController,
+            userId = entry.toRoute<AdminListenerDetailDestination>().userId,
         )
     }
     streamifyComposable<CreditDestination> {
