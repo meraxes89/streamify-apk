@@ -8,6 +8,7 @@ import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.Resource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -15,6 +16,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -123,6 +126,13 @@ class LocalPlaylistViewModelDeleteSyncIdTest {
 
             vm.deletePlaylist(42L)
             advanceUntilIdle()
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000L) {
+                    while (deletedLocalId == null) {
+                        delay(10L)
+                    }
+                }
+            }
 
             assertEquals(42L, deletedLocalId)
         }
