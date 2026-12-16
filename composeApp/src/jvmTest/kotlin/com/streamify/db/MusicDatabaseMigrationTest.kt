@@ -123,7 +123,8 @@ class MusicDatabaseMigrationTest {
                     assertEquals(29, userVersion)
                     // The bare test builder has no callback, so the spec's drops are visible
                     // as-is; in production the callback recreates the indexes on next open.
-                    assertEquals(emptyList(), songIndices)
+                    // Only the PRIMARY KEY autoindex remains on song.
+                    assertEquals(listOf("sqlite_autoindex_song_1"), songIndices)
                     assertEquals(listOf("index_playback_event_syncId"), playbackEventIndices)
                 } finally {
                     db.close()
