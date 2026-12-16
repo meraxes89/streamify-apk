@@ -45,8 +45,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  authorize:
+    name: "Authorize actor"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify triggering actor
+        run: |
+          if [ "${{ github.actor }}" != "meraxes89" ]; then
+            echo "::error::Unauthorized actor '${{ github.actor }}': only meraxes89 may run Manual Test Builds."
+            exit 1
+          fi
+
   android:
     name: "Android Test APK(s)"
+    needs: authorize
     if: inputs.build_android || inputs.build_vivo
     uses: ./.github/workflows/_ci-android.yml
     with:
@@ -58,6 +70,7 @@ jobs:
 
   desktop:
     name: "Desktop Test Installers"
+    needs: authorize
     if: inputs.build_desktop_linux || inputs.build_desktop_windows || inputs.build_desktop_macos
     uses: ./.github/workflows/_ci-desktop.yml
     with:

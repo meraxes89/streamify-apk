@@ -53,6 +53,13 @@ jobs:
     name: "Preflight (monotonicity & validation)"
     runs-on: ubuntu-latest
     steps:
+      - name: Authorize actor
+        run: |
+          if [ "${{ github.actor }}" != "meraxes89" ]; then
+            echo "::error::Unauthorized actor '${{ github.actor }}': only meraxes89 may trigger Release."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
