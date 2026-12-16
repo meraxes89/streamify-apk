@@ -46,8 +46,13 @@ class Phase4SpatialShelfContractsTest {
             recencyEpochMs = recencyEpochMs,
         ),
         score = score,
-        reason = Reason.TasteMatch,
-        breakdown = ScoreBreakdown(fatigueMultiplier = 1.0),
+        reason = Reason.CurrentVibeMatch,
+        breakdown = ScoreBreakdown(
+            total = score,
+            components = emptyMap(),
+            fatigueMultiplier = 1.0,
+            dominantReason = Reason.CurrentVibeMatch,
+        ),
     )
 
     private fun composeWith(
@@ -60,7 +65,7 @@ class Phase4SpatialShelfContractsTest {
         val tasteCore = DefaultTasteCore(
             signalLog = FakeSignalLogPort(),
             tasteStore = FakeTasteStorePort(),
-            clock = FakeClock(nowMs),
+            clock = TestClock(epochMs = nowMs),
             configProvider = { config },
         )
         return ShelfComposer().compose(
@@ -70,7 +75,7 @@ class Phase4SpatialShelfContractsTest {
             chart = null,
             playlists = emptyList(),
             ytmSections = emptyList(),
-            taste = TasteSnapshot.Empty,
+            taste = TasteSnapshot(),
             tasteCore = tasteCore,
             localHourOfDay = 20,
             regionCode = "US",

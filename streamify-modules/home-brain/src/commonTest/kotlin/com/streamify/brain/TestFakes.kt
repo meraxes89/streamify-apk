@@ -122,6 +122,8 @@ internal class FakeCatalogPort : CatalogPort {
         { _, _, _ -> ProviderOutcome.Ok(emptyList()) }
     var mixTracksProvider: suspend (List<GenreMixItem>, Int) -> ProviderOutcome<List<CandidateItem>> =
         { _, _ -> ProviderOutcome.Ok(emptyList()) }
+    var trackRadioWithContinuationProvider: suspend (TrackKey, Int) -> ProviderOutcome<List<CandidateItem>> =
+        { seed, limit -> trackRadioProvider(listOf(seed), limit) }
     var searchArtistsList: List<ArtistNode> = emptyList()
     var searchGenresList: List<GenreMixItem> = emptyList()
 
@@ -176,6 +178,11 @@ internal class FakeCatalogPort : CatalogPort {
 
     override suspend fun searchGenres(): ProviderOutcome<List<GenreMixItem>> =
         ProviderOutcome.Ok(searchGenresList)
+
+    override suspend fun fetchTrackRadioWithContinuation(
+        seedTrackId: TrackKey,
+        limit: Int,
+    ): ProviderOutcome<List<CandidateItem>> = trackRadioWithContinuationProvider(seedTrackId, limit)
 }
 
 internal class FakeExposureStorePort : ExposureStorePort {

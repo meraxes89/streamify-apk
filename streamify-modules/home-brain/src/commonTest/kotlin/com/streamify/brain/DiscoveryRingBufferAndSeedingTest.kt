@@ -86,12 +86,9 @@ class DiscoveryRingBufferAndSeedingTest {
 
     @Test
     fun personaSeedsAndPositiveSignalHop2WalkPopulateRingBuffer() = runTest {
-        val fakeCatalog = object : FakeCatalogPort() {
-            override suspend fun fetchTrackRadioWithContinuation(
-                seedTrackId: TrackKey,
-                limit: Int,
-            ): ProviderOutcome<List<CandidateItem>> {
-                return when (seedTrackId.value) {
+        val fakeCatalog = FakeCatalogPort().apply {
+            trackRadioWithContinuationProvider = { seedTrackId, _ ->
+                when (seedTrackId.value) {
                     "seed_active" -> ProviderOutcome.Ok(
                         (0 until 15).map { idx ->
                             testCandidate("hop1_$idx", artistId = "a_h1_$idx", pool = SlotPool.DISCOVERY)
@@ -110,7 +107,7 @@ class DiscoveryRingBufferAndSeedingTest {
             library = FakeLibraryPort(),
             catalog = fakeCatalog,
             candidateCache = FakeCandidateCachePort(),
-            clock = FakeClock(nowMs, hour = 23),
+            clock = TestClock(epochMs = nowMs, hourOfDay = 23),
         )
         val buffer = DiscoveryRingBuffer()
         harvester.harvestPositiveSignal(
@@ -155,7 +152,7 @@ class DiscoveryRingBufferAndSeedingTest {
             degradedProviders = emptyList(),
         )
         val seeds = harvester.selectPersonaSeeds(
-            taste = TasteSnapshot.Empty,
+            taste = TasteSnapshot(),
             localPool = localPool,
             nowEpochMs = nowMs,
             localHourOfDay = 23,

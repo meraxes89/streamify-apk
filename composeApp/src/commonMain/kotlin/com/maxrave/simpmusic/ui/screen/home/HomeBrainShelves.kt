@@ -138,6 +138,7 @@ import simpmusic.composeapp.generated.resources.brain_debug_pool_origins
 import simpmusic.composeapp.generated.resources.brain_debug_reason
 import simpmusic.composeapp.generated.resources.brain_debug_total_score
 import simpmusic.composeapp.generated.resources.brain_new_picks_ready
+import simpmusic.composeapp.generated.resources.brain_shelf_new_releases
 import simpmusic.composeapp.generated.resources.let_s_start_with_a_radio
 import simpmusic.composeapp.generated.resources.liked_songs_count
 import simpmusic.composeapp.generated.resources.play_all
