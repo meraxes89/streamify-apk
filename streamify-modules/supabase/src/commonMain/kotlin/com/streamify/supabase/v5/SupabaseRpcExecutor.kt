@@ -15,6 +15,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -87,6 +88,10 @@ class ClockSkewEstimator(
  * - Single-flight 401 refresh via [SupabaseClient.refreshSession]
  * - HTTP `Date` / `server_time_ms` clock-skew sampling
  * - Global `DEVICE_REVOKED` event broadcast
+ * - Transport failures (Ktor request/connect/socket timeouts, IO errors) are returned
+ *   as [RpcResult.TransientFailure], never thrown; only [CancellationException] propagates.
+ *   Callers treat every RPC as best-effort values, so a stalled network degrades to a
+ *   dropped/retryable operation instead of an uncaught crash.
  */
 open class SupabaseRpcExecutor(
     private val httpClient: HttpClient = SupabaseClient.httpClient,
@@ -104,26 +109,35 @@ open class SupabaseRpcExecutor(
         deviceId: String? = null,
         decode: (JsonObject) -> T,
     ): RpcResult<T> = withContext(ioDispatcher) {
-        val initialToken = SupabaseClient.ensureValidAccessToken()
-            .takeIf { it.isNotBlank() && it != SupabaseConfig.ANON_KEY }
-            ?: SupabaseClient.accessToken.value?.takeIf { it.isNotBlank() && it != SupabaseConfig.ANON_KEY }
-            ?: return@withContext RpcResult.Unauthorized("No active user session")
+        try {
+            val initialToken = SupabaseClient.ensureValidAccessToken()
+                .takeIf { it.isNotBlank() && it != SupabaseConfig.ANON_KEY }
+                ?: SupabaseClient.accessToken.value?.takeIf { it.isNotBlank() && it != SupabaseConfig.ANON_KEY }
+                ?: return@withContext RpcResult.Unauthorized("No active user session")
 
-        val resolvedDeviceId = deviceId?.takeIf { it.isNotBlank() } ?: "unknown"
-        val firstAttempt = executeOnce(rpcName, bodyJson, initialToken, resolvedDeviceId)
+            val resolvedDeviceId = deviceId?.takeIf { it.isNotBlank() } ?: "unknown"
+            val firstAttempt = executeOnce(rpcName, bodyJson, initialToken, resolvedDeviceId)
 
-        val finalResponse = if (firstAttempt.status == HttpStatusCode.Unauthorized) {
-            val refreshed = refreshMutex.withLock {
-                val current = SupabaseClient.accessToken.value
-                    ?.takeIf { it.isNotBlank() && it != SupabaseConfig.ANON_KEY && it != initialToken }
-                current ?: SupabaseClient.refreshSession().getOrNull()
-            } ?: return@withContext RpcResult.Unauthorized("Session refresh failed")
-            executeOnce(rpcName, bodyJson, refreshed, resolvedDeviceId)
-        } else {
-            firstAttempt
+            val finalResponse = if (firstAttempt.status == HttpStatusCode.Unauthorized) {
+                val refreshed = refreshMutex.withLock {
+                    val current = SupabaseClient.accessToken.value
+                        ?.takeIf { it.isNotBlank() && it != SupabaseConfig.ANON_KEY && it != initialToken }
+                    current ?: SupabaseClient.refreshSession().getOrNull()
+                } ?: return@withContext RpcResult.Unauthorized("Session refresh failed")
+                executeOnce(rpcName, bodyJson, refreshed, resolvedDeviceId)
+            } else {
+                firstAttempt
+            }
+
+            parseResponse(finalResponse, resolvedDeviceId, decode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            RpcResult.TransientFailure(
+                httpStatus = null,
+                message = "Transport failure (${e::class.simpleName}): ${e.message ?: "request did not complete"}",
+            )
         }
-
-        parseResponse(finalResponse, resolvedDeviceId, decode)
     }
 
     private suspend fun executeOnce(

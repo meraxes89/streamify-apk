@@ -527,6 +527,203 @@ class ConnectQuarantineAndBridgeTest {
     }
 
     @Test
+    fun checkpointWorkerRetriesTransientFailureThenSucceeds() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var nowMs = 10_000L
+        val checkpointPayloads = mutableListOf<String>()
+        val incoming = Channel<String>(Channel.UNLIMITED)
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = incoming.receiveCatching().getOrNull()
+                    override suspend fun close(reason: String) { incoming.close() }
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val presenceClient = PlaneCPresenceClient(
+            FakeRpcExecutor { rpcName, body ->
+                if (rpcName == "checkpoint_active_playback") {
+                    checkpointPayloads.add(body)
+                    if (checkpointPayloads.size < 3) {
+                        FakeRpcResponse(503, """{"message":"backend down"}""")
+                    } else {
+                        FakeRpcResponse(200, """{"status":"OK","handoff_epoch":"2"}""")
+                    }
+                } else {
+                    FakeRpcResponse(200, """{"status":"OK","live_devices":[]}""")
+                }
+            },
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { nowMs }, dispatcher = dispatcher)
+        val noopPort = object : ConnectPlayerPort {
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = noopPort,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            presenceClient = presenceClient,
+            nowLocalMs = { nowMs },
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+
+        bridge.start("dev-1")
+        coord.becomeActiveSpeaker(
+            epoch = 2L,
+            track = ConnectQueueWindowItem("q1", "V", "t1", title = "Track 1", durationMs = 120_000L),
+            isPlaying = true,
+            positionMs = 0L,
+        )
+        // Debounce fires attempt 1 (503), backoff retries attempt 2 (503), then OK.
+        advanceTimeBy(500L)
+        runCurrent()
+        advanceTimeBy(600L)
+        runCurrent()
+        advanceTimeBy(1_100L)
+        runCurrent()
+        assertEquals(3, checkpointPayloads.size)
+
+        // The worker is still alive: a pause flush checkpoints again immediately.
+        nowMs += 3_000L
+        coord.publishLocalPlayerState(
+            isPlaying = false,
+            isBuffering = false,
+            positionMs = 15_000L,
+            durationMs = 120_000L,
+            volumePct = 100,
+            currentQueueItemId = "q1",
+        )
+        runCurrent()
+        assertEquals(4, checkpointPayloads.size)
+
+        bridge.stop()
+    }
+
+    @Test
+    fun checkpointWorkerSurvivesThrowingExecutorAndKeepsFlushing() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var nowMs = 10_000L
+        var failTransport = true
+        val checkpointCalls = mutableListOf<String>()
+        val incoming = Channel<String>(Channel.UNLIMITED)
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = incoming.receiveCatching().getOrNull()
+                    override suspend fun close(reason: String) { incoming.close() }
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val presenceClient = PlaneCPresenceClient(
+            FakeRpcExecutor { rpcName, body ->
+                if (rpcName == "checkpoint_active_playback") {
+                    checkpointCalls.add(body)
+                    if (failTransport) throw IllegalStateException("Request timeout has expired")
+                    FakeRpcResponse(200, """{"status":"OK","handoff_epoch":"2"}""")
+                } else {
+                    FakeRpcResponse(200, """{"status":"OK","live_devices":[]}""")
+                }
+            },
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { nowMs }, dispatcher = dispatcher)
+        val noopPort = object : ConnectPlayerPort {
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = noopPort,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            presenceClient = presenceClient,
+            nowLocalMs = { nowMs },
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+
+        bridge.start("dev-1")
+        coord.becomeActiveSpeaker(
+            epoch = 2L,
+            track = ConnectQueueWindowItem("q1", "V", "t1", title = "Track 1", durationMs = 120_000L),
+            isPlaying = true,
+            positionMs = 0L,
+        )
+        // Three throwing attempts burn the bounded retry budget and drop the checkpoint.
+        advanceTimeBy(500L)
+        runCurrent()
+        advanceTimeBy(600L)
+        runCurrent()
+        advanceTimeBy(1_100L)
+        runCurrent()
+        assertEquals(3, checkpointCalls.size)
+
+        // Nothing threw out of the worker: once transport recovers, a pause flush lands.
+        failTransport = false
+        nowMs += 3_000L
+        coord.publishLocalPlayerState(
+            isPlaying = false,
+            isBuffering = false,
+            positionMs = 15_000L,
+            durationMs = 120_000L,
+            volumePct = 100,
+            currentQueueItemId = "q1",
+        )
+        runCurrent()
+        assertEquals(4, checkpointCalls.size)
+
+        bridge.stop()
+    }
+
+    @Test
     fun bridgeLoadsPlayTrackWithSummaryAndAppliesQueueCommand() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val rtClient = SupabaseRealtimeClient(

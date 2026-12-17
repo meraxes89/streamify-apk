@@ -28,6 +28,7 @@ import com.streamify.supabase.v5.PlaneCPresenceClient
 import com.streamify.supabase.v5.PlaybackHandoffDto
 import com.streamify.supabase.v5.RpcResult
 import com.streamify.supabase.v5.SupabaseRpcExecutor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -473,6 +474,11 @@ class ConnectPlaybackBridge(
     @Volatile
     private var lastPauseCheckpointAtMs: Long = 0L
 
+    // Serializes every checkpoint lane (debounce, pause, lifecycle flush) so two RPCs
+    // can never race: the server upserts unconditionally on epoch match, so a late
+    // older checkpoint would rewind the saved position. Latest-wins, never queued FIFO.
+    private val checkpointMutex = Mutex()
+
     private var bridgeScope: CoroutineScope? = null
 
     fun start(selfDeviceId: String) {
@@ -719,33 +725,80 @@ class ConnectPlaybackBridge(
         }
     }
 
+    // Best-effort, expendable by design (Spotify Connect / YTM model): playback state is
+    // local truth, the checkpoint is only a resume hint for a second device. It must
+    // never block or crash playback — failures retry a bounded number of times with
+    // backoff, stale snapshots are dropped (latest state wins), and nothing throws
+    // except CancellationException. A dropped checkpoint self-heals on the next
+    // track/context/pause/lifecycle trigger.
     private suspend fun checkpointActiveSpeakerIfValid(selfDeviceId: String) {
         val client = presenceClient ?: return
-        val s = coordinator.state.value
-        if (s.role != ConnectRole.ACTIVE_SPEAKER) return
-        val activeTrack = s.windowTracks.firstOrNull { it.queueItemId == s.currentQueueItemId }
-            ?: s.windowTracks.firstOrNull()
-            ?: return
-        if (activeTrack.title.isBlank()) return
-        val dur = s.durationMs.takeIf { it > 0L } ?: activeTrack.durationMs.takeIf { it > 0L } ?: return
-        val serverNow = realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs())
-        val t0 = monotonicMs()
-        val res = client.checkpointActivePlayback(
-            expectedEpoch = s.handoffEpoch,
-            deviceId = selfDeviceId,
-            trackId = activeTrack.trackId,
-            positionMs = s.computePlayheadMs(serverNow),
-            durationMs = dur,
-            sourceContext = s.sourceContext,
-            sourceId = s.sourceId,
-            trackTitle = activeTrack.title,
-            artistName = activeTrack.artist.takeIf { it.isNotBlank() },
-            artworkUrl = activeTrack.artworkUrl,
-        )
-        val t1 = monotonicMs()
-        if (res is RpcResult.Ok) {
-            res.data.serverTimeMs?.let { serverMs ->
-                realtimeClient.clockFilter.recordRpcSample(t0, serverMs, t1)
+        checkpointMutex.withLock {
+            var attempt = 0
+            while (true) {
+                val s = coordinator.state.value
+                if (s.role != ConnectRole.ACTIVE_SPEAKER) return
+                val activeTrack = s.windowTracks.firstOrNull { it.queueItemId == s.currentQueueItemId }
+                    ?: s.windowTracks.firstOrNull()
+                    ?: return
+                if (activeTrack.title.isBlank()) return
+                val dur = s.durationMs.takeIf { it > 0L } ?: activeTrack.durationMs.takeIf { it > 0L } ?: return
+                val attemptRole = s.role
+                val attemptEpoch = s.handoffEpoch
+                val attemptQueueItemId = activeTrack.queueItemId
+                val serverNow = realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs())
+                val t0 = monotonicMs()
+                val res = try {
+                    client.checkpointActivePlayback(
+                        expectedEpoch = s.handoffEpoch,
+                        deviceId = selfDeviceId,
+                        trackId = activeTrack.trackId,
+                        positionMs = s.computePlayheadMs(serverNow),
+                        durationMs = dur,
+                        sourceContext = s.sourceContext,
+                        sourceId = s.sourceId,
+                        trackTitle = activeTrack.title,
+                        artistName = activeTrack.artist.takeIf { it.isNotBlank() },
+                        artworkUrl = activeTrack.artworkUrl,
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // SupabaseRpcExecutor already maps transport errors to TransientFailure;
+                    // this guards executors that throw instead. Never crash playback here.
+                    RpcResult.TransientFailure(null, e.message ?: "checkpoint transport failure")
+                }
+                val t1 = monotonicMs()
+                when (res) {
+                    is RpcResult.Ok -> {
+                        res.data.serverTimeMs?.let { serverMs ->
+                            realtimeClient.clockFilter.recordRpcSample(t0, serverMs, t1)
+                        }
+                        return
+                    }
+                    is RpcResult.TransientFailure, is RpcResult.RateLimited -> Unit // retryable, below
+                    else -> return // terminal/auth/revoked: the next trigger re-attempts
+                }
+                attempt++
+                if (attempt >= CHECKPOINT_MAX_ATTEMPTS) return
+                // Superseded while in flight: state moved on, and the queued lane
+                // invocation behind the mutex will send the freshest snapshot.
+                val current = coordinator.state.value
+                val currentQueueItemId = current.windowTracks.firstOrNull { it.queueItemId == current.currentQueueItemId }?.queueItemId
+                    ?: current.windowTracks.firstOrNull()?.queueItemId
+                if (
+                    current.role != attemptRole ||
+                    current.handoffEpoch != attemptEpoch ||
+                    currentQueueItemId != attemptQueueItemId
+                ) {
+                    return
+                }
+                val backoffMs = if (res is RpcResult.RateLimited) {
+                    res.retryAfterMs.coerceIn(CHECKPOINT_RETRY_BASE_MS, CHECKPOINT_RETRY_MAX_MS)
+                } else {
+                    (CHECKPOINT_RETRY_BASE_MS * (1L shl (attempt - 1))).coerceAtMost(CHECKPOINT_RETRY_MAX_MS)
+                }
+                delay(backoffMs)
             }
         }
     }
@@ -1133,6 +1186,9 @@ private fun ConnectQueueWindowItem.toGenericMediaItem(): GenericMediaItem =
     )
 
 private const val CHECKPOINT_DEBOUNCE_MS = 500L
+private const val CHECKPOINT_MAX_ATTEMPTS = 3
+private const val CHECKPOINT_RETRY_BASE_MS = 500L
+private const val CHECKPOINT_RETRY_MAX_MS = 5_000L
 private const val MIN_PAUSE_FLUSH_INTERVAL_MS = 2_000L
 private const val HARDWARE_DEBOUNCE_MS = 60L
 private const val RECONCILIATION_PLAYING_MS = 10_000L
