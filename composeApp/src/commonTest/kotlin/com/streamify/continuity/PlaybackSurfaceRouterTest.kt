@@ -281,6 +281,7 @@ class PlaybackSurfaceRouterTest {
 
         // Volume routes to SET_VOLUME command when controlling
         assertTrue(router.onSetVolume(45))
+        runCurrent()
         assertEquals(45, router.state.value.volumePct)
         } finally {
             router.close()
