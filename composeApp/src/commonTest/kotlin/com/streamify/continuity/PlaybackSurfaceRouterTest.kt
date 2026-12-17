@@ -29,13 +29,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackSurfaceRouterTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test
-    fun controllerProjectsRemoteTrackTicksPlayheadAndInterceptsPlayTrack() = runTest {
+    fun controllerProjectsRemoteTrackTicksPlayheadAndInterceptsPlayTrack() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         var nowMs = 10_000L
         val broadcasts = mutableListOf<Pair<String, JsonObject>>()
@@ -99,9 +100,10 @@ class PlaybackSurfaceRouterTest {
             dispatcher = dispatcher,
         )
 
-        bridge.start("dev-ctrl")
-        runCurrent()
-        assertFalse(router.state.value.isRemoteControlling)
+        try {
+            bridge.start("dev-ctrl")
+            runCurrent()
+            assertFalse(router.state.value.isRemoteControlling)
         assertNull(router.state.value.activeTargetBanner)
         assertFalse(router.onPlayPause())
         assertFalse(router.onPlayTrackRequested("vid-local"))
@@ -163,13 +165,14 @@ class PlaybackSurfaceRouterTest {
         )
         assertEquals(ConnectRepeatMode.ALL, coord.state.value.repeatMode)
         assertEquals(true, coord.state.value.shuffleEnabled)
-
-        router.close()
-        bridge.stop()
+        } finally {
+            router.close()
+            bridge.stop()
+        }
     }
 
     @Test
-    fun pendingSeekHoldsPlayheadWithoutSnapBackUntilStateSeqAdvancesOrExpires() = runTest {
+    fun pendingSeekHoldsPlayheadWithoutSnapBackUntilStateSeqAdvancesOrExpires() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         var nowMs = 20_000L
         val rtClient = SupabaseRealtimeClient(
@@ -223,8 +226,9 @@ class PlaybackSurfaceRouterTest {
             dispatcher = dispatcher,
         )
 
-        bridge.start("dev-ctrl")
-        coord.onBroadcastReceived(
+        try {
+            bridge.start("dev-ctrl")
+            coord.onBroadcastReceived(
             ConnectEventNames.STATE_SYNC,
             json.parseToJsonElement(
                 json.encodeToString(
@@ -278,8 +282,9 @@ class PlaybackSurfaceRouterTest {
         // Volume routes to SET_VOLUME command when controlling
         assertTrue(router.onSetVolume(45))
         assertEquals(45, router.state.value.volumePct)
-
-        router.close()
-        bridge.stop()
+        } finally {
+            router.close()
+            bridge.stop()
+        }
     }
 }

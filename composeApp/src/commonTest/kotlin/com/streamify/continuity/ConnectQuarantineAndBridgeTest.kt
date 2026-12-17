@@ -29,13 +29,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectQuarantineAndBridgeTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test
-    fun vaultPrivateQuarantineDetachesConnectAndRestoresOnCatalog() = runTest {
+    fun vaultPrivateQuarantineDetachesConnectAndRestoresOnCatalog() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val originGate = PlaybackOriginGate()
         val dummySocketFactory = object : RealtimeSocketFactory {
@@ -126,7 +127,7 @@ class ConnectQuarantineAndBridgeTest {
     }
 
     @Test
-    fun bridgeAppliesShuffleRepeatAndLocalSeekOnActiveSpeaker() = runTest {
+    fun bridgeAppliesShuffleRepeatAndLocalSeekOnActiveSpeaker() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val dummySocketFactory = object : RealtimeSocketFactory {
             override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
@@ -244,7 +245,7 @@ class ConnectQuarantineAndBridgeTest {
     }
 
     @Test
-    fun bridgeHydratesControllerFromLivePresenceOnConnectAndTracksDormantOfflineHandoff() = runTest {
+    fun bridgeHydratesControllerFromLivePresenceOnConnectAndTracksDormantOfflineHandoff() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val incoming = Channel<String>(Channel.UNLIMITED)
         val rtClient = SupabaseRealtimeClient(
@@ -355,19 +356,21 @@ class ConnectQuarantineAndBridgeTest {
         )
 
         // Case 1: Live owner in get_live_presence -> hydrates CONTROLLER
-        bridge.start("dev-2")
-        rtClient.start("uid-1", "dev-2", "jwt-1")
-        runCurrent()
+        try {
+            bridge.start("dev-2")
+            rtClient.start("uid-1", "dev-2", "jwt-1")
+            runCurrent()
 
-        assertEquals(ConnectRole.CONTROLLER, coord.state.value.role)
-        assertEquals("dev-1", coord.state.value.activeDeviceId)
-        assertEquals(7L, coord.state.value.handoffEpoch)
-        assertEquals(14_500L, coord.state.value.anchorPosMs)
-        assertEquals("Live Song", coord.state.value.windowTracks.firstOrNull()?.title)
-        assertEquals(null, bridge.dormantHandoff.value)
-
-        rtClient.stop()
-        bridge.stop()
+            assertEquals(ConnectRole.CONTROLLER, coord.state.value.role)
+            assertEquals("dev-1", coord.state.value.activeDeviceId)
+            assertEquals(7L, coord.state.value.handoffEpoch)
+            assertEquals(14_500L, coord.state.value.anchorPosMs)
+            assertEquals("Live Song", coord.state.value.windowTracks.firstOrNull()?.title)
+            assertEquals(null, bridge.dormantHandoff.value)
+        } finally {
+            rtClient.stop()
+            bridge.stop()
+        }
 
         // Case 2: Offline owner -> stays IDLE and records dormantHandoff
         returnLiveOwner = false
@@ -393,19 +396,21 @@ class ConnectQuarantineAndBridgeTest {
             dispatcher = dispatcher,
             mainDispatcher = dispatcher,
         )
-        bridge2.start("dev-2")
-        rtClient2.start("uid-1", "dev-2", "jwt-1")
-        runCurrent()
+        try {
+            bridge2.start("dev-2")
+            rtClient2.start("uid-1", "dev-2", "jwt-1")
+            runCurrent()
 
-        assertEquals(ConnectRole.IDLE, coord2.state.value.role)
-        assertEquals("vid-old", bridge2.dormantHandoff.value?.trackId)
-
-        rtClient2.stop()
-        bridge2.stop()
+            assertEquals(ConnectRole.IDLE, coord2.state.value.role)
+            assertEquals("vid-old", bridge2.dormantHandoff.value?.trackId)
+        } finally {
+            rtClient2.stop()
+            bridge2.stop()
+        }
     }
 
     @Test
-    fun checkpointWorkerDebouncesRapidTrackSkipsAndFlushesImmediatelyOnPause() = runTest {
+    fun checkpointWorkerDebouncesRapidTrackSkipsAndFlushesImmediatelyOnPause() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         var nowMs = 10_000L
         val checkpointPayloads = mutableListOf<String>()
@@ -521,7 +526,7 @@ class ConnectQuarantineAndBridgeTest {
     }
 
     @Test
-    fun bridgeLoadsPlayTrackWithSummaryAndAppliesQueueCommand() = runTest {
+    fun bridgeLoadsPlayTrackWithSummaryAndAppliesQueueCommand() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val rtClient = SupabaseRealtimeClient(
             socketFactory = object : RealtimeSocketFactory {
