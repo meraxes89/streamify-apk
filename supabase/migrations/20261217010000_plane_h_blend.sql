@@ -165,12 +165,12 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
     SELECT COALESCE(ARRAY(
-        SELECT DISTINCT uid
+        SELECT uid
         FROM (
             SELECT p.user_id AS uid
             FROM public.playlists p
             WHERE p.id = p_playlist_id
-            UNION ALL
+            UNION
             SELECT pm.user_id AS uid
             FROM public.playlist_members pm
             WHERE pm.playlist_id = p_playlist_id
