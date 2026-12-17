@@ -195,7 +195,7 @@ fun MiniPlayer(
     navController: NavController? = null,
 ) {
     val isLiquidGlassEnabled by sharedViewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.TRUE)
-    val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
+    val controllerState by sharedViewModel.surfaceControllerState.collectAsStateWithLifecycle()
     val playbackSurface by sharedViewModel.playbackSurface.collectAsStateWithLifecycle()
     val queueData by sharedViewModel.getQueueDataState().collectAsStateWithLifecycle()
     // The Desktop capsule's quality line between its timestamps — see toAudioQualityLabel.
@@ -214,11 +214,16 @@ fun MiniPlayer(
     // reads as a smear. The setting governs the Android card and the Desktop capsule alike.
     val useGlassSurface = isLiquidGlassEnabled == DataStoreManager.TRUE
     var isSwipeSettled by remember { mutableStateOf(true) }
-    var settledTrackId by remember { mutableStateOf(songEntity?.videoId) }
-    LaunchedEffect(songEntity?.videoId, isSwipeSettled) {
-        if (isSwipeSettled && songEntity?.videoId != settledTrackId) {
+    val effectiveTrackId = if (playbackSurface.isRemoteControlling) {
+        playbackSurface.remoteTrack?.trackId
+    } else {
+        songEntity?.videoId
+    }
+    var settledTrackId by remember { mutableStateOf(effectiveTrackId) }
+    LaunchedEffect(effectiveTrackId, isSwipeSettled) {
+        if (isSwipeSettled && effectiveTrackId != settledTrackId) {
             delay(80L)
-            settledTrackId = songEntity?.videoId
+            settledTrackId = effectiveTrackId
         }
     }
     val interactiveReady = com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady.current
@@ -277,7 +282,7 @@ fun MiniPlayer(
             }
         val job2 =
             launch {
-                sharedViewModel.controllerState.collectLatest { state ->
+                sharedViewModel.surfaceControllerState.collectLatest { state ->
                     setLiked(state.isLiked)
                     setIsPlaying(state.isPlaying)
                     setIsCrossfading(state.isCrossfading)
@@ -285,7 +290,7 @@ fun MiniPlayer(
             }
         val job4 =
             launch {
-                sharedViewModel.timeline
+                sharedViewModel.surfaceTimeline
                     .map { it.loading }
                     .distinctUntilChanged()
                     .collect { isLoading ->
@@ -518,7 +523,7 @@ fun MiniPlayer(
                         model = swipeModel,
                         isFlat = isFlat,
                         textColor = textColor,
-                        timelineFlow = sharedViewModel.timeline,
+                        timelineFlow = sharedViewModel.surfaceTimeline,
                         isPlaying = effectiveIsPlaying,
                         onSkipNext = { sharedViewModel.onUIEvent(UIEvent.Next) },
                         onSkipPrev = { sharedViewModel.onUIEvent(UIEvent.SkipToPrevious) },
@@ -917,7 +922,7 @@ fun MiniPlayer(
                     }
                     MiniPlayerDesktopTimelineLeaf(
                         sharedViewModel = sharedViewModel,
-                        loading = loading,
+                        loading = effectiveLoading,
                         isSliding = isSliding,
                         onSlidingChange = { isSliding = it },
                         showScrubber = showScrubber,
@@ -942,6 +947,19 @@ fun MiniPlayer(
                         HeartCheckBox(checked = controllerState.isLiked, size = 32) {
                             sharedViewModel.onUIEvent(UIEvent.ToggleLike)
                         }
+                    }
+                    IconButton(
+                        onClick = { sharedViewModel.openConnectSheet() },
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.MusicCast,
+                            tint = if (playbackSurface.isRemoteControlling) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                textColor
+                            },
+                            contentDescription = "Streamify Connect",
+                        )
                     }
                     IconButton(
                         onClick = {
@@ -1382,7 +1400,7 @@ private fun MiniPlayerDesktopTimelineLeaf(
     scrubberDigits: androidx.compose.ui.text.TextStyle,
     modifier: Modifier = Modifier,
 ) {
-    val timelineState by sharedViewModel.timeline.collectAsStateWithLifecycle()
+    val timelineState by sharedViewModel.surfaceTimeline.collectAsStateWithLifecycle()
     var sliderValue by rememberSaveable { mutableFloatStateOf(0f) }
 
     LaunchedEffect(timelineState, isSliding) {

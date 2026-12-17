@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.maxrave.simpmusic.ui.icon.MusicCast
 import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
@@ -25,7 +27,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -49,6 +56,7 @@ fun ConnectDeviceSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -144,13 +152,25 @@ fun ConnectDeviceSheet(
                                     Icon(SimpIcons.SkipNext, contentDescription = "Next track")
                                 }
                             }
+                            var isDraggingVolume by remember { mutableStateOf(false) }
+                            var dragVolume by remember { mutableFloatStateOf(state.volumePct.toFloat()) }
+                            LaunchedEffect(state.volumePct) {
+                                if (!isDraggingVolume) {
+                                    dragVolume = state.volumePct.toFloat()
+                                }
+                            }
                             Text(
-                                text = "Remote Volume (${state.volumePct}%)",
+                                text = "Remote Volume (${dragVolume.toInt()}%)",
                                 style = MaterialTheme.typography.labelMedium,
                             )
                             Slider(
-                                value = state.volumePct.toFloat(),
-                                onValueChange = { viewModel.setRemoteVolume(it.toInt()) },
+                                value = dragVolume,
+                                onValueChange = {
+                                    isDraggingVolume = true
+                                    dragVolume = it
+                                    viewModel.setRemoteVolume(it.toInt())
+                                },
+                                onValueChangeFinished = { isDraggingVolume = false },
                                 valueRange = 0f..100f,
                             )
                             Button(

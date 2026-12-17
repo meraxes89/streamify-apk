@@ -285,19 +285,32 @@ fun NowPlayingScreenContent(
     val nowPlayingState by sharedViewModel.nowPlayingState.collectAsStateWithLifecycle()
     val queueDataState by sharedViewModel.getQueueDataState().collectAsStateWithLifecycle()
     val artworkQueue =
-        remember(queueDataState) {
-            queueDataState?.data?.listTracks ?: emptyList()
+        remember(queueDataState, playbackSurface.isRemoteControlling) {
+            if (playbackSurface.isRemoteControlling) {
+                emptyList()
+            } else {
+                queueDataState?.data?.listTracks ?: emptyList()
+            }
         }
     // Note: Use track.videoId (already prefix-stripped at MediaServiceHandlerImpl.kt:386).
     // Do NOT use mediaItem.mediaId — it carries the "Video" prefix for video items.
-    val nowPlayingVideoId: String? = nowPlayingState?.track?.videoId
+    val nowPlayingVideoId: String? =
+        if (playbackSurface.isRemoteControlling) {
+            playbackSurface.remoteTrack?.trackId
+        } else {
+            nowPlayingState?.track?.videoId
+        }
     // The comments sheet reads the id off the media item instead: track is null whenever the item
     // was not in the queue list at the moment it started, and comments exist for every track.
     val commentsVideoId: String? =
-        nowPlayingState
-            ?.mediaItem
-            ?.let { if (it.isVideo()) it.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO) else it.mediaId }
-            ?.takeIf { it.isNotEmpty() }
+        if (playbackSurface.isRemoteControlling) {
+            playbackSurface.remoteTrack?.trackId
+        } else {
+            nowPlayingState
+                ?.mediaItem
+                ?.let { if (it.isVideo()) it.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO) else it.mediaId }
+                ?.takeIf { it.isNotEmpty() }
+        }
     // currentOrderIndex() is a plain getter over the player, NOT Compose state, so it is read
     // inside this remember block — whose keys (the queue, and the track now playing) are exactly
     // the two things that can move the player's position. nowPlayingState is published FROM the
@@ -660,7 +673,11 @@ fun NowPlayingScreenContent(
             controllerState = controllerState,
             timelineFlow = sharedViewModel.surfaceTimeline,
             currentLyricLineIndexFlow = sharedViewModel.currentLyricLineIndex,
-            likeStatus = likeStatus == YouTubeLikeStatus.LIKE,
+            likeStatus = if (playbackSurface.isRemoteControlling) {
+                controllerState.isLiked
+            } else {
+                likeStatus == YouTubeLikeStatus.LIKE
+            },
             castState = castState,
             shouldShowVideo = shouldShowVideo,
             isUserLoggedIn = isUserLoggedIn,

@@ -1539,6 +1539,11 @@ class SharedViewModel(
         viewModelScope.launch {
             when (uiEvent) {
                 UIEvent.Backward -> {
+                    val surface = playbackSurface.value
+                    if (surface.isRemoteControlling) {
+                        val target = (surface.playheadMs - 10_000L).coerceAtLeast(0L)
+                        if (playbackSurfaceRouter?.onSeekTo(target) == true) return@launch
+                    }
                     _nowPlayingState.value?.songEntity?.let { track ->
                         playbackBrainObserver?.onSeekBackward(track.videoId, _timeline.value.current)
                     }
@@ -1549,6 +1554,13 @@ class SharedViewModel(
                 }
 
                 UIEvent.Forward -> {
+                    val surface = playbackSurface.value
+                    if (surface.isRemoteControlling) {
+                        val dur = surface.durationMs
+                        val rawTarget = surface.playheadMs + 10_000L
+                        val target = if (dur > 0L) rawTarget.coerceAtMost(dur) else rawTarget
+                        if (playbackSurfaceRouter?.onSeekTo(target) == true) return@launch
+                    }
                     telemetrySpine?.contextTracker?.recordSeek(forward = true)
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.Forward)
                 }
@@ -1617,6 +1629,15 @@ class SharedViewModel(
                 }
 
                 UIEvent.ToggleLike -> {
+                    val surface = playbackSurface.value
+                    if (surface.isRemoteControlling) {
+                        val remoteTrackId = surface.remoteTrack?.trackId ?: return@launch
+                        val currentLiked = _remoteEnrichedSong.value?.liked ?: false
+                        val newLiked = !currentLiked
+                        songRepository.updateLikeStatus(remoteTrackId, if (newLiked) 1 else 0)
+                        _remoteEnrichedSong.value = _remoteEnrichedSong.value?.copy(liked = newLiked)
+                        return@launch
+                    }
                     Logger.w(tag, "ToggleLike")
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.ToggleLike)
                     _nowPlayingState.value?.songEntity?.let { track ->
@@ -1652,6 +1673,9 @@ class SharedViewModel(
 
                 is UIEvent.UpdateVolume -> {
                     val newVolume = uiEvent.newVolume
+                    if (playbackSurfaceRouter?.onSetVolume((newVolume * 100f).toInt().coerceIn(0, 100)) == true) {
+                        return@launch
+                    }
                     playbackBrainObserver?.onVolumeChanged(newVolume)
                     // Apply to the player first: persisting to DataStore is a suspending disk write
                     // and must not sit between the user's gesture and the audible change.
