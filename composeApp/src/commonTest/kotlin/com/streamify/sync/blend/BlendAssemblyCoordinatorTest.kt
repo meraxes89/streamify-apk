@@ -89,6 +89,10 @@ class BlendAssemblyCoordinatorTest {
                         },
                     clock = object : BrainClock {
                         override fun nowEpochMs(): Long = nowMs
+
+                        override fun localHourOfDay(): Int = 12
+
+                        override fun regionCode(): String = "IN"
                     },
                 )
             val rpcJson = Json { ignoreUnknownKeys = true }
@@ -205,6 +209,10 @@ class BlendAssemblyCoordinatorTest {
                         },
                     clock = object : BrainClock {
                         override fun nowEpochMs(): Long = nowMs
+
+                        override fun localHourOfDay(): Int = 12
+
+                        override fun regionCode(): String = "IN"
                     },
                     ringBufferProvider = { ring },
                     persistedStateProvider = { persisted },
