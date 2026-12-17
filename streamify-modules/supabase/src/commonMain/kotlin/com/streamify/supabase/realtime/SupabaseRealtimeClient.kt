@@ -44,6 +44,7 @@ import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.coroutines.coroutineContext
 import kotlin.random.Random
 import kotlin.time.Clock
+import kotlin.time.TimeSource
 
 enum class RealtimeConnectionState {
     DISCONNECTED,
@@ -66,19 +67,32 @@ sealed interface RealtimeEvent {
 }
 
 /**
- * 4-sample Cristian/NTP min-RTT clock filter.
- * Selects the probe with the lowest round-trip delay to suppress cellular jitter.
+ * 8-sample Cristian/NTP min-RTT clock filter.
+ * Selects the probe with the lowest round-trip delay to suppress cellular jitter,
+ * and supports monotonic-clock RPC samples immune to wall-clock adjustments.
  */
 class NtpClockFilter(
-    private val maxSamples: Int = 4,
+    private val maxSamples: Int = DEFAULT_MAX_SAMPLES,
+    private val monotonicMs: () -> Long = { DEFAULT_MONOTONIC_ORIGIN.elapsedNow().inWholeMilliseconds },
 ) {
-    data class Sample(val rttMs: Long, val offsetMs: Long)
+    data class Sample(val rttMs: Long, val offsetMs: Long, val isMonotonic: Boolean = false)
 
     @Volatile
     private var samples: List<Sample> = emptyList()
 
     @Volatile
+    private var rpcSamples: List<Sample> = emptyList()
+
+    @Volatile
     var bestOffsetMs: Long = 0L
+        private set
+
+    @Volatile
+    var bestMonotonicOffsetMs: Long = 0L
+        private set
+
+    @Volatile
+    var hasMonotonicSample: Boolean = false
         private set
 
     @Volatile
@@ -96,22 +110,64 @@ class NtpClockFilter(
         return bestOffsetMs
     }
 
-    fun currentServerTimeMs(nowLocalMs: Long): Long = nowLocalMs + bestOffsetMs
+    /**
+     * Records a Cristian RPC sample using monotonic device uptime so wall-clock jumps
+     * (e.g., Android AUTO_TIME) never perturb the active playhead.
+     * Returns the updated monotonic offset, or `null` if rejected for excessive RTT.
+     */
+    fun recordRpcSample(
+        t0MonotonicMs: Long,
+        serverTimeMs: Long,
+        t1MonotonicMs: Long,
+        maxRttMs: Long = MAX_ACCEPTABLE_RPC_RTT_MS,
+    ): Long? {
+        val rtt = (t1MonotonicMs - t0MonotonicMs).coerceAtLeast(0L)
+        if (rtt > maxRttMs && rpcSamples.isNotEmpty()) {
+            return null
+        }
+        val estimatedServerAtT1 = serverTimeMs + (rtt / 2L)
+        val monoOffset = estimatedServerAtT1 - t1MonotonicMs
+        val next = (rpcSamples + Sample(rttMs = rtt, offsetMs = monoOffset, isMonotonic = true)).takeLast(maxSamples)
+        rpcSamples = next
+        val best = next.minByOrNull { it.rttMs }!!
+        hasMonotonicSample = true
+        bestMonotonicOffsetMs = best.offsetMs
+        if (best.rttMs < bestRttMs || samples.isEmpty()) {
+            bestRttMs = best.rttMs
+        }
+        return bestMonotonicOffsetMs
+    }
+
+    fun currentServerTimeMs(nowLocalMs: Long): Long =
+        if (hasMonotonicSample) {
+            monotonicMs() + bestMonotonicOffsetMs
+        } else {
+            nowLocalMs + bestOffsetMs
+        }
 
     /**
      * Seeds clock offset from HTTP `Date` / RPC `server_time_ms` when no low-RTT
-     * WebSocket NTP sample has been recorded yet.
+     * sample has been recorded yet.
      */
     fun seedOffsetMs(offsetMs: Long) {
-        if (samples.isEmpty()) {
+        if (samples.isEmpty() && rpcSamples.isEmpty()) {
             bestOffsetMs = offsetMs
         }
     }
 
     fun reset() {
         samples = emptyList()
+        rpcSamples = emptyList()
         bestOffsetMs = 0L
+        bestMonotonicOffsetMs = 0L
+        hasMonotonicSample = false
         bestRttMs = Long.MAX_VALUE
+    }
+
+    companion object {
+        const val DEFAULT_MAX_SAMPLES = 8
+        const val MAX_ACCEPTABLE_RPC_RTT_MS = 400L
+        private val DEFAULT_MONOTONIC_ORIGIN = TimeSource.Monotonic.markNow()
     }
 }
 

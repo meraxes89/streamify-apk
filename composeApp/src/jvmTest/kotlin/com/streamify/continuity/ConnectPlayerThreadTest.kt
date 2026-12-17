@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -147,19 +148,19 @@ class ConnectPlayerThreadTest {
     }
 
     private fun noopPort() = object : ConnectPlayerPort {
-        override fun play() = Unit
+        override suspend fun play() = Unit
 
-        override fun pause() = Unit
+        override suspend fun pause() = Unit
 
-        override fun seekTo(positionMs: Long) = Unit
+        override suspend fun seekTo(positionMs: Long) = Unit
 
-        override fun skipNext() = Unit
+        override suspend fun skipNext() = Unit
 
-        override fun skipPrev() = Unit
+        override suspend fun skipPrev() = Unit
 
-        override fun setVolumePercent(volumePct: Int) = Unit
+        override suspend fun setVolumePercent(volumePct: Int) = Unit
 
-        override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
     }
 
     @Test
@@ -176,6 +177,7 @@ class ConnectPlayerThreadTest {
             playerPort = noopPort(),
             deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
             mediaPlayerHandler = handlerProxy(),
+            hardwareDebounceMs = 0L,
             // Production scope is Dispatchers.Default; main is the test dispatcher.
             dispatcher = Dispatchers.Default,
             mainDispatcher = mainDispatcher,
@@ -218,28 +220,27 @@ class ConnectPlayerThreadTest {
 
     @Test
     fun connectPortSeekAndVolumeRunOnPortScopeNotCallerThread() {
-        val scheduler = TestCoroutineScheduler()
-        val mainDispatcher = StandardTestDispatcher(scheduler)
-        val port = MediaPlayerHandlerConnectPort(
-            handlerProxy(),
-            CoroutineScope(SupervisorJob() + mainDispatcher),
-        )
+        val callerThread = Thread.currentThread().name
+        runTest {
+            val mainDispatcher = StandardTestDispatcher(testScheduler)
+            val port = MediaPlayerHandlerConnectPort(
+                handlerProxy(),
+                CoroutineScope(SupervisorJob() + mainDispatcher),
+            )
 
-        // Effects arrive off-main in production (bridge Default scope).
-        runBlocking {
-            withContext(Dispatchers.Default) {
+            // Effects arrive off-main in production (bridge Default scope).
+            val job = launch(Dispatchers.Default) {
                 port.seekTo(1_234L)
                 port.setVolumePercent(50)
             }
-        }
-        scheduler.runCurrent()
+            pumpUntil("port seek and volume") { job.isCompleted }
 
-        // Dispatchers rename the executing thread ("Test worker @coroutine#…"), so
-        // compare thread families: port-scope execution must not be on Default.
-        val callerThread = Thread.currentThread().name
-        assertEquals(1, seekThreads.size)
-        assertEquals(1, volumeThreads.size)
-        assertTrue(seekThreads.single().startsWith(callerThread), "seek ran on ${seekThreads.single()}")
-        assertTrue(volumeThreads.single().startsWith(callerThread), "volume ran on ${volumeThreads.single()}")
+            // Dispatchers rename the executing thread ("Test worker @coroutine#…"), so
+            // compare thread families: port-scope execution must not be on Default.
+            assertEquals(1, seekThreads.size)
+            assertEquals(1, volumeThreads.size)
+            assertTrue(seekThreads.single().startsWith(callerThread), "seek ran on ${seekThreads.single()}")
+            assertTrue(volumeThreads.single().startsWith(callerThread), "volume ran on ${volumeThreads.single()}")
+        }
     }
 }

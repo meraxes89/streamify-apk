@@ -31,6 +31,7 @@ import kotlin.time.Clock
  */
 data class PlaybackSurfaceState(
     val isRemoteControlling: Boolean = false,
+    val isDormant: Boolean = false,
     val hasOtherOnlineDevices: Boolean = false,
     val activeDeviceId: String? = null,
     val activeDeviceName: String? = null,
@@ -44,10 +45,10 @@ data class PlaybackSurfaceState(
     val windowTracks: List<ConnectQueueWindowItem> = emptyList(),
 ) {
     val activeTargetBanner: String?
-        get() = if (isRemoteControlling) {
-            "Playing on ${activeDeviceName ?: "Remote device"}"
-        } else {
-            null
+        get() = when {
+            isRemoteControlling -> "Playing on ${activeDeviceName ?: "Remote device"}"
+            isDormant -> "Last played on ${activeDeviceName ?: "Another device"}"
+            else -> null
         }
 }
 
@@ -80,6 +81,9 @@ class PlaybackSurfaceRouter(
     @Volatile
     private var pendingSeek: PendingSeek? = null
 
+    @Volatile
+    private var isUserScrubbing: Boolean = false
+
     init {
         scope.launch {
             combine(coordinator.state, bridge.onlineDevices) { session, devices ->
@@ -97,9 +101,11 @@ class PlaybackSurfaceRouter(
     ): PlaybackSurfaceState {
         val hasOthers = devices.any { it.deviceId != session.selfDeviceId }
         val isControlling = session.role == ConnectRole.CONTROLLER
-        if (!isControlling) {
+        val isDormant = session.role == ConnectRole.DORMANT
+        if (!isControlling && !isDormant) {
             return PlaybackSurfaceState(
                 isRemoteControlling = false,
+                isDormant = false,
                 hasOtherOnlineDevices = hasOthers,
                 activeDeviceId = session.activeDeviceId,
                 isPlaying = session.isPlaying,
@@ -114,14 +120,21 @@ class PlaybackSurfaceRouter(
             ?: session.windowTracks.firstOrNull()
         val nowLocal = nowLocalMs()
         val serverNow = realtimeClient.clockFilter.currentServerTimeMs(nowLocal)
-        val effectivePlayhead = resolvePlayheadWithPendingSeek(session, nowLocal, serverNow)
+        val effectivePlayhead = if (isUserScrubbing) {
+            _state.value.playheadMs
+        } else if (isDormant) {
+            session.anchorPosMs
+        } else {
+            resolvePlayheadWithPendingSeek(session, nowLocal, serverNow)
+        }
         return PlaybackSurfaceState(
-            isRemoteControlling = true,
+            isRemoteControlling = isControlling,
+            isDormant = isDormant,
             hasOtherOnlineDevices = hasOthers,
             activeDeviceId = session.activeDeviceId,
-            activeDeviceName = activeDev?.deviceName ?: "Remote device",
+            activeDeviceName = activeDev?.deviceName ?: if (isDormant) "Another device" else "Remote device",
             remoteTrack = track,
-            isPlaying = session.isPlaying,
+            isPlaying = if (isDormant) false else session.isPlaying,
             playheadMs = effectivePlayhead,
             durationMs = session.durationMs.takeIf { it > 0L } ?: (track?.durationMs ?: 0L),
             volumePct = session.volumePct,
@@ -156,7 +169,7 @@ class PlaybackSurfaceRouter(
                 while (isActive) {
                     delay(TICKER_INTERVAL_MS)
                     val cur = coordinator.state.value
-                    if (cur.role == ConnectRole.CONTROLLER && cur.isPlaying) {
+                    if (cur.role == ConnectRole.CONTROLLER && cur.isPlaying && !isUserScrubbing) {
                         val nowLocal = nowLocalMs()
                         val serverNow = realtimeClient.clockFilter.currentServerTimeMs(nowLocal)
                         _state.value = _state.value.copy(
@@ -171,9 +184,20 @@ class PlaybackSurfaceRouter(
         }
     }
 
-    /** Returns `true` if handled remotely as `CONTROLLER`, `false` if caller should run local playback. */
+    fun setUserScrubbing(scrubbing: Boolean, previewPositionMs: Long? = null) {
+        isUserScrubbing = scrubbing
+        if (scrubbing && previewPositionMs != null) {
+            _state.value = _state.value.copy(playheadMs = previewPositionMs.coerceAtLeast(0L))
+        }
+    }
+
+    /** Returns `true` if handled remotely as `CONTROLLER` or resumed from `DORMANT`. */
     fun onPlayPause(): Boolean {
         val session = coordinator.state.value
+        if (session.role == ConnectRole.DORMANT) {
+            coordinator.requestHandoffToSelf()
+            return true
+        }
         if (session.role != ConnectRole.CONTROLLER) return false
         coordinator.sendCommand(
             if (session.isPlaying) ConnectCommandType.PAUSE else ConnectCommandType.PLAY,

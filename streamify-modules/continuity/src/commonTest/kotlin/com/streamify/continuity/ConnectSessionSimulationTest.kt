@@ -566,4 +566,242 @@ class ConnectSessionSimulationTest {
         assertEquals(2L, coord.state.value.handoffEpoch)
         assertEquals("dev-b", coord.state.value.activeDeviceId)
     }
+
+    @Test
+    fun startSoloPlaybackClaimsPostgresEpochAndYieldsOnConflict() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var outcomeToReturn: HandoffClaimOutcome = HandoffClaimOutcome.Conflict(
+            winnerDeviceId = "dev-other",
+            winnerEpoch = 9L,
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = outcomeToReturn
+        }
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { 5_000L },
+            dispatcher = dispatcher,
+        )
+        coord.initialize("dev-a")
+        val track = ConnectQueueWindowItem("q1", "V", "vid-1", "Track 1", "Artist 1", durationMs = 180_000L)
+
+        // Optimistic CLAIMING_EPOCH while RPC is in flight
+        coord.startSoloPlayback(track = track, isPlaying = true, positionMs = 0L)
+        assertEquals(ConnectRole.CLAIMING_EPOCH, coord.state.value.role)
+
+        // Conflict with another device -> yields local audio and becomes CONTROLLER at epoch 9
+        runCurrent()
+        assertEquals(ConnectRole.CONTROLLER, coord.state.value.role)
+        assertEquals(9L, coord.state.value.handoffEpoch)
+        assertEquals("dev-other", coord.state.value.activeDeviceId)
+
+        // Reset and verify Won promotes to ACTIVE_SPEAKER with server-minted epoch (e.g. 42)
+        coord.initialize("dev-a")
+        outcomeToReturn = HandoffClaimOutcome.Won(42L)
+        coord.startSoloPlayback(track = track, isPlaying = true, positionMs = 1_000L)
+        runCurrent()
+        assertEquals(ConnectRole.ACTIVE_SPEAKER, coord.state.value.role)
+        assertEquals(42L, coord.state.value.handoffEpoch)
+    }
+
+    @Test
+    fun dormantHandoffHydratesAndResumesNextEpoch() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var capturedExpectedEpoch = -1L
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome {
+                capturedExpectedEpoch = expectedEpoch
+                return HandoffClaimOutcome.Won(expectedEpoch + 1L)
+            }
+        }
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { 10_000L },
+            dispatcher = dispatcher,
+        )
+        coord.initialize("dev-b")
+        coord.hydrateDormantSnapshot(
+            lastDeviceId = "dev-a",
+            handoffEpoch = 7L,
+            trackId = "vid-99",
+            trackTitle = "Saved Track",
+            artistName = "Artist",
+            artworkUrl = null,
+            positionMs = 45_000L,
+            durationMs = 200_000L,
+            capturedServerMs = 9_500L,
+        )
+        assertEquals(ConnectRole.DORMANT, coord.state.value.role)
+        assertEquals(7L, coord.state.value.handoffEpoch)
+        assertEquals(false, coord.state.value.isPlaying)
+
+        coord.requestHandoffToSelf()
+        runCurrent()
+        assertEquals(7L, capturedExpectedEpoch)
+        assertEquals(ConnectRole.ACTIVE_SPEAKER, coord.state.value.role)
+        assertEquals(8L, coord.state.value.handoffEpoch)
+    }
+
+    @Test
+    fun overlappingPendingMutationsComposeWithoutSeekbarSnapBack() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var nowMs = 10_000L
+        val sentCmds = mutableListOf<ConnectCommand>()
+        val broadcasts = mutableListOf<Pair<String, JsonObject>>()
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcasts.add(eventName to payload)
+                if (eventName == ConnectEventNames.CMD) {
+                    sentCmds.add(json.decodeFromJsonElement<ConnectCommand>(payload))
+                }
+                return true
+            }
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { nowMs },
+            dispatcher = dispatcher,
+        )
+        coord.initialize("dev-ctrl")
+
+        // Receive initial playing state at 20_000ms
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-spk",
+                        handoffEpoch = 1L,
+                        stateSeq = 1L,
+                        isPlaying = true,
+                        anchorPosMs = 20_000L,
+                        anchorServerMs = 10_000L,
+                        durationMs = 180_000L,
+                    ),
+                ),
+            ).jsonObject,
+        )
+
+        // User taps PAUSE, then 100ms later taps SEEK(90_000)
+        coord.sendCommand(ConnectCommandType.PAUSE)
+        nowMs += 100L
+        coord.sendCommand(ConnectCommandType.SEEK, positionMs = 90_000L)
+        advanceTimeBy(50L)
+        runCurrent()
+
+        assertEquals(false, coord.state.value.isPlaying)
+        assertEquals(90_000L, coord.state.value.anchorPosMs)
+
+        // Speaker ACKs PAUSE (seq=2) before SEEK finishes -> overlay must keep SEEK(90_000)!
+        val pauseCmdId = sentCmds.first { it.type == ConnectCommandType.PAUSE }.cmdId
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-spk",
+                        handoffEpoch = 1L,
+                        stateSeq = 2L,
+                        isPlaying = false,
+                        anchorPosMs = 20_000L,
+                        anchorServerMs = nowMs,
+                        durationMs = 180_000L,
+                        lastCmdId = pauseCmdId,
+                    ),
+                ),
+            ).jsonObject,
+        )
+        assertEquals(false, coord.state.value.isPlaying)
+        assertEquals(90_000L, coord.state.value.anchorPosMs)
+    }
+
+    @Test
+    fun bufferingFreezesDeadReckoningAndQueueHashMismatchTriggersFullRequest() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val broadcasts = mutableListOf<Pair<String, JsonObject>>()
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcasts.add(eventName to payload)
+                return true
+            }
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { 5_000L },
+            dispatcher = dispatcher,
+        )
+        coord.initialize("dev-ctrl")
+
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-spk",
+                        handoffEpoch = 2L,
+                        stateSeq = 3L,
+                        isPlaying = true,
+                        isBuffering = true,
+                        anchorPosMs = 30_000L,
+                        anchorServerMs = 5_000L,
+                        durationMs = 180_000L,
+                        queueHash = "deadbeef",
+                    ),
+                ),
+            ).jsonObject,
+        )
+
+        // Velocity frozen at 30_000ms even 10s later while buffering
+        assertEquals(30_000L, coord.state.value.computePlayheadMs(15_000L))
+        // QUEUE_FULL_REQUEST was emitted because local queueHash != "deadbeef"
+        assertTrue(broadcasts.any { it.first == ConnectEventNames.QUEUE_FULL_REQUEST })
+    }
 }

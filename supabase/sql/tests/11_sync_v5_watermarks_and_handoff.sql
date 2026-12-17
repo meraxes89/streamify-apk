@@ -86,6 +86,11 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'sync_mutations_applied is not partitioned';
     END IF;
+
+    -- 6. Verify get_server_time_ms RPC returns a positive epoch-ms string
+    IF COALESCE((public.get_server_time_ms()->>'server_time_ms')::BIGINT, 0) <= 0 THEN
+        RAISE EXCEPTION 'get_server_time_ms returned invalid timestamp';
+    END IF;
 END;
 $$;
 
