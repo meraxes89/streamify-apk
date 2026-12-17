@@ -302,6 +302,35 @@ fun MiniPlayer(
         job4.join()
     }
 
+    val effectiveSongEntity =
+        if (playbackSurface.isRemoteControlling && playbackSurface.remoteTrack != null) {
+            val r = playbackSurface.remoteTrack!!
+            SongEntity(
+                videoId = r.trackId,
+                albumId = null,
+                albumName = null,
+                artistId = null,
+                artistName = listOfNotNull(r.artist.takeIf { it.isNotBlank() }),
+                duration = "",
+                durationSeconds = (r.durationMs / 1000L).toInt(),
+                isAvailable = true,
+                isExplicit = false,
+                likeStatus = "",
+                thumbnails = r.artworkUrl,
+                title = r.title.ifBlank { "Remote Playback" },
+                videoType = "",
+                category = "",
+                resultType = "",
+                liked = false,
+                totalPlayTime = 0L,
+                downloadState = 0,
+            )
+        } else {
+            songEntity
+        }
+    val effectiveIsPlaying = if (playbackSurface.isRemoteControlling) playbackSurface.isPlaying else isPlaying
+    val effectiveLoading = if (playbackSurface.isRemoteControlling) false else loading
+
     if (getPlatform() == Platform.Android) {
         // One shape for both the Card and the clip below. They must not diverge: the clip wraps
         // the Card's own background draw, so the larger radius wins and silently becomes the
@@ -473,34 +502,6 @@ fun MiniPlayer(
                             .fillMaxSize(),
                 ) {
                     Spacer(modifier = Modifier.size(8.dp))
-    val effectiveSongEntity =
-        if (playbackSurface.isRemoteControlling && playbackSurface.remoteTrack != null) {
-            val r = playbackSurface.remoteTrack!!
-            SongEntity(
-                videoId = r.trackId,
-                albumId = null,
-                albumName = null,
-                artistId = null,
-                artistName = listOfNotNull(r.artist.takeIf { it.isNotBlank() }),
-                duration = "",
-                durationSeconds = (r.durationMs / 1000L).toInt(),
-                isAvailable = true,
-                isExplicit = false,
-                likeStatus = "",
-                thumbnails = r.artworkUrl,
-                title = r.title.ifBlank { "Remote Playback" },
-                videoType = "",
-                category = "",
-                resultType = "",
-                liked = false,
-                totalPlayTime = 0L,
-                downloadState = 0,
-            )
-        } else {
-            songEntity
-        }
-    val effectiveIsPlaying = if (playbackSurface.isRemoteControlling) playbackSurface.isPlaying else isPlaying
-    val effectiveLoading = if (playbackSurface.isRemoteControlling) false else loading
 
     val swipeModel =
                         remember(

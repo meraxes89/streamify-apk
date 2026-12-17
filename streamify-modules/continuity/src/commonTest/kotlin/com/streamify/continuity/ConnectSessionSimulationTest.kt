@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -560,7 +561,7 @@ class ConnectSessionSimulationTest {
         assertEquals("dev-b", coord.state.value.activeDeviceId)
 
         // 1,500ms later, rollbackJob must NOT revert epoch 2 back to epoch 1
-        kotlinx.coroutines.test.advanceTimeBy(ConnectSessionCoordinator.HANDOFF_ROLLBACK_MS + 100L)
+        advanceTimeBy(ConnectSessionCoordinator.HANDOFF_ROLLBACK_MS + 100L)
         runCurrent()
         assertEquals(2L, coord.state.value.handoffEpoch)
         assertEquals("dev-b", coord.state.value.activeDeviceId)

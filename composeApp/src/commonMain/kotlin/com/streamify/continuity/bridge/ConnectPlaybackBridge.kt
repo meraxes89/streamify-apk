@@ -666,6 +666,7 @@ class ConnectPlaybackBridge(
                         )
                         return
                     }
+                    ConnectCommandType.TRANSFER_TO_DEVICE -> return
                 }
                 val handler = mediaPlayerHandler
                 coordinator.publishLocalPlayerState(
