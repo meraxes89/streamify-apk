@@ -9,10 +9,15 @@ import com.maxrave.domain.data.entities.sync.PlaylistMemberCacheEntity
 import com.maxrave.domain.data.entities.sync.PlaylistOutboxOpEntity
 import com.maxrave.domain.data.entities.sync.PlaylistSyncCursorEntity
 import com.maxrave.domain.repository.SongRepository
+import com.streamify.supabase.v5.PlaneGMemberDto
 import com.streamify.supabase.v5.PlaneGOplogEntryDto
 import com.streamify.supabase.v5.PlaneGSnapshotResponse
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.lastOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -25,7 +30,13 @@ class RoomPlaylistSyncStore(
     private val dao: PlaylistCollabDao,
     private val songRepository: SongRepository? = null,
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val runInTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
 ) : PlaylistSyncStore {
+    private val changeVersion = MutableStateFlow(0L)
+
+    private fun notifyChanged() {
+        changeVersion.value++
+    }
     override suspend fun getCursor(playlistSyncId: String): Long =
         dao.getCursor(playlistSyncId)?.lastSeenSeq ?: 0L
 
@@ -52,6 +63,44 @@ class RoomPlaylistSyncStore(
     override suspend fun getDeadLetterCount(playlistSyncId: String): Int =
         dao.getDeadLetterOps(playlistSyncId).size
 
+    override fun observeDeadLetterCount(playlistSyncId: String): Flow<Int> =
+        changeVersion
+            .map { dao.getDeadLetterOps(playlistSyncId).size }
+            .distinctUntilChanged()
+
+    override fun observeCollabState(playlistSyncId: String): Flow<PlaylistCollabStoreState?> =
+        changeVersion
+            .map {
+                val local = dao.getPlaylistBySyncId(playlistSyncId) ?: return@map null
+                val members =
+                    dao.getMemberCache(playlistSyncId).map { m ->
+                        PlaneGMemberDto(
+                            userId = m.userId,
+                            role = m.role,
+                            displayName = m.displayName,
+                            avatarUrl = m.avatarUrl,
+                            addedBy = m.addedByUserId,
+                        )
+                    }
+                val deadCount = dao.getDeadLetterOps(playlistSyncId).size
+                val accessState =
+                    when (local.collabRole) {
+                        "revoked" -> PlaylistSyncAccessState.REVOKED
+                        "trashed" -> PlaylistSyncAccessState.TRASHED
+                        else -> PlaylistSyncAccessState.ACTIVE
+                    }
+                PlaylistCollabStoreState(
+                    playlistSyncId = playlistSyncId,
+                    role = local.collabRole ?: "owner",
+                    isCollaborative = local.isCollaborative,
+                    memberCount = local.memberCount,
+                    members = members,
+                    accessState = accessState,
+                    deadLetterCount = deadCount,
+                )
+            }
+            .distinctUntilChanged()
+
     override suspend fun enqueueOp(op: QueuedPlaylistOp) {
         dao.upsertOutboxOp(
             PlaylistOutboxOpEntity(
@@ -68,10 +117,12 @@ class RoomPlaylistSyncStore(
                 createdAtEpochMs = if (op.createdAtEpochMs > 0L) op.createdAtEpochMs else nowMs(),
             ),
         )
+        notifyChanged()
     }
 
     override suspend fun markAcked(mutationId: String) {
         dao.deleteOutboxOp(mutationId)
+        notifyChanged()
     }
 
     override suspend fun markPlaylistDeadLetter(
@@ -79,6 +130,7 @@ class RoomPlaylistSyncStore(
         errorCode: String,
     ) {
         dao.markPlaylistOutboxDeadLetter(playlistSyncId, errorCode)
+        notifyChanged()
     }
 
     override suspend fun setAccessState(
@@ -101,65 +153,69 @@ class RoomPlaylistSyncStore(
             isCollaborative = isCollaborative ?: current.isCollaborative,
             memberCount = memberCount ?: current.memberCount,
         )
+        notifyChanged()
     }
 
     override suspend fun applySnapshot(snapshot: PlaneGSnapshotResponse) {
         val pl = snapshot.playlist ?: return
-        val existing = dao.getPlaylistBySyncId(pl.id)
-        val localId =
-            dao.insertPlaylist(
-                (existing ?: LocalPlaylistEntity(title = pl.name, syncId = pl.id)).copy(
-                    title = pl.name,
-                    thumbnail = pl.coverUrl,
-                    youtubePlaylistId = pl.youtubePlaylistId,
-                    syncId = pl.id,
-                    ownerId = pl.ownerId,
-                    collabRole = if (pl.deleted) "trashed" else (snapshot.role ?: "viewer"),
-                    isCollaborative = pl.isCollaborative,
-                    memberCount = pl.memberCount,
-                    sortKeysReady = true,
-                    tracks = null,
-                ),
-            )
-        dao.deleteMemberCacheForPlaylist(pl.id)
-        dao.upsertMembers(
-            snapshot.members.map { m ->
-                PlaylistMemberCacheEntity(
-                    playlistSyncId = pl.id,
-                    userId = m.userId,
-                    role = m.role,
-                    displayName = m.displayName,
-                    avatarUrl = m.avatarUrl,
-                    addedByUserId = m.addedBy,
-                )
-            },
-        )
-        dao.deleteAllPairsForPlaylist(localId)
         val validTracks = snapshot.tracks.filter { it.trackId.isNotBlank() }
         // pair_song_local_playlist.songId has a FOREIGN KEY to song(videoId).
         // On a second device (e.g. tablet on first login), tracks in a synced playlist may not exist in `song` yet.
         ensureSongsPresent(validTracks.map { it.trackId })
-        validTracks.forEachIndexed { idx, t ->
-            dao.insertPair(
-                PairSongLocalPlaylist(
-                    playlistId = localId,
-                    songId = t.trackId,
-                    position = idx,
-                    sortKey = t.sortKey,
-                    addedByUserId = t.addedBy,
-                    entryEpoch = t.entryEpoch,
-                    modifiedHlc = t.modifiedHlc,
-                    modifiedBy = t.modifiedBy,
+        runInTransaction {
+            val existing = dao.getPlaylistBySyncId(pl.id)
+            val localId =
+                dao.insertPlaylist(
+                    (existing ?: LocalPlaylistEntity(title = pl.name, syncId = pl.id)).copy(
+                        title = pl.name,
+                        thumbnail = pl.coverUrl,
+                        youtubePlaylistId = pl.youtubePlaylistId,
+                        syncId = pl.id,
+                        ownerId = pl.ownerId,
+                        collabRole = if (pl.deleted) "trashed" else (snapshot.role ?: "viewer"),
+                        isCollaborative = pl.isCollaborative,
+                        memberCount = pl.memberCount,
+                        sortKeysReady = true,
+                        tracks = null,
+                    ),
+                )
+            dao.deleteMemberCacheForPlaylist(pl.id)
+            dao.upsertMembers(
+                snapshot.members.map { m ->
+                    PlaylistMemberCacheEntity(
+                        playlistSyncId = pl.id,
+                        userId = m.userId,
+                        role = m.role,
+                        displayName = m.displayName,
+                        avatarUrl = m.avatarUrl,
+                        addedByUserId = m.addedBy,
+                    )
+                },
+            )
+            dao.deleteAllPairsForPlaylist(localId)
+            validTracks.forEachIndexed { idx, t ->
+                dao.insertPair(
+                    PairSongLocalPlaylist(
+                        playlistId = localId,
+                        songId = t.trackId,
+                        position = idx,
+                        sortKey = t.sortKey,
+                        addedByUserId = t.addedBy,
+                        entryEpoch = t.entryEpoch,
+                        modifiedHlc = t.modifiedHlc,
+                        modifiedBy = t.modifiedBy,
+                    ),
+                )
+            }
+            dao.upsertCursor(
+                PlaylistSyncCursorEntity(
+                    playlistSyncId = pl.id,
+                    lastSeenSeq = snapshot.snapshotSeq,
+                    lastSyncedAtEpochMs = nowMs(),
                 ),
             )
         }
-        dao.upsertCursor(
-            PlaylistSyncCursorEntity(
-                playlistSyncId = pl.id,
-                lastSeenSeq = snapshot.snapshotSeq,
-                lastSyncedAtEpochMs = nowMs(),
-            ),
-        )
+        notifyChanged()
     }
 
     override suspend fun applyDeltaOp(
@@ -194,14 +250,19 @@ class RoomPlaylistSyncStore(
             "order_rebalanced" -> {
                 val keysObj = op.payload["keys"]?.jsonObject ?: return false
                 val pairs = dao.getOrderedPairs(local.id)
-                pairs.forEachIndexed { idx, pair ->
-                    val newKey = keysObj[pair.songId]?.jsonPrimitive?.contentOrNull ?: return false
-                    dao.insertPair(pair.copy(position = idx, sortKey = newKey))
+                val updatedPairs =
+                    pairs.mapIndexed { idx, pair ->
+                        val newKey = keysObj[pair.songId]?.jsonPrimitive?.contentOrNull ?: return false
+                        pair.copy(position = idx, sortKey = newKey)
+                    }
+                runInTransaction {
+                    updatedPairs.forEach { dao.insertPair(it) }
                 }
                 true
             }
             "playlist_deleted" -> {
                 dao.updateCollabState(playlistSyncId, "trashed", local.isCollaborative, local.memberCount)
+                notifyChanged()
                 true
             }
             "playlist_restored", "member_joined", "member_left", "member_removed", "member_role_changed", "member_tracks_removed", "meta_updated" -> {
@@ -216,41 +277,51 @@ class RoomPlaylistSyncStore(
         newSyncId: String,
         newOwnerId: String,
         newTitle: String,
-    ): Boolean = dao.cloneRevokedPlaylistToPersonal(revokedSyncId, newSyncId, newOwnerId, newTitle) != null
+    ): Boolean =
+        (dao.cloneRevokedPlaylistToPersonal(revokedSyncId, newSyncId, newOwnerId, newTitle) != null).also {
+            notifyChanged()
+        }
 
     override suspend fun discardRevoked(revokedSyncId: String) {
         dao.discardRevokedPlaylist(revokedSyncId)
+        notifyChanged()
     }
 
     private suspend fun ensureSongsPresent(videoIds: Iterable<String>) {
         val repo = songRepository ?: return
-        for (videoId in videoIds.distinct()) {
-            if (videoId.isBlank()) continue
-            if (repo.getSongById(videoId).firstOrNull() != null) continue
-            val placeholder =
-                SongEntity(
-                    videoId = videoId,
-                    title = "Synced Track",
-                    artistName = listOf("Unknown Artist"),
-                    albumName = "Streamify",
-                    duration = "",
-                    durationSeconds = 0,
-                    thumbnails = null,
-                    isAvailable = true,
-                    isExplicit = false,
-                    likeStatus = "INDIFFERENT",
-                    liked = false,
-                    inLibrary = Config.REMOVED_SONG_DATE_TIME,
-                    videoType = "MUSIC_VIDEO_TYPE_ATV",
-                    category = null,
-                    resultType = null,
-                )
-            repo.insertSong(placeholder).lastOrNull()
+        val distinctIds = videoIds.filter { it.isNotBlank() }.distinct()
+        if (distinctIds.isEmpty()) return
+        for (chunk in distinctIds.chunked(500)) {
+            val existingIds =
+                repo.getSongsByListVideoId(chunk).firstOrNull()?.mapTo(HashSet()) { it.videoId }.orEmpty()
+            for (videoId in chunk) {
+                if (videoId in existingIds) continue
+                val placeholder =
+                    SongEntity(
+                        videoId = videoId,
+                        title = "Synced Track",
+                        artistName = listOf("Unknown Artist"),
+                        albumName = "Streamify",
+                        duration = "",
+                        durationSeconds = 0,
+                        thumbnails = null,
+                        isAvailable = true,
+                        isExplicit = false,
+                        likeStatus = "INDIFFERENT",
+                        liked = false,
+                        inLibrary = Config.REMOVED_SONG_DATE_TIME,
+                        videoType = "MUSIC_VIDEO_TYPE_ATV",
+                        category = null,
+                        resultType = null,
+                    )
+                repo.insertSong(placeholder).lastOrNull()
+            }
         }
     }
 
     override suspend fun resetForAccountSwitch(newUserId: String?) {
         dao.resetForAccountSwitch(newUserId)
+        notifyChanged()
     }
 
     private fun PlaylistOutboxOpEntity.toQueued(): QueuedPlaylistOp =

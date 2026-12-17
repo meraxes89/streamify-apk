@@ -12,6 +12,7 @@ import com.streamify.supabase.v5.PlaneGOplogEntryDto
 import com.streamify.supabase.v5.PlaneGPlaylistMetaDto
 import com.streamify.supabase.v5.PlaneGSnapshotResponse
 import com.streamify.supabase.v5.PlaneGTrackDto
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
@@ -142,6 +143,11 @@ class RoomPlaylistSyncStoreTest {
                             val id = args?.get(0) as String
                             flowOf(songs[id])
                         }
+                        "getSongsByListVideoId" -> {
+                            @Suppress("UNCHECKED_CAST")
+                            val ids = args?.get(0) as? List<String> ?: emptyList()
+                            flowOf(ids.mapNotNull { songs[it] })
+                        }
                         "insertSong" -> {
                             val entity = args?.get(0) as SongEntity
                             songs[entity.videoId] = entity
@@ -226,5 +232,125 @@ class RoomPlaylistSyncStoreTest {
                 ),
                 events,
             )
+        }
+
+    @Test
+    fun applySnapshotRunsInsideTransactionAndChunksBulkSongLookups() =
+        runTest {
+            var transactionCount = 0
+            val bulkQuerySizes = mutableListOf<Int>()
+            val songRepo =
+                Proxy.newProxyInstance(
+                    SongRepository::class.java.classLoader,
+                    arrayOf(SongRepository::class.java),
+                ) { _, method, args ->
+                    when (method.name) {
+                        "getSongsByListVideoId" -> {
+                            @Suppress("UNCHECKED_CAST")
+                            val ids = args?.get(0) as? List<String> ?: emptyList()
+                            bulkQuerySizes.add(ids.size)
+                            flowOf(emptyList<SongEntity>())
+                        }
+                        "insertSong" -> flowOf(1L)
+                        else -> Unit
+                    }
+                } as SongRepository
+            val dao =
+                Proxy.newProxyInstance(
+                    PlaylistCollabDao::class.java.classLoader,
+                    arrayOf(PlaylistCollabDao::class.java),
+                ) { _, method, _ ->
+                    when (method.name) {
+                        "insertPlaylist" -> 11L
+                        "getDeadLetterOps" -> emptyList<PlaylistOutboxOpEntity>()
+                        else -> Unit
+                    }
+                } as PlaylistCollabDao
+
+            val tracks = (1..550).map { idx -> PlaneGTrackDto(trackId = "trk-$idx", sortKey = "V$idx", entryEpoch = 1L) }
+            val store =
+                RoomPlaylistSyncStore(
+                    dao = dao,
+                    songRepository = songRepo,
+                    runInTransaction = { block ->
+                        transactionCount++
+                        block()
+                    },
+                )
+
+            store.applySnapshot(
+                PlaneGSnapshotResponse(
+                    status = "OK",
+                    role = "owner",
+                    snapshotSeq = 5L,
+                    playlist = PlaneGPlaylistMetaDto(id = "pl-bulk", ownerId = "u1", name = "Bulk"),
+                    tracks = tracks,
+                ),
+            )
+
+            assertEquals(1, transactionCount)
+            assertEquals(listOf(500, 50), bulkQuerySizes)
+        }
+
+    @Test
+    fun orderRebalancedValidatesAllKeysBeforeMutatingAndObserveDeadLetterEmits() =
+        runTest {
+            val insertedPairs = mutableListOf<PairSongLocalPlaylist>()
+            var deadLetters = emptyList<PlaylistOutboxOpEntity>()
+            val dao =
+                Proxy.newProxyInstance(
+                    PlaylistCollabDao::class.java.classLoader,
+                    arrayOf(PlaylistCollabDao::class.java),
+                ) { _, method, args ->
+                    when (method.name) {
+                        "getPlaylistBySyncId" -> LocalPlaylistEntity(id = 9L, title = "Mix", syncId = "pl-9")
+                        "getOrderedPairs" ->
+                            listOf(
+                                PairSongLocalPlaylist(playlistId = 9L, songId = "trk-1", position = 0, sortKey = "A"),
+                                PairSongLocalPlaylist(playlistId = 9L, songId = "trk-2", position = 1, sortKey = "B"),
+                            )
+                        "insertPair" -> {
+                            (args?.get(0) as? PairSongLocalPlaylist)?.let { insertedPairs.add(it) }
+                            Unit
+                        }
+                        "markPlaylistOutboxDeadLetter" -> {
+                            deadLetters =
+                                listOf(
+                                    PlaylistOutboxOpEntity(
+                                        mutationId = "m-1",
+                                        playlistSyncId = "pl-9",
+                                        opKind = "track_added",
+                                        targetKey = "trk-1",
+                                        payloadJson = "{}",
+                                        hlc = 1L,
+                                        deviceId = "dev-1",
+                                        status = QueuedPlaylistOp.STATUS_DEAD_LETTER,
+                                        errorCode = "FORBIDDEN_TRACK",
+                                        createdAtEpochMs = 1L,
+                                    ),
+                                )
+                            Unit
+                        }
+                        "getDeadLetterOps" -> deadLetters
+                        else -> Unit
+                    }
+                } as PlaylistCollabDao
+
+            val store = RoomPlaylistSyncStore(dao)
+            val ok =
+                store.applyDeltaOp(
+                    "pl-9",
+                    PlaneGOplogEntryDto(
+                        seq = 2L,
+                        opKind = "order_rebalanced",
+                        payload = buildJsonObject { put("keys", buildJsonObject { put("trk-1", "0001") }) },
+                    ),
+                )
+            assertFalse(ok)
+            assertTrue(insertedPairs.isEmpty())
+
+            assertEquals(0, store.observeDeadLetterCount("pl-9").first())
+            store.markPlaylistDeadLetter("pl-9", "FORBIDDEN_TRACK")
+            assertEquals(1, store.observeDeadLetterCount("pl-9").first())
         }
 }

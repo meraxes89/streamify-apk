@@ -4,9 +4,13 @@ import com.maxrave.domain.sync.PlaylistSyncWriteGuard
 import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.PlaneGPushOpDto
 import com.streamify.supabase.v5.RpcResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -38,16 +42,34 @@ class PlaylistSyncEngine(
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
+    private data class EngineHealthState(
+        val consecutiveFailures: Int = 0,
+        val circuitOpenUntilMs: Long = 0L,
+        val hlcOffsetMs: Long = 0L,
+    )
+
     private val _diagnostics = MutableStateFlow<List<PlaylistSyncDiagnostic>>(emptyList())
     val diagnostics: StateFlow<List<PlaylistSyncDiagnostic>> = _diagnostics.asStateFlow()
 
-    private var consecutiveFailures = 0
-    private var circuitOpenUntilMs = 0L
-    private var hlcOffsetMs = 0L
+    private val healthState = MutableStateFlow(EngineHealthState())
+    private val registryMutex = Mutex()
+    private val playlistMutexes = mutableMapOf<String, Mutex>()
+    private val inFlightSyncs = mutableMapOf<String, CompletableDeferred<Boolean>>()
 
-    fun isCircuitOpen(): Boolean = nowMs() < circuitOpenUntilMs
+    fun isCircuitOpen(): Boolean = nowMs() < healthState.value.circuitOpenUntilMs
 
-    fun estimatedClockOffsetMs(): Long = hlcOffsetMs
+    fun estimatedClockOffsetMs(): Long = healthState.value.hlcOffsetMs
+
+    private suspend fun <T> withPlaylistLock(
+        playlistSyncId: String,
+        block: suspend () -> T,
+    ): T {
+        val mutex =
+            registryMutex.withLock {
+                playlistMutexes.getOrPut(playlistSyncId) { Mutex() }
+            }
+        return mutex.withLock { block() }
+    }
 
     suspend fun syncHeadsAndCatchUp(): Boolean {
         if (isCircuitOpen()) return false
@@ -88,6 +110,40 @@ class PlaylistSyncEngine(
     }
 
     suspend fun syncPlaylist(playlistSyncId: String): Boolean {
+        if (isCircuitOpen()) return false
+        val existingOrLeader =
+            registryMutex.withLock {
+                val existing = inFlightSyncs[playlistSyncId]
+                if (existing != null && existing.isActive) {
+                    existing to false
+                } else {
+                    val deferred = CompletableDeferred<Boolean>()
+                    inFlightSyncs[playlistSyncId] = deferred
+                    deferred to true
+                }
+            }
+        val deferred = existingOrLeader.first
+        val isLeader = existingOrLeader.second
+        if (!isLeader) {
+            return deferred.await()
+        }
+        return try {
+            val result = withPlaylistLock(playlistSyncId) { syncPlaylistLocked(playlistSyncId) }
+            deferred.complete(result)
+            result
+        } catch (t: Throwable) {
+            deferred.completeExceptionally(t)
+            throw t
+        } finally {
+            registryMutex.withLock {
+                if (inFlightSyncs[playlistSyncId] === deferred) {
+                    inFlightSyncs.remove(playlistSyncId)
+                }
+            }
+        }
+    }
+
+    private suspend fun syncPlaylistLocked(playlistSyncId: String): Boolean {
         if (isCircuitOpen()) return false
         val localSeq = store.getCursor(playlistSyncId)
         if (localSeq == 0L) {
@@ -148,7 +204,12 @@ class PlaylistSyncEngine(
         }
     }
 
-    suspend fun pushPendingForPlaylist(playlistSyncId: String): Boolean {
+    suspend fun pushPendingForPlaylist(playlistSyncId: String): Boolean =
+        withPlaylistLock(playlistSyncId) {
+            pushPendingForPlaylistLocked(playlistSyncId)
+        }
+
+    private suspend fun pushPendingForPlaylistLocked(playlistSyncId: String): Boolean {
         if (isCircuitOpen()) return false
         val pending = store.getPendingOps(playlistSyncId)
         if (pending.isEmpty()) return true
@@ -204,7 +265,8 @@ class PlaylistSyncEngine(
                                 "CLOCK_SKEW_EXCESSIVE" -> {
                                     val srvMs = item.serverTimeMs ?: body.serverTimeMs
                                     if (srvMs != null) {
-                                        hlcOffsetMs = srvMs - nowMs()
+                                        val offset = srvMs - nowMs()
+                                        healthState.update { it.copy(hlcOffsetMs = offset) }
                                     }
                                     recordDiagnostic(playlistSyncId, "push_playlist_ops", "CLOCK_SKEW_EXCESSIVE", localBefore, localBefore, body.headSeq)
                                     return false
@@ -216,7 +278,7 @@ class PlaylistSyncEngine(
                 }
 
                 if (needsDelta || body.headSeq > localBefore + appliedCount) {
-                    syncPlaylist(playlistSyncId)
+                    syncPlaylistLocked(playlistSyncId)
                 } else if (body.headSeq > localBefore) {
                     store.setCursor(playlistSyncId, body.headSeq, nowMs())
                 }
@@ -249,9 +311,7 @@ class PlaylistSyncEngine(
     suspend fun resetForAccountSwitch(newUserId: String?) {
         doorbell.unsubscribe()
         store.resetForAccountSwitch(newUserId)
-        consecutiveFailures = 0
-        circuitOpenUntilMs = 0L
-        hlcOffsetMs = 0L
+        healthState.value = EngineHealthState()
     }
 
     private suspend fun pullSnapshot(playlistSyncId: String): Boolean =
@@ -292,22 +352,31 @@ class PlaylistSyncEngine(
     }
 
     private fun resetCircuit() {
-        consecutiveFailures = 0
-        circuitOpenUntilMs = 0L
+        healthState.update { it.copy(consecutiveFailures = 0, circuitOpenUntilMs = 0L) }
     }
 
     private fun recordFailure() {
-        consecutiveFailures++
-        if (consecutiveFailures >= 3) {
-            val expShift = min(consecutiveFailures - 3, 5)
-            val backoffMs = min(60_000L, 2_000L shl expShift)
-            circuitOpenUntilMs = nowMs() + backoffMs
+        healthState.update { cur ->
+            val nextFailures = cur.consecutiveFailures + 1
+            val nextOpenUntil =
+                if (nextFailures >= 3) {
+                    val expShift = min(nextFailures - 3, 5)
+                    val backoffMs = min(60_000L, 2_000L shl expShift)
+                    nowMs() + backoffMs
+                } else {
+                    cur.circuitOpenUntilMs
+                }
+            cur.copy(consecutiveFailures = nextFailures, circuitOpenUntilMs = nextOpenUntil)
         }
     }
 
     private fun tripCircuit(retryAfterMs: Long) {
-        consecutiveFailures = maxOf(consecutiveFailures + 1, 3)
-        circuitOpenUntilMs = nowMs() + retryAfterMs.coerceIn(2_000L, 60_000L)
+        healthState.update { cur ->
+            cur.copy(
+                consecutiveFailures = maxOf(cur.consecutiveFailures + 1, 3),
+                circuitOpenUntilMs = nowMs() + retryAfterMs.coerceIn(2_000L, 60_000L),
+            )
+        }
     }
 
     private fun recordDiagnostic(
