@@ -31,4 +31,4 @@ Unify all cloud playlists (solo and collaborative) onto a **Per-Playlist Monoton
 
 - Enforced by `supabase/sql/tests/09_playlist_collaboration.sql` in `.github/workflows/ci.yml` (`supabase-rls` job) and `FORCE ROW LEVEL SECURITY` on all `Plane G` tables.
 
-<!-- doc-verified-against: 9822e59eb529cb034c31fdb441929f95dacba37c -->
+<!-- doc-verified-against: 48efc3093f156131cbf7e209427b472dcaf4bb08 -->
