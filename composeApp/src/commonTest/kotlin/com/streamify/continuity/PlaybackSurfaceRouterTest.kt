@@ -165,4 +165,114 @@ class PlaybackSurfaceRouterTest {
 
         bridge.stop()
     }
+
+    @Test
+    fun pendingSeekHoldsPlayheadWithoutSnapBackUntilStateSeqAdvancesOrExpires() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var nowMs = 20_000L
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = null
+                    override suspend fun close(reason: String) = Unit
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { nowMs }, dispatcher = dispatcher)
+        val noopPort = object : ConnectPlayerPort {
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun seekTo(positionMs: Long) = Unit
+            override fun skipNext() = Unit
+            override fun skipPrev() = Unit
+            override fun setVolumePercent(volumePct: Int) = Unit
+            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = noopPort,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        val router = PlaybackSurfaceRouter(
+            bridge = bridge,
+            realtimeClient = rtClient,
+            nowLocalMs = { nowMs },
+            dispatcher = dispatcher,
+        )
+
+        bridge.start("dev-ctrl")
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-spk",
+                        handoffEpoch = 1L,
+                        stateSeq = 1L,
+                        isPlaying = true,
+                        anchorPosMs = 10_000L,
+                        anchorServerMs = 20_000L,
+                        durationMs = 200_000L,
+                        currentQueueItemId = "q1",
+                        windowTracks = listOf(ConnectQueueWindowItem("q1", "V", "vid-1", title = "Track")),
+                    ),
+                ),
+            ).jsonObject,
+        )
+        runCurrent()
+
+        // User drags slider to 80_000ms and releases: playhead pins at 80_000ms and advances smoothly
+        assertTrue(router.onSeekTo(80_000L))
+        assertEquals(80_000L, router.state.value.playheadMs)
+
+        nowMs += 250L
+        advanceTimeBy(PlaybackSurfaceRouter.TICKER_INTERVAL_MS)
+        runCurrent()
+        assertEquals(80_250L, router.state.value.playheadMs)
+
+        // Confirming STATE_SYNC (seq = 2) releases PendingSeek and adopts authoritative anchor
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-spk",
+                        handoffEpoch = 1L,
+                        stateSeq = 2L,
+                        isPlaying = true,
+                        anchorPosMs = 80_500L,
+                        anchorServerMs = nowMs,
+                        durationMs = 200_000L,
+                        currentQueueItemId = "q1",
+                        windowTracks = listOf(ConnectQueueWindowItem("q1", "V", "vid-1", title = "Track")),
+                    ),
+                ),
+            ).jsonObject,
+        )
+        runCurrent()
+        assertEquals(80_500L, router.state.value.playheadMs)
+
+        bridge.stop()
+    }
 }

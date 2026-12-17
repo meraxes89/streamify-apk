@@ -29,6 +29,7 @@ import kotlin.time.Clock
  */
 data class PlaybackSurfaceState(
     val isRemoteControlling: Boolean = false,
+    val hasOtherOnlineDevices: Boolean = false,
     val activeDeviceId: String? = null,
     val activeDeviceName: String? = null,
     val remoteTrack: ConnectQueueWindowItem? = null,
@@ -62,10 +63,18 @@ class PlaybackSurfaceRouter(
     private val coordinator: ConnectSessionCoordinator get() = bridge.coordinator
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
+    private data class PendingSeek(
+        val targetMs: Long,
+        val anchorLocalMs: Long,
+        val issuedAtSeq: Long,
+        val expiresAtLocalMs: Long,
+    )
+
     private val _state = MutableStateFlow(PlaybackSurfaceState())
     val state: StateFlow<PlaybackSurfaceState> = _state.asStateFlow()
 
     private var tickerJob: Job? = null
+    private var pendingSeek: PendingSeek? = null
 
     init {
         scope.launch {
@@ -82,10 +91,12 @@ class PlaybackSurfaceRouter(
         session: ConnectSessionState,
         devices: List<ConnectOnlineDevice>,
     ): PlaybackSurfaceState {
+        val hasOthers = devices.any { it.deviceId != session.selfDeviceId }
         val isControlling = session.role == ConnectRole.CONTROLLER
         if (!isControlling) {
             return PlaybackSurfaceState(
                 isRemoteControlling = false,
+                hasOtherOnlineDevices = hasOthers,
                 activeDeviceId = session.activeDeviceId,
                 isPlaying = session.isPlaying,
                 volumePct = session.volumePct,
@@ -97,20 +108,41 @@ class PlaybackSurfaceRouter(
         val activeDev = devices.firstOrNull { it.deviceId == session.activeDeviceId }
         val track = session.windowTracks.firstOrNull { it.queueItemId == session.currentQueueItemId }
             ?: session.windowTracks.firstOrNull()
-        val serverNow = realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs())
+        val nowLocal = nowLocalMs()
+        val serverNow = realtimeClient.clockFilter.currentServerTimeMs(nowLocal)
+        val effectivePlayhead = resolvePlayheadWithPendingSeek(session, nowLocal, serverNow)
         return PlaybackSurfaceState(
             isRemoteControlling = true,
+            hasOtherOnlineDevices = hasOthers,
             activeDeviceId = session.activeDeviceId,
             activeDeviceName = activeDev?.deviceName ?: "Remote device",
             remoteTrack = track,
             isPlaying = session.isPlaying,
-            playheadMs = session.computePlayheadMs(serverNow),
+            playheadMs = effectivePlayhead,
             durationMs = session.durationMs.takeIf { it > 0L } ?: (track?.durationMs ?: 0L),
             volumePct = session.volumePct,
             shuffleEnabled = session.shuffleEnabled,
             repeatMode = session.repeatMode,
             windowTracks = session.windowTracks,
         )
+    }
+
+    private fun resolvePlayheadWithPendingSeek(
+        session: ConnectSessionState,
+        nowLocal: Long,
+        serverNow: Long,
+    ): Long {
+        val pending = pendingSeek
+        if (pending != null) {
+            if (session.stateSeq > pending.issuedAtSeq || nowLocal >= pending.expiresAtLocalMs) {
+                pendingSeek = null
+            } else {
+                val elapsed = if (session.isPlaying) (nowLocal - pending.anchorLocalMs).coerceAtLeast(0L) else 0L
+                val maxDur = session.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+                return (pending.targetMs + elapsed).coerceIn(0L, maxDur)
+            }
+        }
+        return session.computePlayheadMs(serverNow)
     }
 
     private fun updateTicker(shouldTick: Boolean) {
@@ -121,9 +153,10 @@ class PlaybackSurfaceRouter(
                     delay(TICKER_INTERVAL_MS)
                     val cur = coordinator.state.value
                     if (cur.role == ConnectRole.CONTROLLER && cur.isPlaying) {
-                        val serverNow = realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs())
+                        val nowLocal = nowLocalMs()
+                        val serverNow = realtimeClient.clockFilter.currentServerTimeMs(nowLocal)
                         _state.value = _state.value.copy(
-                            playheadMs = cur.computePlayheadMs(serverNow),
+                            playheadMs = resolvePlayheadWithPendingSeek(cur, nowLocal, serverNow),
                         )
                     }
                 }
@@ -158,10 +191,19 @@ class PlaybackSurfaceRouter(
 
     fun onSeekTo(positionMs: Long): Boolean {
         val clamped = positionMs.coerceAtLeast(0L)
-        if (coordinator.state.value.role != ConnectRole.CONTROLLER) {
+        val cur = coordinator.state.value
+        if (cur.role != ConnectRole.CONTROLLER) {
             bridge.onLocalSeek(clamped)
             return false
         }
+        val nowLocal = nowLocalMs()
+        pendingSeek = PendingSeek(
+            targetMs = clamped,
+            anchorLocalMs = nowLocal,
+            issuedAtSeq = cur.stateSeq,
+            expiresAtLocalMs = nowLocal + PENDING_SEEK_TIMEOUT_MS,
+        )
+        _state.value = _state.value.copy(playheadMs = clamped)
         coordinator.sendCommand(ConnectCommandType.SEEK, positionMs = clamped)
         return true
     }
@@ -211,5 +253,6 @@ class PlaybackSurfaceRouter(
 
     companion object {
         const val TICKER_INTERVAL_MS = 250L
+        const val PENDING_SEEK_TIMEOUT_MS = 1_500L
     }
 }

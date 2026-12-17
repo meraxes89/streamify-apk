@@ -254,9 +254,9 @@ fun NowPlayingScreenContent(
     val coroutineScope = rememberCoroutineScope()
 
     // ViewModel State
-    val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
+    val controllerState by sharedViewModel.surfaceControllerState.collectAsStateWithLifecycle()
     val playbackSurface by sharedViewModel.playbackSurface.collectAsStateWithLifecycle()
-    val screenDataState by sharedViewModel.nowPlayingScreenData.collectAsStateWithLifecycle()
+    val screenDataState by sharedViewModel.surfaceScreenData.collectAsStateWithLifecycle()
     // Audio-delay correction, read here for in-line word sweeps (Apple Music lyric strip).
     val lyricsOffsetMs by sharedViewModel.getLyricsOffsetMs().collectAsStateWithLifecycle(0)
     val autoBluetoothDelayMs by com.streamify.lyrics.slyr.BluetoothLatencyTracker.dynamicDelayMs.collectAsStateWithLifecycle()
@@ -493,10 +493,6 @@ fun NowPlayingScreenContent(
         mutableStateOf(false)
     }
 
-    var showConnectSheet by rememberSaveable {
-        mutableStateOf(false)
-    }
-
     // NEW: Add to Playlist state
     var showAddToPlaylistDirectly by rememberSaveable {
         mutableStateOf(false)
@@ -652,7 +648,7 @@ fun NowPlayingScreenContent(
                 runCatching {
                     BestPartRepository.shared.startFor(
                         videoId = commentsVideoId,
-                        durationMs = sharedViewModel.timeline.value.total,
+                        durationMs = sharedViewModel.surfaceTimeline.value.total,
                         lines = bestPartLines,
                     )
                 }.getOrNull()
@@ -662,7 +658,7 @@ fun NowPlayingScreenContent(
         NowPlayingContentState(
             screenData = screenDataState,
             controllerState = controllerState,
-            timelineFlow = sharedViewModel.timeline,
+            timelineFlow = sharedViewModel.surfaceTimeline,
             currentLyricLineIndexFlow = sharedViewModel.currentLyricLineIndex,
             likeStatus = likeStatus == YouTubeLikeStatus.LIKE,
             castState = castState,
@@ -930,7 +926,7 @@ fun NowPlayingScreenContent(
                 onTimestamp = { raw ->
                     // The rule the Info card's description follows: only a time inside the track seeks.
                     val timestamp = parseTimestampToMilliseconds(raw)
-                    val total = sharedViewModel.timeline.value.total
+                    val total = sharedViewModel.surfaceTimeline.value.total
                     if (timestamp != 0.0 && timestamp < total) {
                         sharedViewModel.onUIEvent(UIEvent.UpdateProgress(((timestamp * 100) / total).toFloat()))
                     }
@@ -1059,7 +1055,7 @@ fun NowPlayingScreenContent(
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
                     shape = androidx.compose.foundation.shape.CircleShape,
-                    onClick = { showConnectSheet = true },
+                    onClick = { sharedViewModel.openConnectSheet() },
                 ) {
                     Text(
                         text = banner,
@@ -1076,7 +1072,7 @@ fun NowPlayingScreenContent(
                 shape = androidx.compose.foundation.shape.CircleShape,
             ) {
                 IconButton(
-                    onClick = { showConnectSheet = true },
+                    onClick = { sharedViewModel.openConnectSheet() },
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
                     Icon(
@@ -1097,12 +1093,6 @@ fun NowPlayingScreenContent(
         LyricsProviderSheetHost(
             sharedViewModel = sharedViewModel,
             onDismiss = { showLyricsProvidersState.value = false },
-        )
-    }
-
-    if (showConnectSheet) {
-        com.maxrave.simpmusic.ui.component.ConnectDeviceSheet(
-            onDismiss = { showConnectSheet = false },
         )
     }
 }

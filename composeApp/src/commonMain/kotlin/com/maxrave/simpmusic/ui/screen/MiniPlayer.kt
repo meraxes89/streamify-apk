@@ -133,6 +133,7 @@ import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.utils.connectArtists
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.ui.icon.MusicCast
 import com.maxrave.simpmusic.expect.toggleMiniPlayer
 import com.maxrave.simpmusic.expect.ui.sovereignShadow
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
@@ -545,6 +546,36 @@ fun MiniPlayer(
                         }
                     }
                     Spacer(modifier = Modifier.width(if (isFlat) 8.dp else 15.dp))
+                    Box(
+                        modifier = Modifier.size(36.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        IconButton(
+                            onClick = { sharedViewModel.openConnectSheet() },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = SimpIcons.MusicCast,
+                                contentDescription = "Streamify Connect",
+                                tint = if (playbackSurface.isRemoteControlling) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    textColor.copy(alpha = 0.85f)
+                                },
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        if (!playbackSurface.isRemoteControlling && playbackSurface.hasOtherOnlineDevices) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(7.dp)
+                                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(if (isFlat) 6.dp else 10.dp))
                     Box(
                         modifier =
                             Modifier

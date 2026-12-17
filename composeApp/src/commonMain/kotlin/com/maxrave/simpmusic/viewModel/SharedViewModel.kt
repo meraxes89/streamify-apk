@@ -199,6 +199,35 @@ class SharedViewModel(
     val playbackSurface: StateFlow<com.streamify.continuity.router.PlaybackSurfaceState> by lazy {
         playbackSurfaceRouter?.state ?: MutableStateFlow(com.streamify.continuity.router.PlaybackSurfaceState()).asStateFlow()
     }
+    private val _isConnectSheetVisible = MutableStateFlow(false)
+    val isConnectSheetVisible: StateFlow<Boolean> = _isConnectSheetVisible.asStateFlow()
+
+    private val _remoteEnrichedSong = MutableStateFlow<SongEntity?>(null)
+
+    init {
+        viewModelScope.launch {
+            playbackSurface
+                .map { it.isRemoteControlling to it.remoteTrack?.trackId }
+                .distinctUntilChanged()
+                .collect { (isRemote, trackId) ->
+                    if (!isRemote || trackId == null) {
+                        _remoteEnrichedSong.value = null
+                    } else {
+                        _remoteEnrichedSong.value = runCatching {
+                            songRepository.getSongById(trackId).firstOrNull()
+                        }.getOrNull()
+                    }
+                }
+        }
+    }
+
+    fun openConnectSheet() {
+        _isConnectSheetVisible.value = true
+    }
+
+    fun dismissConnectSheet() {
+        _isConnectSheetVisible.value = false
+    }
     private val artUpgradeResolver by lazy { AmazonArtUpgradeResolver(amazonCatalog) }
     private val lyricsLadderStore by lazy {
         LyricsLadderSettingsStore(runCatching { createPlatformBrainSegmentWriter() }.getOrNull())
@@ -416,6 +445,66 @@ class SharedViewModel(
             NowPlayingScreenData.initial(),
         )
     val nowPlayingScreenData: StateFlow<NowPlayingScreenData> = _nowPlayingScreenData
+
+    val surfaceScreenData: StateFlow<NowPlayingScreenData> by lazy {
+        combine(_nowPlayingScreenData, playbackSurface, _remoteEnrichedSong) { local, surface, enriched ->
+            if (!surface.isRemoteControlling || surface.remoteTrack == null) {
+                local
+            } else {
+                val track = surface.remoteTrack!!
+                NowPlayingScreenData(
+                    playlistName = surface.activeTargetBanner ?: "",
+                    isRadioQueue = false,
+                    nowPlayingTitle = track.title.ifBlank { "Remote Playback" },
+                    artistName = track.artist,
+                    isVideo = false,
+                    isExplicit = enriched?.isExplicit ?: false,
+                    thumbnailURL = track.artworkUrl ?: enriched?.thumbnails,
+                    canvasData = null,
+                    lyricsData = null,
+                    songInfoData = null,
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), _nowPlayingScreenData.value)
+    }
+
+    val surfaceTimeline: StateFlow<TimeLine> by lazy {
+        combine(_timeline, playbackSurface) { local, surface ->
+            if (!surface.isRemoteControlling) {
+                local
+            } else {
+                TimeLine(
+                    current = surface.playheadMs,
+                    total = surface.durationMs,
+                    bufferedPercent = 100,
+                    loading = false,
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), _timeline.value)
+    }
+
+    val surfaceControllerState: StateFlow<ControlState> by lazy {
+        combine(_controllerState, playbackSurface, _remoteEnrichedSong) { local, surface, enriched ->
+            if (!surface.isRemoteControlling) {
+                local
+            } else {
+                ControlState(
+                    isPlaying = surface.isPlaying,
+                    isShuffle = surface.shuffleEnabled,
+                    repeatState = when (surface.repeatMode) {
+                        com.streamify.continuity.protocol.ConnectRepeatMode.OFF -> RepeatState.None
+                        com.streamify.continuity.protocol.ConnectRepeatMode.ALL -> RepeatState.All
+                        com.streamify.continuity.protocol.ConnectRepeatMode.ONE -> RepeatState.One
+                    },
+                    isLiked = enriched?.liked ?: false,
+                    isNextAvailable = true,
+                    isPreviousAvailable = true,
+                    isCrossfading = false,
+                    volume = surface.volumePct / 100f,
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), _controllerState.value)
+    }
 
     private var lastComputedLyricLineIndex = -1
     val currentLyricLineIndex: StateFlow<Int> =
