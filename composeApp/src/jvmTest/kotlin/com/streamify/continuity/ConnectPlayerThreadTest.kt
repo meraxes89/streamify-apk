@@ -219,28 +219,27 @@ class ConnectPlayerThreadTest {
 
     @Test
     fun connectPortSeekAndVolumeRunOnPortScopeNotCallerThread() {
-        val scheduler = TestCoroutineScheduler()
-        val mainDispatcher = StandardTestDispatcher(scheduler)
-        val port = MediaPlayerHandlerConnectPort(
-            handlerProxy(),
-            CoroutineScope(SupervisorJob() + mainDispatcher),
-        )
+        val callerThread = Thread.currentThread().name
+        runTest {
+            val mainDispatcher = StandardTestDispatcher(testScheduler)
+            val port = MediaPlayerHandlerConnectPort(
+                handlerProxy(),
+                CoroutineScope(SupervisorJob() + mainDispatcher),
+            )
 
-        // Effects arrive off-main in production (bridge Default scope).
-        runBlocking {
-            withContext(Dispatchers.Default) {
+            // Effects arrive off-main in production (bridge Default scope).
+            val job = launch(Dispatchers.Default) {
                 port.seekTo(1_234L)
                 port.setVolumePercent(50)
             }
-        }
-        scheduler.runCurrent()
+            pumpUntil("port seek and volume") { job.isCompleted }
 
-        // Dispatchers rename the executing thread ("Test worker @coroutine#…"), so
-        // compare thread families: port-scope execution must not be on Default.
-        val callerThread = Thread.currentThread().name
-        assertEquals(1, seekThreads.size)
-        assertEquals(1, volumeThreads.size)
-        assertTrue(seekThreads.single().startsWith(callerThread), "seek ran on ${seekThreads.single()}")
-        assertTrue(volumeThreads.single().startsWith(callerThread), "volume ran on ${volumeThreads.single()}")
+            // Dispatchers rename the executing thread ("Test worker @coroutine#…"), so
+            // compare thread families: port-scope execution must not be on Default.
+            assertEquals(1, seekThreads.size)
+            assertEquals(1, volumeThreads.size)
+            assertTrue(seekThreads.single().startsWith(callerThread), "seek ran on ${seekThreads.single()}")
+            assertTrue(volumeThreads.single().startsWith(callerThread), "volume ran on ${volumeThreads.single()}")
+        }
     }
 }
