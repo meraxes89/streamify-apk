@@ -48,6 +48,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.firstOrNull
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.koin.dsl.onClose
@@ -181,10 +182,20 @@ val homeBrainModule =
         single {
             BlendPlaylistRegistry()
         }
+        single {
+            val dataStoreManager = get<DataStoreManager>()
+            com.streamify.brain.adapter.AcousticFeatureCache(
+                readSnapshot = { dataStoreManager.getString(com.streamify.brain.adapter.AcousticFeatureCache.DATASTORE_KEY).firstOrNull() },
+                writeSnapshot = { payload ->
+                    dataStoreManager.putString(com.streamify.brain.adapter.AcousticFeatureCache.DATASTORE_KEY, payload)
+                },
+            )
+        }
         single<CapsuleMetadataPort> {
             RoomCapsuleMetadataAdapter(
                 songRepository = get(),
                 streamRepository = get(),
+                acousticCache = get(),
             )
         }
         single {

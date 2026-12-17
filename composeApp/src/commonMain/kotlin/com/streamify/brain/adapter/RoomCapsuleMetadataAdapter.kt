@@ -11,12 +11,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.firstOrNull
 
 /**
- * Offline-only batch [CapsuleMetadataPort] backed by Room (`SongRepository` + `StreamRepository`).
+ * Offline-only batch [CapsuleMetadataPort] backed by Room (`SongRepository` + `StreamRepository`)
+ * with an IO-backed [AcousticFeatureCache] to avoid repeating `Dispatchers.Main` format queries.
  * Never performs network calls.
  */
 class RoomCapsuleMetadataAdapter(
     private val songRepository: SongRepository,
     private val streamRepository: StreamRepository,
+    private val acousticCache: AcousticFeatureCache = AcousticFeatureCache(),
 ) : CapsuleMetadataPort {
     override suspend fun resolveTrackSeeds(keys: Set<TrackKey>): Map<TrackKey, TrackSeedMeta> {
         if (keys.isEmpty()) return emptyMap()
@@ -34,12 +36,27 @@ class RoomCapsuleMetadataAdapter(
         }
         if (songsById.isEmpty()) return emptyMap()
 
-        val formatsById = fetchFormats(songsById.keys.toList())
+        val cachedFeatures = acousticCache.getBatch(songsById.keys)
+        val uncachedIds = songsById.keys.filter { it !in cachedFeatures }.take(MAX_COLD_FORMAT_PROBES_PER_SYNC)
+        val resolvedFormats =
+            if (uncachedIds.isEmpty()) {
+                emptyMap()
+            } else {
+                val rawFormats = fetchFormats(uncachedIds)
+                val toCache = LinkedHashMap<String, CachedAcousticFeature>(uncachedIds.size)
+                for (id in uncachedIds) {
+                    val fmt = rawFormats[id]
+                    val bpm = fmt?.bpm
+                    val energy = AcousticFeatureCache.computeEnergy(bpm, fmt?.loudnessDb)
+                    toCache[id] = CachedAcousticFeature(bpm = bpm, energy = energy)
+                }
+                acousticCache.putAll(toCache)
+                toCache
+            }
+
         val out = LinkedHashMap<TrackKey, TrackSeedMeta>(songsById.size)
         for ((videoId, song) in songsById) {
-            val fmt = formatsById[videoId]
-            val bpm = fmt?.bpm
-            val energy = acousticEnergy(bpm, fmt?.loudnessDb)
+            val features = cachedFeatures[videoId] ?: resolvedFormats[videoId]
             out[TrackKey(videoId)] =
                 TrackSeedMeta(
                     title = song.title.trim(),
@@ -49,8 +66,8 @@ class RoomCapsuleMetadataAdapter(
                     durationSec = song.durationSeconds,
                     thumbUrl = song.thumbnails?.takeIf { it.isNotBlank() },
                     isExplicit = song.isExplicit,
-                    bpm = bpm,
-                    energy = energy,
+                    bpm = features?.bpm,
+                    energy = features?.energy,
                 )
         }
         return out
@@ -79,22 +96,9 @@ class RoomCapsuleMetadataAdapter(
             out
         }
 
-    private fun acousticEnergy(
-        bpm: Int?,
-        loudnessDb: Float?,
-    ): Float? {
-        val tempo = bpm?.takeIf { it in 40..220 }?.let { ((it - 60) / 120.0).coerceIn(0.0, 1.0) }
-        val loud = loudnessDb?.let { ((it + 20.0) / 20.0).coerceIn(0.0, 1.0) }
-        return when {
-            tempo != null && loud != null -> (tempo * 0.6 + loud * 0.4).toFloat()
-            tempo != null -> tempo.toFloat()
-            loud != null -> loud.toFloat()
-            else -> null
-        }
-    }
-
     companion object {
         private const val SONG_BATCH_SIZE = 200
         private const val FORMAT_FETCH_PARALLELISM = 16
+        private const val MAX_COLD_FORMAT_PROBES_PER_SYNC = 24
     }
 }

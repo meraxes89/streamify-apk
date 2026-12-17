@@ -42,7 +42,7 @@ B1 knows **nothing** about Supabase, friends, Plane G playlists, or group blendi
   - `MAX_VETOED_ARTISTS = 50`
 - **Deduplicated Metadata (`track_catalog`):**
   - Every `videoId` in `familiar_tracks` and `discovery_candidates` must match `^[A-Za-z0-9_-]{11}$` and have a valid `TrackSeedMeta` (`title` non-blank, `title != "Synced Track"`, `durationSec > 0`) in `track_catalog`.
-  - Familiar tracks resolve `TrackSeedMeta` offline via `CapsuleMetadataPort.resolveTrackSeeds(keys)` (`RoomCapsuleMetadataAdapter`, chunked Room `song` + `new_format` query). Unhydrated/placeholder keys are dropped and backfilled from ranks `121..180`.
+  - Familiar tracks resolve `TrackSeedMeta` offline via `CapsuleMetadataPort.resolveTrackSeeds(keys)` (`RoomCapsuleMetadataAdapter`, chunked Room `song` query + `AcousticFeatureCache` IO-backed sidecar avoiding repeated `Dispatchers.Main` `new_format` Flow queries, capped at 24 cold probes per sync). Unhydrated/placeholder keys are dropped and backfilled from ranks `121..180`.
 - **Determinism & Pareto Normalization:**
   - All floating-point scores are quantized to `1e-6` (`round(x * 1_000_000) / 1_000_000.0`) and ties are broken by ASCII `videoId` / `artistId` / `genreKey` ascending.
   - `norm_score = quantize1e6(ln(1 + w) / ln(1 + w_max))` puts heavy and casual listeners on `(0.0, 1.0]`.
@@ -56,6 +56,7 @@ B1 knows **nothing** about Supabase, friends, Plane G playlists, or group blendi
 - `PlaybackBrainObserver` captures `origin` on `ActiveSession` at track-start time so queue switches never misattribute finishing tracks.
 - `CapsuleExportCoordinator` observes `HomeBrain.tasteCore.snapshot` and exposes:
   - `maybeUploadPassive(nowEpochMs)`: `12h` cooldown, `cursor` delta `>= 8` or veto change, SHA-256 idempotency short-circuit, GZIP compression, and upload via `TasteCapsuleUploadPort` (wired to `PlaneHBlendClient` in B5).
-  - `ensureFreshCapsuleForBlend(nowEpochMs)`: eager pre-invite/pre-join sync if missing or `cursor` delta `>= 3` (bootstrapping via `RoomBrainBootstrapMiner` if `cursor == 0`).
+  - `triggerCapsuleSyncAsync(forceFresh)`: app-scoped coalesced single-flight `Deferred<Result<Boolean>>` so concurrent passive/eager triggers share one pipeline and survive ViewModel/sheet dismissal.
+  - `ensureFreshCapsuleForBlend()`: `suspend` wrapper awaiting `triggerCapsuleSyncAsync()` (bootstrapping via `RoomBrainBootstrapMiner` if `cursor == 0`).
 
-<!-- doc-verified-against: d4dc90d3c4b6882600e6509eb50c62cbf4a0c6b4 -->
+<!-- doc-verified-against: f775e078d69e0371e691a15b9c16632b3215e949 -->
