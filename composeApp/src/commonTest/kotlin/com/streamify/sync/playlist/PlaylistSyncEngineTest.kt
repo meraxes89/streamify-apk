@@ -12,6 +12,8 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.test.AfterTest
@@ -152,5 +154,80 @@ class PlaylistSyncEngineTest {
             sync.resetForAccountSwitch("user-b")
             assertEquals(0L, store.getCursor("pl-1"))
             assertTrue(store.getAllPendingPlaylistIds().isEmpty())
+        }
+
+    @Test
+    fun concurrentSyncPlaylistCallsCoalesceIntoSingleNetworkCall() =
+        runTest {
+            var networkCalls = 0
+            val gate = CompletableDeferred<Unit>()
+            val engine =
+                MockEngine {
+                    networkCalls++
+                    gate.await()
+                    respond(
+                        content =
+                            """
+                            {
+                              "status": "OK",
+                              "role": "editor",
+                              "snapshot_seq": "15",
+                              "playlist": {
+                                "id": "pl-1",
+                                "owner_id": "user-a",
+                                "name": "Coalesced",
+                                "is_collaborative": true,
+                                "member_count": 2
+                              },
+                              "members": [],
+                              "tracks": []
+                            }
+                            """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val store = InMemoryPlaylistSyncStore()
+            val sync = PlaylistSyncEngine(PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine))), store)
+
+            val first = async { sync.syncPlaylist("pl-1") }
+            val second = async { sync.syncPlaylist("pl-1") }
+            testScheduler.advanceUntilIdle()
+            gate.complete(Unit)
+
+            assertTrue(first.await())
+            assertTrue(second.await())
+            assertEquals(1, networkCalls)
+            assertEquals(15L, store.getCursor("pl-1"))
+        }
+
+    @Test
+    fun circuitBreakerOpensAfterThreeTransientFailures() =
+        runTest {
+            val engine =
+                MockEngine {
+                    respond(
+                        content = """{"error":"upstream"}""",
+                        status = HttpStatusCode.InternalServerError,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            var now = 1_000L
+            val store = InMemoryPlaylistSyncStore()
+            val sync =
+                PlaylistSyncEngine(
+                    client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine))),
+                    store = store,
+                    nowMs = { now },
+                )
+
+            assertFalse(sync.syncPlaylist("pl-1"))
+            assertFalse(sync.isCircuitOpen())
+            assertFalse(sync.syncPlaylist("pl-1"))
+            assertFalse(sync.isCircuitOpen())
+            assertFalse(sync.syncPlaylist("pl-1"))
+            assertTrue(sync.isCircuitOpen())
         }
 }

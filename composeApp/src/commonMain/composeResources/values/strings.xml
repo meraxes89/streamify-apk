@@ -1647,7 +1647,7 @@
     <string name="collab_sync_offline">Offline</string>
     <string name="collab_revoked_banner">You no longer have access to this playlist (%1$d unsent changes).</string>
     <string name="collab_trashed_banner">The owner deleted this playlist (%1$d unsent changes).</string>
-    <string name="collab_keep_a_copy">Keep a Copy</string>
+    <string name="collab_keep_a_copy">Keep a copy</string>
     <string name="collab_discard">Discard</string>
     <string name="collab_added_by">Added by %1$s</string>
     <string name="collab_manage_title">Manage collaborators</string>
@@ -1685,4 +1685,25 @@
     <string name="collab_report_details_hint">Optional details</string>
     <string name="collab_report_submit">Submit report</string>
     <string name="collab_report_submitted">Report submitted. Thank you.</string>
+    <string name="collab_track_count">%1$d tracks</string>
+    <string name="collab_member_count">%1$d members</string>
+    <string name="collab_make_editor">Change to Editor</string>
+    <string name="collab_make_viewer">Change to Viewer</string>
+    <string name="collab_confirm_remove_title">Remove %1$s?</string>
+    <string name="collab_confirm_remove_body">They will lose access to this collaborative playlist.</string>
+    <string name="collab_confirm_remove_tracks_body">They will lose access and all tracks they added will be removed.</string>
+    <string name="collab_confirm_leave_title">Leave playlist?</string>
+    <string name="collab_confirm_leave_body">You will lose access to this collaborative playlist unless re-invited.</string>
+    <string name="collab_member_actions">Member actions</string>
+    <string name="collab_op_track_added">added a track</string>
+    <string name="collab_op_track_removed">removed a track</string>
+    <string name="collab_op_track_moved">reordered a track</string>
+    <string name="collab_op_order_rebalanced">rebalanced track order</string>
+    <string name="collab_op_meta_updated">updated playlist details</string>
+    <string name="collab_op_member_joined">joined the playlist</string>
+    <string name="collab_op_member_left">left the playlist</string>
+    <string name="collab_op_member_removed">removed a member</string>
+    <string name="collab_op_member_role_changed">changed a member\'s role</string>
+    <string name="collab_op_playlist_deleted">deleted the playlist</string>
+    <string name="collab_op_playlist_restored">restored the playlist</string>
 </resources>

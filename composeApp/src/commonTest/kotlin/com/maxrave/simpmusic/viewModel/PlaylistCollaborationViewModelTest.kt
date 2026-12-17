@@ -4,11 +4,13 @@ import com.maxrave.simpmusic.utils.PlaylistJoinDeepLink
 import com.maxrave.simpmusic.utils.parsePlaylistJoinDeepLink
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.UserProfile
+import com.streamify.supabase.v5.PlaneGMemberDto
 import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.SupabaseRpcExecutor
 import com.streamify.sync.playlist.InMemoryPlaylistSyncStore
 import com.streamify.sync.playlist.PlaylistSyncAccessState
 import com.streamify.sync.playlist.PlaylistSyncEngine
+import com.streamify.sync.playlist.QueuedPlaylistOp
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -16,6 +18,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -308,4 +311,131 @@ class PlaylistCollaborationViewModelTest {
             assertTrue(restored)
             assertTrue(vm.uiState.value.trashedPlaylists.isEmpty())
         }
+
+    @Test
+    fun refreshPlaylistUsesDeltaSyncWithoutRedundantSnapshotPullAndReflectsDeadLetterCount() =
+        runTest(testDispatcher) {
+            val calledRpcs = mutableListOf<String>()
+            val engine =
+                MockEngine { req ->
+                    val path = req.url.encodedPath
+                    calledRpcs.add(path)
+                    respond(
+                        content = """{"status":"OK","head_seq":"11","has_more":false,"ops":[]}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val store = InMemoryPlaylistSyncStore()
+            store.setCursor("pl-1", 10L, 1L)
+            store.setAccessState("pl-1", PlaylistSyncAccessState.REVOKED, role = "editor", isCollaborative = true, memberCount = 2)
+            store.enqueueOp(
+                QueuedPlaylistOp(
+                    mutationId = "m-dead",
+                    playlistSyncId = "pl-1",
+                    opKind = "track_added",
+                    targetKey = "trk-1",
+                    payloadJson = "{}",
+                    hlc = 1L,
+                    deviceId = "dev-1",
+                    status = QueuedPlaylistOp.STATUS_DEAD_LETTER,
+                    errorCode = "FORBIDDEN_TRACK",
+                ),
+            )
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine)))
+            val sync = PlaylistSyncEngine(client, store)
+            val vm = PlaylistCollaborationViewModel(client, sync)
+
+            vm.refreshPlaylist("pl-1")
+            advanceUntilIdle()
+            awaitCondition { !vm.uiState.value.isSyncing && vm.uiState.value.deadLetterCount == 1 }
+
+            assertTrue(calledRpcs.any { it.endsWith("pull_playlist_delta") })
+            assertFalse(calledRpcs.any { it.endsWith("pull_playlist_snapshot") })
+            assertEquals(1, vm.uiState.value.deadLetterCount)
+        }
+
+    @Test
+    fun searchCandidatesDebouncesAndCancelsStaleQueries() =
+        runTest(testDispatcher) {
+            val queries = mutableListOf<String>()
+            val engine =
+                MockEngine { req ->
+                    queries.add(req.url.encodedPath)
+                    respond(
+                        content =
+                            """
+                            {
+                              "status": "OK",
+                              "candidates": [
+                                { "user_id": "u9", "display_name": "Alex" }
+                              ]
+                            }
+                            """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine)))
+            val sync = PlaylistSyncEngine(client, InMemoryPlaylistSyncStore())
+            val vm = PlaylistCollaborationViewModel(client, sync)
+
+            vm.searchCandidates("pl-1", "Al")
+            vm.searchCandidates("pl-1", "Alex")
+            testScheduler.advanceTimeBy(350L)
+            advanceUntilIdle()
+            awaitCondition { vm.uiState.value.candidates.isNotEmpty() }
+
+            assertEquals(1, queries.size)
+            assertEquals("Alex", vm.uiState.value.candidates.single().displayName)
+        }
+
+    @Test
+    fun inFlightGuardDropsDuplicateAcceptInviteCalls() =
+        runTest(testDispatcher) {
+            var acceptCalls = 0
+            val gate = CompletableDeferred<Unit>()
+            val engine =
+                MockEngine {
+                    acceptCalls++
+                    gate.await()
+                    respond(
+                        content = """{"status":"INVALID_TOKEN"}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine)))
+            val sync = PlaylistSyncEngine(client, InMemoryPlaylistSyncStore())
+            val vm = PlaylistCollaborationViewModel(client, sync)
+            val link = PlaylistJoinDeepLink(playlistId = "pl-1", rawToken = "a".repeat(32))
+
+            vm.acceptInvite(link)
+            vm.acceptInvite(link)
+            advanceUntilIdle()
+            gate.complete(Unit)
+            advanceUntilIdle()
+            awaitCondition { vm.uiState.value.previewError == "INVALID_TOKEN" }
+
+            assertEquals(1, acceptCalls)
+        }
+
+    @Test
+    fun canRemoveMemberAndCanChangeMemberRoleProtectOwnerAndRestrictNonOwners() {
+        val ownerRow = PlaneGMemberDto(userId = "u-owner", role = "owner", displayName = "Owner")
+        val editorRow = PlaneGMemberDto(userId = "u-editor", role = "editor", displayName = "Editor")
+
+        val asOwner = PlaylistCollabUiState(role = "owner")
+        assertFalse(asOwner.canRemoveMember(ownerRow))
+        assertFalse(asOwner.canChangeMemberRole(ownerRow))
+        assertTrue(asOwner.canRemoveMember(editorRow))
+        assertTrue(asOwner.canChangeMemberRole(editorRow))
+
+        val asEditor = PlaylistCollabUiState(role = "editor")
+        assertFalse(asEditor.canRemoveMember(editorRow))
+        assertFalse(asEditor.canChangeMemberRole(editorRow))
+    }
 }

@@ -93,6 +93,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.geometry.Offset
@@ -208,6 +211,7 @@ import simpmusic.composeapp.generated.resources.back
 import simpmusic.composeapp.generated.resources.baseline_downloaded
 import simpmusic.composeapp.generated.resources.cancel
 import simpmusic.composeapp.generated.resources.collab_invite_link_title
+import simpmusic.composeapp.generated.resources.collab_report_submitted
 import simpmusic.composeapp.generated.resources.created_at
 import simpmusic.composeapp.generated.resources.download
 import simpmusic.composeapp.generated.resources.downloaded
@@ -257,18 +261,28 @@ fun LocalPlaylistScreen(
     var showActivitySheet by rememberSaveable { mutableStateOf(false) }
     var showReportDialog by rememberSaveable { mutableStateOf(false) }
 
+    val reportSubmittedText = stringResource(simpmusic.composeapp.generated.resources.Res.string.collab_report_submitted)
+    LaunchedEffect(collabUiState.reportSubmitted) {
+        if (collabUiState.reportSubmitted) {
+            viewModel.makeToast(reportSubmittedText)
+            collabViewModel.clearReportStatus()
+        }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(uiState.syncId) {
         val syncId = uiState.syncId
         if (!syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
             collabViewModel.loadPlaylistCollabState(syncId)
         }
     }
-    LaunchedEffect(collabUiState.isCollaborative, uiState.syncId) {
+    LaunchedEffect(collabUiState.isCollaborative, uiState.syncId, lifecycleOwner) {
         val syncId = uiState.syncId
         if (collabUiState.isCollaborative && !syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
-            while (true) {
-                kotlinx.coroutines.delay(30_000L)
-                collabViewModel.refreshPlaylist(syncId)
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    kotlinx.coroutines.delay(30_000L)
+                    collabViewModel.refreshPlaylist(syncId)
+                }
             }
         }
     }
@@ -1699,7 +1713,12 @@ fun LocalPlaylistScreen(
     if (itemBottomSheetShow && currentItem != null) {
         val track = currentItem ?: return
         NowPlayingBottomSheet(
-            onDelete = { viewModel.deleteItem(uiState.id, track) },
+            onDelete =
+                if (!collabUiState.isCollaborative || collabUiState.canEditTracks) {
+                    { viewModel.deleteItem(uiState.id, track) }
+                } else {
+                    null
+                },
             onDismiss = {
                 itemBottomSheetShow = false
                 currentItem = null
@@ -1779,6 +1798,10 @@ fun LocalPlaylistScreen(
             onRemoveMember = { targetUserId, removeTracks ->
                 val syncId = uiState.syncId ?: return@ManageCollaboratorsModalSheet
                 collabViewModel.removeMember(syncId, targetUserId, removeTracks)
+            },
+            onSetMemberRole = { targetUserId, role ->
+                val syncId = uiState.syncId ?: return@ManageCollaboratorsModalSheet
+                collabViewModel.setMemberRole(syncId, targetUserId, role)
             },
             onLeavePlaylist = {
                 val syncId = uiState.syncId ?: return@ManageCollaboratorsModalSheet
