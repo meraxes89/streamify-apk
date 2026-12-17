@@ -18,7 +18,7 @@ Unify all cloud playlists (solo and collaborative) onto a **Per-Playlist Monoton
 - **Single-Row Write Lock:** `push_playlist_ops` locks exactly one `playlists` row (`FOR UPDATE`), increments `head_seq`, and appends to `playlist_oplog` ($O(1)$ write cost regardless of collaborator count).
 - **Anti-ABA & Rebalance Safety:** `playlist_tracks.entry_epoch` is stamped on insert/resurrection and checked on `track_moved` (`STALE_MOVE` on mismatch); `sort_key` > 64 chars triggers a server-atomic 4-char Base62 rebalance (`order_rebalanced`) inside the same transaction.
 - **Preview & Token Hygiene:** `preview_playlist_invite(token_hash)` runs as `SECURITY DEFINER` and returns a sanitized 8-field preview card without exposing tracks or collaborators; raw tokens travel only in URL fragments (`#t=`) and are stored as SHA-256 hashes.
-- **Pull-Only v1 Transport:** Per the M1 Realtime spike (`realtime.messages` `MissingPartition` on `private: true`), v1 ships Pull-Only (`sync_playlist_heads()` + 30s active-screen poll) behind `PlaylistRealtimeDoorbell`.
+- **Pull-Only v1 Transport:** Per the M1 Realtime spike (`realtime.messages` `MissingPartition` on `private: true`), v1 ships Pull-Only (`sync_playlist_heads()` + 30s `Lifecycle.State.RESUMED`-gated active-screen poll) behind `PlaylistRealtimeDoorbell`, with `PlaylistSyncEngine` serializing per-playlist sync/push via per-entity locks and single-flight coalescing while `PlaylistCollaborationViewModel` projects reactive `PlaylistSyncStore` state.
 - **Legacy Fence:** `sync_push_v5` rejects mutations targeting `is_collaborative = TRUE` playlists with `UPGRADE_REQUIRED`.
 
 ## Consequences

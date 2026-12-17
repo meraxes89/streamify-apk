@@ -4,6 +4,7 @@ import com.maxrave.simpmusic.utils.PlaylistJoinDeepLink
 import com.maxrave.simpmusic.utils.parsePlaylistJoinDeepLink
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.UserProfile
+import com.streamify.supabase.v5.PlaneGMemberDto
 import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.SupabaseRpcExecutor
 import com.streamify.sync.playlist.InMemoryPlaylistSyncStore
@@ -421,4 +422,20 @@ class PlaylistCollaborationViewModelTest {
 
             assertEquals(1, acceptCalls)
         }
+
+    @Test
+    fun canRemoveMemberAndCanChangeMemberRoleProtectOwnerAndRestrictNonOwners() {
+        val ownerRow = PlaneGMemberDto(userId = "u-owner", role = "owner", displayName = "Owner")
+        val editorRow = PlaneGMemberDto(userId = "u-editor", role = "editor", displayName = "Editor")
+
+        val asOwner = PlaylistCollabUiState(role = "owner")
+        assertFalse(asOwner.canRemoveMember(ownerRow))
+        assertFalse(asOwner.canChangeMemberRole(ownerRow))
+        assertTrue(asOwner.canRemoveMember(editorRow))
+        assertTrue(asOwner.canChangeMemberRole(editorRow))
+
+        val asEditor = PlaylistCollabUiState(role = "editor")
+        assertFalse(asEditor.canRemoveMember(editorRow))
+        assertFalse(asEditor.canChangeMemberRole(editorRow))
+    }
 }

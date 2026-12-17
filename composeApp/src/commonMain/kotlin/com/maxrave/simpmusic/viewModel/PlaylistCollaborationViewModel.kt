@@ -73,6 +73,15 @@ data class PlaylistCollabUiState(
 
     val show50EditorWarning: Boolean
         get() = memberCount > 50
+
+    val isAcceptingInvite: Boolean
+        get() = inFlightActions.any { it.startsWith("accept_invite:") }
+
+    fun canRemoveMember(member: PlaneGMemberDto): Boolean =
+        canManageMembers && member.role != "owner"
+
+    fun canChangeMemberRole(member: PlaneGMemberDto): Boolean =
+        canManageMembers && member.role != "owner"
 }
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)

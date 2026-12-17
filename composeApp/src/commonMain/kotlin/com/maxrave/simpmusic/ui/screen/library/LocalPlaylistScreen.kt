@@ -260,6 +260,13 @@ fun LocalPlaylistScreen(
     var showActivitySheet by rememberSaveable { mutableStateOf(false) }
     var showReportDialog by rememberSaveable { mutableStateOf(false) }
 
+    val reportSubmittedText = stringResource(simpmusic.composeapp.generated.resources.Res.string.collab_report_submitted)
+    LaunchedEffect(collabUiState.reportSubmitted) {
+        if (collabUiState.reportSubmitted) {
+            viewModel.makeToast(reportSubmittedText)
+            collabViewModel.clearReportStatus()
+        }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(uiState.syncId) {
         val syncId = uiState.syncId
@@ -1705,7 +1712,12 @@ fun LocalPlaylistScreen(
     if (itemBottomSheetShow && currentItem != null) {
         val track = currentItem ?: return
         NowPlayingBottomSheet(
-            onDelete = { viewModel.deleteItem(uiState.id, track) },
+            onDelete =
+                if (!collabUiState.isCollaborative || collabUiState.canEditTracks) {
+                    { viewModel.deleteItem(uiState.id, track) }
+                } else {
+                    null
+                },
             onDismiss = {
                 itemBottomSheetShow = false
                 currentItem = null
@@ -1785,6 +1797,10 @@ fun LocalPlaylistScreen(
             onRemoveMember = { targetUserId, removeTracks ->
                 val syncId = uiState.syncId ?: return@ManageCollaboratorsModalSheet
                 collabViewModel.removeMember(syncId, targetUserId, removeTracks)
+            },
+            onSetMemberRole = { targetUserId, role ->
+                val syncId = uiState.syncId ?: return@ManageCollaboratorsModalSheet
+                collabViewModel.setMemberRole(syncId, targetUserId, role)
             },
             onLeavePlaylist = {
                 val syncId = uiState.syncId ?: return@ManageCollaboratorsModalSheet

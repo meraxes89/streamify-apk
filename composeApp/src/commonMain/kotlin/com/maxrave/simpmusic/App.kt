@@ -990,6 +990,8 @@ private fun MainAppContent(
                     activeJoinDeepLink = null
                     collabViewModel.dismissPreview()
                 },
+                errorMessage = collabUiState.previewError,
+                isSubmitting = collabUiState.isAcceptingInvite,
             )
         }
         val streamifyAccessToken by com.streamify.supabase.SupabaseClient.accessToken.collectAsStateWithLifecycle()
