@@ -97,7 +97,8 @@ class BlendAssemblyCoordinatorTest {
                     override suspend fun <T> invoke(
                         rpcName: String,
                         bodyJson: String,
-                        decode: (kotlinx.serialization.json.JsonElement) -> T,
+                        deviceId: String?,
+                        decode: (kotlinx.serialization.json.JsonObject) -> T,
                     ): RpcResult<T> {
                         val raw =
                             when (rpcName) {
@@ -127,7 +128,8 @@ class BlendAssemblyCoordinatorTest {
                                     """.trimIndent()
                                 else -> """{"status":"OK"}"""
                             }
-                        return RpcResult.Ok(decode(rpcJson.parseToJsonElement(raw)))
+                        val obj = rpcJson.parseToJsonElement(raw) as kotlinx.serialization.json.JsonObject
+                        return RpcResult.Ok(decode(obj))
                     }
                 }
             val registry = BlendPlaylistRegistry()

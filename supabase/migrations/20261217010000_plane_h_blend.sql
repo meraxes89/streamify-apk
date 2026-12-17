@@ -1119,17 +1119,17 @@ SET search_path = public, pg_temp
 AS $$
 BEGIN
     IF TG_TABLE_NAME = 'playlists' THEN
-        IF (OLD.is_collaborative OR OLD.playlist_kind = 'blend')
+        IF OLD.playlist_kind = 'blend'
             AND current_setting('streamify.plane_g_active', TRUE) IS DISTINCT FROM 'true' THEN
-            RAISE EXCEPTION 'UPGRADE_REQUIRED: collaborative/blend playlists require Plane G/H'
+            RAISE EXCEPTION 'UPGRADE_REQUIRED: blend playlists require Plane H'
                 USING ERRCODE = 'P0001';
         END IF;
     ELSIF TG_TABLE_NAME = 'playlist_tracks' THEN
         IF EXISTS (
             SELECT 1 FROM public.playlists p
-            WHERE p.id = COALESCE(NEW.playlist_id, OLD.playlist_id) AND (p.is_collaborative OR p.playlist_kind = 'blend')
+            WHERE p.id = COALESCE(NEW.playlist_id, OLD.playlist_id) AND p.playlist_kind = 'blend'
         ) AND current_setting('streamify.plane_g_active', TRUE) IS DISTINCT FROM 'true' THEN
-            RAISE EXCEPTION 'UPGRADE_REQUIRED: collaborative/blend playlists require Plane G/H'
+            RAISE EXCEPTION 'UPGRADE_REQUIRED: blend playlists require Plane H'
                 USING ERRCODE = 'P0001';
         END IF;
         IF TG_OP = 'DELETE' THEN

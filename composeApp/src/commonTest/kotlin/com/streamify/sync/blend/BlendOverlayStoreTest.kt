@@ -159,27 +159,28 @@ class BlendOverlayStoreTest {
                     override suspend fun <T> invoke(
                         rpcName: String,
                         bodyJson: String,
-                        decode: (kotlinx.serialization.json.JsonElement) -> T,
+                        deviceId: String?,
+                        decode: (JsonObject) -> T,
                     ): RpcResult<T> {
                         callCount++
                         if (callCount == 1) {
                             return RpcResult.TransientFailure(503, "transient")
                         }
-                        val snap =
-                            PlaneGSnapshotResponse(
-                                status = "OK",
-                                snapshotSeq = 7L,
-                                playlist =
-                                    PlaneGPlaylistMetaDto(
-                                        id = "blend-1",
-                                        title = "Us",
-                                        playlistKind = "blend",
-                                        headSeq = 7L,
-                                    ),
-                                tracks = emptyList(),
-                            )
-                        @Suppress("UNCHECKED_CAST")
-                        return RpcResult.Ok(snap as T)
+                        val payload =
+                            """{
+                                "status":"OK",
+                                "role":"viewer",
+                                "snapshot_seq":"7",
+                                "playlist":{
+                                    "id":"blend-1","owner_id":"u1","name":"Us",
+                                    "is_collaborative":true,"playlist_kind":"blend","member_count":2
+                                },
+                                "members":[],
+                                "tracks":[]
+                            }"""
+                        val obj =
+                            kotlinx.serialization.json.Json.parseToJsonElement(payload) as JsonObject
+                        return RpcResult.Ok(decode(obj))
                     }
                 }
             val doorbell =
