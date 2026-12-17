@@ -561,8 +561,14 @@ class ConnectQuarantineAndBridgeTest {
             override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
                 portEvents.add("stub:$trackId")
             }
-            override fun loadTrackWithSummary(summary: ConnectQueueWindowItem, positionMs: Long, mutedPreBuffer: Boolean) {
+            override fun loadTrackWithSummary(
+                summary: ConnectQueueWindowItem,
+                positionMs: Long,
+                mutedPreBuffer: Boolean,
+                onComplete: () -> Unit,
+            ) {
                 portEvents.add("summary:${summary.trackId}:${summary.title}")
+                onComplete()
             }
             override fun applyQueueCommand(cmd: ConnectCommand) {
                 portEvents.add("queue:${cmd.type}:${cmd.items.size}")
