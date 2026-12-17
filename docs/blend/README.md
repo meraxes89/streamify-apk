@@ -7,7 +7,7 @@ This directory holds the architecture, wire contracts, and subsystem specificati
 - [ARCHITECTURE.md](ARCHITECTURE.md) — System topology, six decoupled subsystems (`B1`–`B6`), seven system-wide architectural invariants, and inter-subsystem contract matrix.
 - Subsystem deep-dives:
   - [B1-taste-capsule-and-quarantine.md](B1-taste-capsule-and-quarantine.md) — `TasteCapsuleV1` schema, distillation, `SOCIAL_BLEND` quarantine, and host export coordinator
-  - `B2-B5-plane-h-control-and-transport.md` *(planned)*
+  - [B2-B5-plane-h-control-and-transport.md](B2-B5-plane-h-control-and-transport.md) — Plane H Postgres ledger, RLS, CAS RPCs, `PlaneHBlendClient`, and `PlaylistSyncEngine` doorbell/hydration hooks
   - `B3-day1-deterministic-assembler.md` *(planned)*
   - `B4-daily-ml-batch-engine.md` *(planned)*
   - `B6-presentation-and-story-ui.md` *(planned)*

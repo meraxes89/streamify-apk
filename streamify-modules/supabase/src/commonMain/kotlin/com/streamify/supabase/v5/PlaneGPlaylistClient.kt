@@ -64,6 +64,7 @@ data class PlaneGPlaylistMetaDto(
     @SerialName("cover_url") val coverUrl: String? = null,
     @SerialName("is_public") val isPublic: Boolean = false,
     @SerialName("is_collaborative") val isCollaborative: Boolean = false,
+    @SerialName("playlist_kind") val playlistKind: String = "standard",
     @SerialName("member_count") val memberCount: Int = 1,
     @SerialName("youtube_playlist_id") val youtubePlaylistId: String? = null,
     @SerialName("deleted") val deleted: Boolean = false,
