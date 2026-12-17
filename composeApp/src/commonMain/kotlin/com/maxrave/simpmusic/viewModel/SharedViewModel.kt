@@ -203,19 +203,52 @@ class SharedViewModel(
     val isConnectSheetVisible: StateFlow<Boolean> = _isConnectSheetVisible.asStateFlow()
 
     private val _remoteEnrichedSong = MutableStateFlow<SongEntity?>(null)
+    private val _remoteLyricsData = MutableStateFlow<NowPlayingScreenData.LyricsData?>(null)
 
     init {
         viewModelScope.launch {
             playbackSurface
-                .map { it.isRemoteControlling to it.remoteTrack?.trackId }
+                .map { (it.isRemoteControlling || it.isDormant) to it.remoteTrack?.trackId }
                 .distinctUntilChanged()
-                .collect { (isRemote, trackId) ->
-                    if (!isRemote || trackId == null) {
+                .collect { (isRemoteOrDormant, trackId) ->
+                    if (!isRemoteOrDormant || trackId == null) {
                         _remoteEnrichedSong.value = null
+                        _remoteLyricsData.value = null
                     } else {
-                        _remoteEnrichedSong.value = runCatching {
+                        val enriched = runCatching {
                             songRepository.getSongById(trackId).firstOrNull()
                         }.getOrNull()
+                        _remoteEnrichedSong.value = enriched
+                        val remoteTrack = playbackSurface.value.remoteTrack
+                        val title = remoteTrack?.title?.ifBlank { enriched?.title.orEmpty() } ?: enriched?.title.orEmpty()
+                        val artist = remoteTrack?.artist?.ifBlank {
+                            enriched?.artistName?.joinToString(", ").orEmpty()
+                        } ?: enriched?.artistName?.joinToString(", ").orEmpty()
+                        val durationMs = remoteTrack?.durationMs?.takeIf { it > 0L }
+                            ?: ((enriched?.durationSeconds ?: 0) * 1000L)
+                        if (title.isNotBlank()) {
+                            val settings = lyricsLadderSettings.value
+                            val res = runCatching {
+                                lyricsLadderRepository.lyrics(
+                                    videoId = trackId,
+                                    title = title,
+                                    artist = artist,
+                                    durationMs = durationMs,
+                                    sources = settings.enabledSources,
+                                    order = settings.order,
+                                    prioritizeSyllableSync = settings.prioritizeSyllableSync,
+                                )
+                            }.getOrNull()
+                            _remoteLyricsData.value = res?.let { hit ->
+                                NowPlayingScreenData.LyricsData(
+                                    lyrics = LyricsMapper.toDomain(hit),
+                                    lyricsProvider = ladderLyricsProvider(hit.source),
+                                    lyricLines = hit.lines,
+                                )
+                            }
+                        } else {
+                            _remoteLyricsData.value = null
+                        }
                     }
                 }
         }
@@ -447,21 +480,21 @@ class SharedViewModel(
     val nowPlayingScreenData: StateFlow<NowPlayingScreenData> = _nowPlayingScreenData
 
     val surfaceScreenData: StateFlow<NowPlayingScreenData> by lazy {
-        combine(_nowPlayingScreenData, playbackSurface, _remoteEnrichedSong) { local, surface, enriched ->
-            if (!surface.isRemoteControlling || surface.remoteTrack == null) {
+        combine(_nowPlayingScreenData, playbackSurface, _remoteEnrichedSong, _remoteLyricsData) { local, surface, enriched, remoteLyrics ->
+            if ((!surface.isRemoteControlling && !surface.isDormant) || surface.remoteTrack == null) {
                 local
             } else {
                 val track = surface.remoteTrack!!
                 NowPlayingScreenData(
                     playlistName = surface.activeTargetBanner ?: "",
                     isRadioQueue = false,
-                    nowPlayingTitle = track.title.ifBlank { "Remote Playback" },
-                    artistName = track.artist,
+                    nowPlayingTitle = track.title.ifBlank { enriched?.title ?: "Remote Playback" },
+                    artistName = track.artist.ifBlank { enriched?.artistName?.joinToString(", ").orEmpty() },
                     isVideo = false,
                     isExplicit = enriched?.isExplicit ?: false,
                     thumbnailURL = track.artworkUrl ?: enriched?.thumbnails,
                     canvasData = null,
-                    lyricsData = null,
+                    lyricsData = remoteLyrics,
                     songInfoData = null,
                 )
             }
@@ -470,7 +503,7 @@ class SharedViewModel(
 
     val surfaceTimeline: StateFlow<TimeLine> by lazy {
         combine(_timeline, playbackSurface) { local, surface ->
-            if (!surface.isRemoteControlling) {
+            if (!surface.isRemoteControlling && !surface.isDormant) {
                 local
             } else {
                 TimeLine(
@@ -485,7 +518,7 @@ class SharedViewModel(
 
     val surfaceControllerState: StateFlow<ControlState> by lazy {
         combine(_controllerState, playbackSurface, _remoteEnrichedSong) { local, surface, enriched ->
-            if (!surface.isRemoteControlling) {
+            if (!surface.isRemoteControlling && !surface.isDormant) {
                 local
             } else {
                 ControlState(
@@ -497,8 +530,8 @@ class SharedViewModel(
                         com.streamify.continuity.protocol.ConnectRepeatMode.ONE -> RepeatState.One
                     },
                     isLiked = enriched?.liked ?: false,
-                    isNextAvailable = true,
-                    isPreviousAvailable = true,
+                    isNextAvailable = !surface.isDormant,
+                    isPreviousAvailable = !surface.isDormant,
                     isCrossfading = false,
                     volume = surface.volumePct / 100f,
                 )
@@ -509,8 +542,8 @@ class SharedViewModel(
     private var lastComputedLyricLineIndex = -1
     val currentLyricLineIndex: StateFlow<Int> =
         combine(
-            _timeline,
-            _nowPlayingScreenData,
+            surfaceTimeline,
+            surfaceScreenData,
             getLyricsOffsetMs(),
             com.streamify.lyrics.slyr.BluetoothLatencyTracker.dynamicDelayMs,
         ) { timeline, screenData, lyricsOffsetMs, autoBtDelayMs ->

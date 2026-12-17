@@ -472,7 +472,7 @@ private fun MainAppContent(
         derivedStateOf {
             val item = nowPlayingData?.mediaItem
             (item != null && item != GenericMediaItem.EMPTY) ||
-                (playbackSurface.isRemoteControlling && playbackSurface.remoteTrack != null)
+                ((playbackSurface.isRemoteControlling || playbackSurface.isDormant) && playbackSurface.remoteTrack != null)
         }
     }
 

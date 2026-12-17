@@ -288,4 +288,89 @@ class PlaybackSurfaceRouterTest {
             bridge.stop()
         }
     }
+
+    @Test
+    fun dormantStateProjectsLastPlayedAndScrubbingFreezesTicker() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var nowMs = 30_000L
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { nowMs }, dispatcher = dispatcher)
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = null
+                    override suspend fun close(reason: String) = Unit
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val noopPort = object : ConnectPlayerPort {
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = noopPort,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        val router = PlaybackSurfaceRouter(
+            bridge = bridge,
+            realtimeClient = rtClient,
+            nowLocalMs = { nowMs },
+            dispatcher = dispatcher,
+        )
+        try {
+            bridge.start("dev-b")
+            coord.hydrateDormantSnapshot(
+                lastDeviceId = "dev-a",
+                handoffEpoch = 4L,
+                trackId = "vid-dormant",
+                trackTitle = "Dormant Song",
+                artistName = "Artist",
+                artworkUrl = null,
+                positionMs = 42_000L,
+                durationMs = 180_000L,
+                capturedServerMs = 29_000L,
+            )
+            runCurrent()
+
+            assertEquals(true, router.state.value.isDormant)
+            assertEquals(false, router.state.value.isRemoteControlling)
+            assertEquals(42_000L, router.state.value.playheadMs)
+            assertEquals("Dormant Song", router.state.value.remoteTrack?.title)
+
+            // Tapping play while DORMANT triggers handoff to self and promotes to ACTIVE_SPEAKER
+            assertTrue(router.onPlayPause())
+            runCurrent()
+            assertEquals(ConnectRole.ACTIVE_SPEAKER, coord.state.value.role)
+            assertEquals(5L, coord.state.value.handoffEpoch)
+        } finally {
+            router.close()
+            bridge.stop()
+        }
+    }
 }

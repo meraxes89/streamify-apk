@@ -620,7 +620,7 @@ fun MiniPlayer(
                     ) {
                         LeftToRight {
                             MiniPlayerLinearProgress(
-                                timelineFlow = sharedViewModel.timeline,
+                                timelineFlow = sharedViewModel.surfaceTimeline,
                                 color = textColor,
                                 remoteProgress = if (playbackSurface.isRemoteControlling && playbackSurface.durationMs > 0L) {
                                     (playbackSurface.playheadMs.toFloat() / playbackSurface.durationMs).coerceIn(0f, 1f)
