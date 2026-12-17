@@ -39,9 +39,17 @@ class RealtimeSyncWakeupCoordinator(
     private val pullMutex = Mutex()
     private var eventJob: Job? = null
     private var fallbackJob: Job? = null
+    private var activeUserId: String? = null
+    private var activeDeviceId: String? = null
 
     fun start(userId: String, deviceId: String, accessToken: String) {
+        if (activeUserId == userId && activeDeviceId == deviceId && eventJob?.isActive == true) {
+            realtimeClient.start(userId = userId, deviceId = deviceId, accessToken = accessToken)
+            return
+        }
         stop()
+        activeUserId = userId
+        activeDeviceId = deviceId
         realtimeClient.start(userId = userId, deviceId = deviceId, accessToken = accessToken)
 
         eventJob = scope.launch {
@@ -83,6 +91,8 @@ class RealtimeSyncWakeupCoordinator(
     }
 
     fun stop() {
+        activeUserId = null
+        activeDeviceId = null
         eventJob?.cancel()
         eventJob = null
         fallbackJob?.cancel()

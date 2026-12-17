@@ -372,7 +372,7 @@ class ConnectQuarantineAndBridgeTest {
             bridge.stop()
         }
 
-        // Case 2: Offline owner -> stays IDLE and records dormantHandoff
+        // Case 2: Offline owner -> hydrates as DORMANT and records dormantHandoff
         returnLiveOwner = false
         val coord2 = ConnectSessionCoordinator(transport = transport, nowServerMs = { 90_000L }, dispatcher = dispatcher)
         val incoming2 = Channel<String>(Channel.UNLIMITED)
@@ -401,7 +401,7 @@ class ConnectQuarantineAndBridgeTest {
             rtClient2.start("uid-1", "dev-2", "jwt-1")
             runCurrent()
 
-            assertEquals(ConnectRole.IDLE, coord2.state.value.role)
+            assertEquals(ConnectRole.DORMANT, coord2.state.value.role)
             assertEquals("vid-old", bridge2.dormantHandoff.value?.trackId)
         } finally {
             rtClient2.stop()

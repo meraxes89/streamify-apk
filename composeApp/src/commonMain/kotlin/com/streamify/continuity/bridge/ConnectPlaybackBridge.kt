@@ -18,6 +18,7 @@ import com.streamify.continuity.queue.FractionalQueueEngine
 import com.streamify.playback.PlaybackOrigin
 import com.streamify.playback.PlaybackOriginGate
 import com.streamify.supabase.PlatformDeviceInfo
+import com.streamify.supabase.realtime.RealtimeConnectionState
 import com.streamify.supabase.realtime.RealtimeEvent
 import com.streamify.supabase.realtime.SupabaseRealtimeClient
 import com.streamify.supabase.v5.PlaneCPresenceClient
@@ -30,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +50,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
+import kotlin.time.TimeSource
 
 data class ConnectOnlineDevice(
     val deviceId: String,
@@ -250,6 +253,7 @@ class SupabaseConnectTransport(
     private val realtimeClient: SupabaseRealtimeClient,
     private val presenceClient: PlaneCPresenceClient,
     private val deviceInfo: PlatformDeviceInfo,
+    private val monotonicMs: () -> Long = { BRIDGE_MONOTONIC_ORIGIN.elapsedNow().inWholeMilliseconds },
 ) : ConnectTransportPort {
     override fun broadcast(eventName: String, payload: JsonObject): Boolean =
         realtimeClient.sendBroadcast(eventName, payload)
@@ -266,23 +270,27 @@ class SupabaseConnectTransport(
         artistName: String?,
         artworkUrl: String?,
     ): HandoffClaimOutcome {
-        return when (
-            val res = presenceClient.claimActivePlaybackEpoch(
-                expectedEpoch = expectedEpoch,
-                deviceId = deviceId,
-                deviceName = deviceInfo.deviceModel,
-                platform = deviceInfo.platform,
-                trackId = trackId,
-                positionMs = positionMs,
-                durationMs = durationMs,
-                sourceContext = sourceContext,
-                sourceId = sourceId,
-                trackTitle = trackTitle,
-                artistName = artistName,
-                artworkUrl = artworkUrl,
-            )
-        ) {
+        val t0 = monotonicMs()
+        val res = presenceClient.claimActivePlaybackEpoch(
+            expectedEpoch = expectedEpoch,
+            deviceId = deviceId,
+            deviceName = deviceInfo.deviceModel,
+            platform = deviceInfo.platform,
+            trackId = trackId,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            sourceContext = sourceContext,
+            sourceId = sourceId,
+            trackTitle = trackTitle,
+            artistName = artistName,
+            artworkUrl = artworkUrl,
+        )
+        val t1 = monotonicMs()
+        return when (res) {
             is RpcResult.Ok -> {
+                res.data.serverTimeMs?.let { serverMs ->
+                    realtimeClient.clockFilter.recordRpcSample(t0, serverMs, t1)
+                }
                 if (res.data.status == "OK") {
                     HandoffClaimOutcome.Won(res.data.handoffEpoch)
                 } else {
@@ -318,6 +326,7 @@ class ConnectPlaybackBridge(
     private val rpcExecutor: SupabaseRpcExecutor? = null,
     private val presenceClient: PlaneCPresenceClient? = null,
     private val nowLocalMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val monotonicMs: () -> Long = { BRIDGE_MONOTONIC_ORIGIN.elapsedNow().inWholeMilliseconds },
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     // Player-touching jobs (effects, handler observers) run here, not on [dispatcher]:
     // Media3 players are confined to their application thread, and reading
@@ -393,6 +402,9 @@ class ConnectPlaybackBridge(
                         activeScope.launch {
                             hydrateFromLivePresence(selfDeviceId)
                         }
+                        activeScope.launch {
+                            syncClockBurst()
+                        }
                     }
                     is RealtimeEvent.BroadcastMessage -> {
                         coordinator.onBroadcastReceived(ev.event, ev.payload)
@@ -418,6 +430,18 @@ class ConnectPlaybackBridge(
                     else -> Unit
                 }
             }
+        }
+
+        // 2b. Reactive Presence publisher: keeps is_active_speaker & epoch accurate across all role transitions.
+        activeScope.launch {
+            coordinator.state
+                .map { Triple(it.role, it.handoffEpoch, it.activeDeviceId) }
+                .distinctUntilChanged()
+                .collect {
+                    if (realtimeClient.connectionState.value == RealtimeConnectionState.CONNECTED) {
+                        announcePresence(selfDeviceId)
+                    }
+                }
         }
 
         // 3. Coordinator effects -> MediaPlayerHandler (with causal token tagging)
@@ -477,14 +501,12 @@ class ConnectPlaybackBridge(
                             durationMs = (song?.durationSeconds ?: 0) * 1000L,
                         )
                         when (coordinator.state.value.role) {
-                            ConnectRole.IDLE -> {
-                                coordinator.becomeActiveSpeaker(
-                                    epoch = coordinator.state.value.handoffEpoch.coerceAtLeast(1L),
+                            ConnectRole.IDLE, ConnectRole.DORMANT -> {
+                                coordinator.startSoloPlayback(
                                     track = item,
                                     isPlaying = handler.controlState.value.isPlaying,
                                     positionMs = handler.getProgress().coerceAtLeast(0L),
                                 )
-                                announcePresence(selfDeviceId)
                             }
                             ConnectRole.ACTIVE_SPEAKER -> {
                                 val control = handler.controlState.value
@@ -573,7 +595,8 @@ class ConnectPlaybackBridge(
         if (activeTrack.title.isBlank()) return
         val dur = s.durationMs.takeIf { it > 0L } ?: activeTrack.durationMs.takeIf { it > 0L } ?: return
         val serverNow = realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs())
-        client.checkpointActivePlayback(
+        val t0 = monotonicMs()
+        val res = client.checkpointActivePlayback(
             expectedEpoch = s.handoffEpoch,
             deviceId = selfDeviceId,
             trackId = activeTrack.trackId,
@@ -585,6 +608,12 @@ class ConnectPlaybackBridge(
             artistName = activeTrack.artist.takeIf { it.isNotBlank() },
             artworkUrl = activeTrack.artworkUrl,
         )
+        val t1 = monotonicMs()
+        if (res is RpcResult.Ok) {
+            res.data.serverTimeMs?.let { serverMs ->
+                realtimeClient.clockFilter.recordRpcSample(t0, serverMs, t1)
+            }
+        }
     }
 
     /**
@@ -711,12 +740,32 @@ class ConnectPlaybackBridge(
         }
     }
 
+    private suspend fun syncClockBurst() {
+        val client = presenceClient ?: return
+        repeat(CLOCK_BURST_PROBES) { idx ->
+            val t0 = monotonicMs()
+            val res = runCatching { client.getServerTimeMs() }.getOrNull()
+            val t1 = monotonicMs()
+            if (res is RpcResult.Ok) {
+                realtimeClient.clockFilter.recordRpcSample(t0, res.data.serverTimeMs, t1)
+            }
+            if (idx < CLOCK_BURST_PROBES - 1) {
+                delay(CLOCK_BURST_SPACING_MS)
+            }
+        }
+    }
+
     private suspend fun hydrateFromLivePresence(selfDeviceId: String) {
         val client = presenceClient ?: return
+        val t0 = monotonicMs()
         val res = client.getLivePresence(excludeDeviceId = selfDeviceId)
+        val t1 = monotonicMs()
         if (res !is RpcResult.Ok) return
         val data = res.data
-        val serverNow = data.serverTimeMs ?: Clock.System.now().toEpochMilliseconds()
+        data.serverTimeMs?.let { serverMs ->
+            realtimeClient.clockFilter.recordRpcSample(t0, serverMs, t1)
+        }
+        val serverNow = data.serverTimeMs ?: realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs())
         val handoff = data.handoff ?: return
         if (handoff.deviceId == selfDeviceId) return
 
@@ -738,19 +787,34 @@ class ConnectPlaybackBridge(
                 sourceId = handoff.sourceId,
             )
         } else {
-            // Active owner is offline/crashed: keep as dormant resumable checkpoint instead of fake-live speaker.
+            // Active owner is offline/crashed: hydrate as DORMANT so user can resume in one tap.
             _dormantHandoff.value = handoff
+            coordinator.hydrateDormantSnapshot(
+                lastDeviceId = handoff.deviceId,
+                handoffEpoch = handoff.handoffEpoch,
+                trackId = handoff.trackId,
+                trackTitle = handoff.trackTitle,
+                artistName = handoff.artistName,
+                artworkUrl = handoff.artworkUrl,
+                positionMs = handoff.positionMs,
+                durationMs = handoff.durationMs,
+                capturedServerMs = serverNow,
+                sourceContext = handoff.sourceContext,
+                sourceId = handoff.sourceId,
+            )
         }
     }
 
     private fun announcePresence(selfDeviceId: String) {
-        val isActive = coordinator.state.value.role == ConnectRole.ACTIVE_SPEAKER
+        val state = coordinator.state.value
+        val isActive = state.role == ConnectRole.ACTIVE_SPEAKER || state.role == ConnectRole.CLAIMING_EPOCH
         realtimeClient.trackPresence(
             buildJsonObject {
                 put("device_id", selfDeviceId)
                 put("device_name", deviceInfo.deviceModel)
                 put("platform", deviceInfo.platform)
                 put("is_active_speaker", isActive)
+                put("handoff_epoch", state.handoffEpoch)
             },
         )
     }
@@ -830,3 +894,6 @@ private fun ConnectQueueWindowItem.toCatalogTrack(): com.maxrave.domain.data.mod
 
 private const val CHECKPOINT_DEBOUNCE_MS = 500L
 private const val MIN_PAUSE_FLUSH_INTERVAL_MS = 2_000L
+private const val CLOCK_BURST_PROBES = 3
+private const val CLOCK_BURST_SPACING_MS = 250L
+private val BRIDGE_MONOTONIC_ORIGIN = TimeSource.Monotonic.markNow()

@@ -130,4 +130,29 @@ class SupabaseRealtimeClientTest {
 
         client.stop()
     }
+
+    @Test
+    fun monotonicRpcClockFilterRejectsHighRttOutliersAndTracksMinimumRtt() {
+        var fakeMono = 10_000L
+        val filter = NtpClockFilter(maxSamples = 8, monotonicMs = { fakeMono })
+
+        // First sample accepted (RTT = 40ms, server = 100_000 at midpoint -> offset = 100_000 + 20 - 10_040 = 89_980)
+        val initial = filter.recordRpcSample(t0MonotonicMs = 10_000L, serverTimeMs = 100_000L, t1MonotonicMs = 10_040L)
+        assertEquals(89_980L, initial)
+        assertEquals(40L, filter.bestRttMs)
+
+        // High-jitter 650ms spike (> 400ms) is rejected once a sample exists
+        val rejected = filter.recordRpcSample(t0MonotonicMs = 11_000L, serverTimeMs = 105_000L, t1MonotonicMs = 11_650L)
+        assertEquals(null, rejected)
+        assertEquals(40L, filter.bestRttMs)
+
+        // Cleaner 16ms RTT sample wins over 40ms
+        val better = filter.recordRpcSample(t0MonotonicMs = 12_000L, serverTimeMs = 102_000L, t1MonotonicMs = 12_016L)
+        assertEquals(89_992L, better)
+        assertEquals(16L, filter.bestRttMs)
+
+        // currentServerTimeMs uses monotonic clock, ignoring arbitrary local wall-clock jumps
+        fakeMono = 15_000L
+        assertEquals(104_992L, filter.currentServerTimeMs(nowLocalMs = 999_999_999L))
+    }
 }

@@ -981,7 +981,7 @@ private fun MainAppContent(
             )
         }
         val streamifyAccessToken by com.streamify.supabase.SupabaseClient.accessToken.collectAsStateWithLifecycle()
-        LaunchedEffect(streamifyAuthState, bootStage, streamifyAccessToken) {
+        LaunchedEffect(streamifyAuthState, bootStage) {
             if (streamifyAuthState is AuthState.Authenticated) {
                 collabViewModel.resumePendingJoinIfSignedIn(isAuthenticated = true)
             }
@@ -1013,7 +1013,6 @@ private fun MainAppContent(
                                 val wakeup = org.koin.mp.KoinPlatform.getKoin()
                                     .getOrNull<com.streamify.sync.v5.RealtimeSyncWakeupCoordinator>()
                                 wakeup?.start(userId = auth.user.id, deviceId = deviceId, accessToken = token)
-                                wakeup?.updateAccessToken(token)
                                 org.koin.mp.KoinPlatform.getKoin()
                                     .getOrNull<com.streamify.continuity.bridge.ConnectPlaybackBridge>()
                                     ?.start(selfDeviceId = deviceId)
@@ -1034,6 +1033,23 @@ private fun MainAppContent(
                     v5Coordinator?.onAccountSignedOut(com.streamify.sync.v5.SignOutReason.USER_SIGN_OUT)
                 }
                 else -> Unit
+            }
+        }
+        LaunchedEffect(streamifyAccessToken) {
+            val token = streamifyAccessToken
+            val auth = streamifyAuthState
+            if (!token.isNullOrBlank() &&
+                auth is AuthState.Authenticated &&
+                bootStage == BootStage.INTERACTIVE_READY
+            ) {
+                val deviceId = com.streamify.sync.StreamifySyncEngine.getOrCreateDeviceId()
+                val wakeup = org.koin.mp.KoinPlatform.getKoin()
+                    .getOrNull<com.streamify.sync.v5.RealtimeSyncWakeupCoordinator>()
+                wakeup?.start(userId = auth.user.id, deviceId = deviceId, accessToken = token)
+                wakeup?.updateAccessToken(token)
+                org.koin.mp.KoinPlatform.getKoin()
+                    .getOrNull<com.streamify.continuity.bridge.ConnectPlaybackBridge>()
+                    ?.start(selfDeviceId = deviceId)
             }
         }
 

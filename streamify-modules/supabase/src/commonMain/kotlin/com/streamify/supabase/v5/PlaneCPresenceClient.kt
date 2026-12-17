@@ -146,6 +146,12 @@ data class CheckpointPlaybackResponse(
     @SerialName("server_time_ms") val serverTimeMs: Long? = null,
 )
 
+@Serializable
+data class ServerTimeResponse(
+    @Serializable(with = LongAsStringSerializer::class)
+    @SerialName("server_time_ms") val serverTimeMs: Long,
+)
+
 class PlaneCPresenceClient(
     private val executor: SupabaseRpcExecutor,
     private val json: Json = SupabaseRpcExecutor.DefaultJson,
@@ -219,6 +225,11 @@ class PlaneCPresenceClient(
             json.decodeFromJsonElement<StopPresenceResponse>(root)
         }
     }
+
+    suspend fun getServerTimeMs(): RpcResult<ServerTimeResponse> =
+        executor.invoke("get_server_time_ms", "{}") { root ->
+            json.decodeFromJsonElement<ServerTimeResponse>(root)
+        }
 
     suspend fun getLivePresence(
         excludeDeviceId: String? = null,
