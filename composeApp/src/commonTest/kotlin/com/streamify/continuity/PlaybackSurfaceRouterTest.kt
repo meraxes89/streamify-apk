@@ -164,6 +164,7 @@ class PlaybackSurfaceRouterTest {
         assertEquals(ConnectRepeatMode.ALL, coord.state.value.repeatMode)
         assertEquals(true, coord.state.value.shuffleEnabled)
 
+        router.close()
         bridge.stop()
     }
 
