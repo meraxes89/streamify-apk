@@ -3,6 +3,12 @@ package com.maxrave.simpmusic.viewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.maxrave.simpmusic.utils.PlaylistJoinDeepLink
+import com.streamify.blend.contract.BlendOverlayV1
+import com.streamify.brain.api.HomeBrain
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.adapter.CapsuleExportCoordinator
+import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.v5.PlaneGActivityEntryDto
 import com.streamify.supabase.v5.PlaneGCollaboratorCandidateDto
 import com.streamify.supabase.v5.PlaneGDeletedPlaylistDto
@@ -10,10 +16,19 @@ import com.streamify.supabase.v5.PlaneGInvitePreviewCardDto
 import com.streamify.supabase.v5.PlaneGMemberDto
 import com.streamify.supabase.v5.PlaneGPendingInviteDto
 import com.streamify.supabase.v5.PlaneGPlaylistClient
+import com.streamify.supabase.v5.PlaneHBlendClient
 import com.streamify.supabase.v5.RpcResult
+import com.streamify.sync.blend.BlendAssemblyCoordinator
+import com.streamify.sync.blend.BlendAssemblyOutcome
+import com.streamify.sync.blend.BlendOverlayStore
 import com.streamify.sync.playlist.CollabFeatureFlags
 import com.streamify.sync.playlist.PlaylistSyncAccessState
 import com.streamify.sync.playlist.PlaylistSyncEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.serialization.json.Json
+import kotlin.time.Clock
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -30,10 +45,65 @@ import kotlinx.coroutines.launch
 import okio.ByteString.Companion.encodeUtf8
 import kotlin.random.Random
 
-data class AddedByUi(
+data class ContributorBadgeUi(
     val userId: String,
     val displayName: String,
     val avatarUrl: String? = null,
+)
+
+data class AddedByUi(
+    val contributors: List<ContributorBadgeUi>,
+    val isBlendAttribution: Boolean = false,
+) {
+    constructor(
+        userId: String,
+        displayName: String,
+        avatarUrl: String? = null,
+    ) : this(
+        contributors = listOf(ContributorBadgeUi(userId, displayName, avatarUrl)),
+        isBlendAttribution = false,
+    )
+
+    val primary: ContributorBadgeUi? get() = contributors.firstOrNull()
+    val userId: String get() = primary?.userId ?: ""
+    val displayName: String get() = primary?.displayName ?: ""
+    val avatarUrl: String? get() = primary?.avatarUrl
+}
+
+enum class BlendJoinStep {
+    IDLE,
+    SYNCING_TASTE,
+    JOINING_INVITE,
+    BLENDING_TASTES,
+    FAILED,
+}
+
+data class BlendTrackWhyUi(
+    val videoId: String,
+    val title: String,
+    val artistName: String,
+    val contributors: List<ContributorBadgeUi>,
+    val isMutualFavorite: Boolean,
+)
+
+data class BlendScreenUiState(
+    val isBlend: Boolean = false,
+    val overlay: BlendOverlayV1? = null,
+    val matchPct: Int? = null,
+    val epochSeedHex: String? = null,
+    val selectedMemberId: String? = null,
+    val displayedMatchPct: Int? = null,
+    val selectedPairSharedArtists: List<String> = emptyList(),
+    val hiddenTrackIds: Set<String> = emptySet(),
+    val pendingUndoVetoTrackId: String? = null,
+    val showStoryModal: Boolean = false,
+    val selectedTrackWhy: BlendTrackWhyUi? = null,
+    val isCreatingInvite: Boolean = false,
+    val generatedBlendInviteWebUrl: String? = null,
+    val generatedBlendInviteCustomUrl: String? = null,
+    val joinStep: BlendJoinStep = BlendJoinStep.IDLE,
+    val joinError: String? = null,
+    val memberDirectory: Map<String, ContributorBadgeUi> = emptyMap(),
 )
 
 data class PlaylistCollabUiState(
@@ -48,6 +118,7 @@ data class PlaylistCollabUiState(
     val generatedInviteUrl: String? = null,
     val previewCard: PlaneGInvitePreviewCardDto? = null,
     val previewPlaylistId: String? = null,
+    val previewPlaylistKind: String = "standard",
     val previewError: String? = null,
     val pendingJoinStash: PlaylistJoinDeepLink? = null,
     val statusMessage: String? = null,
@@ -88,6 +159,11 @@ data class PlaylistCollabUiState(
 class PlaylistCollaborationViewModel(
     private val client: PlaneGPlaylistClient,
     private val syncEngine: PlaylistSyncEngine,
+    private val blendClient: PlaneHBlendClient? = null,
+    private val blendOverlayStore: BlendOverlayStore? = null,
+    private val blendAssemblyCoordinator: BlendAssemblyCoordinator? = null,
+    private val capsuleExportCoordinator: CapsuleExportCoordinator? = null,
+    private val homeBrain: HomeBrain? = null,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(PlaylistCollabUiState())
     val uiState: StateFlow<PlaylistCollabUiState> = _uiState.asStateFlow()
@@ -95,9 +171,19 @@ class PlaylistCollaborationViewModel(
     private val _addedByMap = MutableStateFlow<Map<String, AddedByUi>>(emptyMap())
     val addedByMap: StateFlow<Map<String, AddedByUi>> = _addedByMap.asStateFlow()
 
+    private val _blendState = MutableStateFlow(BlendScreenUiState())
+    val blendState: StateFlow<BlendScreenUiState> = _blendState.asStateFlow()
+
     private var observeJob: Job? = null
+    private var blendObserveJob: Job? = null
     private var refreshJob: Job? = null
+    private val pendingVetoJobs = mutableMapOf<String, Job>()
+    private var joinBlendJob: Job? = null
+    private var lastTouchOpenedMsByPlaylist = mutableMapOf<String, Long>()
+    private var latestMemberDirectory: Map<String, ContributorBadgeUi> = emptyMap()
+    private var latestTrackAdders: Map<String, String?> = emptyMap()
     private val searchQueryFlow = MutableStateFlow("" to "")
+    private val overlayJson = Json { ignoreUnknownKeys = true }
 
     init {
         viewModelScope.launch {
@@ -230,11 +316,25 @@ class PlaylistCollaborationViewModel(
                                 )
                             }
                         }
-                    _addedByMap.value =
-                        data.tracks.associate { trk ->
-                            val adder = trk.addedBy?.let { memberById[it] } ?: AddedByUi(trk.addedBy ?: "", "Member")
-                            trk.trackId to adder
+                    latestMemberDirectory =
+                        memberById.mapValues { (_, ui) ->
+                            ContributorBadgeUi(
+                                userId = ui.userId,
+                                displayName = ui.displayName,
+                                avatarUrl = ui.avatarUrl,
+                            )
                         }
+                    latestTrackAdders = data.tracks.associate { it.trackId to it.addedBy }
+                    _blendState.update { it.copy(memberDirectory = latestMemberDirectory) }
+                    val currentOverlay = _blendState.value.overlay
+                    val isBlend = _blendState.value.isBlend
+                    _addedByMap.value =
+                        buildAddedByMap(
+                            trackPrimaryAdders = latestTrackAdders,
+                            memberDirectory = latestMemberDirectory,
+                            isBlend = isBlend,
+                            overlay = currentOverlay,
+                        )
                     _uiState.update {
                         it.copy(
                             isSyncing = false,
@@ -313,6 +413,7 @@ class PlaylistCollaborationViewModel(
                             it.copy(
                                 previewCard = res.data.preview,
                                 previewPlaylistId = res.data.playlistId ?: deepLink.playlistId,
+                                previewPlaylistKind = res.data.playlistKind,
                                 previewError = null,
                             )
                         }
@@ -590,6 +691,358 @@ class PlaylistCollaborationViewModel(
         _uiState.update { it.copy(reportSubmitted = false) }
     }
 
+    fun observeBlendState(playlistSyncId: String) {
+        val store = blendOverlayStore ?: return
+        if (blendObserveJob?.isActive == true && _uiState.value.playlistSyncId == playlistSyncId) return
+        blendObserveJob?.cancel()
+        blendObserveJob =
+            viewModelScope.launch {
+                combine(
+                    store.observeOverlay(playlistSyncId),
+                    store.observeHiddenTracks(playlistSyncId),
+                ) { sessionOverlay, hiddenIds ->
+                    sessionOverlay to hiddenIds
+                }.collectLatest { (sessionOverlay, hiddenIds) ->
+                    val parsedOverlay = sessionOverlay?.let { parseOverlayV1(it.overlayV1.toString(), overlayJson) }
+                    val isBlend = sessionOverlay != null && sessionOverlay.status != "archived"
+                    _blendState.update { prev ->
+                        val selectedPeer = prev.selectedMemberId
+                        val currentUid = SupabaseClient.currentUser.value?.id
+                        val pairInfo =
+                            if (selectedPeer != null && currentUid != null && parsedOverlay != null) {
+                                findPairwiseMatch(parsedOverlay, currentUid, selectedPeer)
+                            } else {
+                                null
+                            }
+                        prev.copy(
+                            isBlend = isBlend,
+                            overlay = parsedOverlay,
+                            matchPct = sessionOverlay?.matchPct ?: parsedOverlay?.groupMatchPct,
+                            epochSeedHex = parsedOverlay?.epochSeedHex,
+                            displayedMatchPct = pairInfo?.matchPct ?: (sessionOverlay?.matchPct ?: parsedOverlay?.groupMatchPct),
+                            selectedPairSharedArtists = pairInfo?.sharedArtistNames.orEmpty(),
+                            hiddenTrackIds = hiddenIds,
+                        )
+                    }
+                    if (latestTrackAdders.isNotEmpty()) {
+                        _addedByMap.value =
+                            buildAddedByMap(
+                                trackPrimaryAdders = latestTrackAdders,
+                                memberDirectory = latestMemberDirectory,
+                                isBlend = isBlend,
+                                overlay = parsedOverlay,
+                            )
+                    }
+                }
+            }
+    }
+
+    fun touchBlendOpenedIfNeeded(playlistSyncId: String) {
+        val bClient = blendClient ?: return
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        val lastMs = lastTouchOpenedMsByPlaylist[playlistSyncId] ?: 0L
+        if (nowMs - lastMs < 24L * 60L * 60L * 1000L) return
+        lastTouchOpenedMsByPlaylist[playlistSyncId] = nowMs
+        viewModelScope.launch {
+            bClient.touchBlendOpened(playlistSyncId)
+            blendOverlayStore?.refreshFromServer(listOf(playlistSyncId))
+        }
+    }
+
+    fun selectMemberFilter(userId: String?) {
+        _blendState.update { prev ->
+            val nextSelected = if (prev.selectedMemberId == userId) null else userId
+            val overlay = prev.overlay
+            val currentUid = SupabaseClient.currentUser.value?.id
+            val pairInfo =
+                if (nextSelected != null && currentUid != null && overlay != null) {
+                    findPairwiseMatch(overlay, currentUid, nextSelected)
+                } else {
+                    null
+                }
+            prev.copy(
+                selectedMemberId = nextSelected,
+                displayedMatchPct = pairInfo?.matchPct ?: prev.matchPct,
+                selectedPairSharedArtists = pairInfo?.sharedArtistNames.orEmpty(),
+            )
+        }
+    }
+
+    fun requestHideTrackFromBlend(
+        playlistSyncId: String,
+        videoId: String,
+    ) {
+        val key = "$playlistSyncId:$videoId"
+        blendOverlayStore?.hideTrackLocally(playlistSyncId, videoId)
+        _blendState.update { it.copy(pendingUndoVetoTrackId = videoId) }
+        pendingVetoJobs.remove(key)?.cancel()
+        pendingVetoJobs[key] =
+            viewModelScope.launch {
+                try {
+                    delay(4_000L)
+                    commitPendingVeto(playlistSyncId, videoId)
+                } finally {
+                    pendingVetoJobs.remove(key)
+                }
+            }
+    }
+
+    fun undoHideTrackFromBlend(
+        playlistSyncId: String,
+        videoId: String,
+    ) {
+        val key = "$playlistSyncId:$videoId"
+        pendingVetoJobs.remove(key)?.cancel()
+        blendOverlayStore?.unhideTrackLocally(playlistSyncId, videoId)
+        _blendState.update { state ->
+            if (state.pendingUndoVetoTrackId == videoId) {
+                state.copy(pendingUndoVetoTrackId = null)
+            } else {
+                state
+            }
+        }
+    }
+
+    private suspend fun commitPendingVeto(
+        playlistSyncId: String,
+        videoId: String,
+    ) {
+        _blendState.update { state ->
+            if (state.pendingUndoVetoTrackId == videoId) state.copy(pendingUndoVetoTrackId = null) else state
+        }
+        val bClient = blendClient
+        if (bClient == null) {
+            blendOverlayStore?.unhideTrackLocally(playlistSyncId, videoId)
+            _uiState.update { it.copy(statusMessage = "VETO_FAILED") }
+            return
+        }
+        when (val res = bClient.vetoBlendTrack(playlistSyncId, videoId)) {
+            is RpcResult.Ok -> {
+                if (res.data.status == "OK" || res.data.status == "ALREADY_VETOED") {
+                    homeBrain?.onEvent(HomeEvent.TrackVetoed(TrackKey(videoId)))
+                } else {
+                    blendOverlayStore?.unhideTrackLocally(playlistSyncId, videoId)
+                    _uiState.update { it.copy(statusMessage = "VETO_FAILED:${res.data.status}") }
+                }
+            }
+            else -> {
+                blendOverlayStore?.unhideTrackLocally(playlistSyncId, videoId)
+                _uiState.update { it.copy(statusMessage = "VETO_FAILED") }
+            }
+        }
+    }
+
+    fun createBlendInvite() {
+        val bClient = blendClient ?: return
+        if (_blendState.value.isCreatingInvite) return
+        viewModelScope.launch {
+            _blendState.update { it.copy(isCreatingInvite = true) }
+            try {
+                capsuleExportCoordinator?.ensureFreshCapsuleForBlend()
+                when (val res = bClient.createBlendInvite()) {
+                    is RpcResult.Ok -> {
+                        val rawToken = res.data.rawToken
+                        if (res.data.status == "OK" && !rawToken.isNullOrBlank()) {
+                            _blendState.update {
+                                it.copy(
+                                    isCreatingInvite = false,
+                                    generatedBlendInviteWebUrl = "https://streamify.app/blend#t=$rawToken",
+                                    generatedBlendInviteCustomUrl = "streamify://blend#t=$rawToken",
+                                )
+                            }
+                        } else {
+                            _blendState.update { it.copy(isCreatingInvite = false) }
+                            _uiState.update { it.copy(statusMessage = "BLEND_INVITE_FAILED:${res.data.status}") }
+                        }
+                    }
+                    else -> {
+                        _blendState.update { it.copy(isCreatingInvite = false) }
+                        _uiState.update { it.copy(statusMessage = "BLEND_INVITE_FAILED") }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _blendState.update { it.copy(isCreatingInvite = false) }
+                _uiState.update { it.copy(statusMessage = "BLEND_INVITE_FAILED") }
+            }
+        }
+    }
+
+    fun clearBlendInviteState() {
+        _blendState.update {
+            it.copy(
+                isCreatingInvite = false,
+                generatedBlendInviteWebUrl = null,
+                generatedBlendInviteCustomUrl = null,
+            )
+        }
+    }
+
+    fun joinBlendWithToken(
+        rawToken: String,
+        onJoined: (playlistId: String, isFirstOpen: Boolean, redirectedNotice: Boolean) -> Unit,
+    ) {
+        val bClient = blendClient ?: return
+        if (joinBlendJob?.isActive == true) return
+        joinBlendJob =
+            viewModelScope.launch {
+                try {
+                    _blendState.update { it.copy(joinStep = BlendJoinStep.SYNCING_TASTE, joinError = null) }
+                    capsuleExportCoordinator?.ensureFreshCapsuleForBlend()
+
+                    _blendState.update { it.copy(joinStep = BlendJoinStep.JOINING_INVITE) }
+                    when (val res = bClient.acceptBlendInvite(rawToken)) {
+                        is RpcResult.Ok -> {
+                            val data = res.data
+                            val pid = data.playlistId
+                            when (data.status) {
+                                "REDIRECTED_EXISTING", "ALREADY_MEMBER" -> {
+                                    if (!pid.isNullOrBlank()) {
+                                        syncEngine.syncPlaylist(pid)
+                                        blendOverlayStore?.refreshFromServer(listOf(pid))
+                                        _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE) }
+                                        onJoined(pid, false, data.status == "REDIRECTED_EXISTING")
+                                    } else {
+                                        _blendState.update {
+                                            it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Missing Blend ID")
+                                        }
+                                    }
+                                }
+                                "ACCEPTED_NEEDS_ASSEMBLY" -> {
+                                    if (pid.isNullOrBlank()) {
+                                        _blendState.update {
+                                            it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Missing Blend ID")
+                                        }
+                                        return@launch
+                                    }
+                                    _blendState.update { it.copy(joinStep = BlendJoinStep.BLENDING_TASTES) }
+                                    val coordinator = blendAssemblyCoordinator
+                                    if (coordinator != null) {
+                                        when (val outcome = coordinator.assembleAndCommit(pid)) {
+                                            is BlendAssemblyOutcome.Committed,
+                                            is BlendAssemblyOutcome.AlreadyFresh,
+                                            is BlendAssemblyOutcome.InsufficientSignal,
+                                            -> {
+                                                syncEngine.syncPlaylist(pid)
+                                                _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE, showStoryModal = true) }
+                                                onJoined(pid, true, false)
+                                            }
+                                            is BlendAssemblyOutcome.Failed -> {
+                                                _blendState.update {
+                                                    it.copy(joinStep = BlendJoinStep.FAILED, joinError = outcome.message)
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        syncEngine.syncPlaylist(pid)
+                                        _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE, showStoryModal = true) }
+                                        onJoined(pid, true, false)
+                                    }
+                                }
+                                else -> {
+                                    _blendState.update {
+                                        it.copy(joinStep = BlendJoinStep.FAILED, joinError = data.status)
+                                    }
+                                }
+                            }
+                        }
+                        is RpcResult.TransientFailure -> {
+                            _blendState.update {
+                                it.copy(joinStep = BlendJoinStep.FAILED, joinError = res.message)
+                            }
+                        }
+                        is RpcResult.TerminalError -> {
+                            _blendState.update {
+                                it.copy(joinStep = BlendJoinStep.FAILED, joinError = "${res.errorCode}: ${res.message}")
+                            }
+                        }
+                        is RpcResult.Unauthorized -> {
+                            _blendState.update {
+                                it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Unauthorized: ${res.reason}")
+                            }
+                        }
+                        else -> {
+                            _blendState.update {
+                                it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Failed to join Blend")
+                            }
+                        }
+                    }
+                } catch (ce: CancellationException) {
+                    _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE, joinError = null) }
+                    throw ce
+                } catch (t: Throwable) {
+                    _blendState.update {
+                        it.copy(
+                            joinStep = BlendJoinStep.FAILED,
+                            joinError = t.message ?: "Unexpected error joining Blend",
+                        )
+                    }
+                }
+            }
+    }
+
+    fun dismissBlendJoinOverlay() {
+        joinBlendJob?.cancel()
+        joinBlendJob = null
+        _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE, joinError = null) }
+    }
+
+    fun leaveBlend(
+        playlistSyncId: String,
+        onLeft: () -> Unit,
+    ) {
+        val bClient = blendClient ?: return
+        runGuardedAction("leave_blend:$playlistSyncId") {
+            when (val res = bClient.leaveBlend(playlistSyncId)) {
+                is RpcResult.Ok -> {
+                    when (res.data.status) {
+                        "OK", "ARCHIVED", "LEFT_NEEDS_ASSEMBLY", "ARCHIVED_DUPLICATE" -> {
+                            blendOverlayStore?.removeOverlay(playlistSyncId)
+                            onLeft()
+                        }
+                        else -> {
+                            _uiState.update { it.copy(statusMessage = "LEAVE_BLEND_FAILED:${res.data.status}") }
+                        }
+                    }
+                }
+                else -> _uiState.update { it.copy(statusMessage = "LEAVE_BLEND_FAILED") }
+            }
+        }
+    }
+
+    fun openStoryModal() {
+        _blendState.update { it.copy(showStoryModal = true) }
+    }
+
+    fun dismissStoryModal() {
+        _blendState.update { it.copy(showStoryModal = false) }
+    }
+
+    fun openTrackWhySheet(
+        videoId: String,
+        title: String,
+        artistName: String,
+    ) {
+        val contributors = _addedByMap.value[videoId]?.contributors.orEmpty()
+        _blendState.update {
+            it.copy(
+                selectedTrackWhy =
+                    BlendTrackWhyUi(
+                        videoId = videoId,
+                        title = title,
+                        artistName = artistName,
+                        contributors = contributors,
+                        isMutualFavorite = contributors.size >= 2,
+                    ),
+            )
+        }
+    }
+
+    fun dismissTrackWhySheet() {
+        _blendState.update { it.copy(selectedTrackWhy = null) }
+    }
+
     companion object {
         internal fun sha256Hex(rawToken: String): String = rawToken.encodeUtf8().sha256().hex()
 
@@ -599,6 +1052,61 @@ class PlaylistCollaborationViewModel(
                 repeat(43) {
                     append(alphabet[Random.nextInt(alphabet.length)])
                 }
+            }
+        }
+
+        internal fun parseOverlayV1(
+            rawJson: String,
+            json: Json = Json { ignoreUnknownKeys = true },
+        ): BlendOverlayV1? =
+            runCatching {
+                json.decodeFromString<BlendOverlayV1>(rawJson)
+            }.getOrNull()
+
+        internal fun buildAddedByMap(
+            trackPrimaryAdders: Map<String, String?>,
+            memberDirectory: Map<String, ContributorBadgeUi>,
+            isBlend: Boolean,
+            overlay: BlendOverlayV1?,
+        ): Map<String, AddedByUi> =
+            trackPrimaryAdders.mapValues { (trackId, primaryUid) ->
+                if (!isBlend) {
+                    val badge =
+                        primaryUid?.let { memberDirectory[it] }
+                            ?: ContributorBadgeUi(userId = primaryUid ?: "", displayName = "Member")
+                    AddedByUi(contributors = listOf(badge), isBlendAttribution = false)
+                } else {
+                    val attributedUids =
+                        overlay
+                            ?.trackAttributions
+                            ?.get(trackId)
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: listOfNotNull(primaryUid)
+                    val contributors =
+                        attributedUids.mapNotNull { uid ->
+                            memberDirectory[uid] ?: uid.takeIf { it.isNotBlank() }?.let {
+                                ContributorBadgeUi(userId = it, displayName = "Friend")
+                            }
+                        }
+                    AddedByUi(contributors = contributors, isBlendAttribution = true)
+                }
+            }
+
+        internal fun findPairwiseMatch(
+            overlay: BlendOverlayV1,
+            uidA: String,
+            uidB: String,
+        ) = overlay.pairwiseScores.firstOrNull {
+            (it.userA == uidA && it.userB == uidB) || (it.userA == uidB && it.userB == uidA)
+        }
+
+        internal fun formatBlendBylineLabel(contributors: List<ContributorBadgeUi>): String {
+            if (contributors.isEmpty()) return ""
+            val firstNames = contributors.map { it.displayName.trim().substringBefore(' ').ifBlank { it.displayName } }
+            return when (firstNames.size) {
+                1 -> firstNames[0]
+                2 -> "${firstNames[0]} & ${firstNames[1]}"
+                else -> "${firstNames[0]}, ${firstNames[1]} +${firstNames.size - 2}"
             }
         }
     }

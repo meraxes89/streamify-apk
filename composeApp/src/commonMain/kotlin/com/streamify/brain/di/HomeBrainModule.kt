@@ -9,12 +9,15 @@ import com.maxrave.domain.repository.PlaylistRepository
 import com.maxrave.domain.repository.SearchRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.repository.StreamRepository
+import com.streamify.brain.adapter.BlendPlaylistRegistry
 import com.streamify.brain.adapter.BufferedExposureStoreAdapter
+import com.streamify.brain.adapter.CapsuleExportCoordinator
 import com.streamify.brain.adapter.DataStoreBrainConfigSource
 import com.streamify.brain.adapter.HybridCatalogAdapter
 import com.streamify.brain.adapter.PlatformBrainClock
 import com.streamify.brain.adapter.PlaybackBrainObserver
 import com.streamify.brain.adapter.RoomBrainBootstrapMiner
+import com.streamify.brain.adapter.RoomCapsuleMetadataAdapter
 import com.streamify.brain.adapter.RoomLibraryAdapter
 import com.streamify.brain.adapter.SegmentedAffectStoreAdapter
 import com.streamify.brain.adapter.SegmentedCandidateCacheAdapter
@@ -31,6 +34,7 @@ import com.streamify.brain.engine.DefaultHomeBrain
 import com.streamify.brain.spi.AffectStorePort
 import com.streamify.brain.spi.BrainClock
 import com.streamify.brain.spi.CandidateCachePort
+import com.streamify.brain.spi.CapsuleMetadataPort
 import com.streamify.brain.spi.CatalogPort
 import com.streamify.brain.spi.ExposureStorePort
 import com.streamify.brain.spi.IdentityResolver
@@ -172,6 +176,31 @@ val homeBrainModule =
             PlaybackBrainObserver(
                 homeBrain = get(),
                 clock = get(),
+            )
+        }
+        single {
+            BlendPlaylistRegistry()
+        }
+        single<CapsuleMetadataPort> {
+            RoomCapsuleMetadataAdapter(
+                songRepository = get(),
+                streamRepository = get(),
+            )
+        }
+        single {
+            val candidateCache = get<CandidateCachePort>()
+            val tasteStore = get<TasteStorePort>()
+            val brainClock = get<BrainClock>()
+            CapsuleExportCoordinator(
+                tasteCore = get(),
+                metadataPort = get(),
+                clock = brainClock,
+                ringBufferProvider = {
+                    candidateCache.read(Long.MAX_VALUE, brainClock.nowEpochMs())?.discoveryRingBuffer
+                        ?: com.streamify.brain.candidate.DiscoveryRingBufferSnapshot()
+                },
+                persistedStateProvider = { tasteStore.read()?.state },
+                uploadPort = getOrNull(),
             )
         }
     }

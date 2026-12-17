@@ -140,7 +140,7 @@ class SessionModeInferencer {
                 UtilityScope.SLEEP -> sleepUtilityCount++
                 UtilityScope.WORKOUT -> workoutUtilityCount++
                 UtilityScope.HOUSEHOLD_SHARED -> householdUtilityCount++
-                UtilityScope.NONE -> Unit
+                UtilityScope.SOCIAL_BLEND, UtilityScope.NONE -> Unit
             }
 
             if (sig.initiationSource == InitiationSource.SEARCH || sig.initiationSource == InitiationSource.LIBRARY) {

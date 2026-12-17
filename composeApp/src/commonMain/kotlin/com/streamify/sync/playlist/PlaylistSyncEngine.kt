@@ -3,12 +3,16 @@ package com.streamify.sync.playlist
 import com.maxrave.domain.sync.PlaylistSyncWriteGuard
 import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.PlaneGPushOpDto
+import com.streamify.supabase.v5.PlaneGSnapshotResponse
 import com.streamify.supabase.v5.RpcResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,6 +46,9 @@ class PlaylistSyncEngine(
     private val doorbell: PlaylistRealtimeDoorbell = NoOpPlaylistRealtimeDoorbell(),
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val isReadOnlyBlend: (String) -> Boolean = { false },
+    private val onHydrateMissingTracks: (suspend (List<String>) -> Unit)? = null,
+    private val onBlendSnapshotApplied: (suspend (PlaneGSnapshotResponse) -> Unit)? = null,
 ) {
     private data class EngineHealthState(
         val consecutiveFailures: Int = 0,
@@ -66,6 +73,28 @@ class PlaylistSyncEngine(
 
     fun observeDeadLetterCount(playlistSyncId: String): Flow<Int> =
         store.observeDeadLetterCount(playlistSyncId)
+
+    /**
+     * Foreground-only Plane G/H doorbell consumer: subscribes [doorbell] while the playlist
+     * screen is STARTED..STOPPED and triggers [syncPlaylist] whenever `head_seq` advances.
+     */
+    fun observeForegroundPlaylist(playlistSyncId: String): Flow<Unit> =
+        flow {
+            doorbell.observePings(setOf(playlistSyncId)).collect { ping ->
+                if (ping.playlistId == playlistSyncId && ping.headSeq > store.getCursor(playlistSyncId)) {
+                    try {
+                        syncPlaylist(playlistSyncId)
+                        emit(Unit)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        // Keep doorbell stream alive across transient sync failures.
+                    }
+                }
+            }
+        }.catch { err ->
+            if (err is CancellationException) throw err
+        }
 
     suspend fun enqueueAndPushOp(op: QueuedPlaylistOp): Boolean {
         store.enqueueOp(op)
@@ -225,6 +254,10 @@ class PlaylistSyncEngine(
         if (isCircuitOpen()) return false
         val pending = store.getPendingOps(playlistSyncId)
         if (pending.isEmpty()) return true
+        if (isReadOnlyBlend(playlistSyncId)) {
+            pending.forEach { store.markAcked(it.mutationId) }
+            return true
+        }
 
         val localBefore = store.getCursor(playlistSyncId)
         val batch = pending.take(200)
@@ -248,6 +281,10 @@ class PlaylistSyncEngine(
                 if (body.status == "ACCESS_REVOKED") {
                     handleAccessRevoked(playlistSyncId, "ACCESS_REVOKED")
                     return false
+                }
+                if (body.status == "BLEND_READ_ONLY") {
+                    batch.forEach { store.markAcked(it.mutationId) }
+                    return true
                 }
 
                 var needsDelta = body.rebalanced
@@ -337,6 +374,13 @@ class PlaylistSyncEngine(
                 } else {
                     withContext(PlaylistSyncWriteGuard("plane_g_snapshot")) {
                         store.applySnapshot(body)
+                    }
+                    if (body.playlist?.playlistKind == "blend") {
+                        val trackIds = body.tracks.map { it.trackId }
+                        if (trackIds.isNotEmpty()) {
+                            onHydrateMissingTracks?.invoke(trackIds)
+                        }
+                        onBlendSnapshotApplied?.invoke(body)
                     }
                     recordDiagnostic(playlistSyncId, "pull_playlist_snapshot", body.status, 0L, body.snapshotSeq, body.snapshotSeq)
                     true

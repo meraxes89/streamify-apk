@@ -64,6 +64,7 @@ data class PlaneGPlaylistMetaDto(
     @SerialName("cover_url") val coverUrl: String? = null,
     @SerialName("is_public") val isPublic: Boolean = false,
     @SerialName("is_collaborative") val isCollaborative: Boolean = false,
+    @SerialName("playlist_kind") val playlistKind: String = "standard",
     @SerialName("member_count") val memberCount: Int = 1,
     @SerialName("youtube_playlist_id") val youtubePlaylistId: String? = null,
     @SerialName("deleted") val deleted: Boolean = false,
@@ -158,6 +159,7 @@ data class PlaneGInvitePreviewCardDto(
 data class PlaneGInvitePreviewResponse(
     @SerialName("status") val status: String,
     @SerialName("playlist_id") val playlistId: String? = null,
+    @SerialName("playlist_kind") val playlistKind: String = "standard",
     @SerialName("role") val role: String? = null,
     @SerialName("preview") val preview: PlaneGInvitePreviewCardDto? = null,
 )

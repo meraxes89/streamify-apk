@@ -1,0 +1,61 @@
+name: Blend Daily ML & Refresh Engine (Plane H / B4)
+
+on:
+  schedule:
+    - cron: "37 3 * * *" # 03:37 UTC daily (post-pg_cron window, off-peak minute)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Compute slates and log stats without writing to Postgres"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: plane-h-blend-daily-engine
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  refresh-blends:
+    runs-on: ubuntu-latest # 4 vCPU, 16 GB RAM
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      PYTHONHASHSEED: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tools/blend-engine
+
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          cache-dependency-glob: "tools/blend-engine/pyproject.toml"
+
+      - name: Restore Taste Capsule Delta Cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/streamify-blend-capsules
+          key: blend-capsules-v1-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            blend-capsules-v1-${{ runner.os }}-
+
+      - name: Install Python 3.12 & Dependencies
+        working-directory: tools/blend-engine
+        run: uv sync --no-dev
+
+      - name: Run Plane H Daily Blend Engine
+        working-directory: tools/blend-engine
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BLEND_CAPSULE_CACHE_DIR: ${{ runner.temp }}/streamify-blend-capsules
+          BLEND_DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: uv run python -m blend_engine.cli

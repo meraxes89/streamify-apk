@@ -1,6 +1,12 @@
 package com.streamify.sync.v5.di
 
 import com.maxrave.domain.manager.DataStoreManager
+import com.streamify.blend.contract.ExternalBridgeTrack
+import com.streamify.brain.adapter.TasteCapsuleUploadPort
+import com.streamify.brain.api.ProviderOutcome
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.api.TrackSeedMeta
+import com.streamify.brain.spi.CatalogPort
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.SupabaseWrappedSync
 import com.streamify.supabase.v5.PlaneAStateSyncClient
@@ -10,7 +16,16 @@ import com.streamify.supabase.v5.PlaneDCatalogClient
 import com.streamify.supabase.v5.PlaneFCompanionClient
 import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.PlaneGRealtimeClient
+import com.streamify.supabase.v5.PlaneHBlendClient
 import com.streamify.supabase.v5.SupabaseRpcExecutor
+import com.streamify.sync.blend.BlendAssemblyCoordinator
+import com.streamify.sync.blend.BlendBridgeFetcher
+import com.streamify.sync.blend.BlendOverlayPersistence
+import com.streamify.sync.blend.BlendOverlayStore
+import com.streamify.sync.blend.BlendUploadPortAdapter
+import com.streamify.sync.blend.DataStoreBlendOverlayPersistence
+import com.streamify.sync.blend.GzipCodec
+import com.streamify.sync.blend.InMemoryBlendOverlayPersistence
 import com.streamify.sync.playlist.KtorPlaylistRealtimeDoorbell
 import com.streamify.sync.playlist.PlaylistRealtimeDoorbell
 import com.streamify.sync.playlist.PlaylistSyncEngine
@@ -85,9 +100,113 @@ val syncV5Module = module {
     single { PlaneFCompanionClient(get()) }
     single { PlaneGPlaylistClient(get()) }
     single { PlaneGRealtimeClient() }
+    single { PlaneHBlendClient(executor = get()) }
+    single<TasteCapsuleUploadPort> {
+        BlendUploadPortAdapter(
+            client = get(),
+            currentUserIdProvider = { SupabaseClient.currentUser.value?.id },
+            gzipCompress = { raw -> GzipCodec.compress(raw) },
+        )
+    }
+    single<BlendOverlayPersistence> {
+        val ds = getOrNull<DataStoreManager>()
+        if (ds != null) {
+            val overlayKey = {
+                val uid = SupabaseClient.currentUser.value?.id?.takeIf { it.isNotBlank() } ?: "anon"
+                "streamify_blend_overlays_v1_$uid"
+            }
+            DataStoreBlendOverlayPersistence(
+                readSnapshot = { ds.getString(overlayKey()).firstOrNull() },
+                writeSnapshot = { payload -> ds.putString(overlayKey(), payload) },
+            )
+        } else {
+            InMemoryBlendOverlayPersistence()
+        }
+    }
+    single {
+        BlendOverlayStore(
+            client = get(),
+            registry = get(),
+            persistence = get(),
+        )
+    }
+    single {
+        val syncEngine = get<PlaylistSyncEngine>()
+        val catalogAdapter = getOrNull<CatalogPort>()
+        BlendAssemblyCoordinator(
+            client = get(),
+            capsuleCoordinator = get(),
+            overlayStore = get(),
+            currentUserIdProvider = { SupabaseClient.currentUser.value?.id },
+            nowEpochMsProvider = { Clock.System.now().toEpochMilliseconds() },
+            bridgeFetcher =
+                BlendBridgeFetcher { query ->
+                    if (catalogAdapter == null || query.seedVideoId.isBlank()) {
+                        return@BlendBridgeFetcher emptyList()
+                    }
+                    val outcome =
+                        catalogAdapter.fetchTrackRadio(
+                            seedTrackIds = listOf(TrackKey(query.seedVideoId)),
+                            perSeed = 15,
+                        )
+                    val items =
+                        when (outcome) {
+                            is ProviderOutcome.Ok -> outcome.data
+                            is ProviderOutcome.Partial -> outcome.data
+                            else -> emptyList()
+                        }
+                    items.mapNotNull { cand ->
+                        val title = cand.title.trim()
+                        if (cand.videoId.length != 11 || title.isBlank() || cand.durationSeconds <= 0) {
+                            return@mapNotNull null
+                        }
+                        ExternalBridgeTrack(
+                            videoId = cand.videoId,
+                            seedOwnerUserId = query.seedOwnerUserId,
+                            meta =
+                                TrackSeedMeta(
+                                    title = title,
+                                    artistName = cand.artistNames.joinToString(", ").ifBlank { "Unknown Artist" },
+                                    primaryArtistId = cand.artistIds.firstOrNull()?.value,
+                                    albumName = cand.albumName,
+                                    durationSec = cand.durationSeconds,
+                                    thumbUrl = cand.thumbnailUrl,
+                                    isExplicit = cand.isExplicit,
+                                ),
+                        )
+                    }
+                },
+            gzipDecompress = { gz -> GzipCodec.decompress(gz) },
+            onSlateCommitted = { playlistId -> syncEngine.syncPlaylist(playlistId) },
+        )
+    }
     single<PlaylistRealtimeDoorbell> { KtorPlaylistRealtimeDoorbell(get()) }
     single<PlaylistSyncStore> { createPlatformPlaylistSyncStore() }
-    single { PlaylistSyncEngine(client = get(), store = get(), doorbell = get()) }
+    single {
+        val overlayStore = get<BlendOverlayStore>()
+        val hydrator = getOrNull<CatalogHydrationCoordinator>()
+        PlaylistSyncEngine(
+            client = get(),
+            store = get(),
+            doorbell = get(),
+            isReadOnlyBlend = { syncId ->
+                val status = overlayStore.overlays.value[syncId]?.status
+                status == "pending" || status == "active"
+            },
+            onHydrateMissingTracks = { trackIds ->
+                if (hydrator != null && trackIds.isNotEmpty()) {
+                    trackIds.forEach { hydrator.enqueueMissingId(it) }
+                    hydrator.repairMissingTracks(force = true)
+                }
+            },
+            onBlendSnapshotApplied = { snapshot ->
+                val pid = snapshot.playlist?.id
+                if (!pid.isNullOrBlank()) {
+                    overlayStore.refreshFromServer(listOf(pid))
+                }
+            },
+        )
+    }
 
     single<PlaybackEventStorage> {
         val ds = getOrNull<DataStoreManager>()

@@ -424,13 +424,18 @@ private fun MainAppContent(
     val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(initialThemeSnapshot.enableLiquidGlass)
     val collabViewModel: com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel = koinViewModel()
     val collabUiState by collabViewModel.uiState.collectAsStateWithLifecycle()
+    val blendState by collabViewModel.blendState.collectAsStateWithLifecycle()
     var activeJoinDeepLink by rememberSaveable(
         stateSaver =
             androidx.compose.runtime.saveable.Saver(
-                save = { link -> link?.let { listOf(it.playlistId, it.rawToken) } },
+                save = { link -> link?.let { listOf(it.playlistId, it.rawToken, it.isBlendLink.toString()) } },
                 restore = { saved ->
-                    if (saved.size == 2) {
-                        com.maxrave.simpmusic.utils.PlaylistJoinDeepLink(playlistId = saved[0], rawToken = saved[1])
+                    if (saved.size >= 2) {
+                        com.maxrave.simpmusic.utils.PlaylistJoinDeepLink(
+                            playlistId = saved[0],
+                            rawToken = saved[1],
+                            isBlendLink = saved.getOrNull(2)?.toBooleanStrictOrNull() ?: false,
+                        )
                     } else {
                         null
                     }
@@ -978,7 +983,26 @@ private fun MainAppContent(
         }
         val previewCard = collabUiState.previewCard
         val pendingLink = activeJoinDeepLink
-        if (previewCard != null && pendingLink != null) {
+        if (pendingLink != null && (pendingLink.isBlendLink || (previewCard != null && collabUiState.previewPlaylistKind == "blend"))) {
+            com.maxrave.simpmusic.ui.component.BlendJoiningOverlaySheet(
+                step = blendState.joinStep,
+                inviterName = previewCard?.ownerDisplayName,
+                inviterAvatarUrl = previewCard?.ownerAvatarUrl,
+                errorMessage = blendState.joinError,
+                onConfirmJoin = {
+                    collabViewModel.joinBlendWithToken(pendingLink.rawToken) { _, _, _ ->
+                        activeJoinDeepLink = null
+                        collabViewModel.dismissPreview()
+                        navController.navigate(LibraryDestination)
+                    }
+                },
+                onDismiss = {
+                    activeJoinDeepLink = null
+                    collabViewModel.dismissPreview()
+                    collabViewModel.dismissBlendJoinOverlay()
+                },
+            )
+        } else if (previewCard != null && pendingLink != null) {
             com.maxrave.simpmusic.ui.component.JoinPlaylistPreviewModalSheet(
                 preview = previewCard,
                 onAccept = {
@@ -1014,6 +1038,12 @@ private fun MainAppContent(
                 is AuthState.Authenticated -> {
                     if (bootStage == BootStage.INTERACTIVE_READY) {
                         com.streamify.sync.StreamifySyncEngine.planeGPlaylistFenceEnabled = true
+                        org.koin.mp.KoinPlatform.getKoin()
+                            .getOrNull<com.streamify.sync.blend.BlendOverlayStore>()
+                            ?.warmFromDisk()
+                        org.koin.mp.KoinPlatform.getKoin()
+                            .getOrNull<com.streamify.brain.adapter.CapsuleExportCoordinator>()
+                            ?.maybeUploadPassive()
                         org.koin.mp.KoinPlatform.getKoin()
                             .getOrNull<com.streamify.sync.playlist.PlaylistSyncEngine>()
                             ?.syncHeadsAndCatchUp()
@@ -1055,6 +1085,9 @@ private fun MainAppContent(
                         .getOrNull<com.streamify.sync.v5.RealtimeSyncWakeupCoordinator>()
                         ?.stop()
                     v5Coordinator?.onAccountSignedOut(com.streamify.sync.v5.SignOutReason.USER_SIGN_OUT)
+                    org.koin.mp.KoinPlatform.getKoin()
+                        .getOrNull<com.streamify.sync.blend.BlendOverlayStore>()
+                        ?.clear()
                 }
                 else -> Unit
             }

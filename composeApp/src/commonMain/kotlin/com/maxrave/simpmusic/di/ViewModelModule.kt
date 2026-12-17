@@ -392,7 +392,15 @@ val viewModelModule =
             ConnectViewModel(bridge = get(), realtimeClient = get())
         }
         viewModel {
-            PlaylistCollaborationViewModel(client = get(), syncEngine = get())
+            PlaylistCollaborationViewModel(
+                client = get(),
+                syncEngine = get(),
+                blendClient = getOrNull(),
+                blendOverlayStore = getOrNull(),
+                blendAssemblyCoordinator = getOrNull(),
+                capsuleExportCoordinator = getOrNull(),
+                homeBrain = getOrNull(),
+            )
         }
 
     }

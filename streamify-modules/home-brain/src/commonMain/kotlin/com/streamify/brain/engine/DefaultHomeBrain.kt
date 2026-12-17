@@ -819,9 +819,10 @@ class DefaultHomeBrain(
                         surfaceFacts = event.surfaceFacts,
                         wasAutoResumedOnRouteConnect = event.wasAutoResumedOnRouteConnect,
                         consecutiveSameTrackLoopIndex = event.consecutiveSameTrackLoopIndex,
+                        origin = event.origin,
                     ),
                 )
-                if (!event.isPrivateSession) {
+                if (!event.isPrivateSession && event.origin.kind != com.streamify.brain.api.PlaybackOriginKind.BLEND) {
                     val completion = if (event.durationMs > 0L) {
                         event.playedMs.toDouble() / event.durationMs.toDouble()
                     } else {
@@ -899,9 +900,10 @@ class DefaultHomeBrain(
                         surfaceFacts = event.surfaceFacts,
                         wasAutoResumedOnRouteConnect = event.wasAutoResumedOnRouteConnect,
                         consecutiveSameTrackLoopIndex = event.consecutiveSameTrackLoopIndex,
+                        origin = event.origin,
                     ),
                 )
-                if (!event.isPrivateSession) {
+                if (!event.isPrivateSession && event.origin.kind != com.streamify.brain.api.PlaybackOriginKind.BLEND) {
                     val completion = if (event.durationMs > 0L) {
                         event.playedMs.toDouble() / event.durationMs.toDouble()
                     } else {

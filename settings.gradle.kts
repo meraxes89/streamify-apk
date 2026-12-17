@@ -108,6 +108,7 @@ if (streamifyDir.exists()) {
         ":streamify-modules:streamify-graphics",
         ":streamify-amazon-catalog",
         ":streamify-home-brain",
+        ":streamify-blend",
         ":streamify-navigation",
         ":streamify-motion",
         ":streamify-notifications",
@@ -129,6 +130,7 @@ if (streamifyDir.exists()) {
     project(":streamify-modules:streamify-graphics").projectDir = File(streamifyDir, "streamify-graphics")
     project(":streamify-amazon-catalog").projectDir = File(streamifyDir, "amazon-catalog")
     project(":streamify-home-brain").projectDir = File(streamifyDir, "home-brain")
+    project(":streamify-blend").projectDir = File(streamifyDir, "blend")
     project(":streamify-navigation").projectDir = File(streamifyDir, "navigation")
     project(":streamify-motion").projectDir = File(streamifyDir, "motion")
     project(":streamify-notifications").projectDir = File(streamifyDir, "notifications")

@@ -255,6 +255,7 @@ fun LocalPlaylistScreen(
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val collabUiState by collabViewModel.uiState.collectAsStateWithLifecycle()
+    val blendState by collabViewModel.blendState.collectAsStateWithLifecycle()
     val addedByMap by collabViewModel.addedByMap.collectAsStateWithLifecycle()
     var showManageCollabSheet by rememberSaveable { mutableStateOf(false) }
     var showInviteLinkSheet by rememberSaveable { mutableStateOf(false) }
@@ -272,13 +273,34 @@ fun LocalPlaylistScreen(
     LaunchedEffect(uiState.syncId) {
         val syncId = uiState.syncId
         if (!syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
+            collabViewModel.observeBlendState(syncId)
             collabViewModel.loadPlaylistCollabState(syncId)
+            collabViewModel.touchBlendOpenedIfNeeded(syncId)
         }
     }
-    LaunchedEffect(collabUiState.isCollaborative, uiState.syncId, lifecycleOwner) {
+    LaunchedEffect(blendState.isBlend, uiState.syncId, id) {
         val syncId = uiState.syncId
-        if (collabUiState.isCollaborative && !syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
-            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        if (blendState.isBlend && !syncId.isNullOrBlank() && id > 0L) {
+            org.koin.mp.KoinPlatform.getKoin()
+                .getOrNull<com.streamify.sync.blend.BlendOverlayStore>()
+                ?.registerKnownBlend(syncId, id)
+        }
+    }
+    val isCollabOrBlend = collabUiState.isCollaborative || blendState.isBlend
+    LaunchedEffect(isCollabOrBlend, uiState.syncId, lifecycleOwner) {
+        val syncId = uiState.syncId
+        if (isCollabOrBlend && !syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
+            val syncEngine = org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.sync.playlist.PlaylistSyncEngine>()
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    try {
+                        syncEngine?.observeForegroundPlaylist(syncId)?.collect {}
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        // Keep 30s fallback refresh alive.
+                    }
+                }
                 while (true) {
                     kotlinx.coroutines.delay(30_000L)
                     collabViewModel.refreshPlaylist(syncId)
@@ -1459,7 +1481,16 @@ fun LocalPlaylistScreen(
                 }
             }
         }
-        if (collabUiState.isCollaborative || collabUiState.accessState != com.streamify.sync.playlist.PlaylistSyncAccessState.ACTIVE) {
+        if (blendState.isBlend) {
+            item(key = "collab_header_bar") {
+                com.maxrave.simpmusic.ui.component.BlendMatchHeaderCard(
+                    blendState = blendState,
+                    totalTrackCount = trackPagingItems.itemCount,
+                    onSelectMember = { uid -> collabViewModel.selectMemberFilter(uid) },
+                    onOpenStory = { collabViewModel.openStoryModal() },
+                )
+            }
+        } else if (collabUiState.isCollaborative || collabUiState.accessState != com.streamify.sync.playlist.PlaylistSyncAccessState.ACTIVE) {
             item(key = "collab_header_bar") {
                 com.maxrave.simpmusic.ui.component.PlaylistCollabHeaderBar(
                     members = collabUiState.members,
@@ -1508,7 +1539,15 @@ fun LocalPlaylistScreen(
             )
         }) { index ->
             val item = trackPagingItems[index]?.first
-            if (item != null) {
+            val selectedMember = blendState.selectedMemberId
+            val isVisibleInBlend =
+                item != null &&
+                    item.videoId !in blendState.hiddenTrackIds &&
+                    (
+                        selectedMember == null ||
+                            addedByMap[item.videoId]?.contributors?.any { it.userId == selectedMember } == true
+                        )
+            if (item != null && isVisibleInBlend) {
                 val content = @Composable { mod: Modifier ->
                     if (playingTrack?.videoId == item.videoId && isPlaying) {
                         SongFullWidthItems(
@@ -1567,7 +1606,19 @@ fun LocalPlaylistScreen(
                                 } else {
                                     emptyList()
                                 },
-                            addedBy = if (collabUiState.isCollaborative) addedByMap[item.videoId] else null,
+                            addedBy = if (collabUiState.isCollaborative || blendState.isBlend) addedByMap[item.videoId] else null,
+                            onAddedByClick =
+                                if (blendState.isBlend) {
+                                    {
+                                        collabViewModel.openTrackWhySheet(
+                                            videoId = item.videoId,
+                                            title = item.title,
+                                            artistName = item.artistName?.joinToString(", ").orEmpty(),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                             modifier = mod,
                         )
                     } else {
@@ -1627,7 +1678,19 @@ fun LocalPlaylistScreen(
                                 } else {
                                     emptyList()
                                 },
-                            addedBy = if (collabUiState.isCollaborative) addedByMap[item.videoId] else null,
+                            addedBy = if (collabUiState.isCollaborative || blendState.isBlend) addedByMap[item.videoId] else null,
+                            onAddedByClick =
+                                if (blendState.isBlend) {
+                                    {
+                                        collabViewModel.openTrackWhySheet(
+                                            videoId = item.videoId,
+                                            title = item.title,
+                                            artistName = item.artistName?.joinToString(", ").orEmpty(),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                             modifier = mod,
                         )
                     }
@@ -1714,8 +1777,20 @@ fun LocalPlaylistScreen(
         val track = currentItem ?: return
         NowPlayingBottomSheet(
             onDelete =
-                if (!collabUiState.isCollaborative || collabUiState.canEditTracks) {
+                if (!blendState.isBlend && (!collabUiState.isCollaborative || collabUiState.canEditTracks)) {
                     { viewModel.deleteItem(uiState.id, track) }
+                } else {
+                    null
+                },
+            onHideFromBlend =
+                if (blendState.isBlend && !uiState.syncId.isNullOrBlank()) {
+                    {
+                        val syncId = uiState.syncId!!
+                        collabViewModel.requestHideTrackFromBlend(syncId, track.videoId)
+                        if (playingTrack?.videoId == track.videoId) {
+                            sharedViewModel.onUIEvent(com.maxrave.simpmusic.viewModel.UIEvent.Next)
+                        }
+                    }
                 } else {
                     null
                 },
@@ -1759,6 +1834,18 @@ fun LocalPlaylistScreen(
                 viewModel.deletePlaylist(uiState.id)
                 navController.navigateUp()
             },
+            isBlend = blendState.isBlend,
+            onLeaveBlend =
+                if (blendState.isBlend && !uiState.syncId.isNullOrBlank()) {
+                    {
+                        val syncId = uiState.syncId!!
+                        collabViewModel.leaveBlend(syncId) {
+                            navController.navigateUp()
+                        }
+                    }
+                } else {
+                    null
+                },
         )
     }
     if (showSyncAlertDialog) {
@@ -1863,6 +1950,41 @@ fun LocalPlaylistScreen(
             },
             onDismiss = { showReportDialog = false },
         )
+    }
+    val blendOverlay = blendState.overlay
+    if (blendState.showStoryModal && blendOverlay != null) {
+        com.maxrave.simpmusic.ui.component.BlendStoryModal(
+            overlay = blendOverlay,
+            memberDirectory = blendState.memberDirectory,
+            onPlayAnchorTrack = null,
+            onShareCard = null,
+            onDismiss = { collabViewModel.dismissStoryModal() },
+        )
+    }
+    blendState.selectedTrackWhy?.let { whyUi ->
+        com.maxrave.simpmusic.ui.component.BlendTrackWhySheet(
+            whyUi = whyUi,
+            onDismiss = { collabViewModel.dismissTrackWhySheet() },
+        )
+    }
+    blendState.pendingUndoVetoTrackId?.let { hiddenId ->
+        val syncId = uiState.syncId
+        if (!syncId.isNullOrBlank()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(16.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                androidx.compose.material3.Snackbar(
+                    action = {
+                        TextButton(onClick = { collabViewModel.undoHideTrackFromBlend(syncId, hiddenId) }) {
+                            Text("Undo")
+                        }
+                    },
+                ) {
+                    Text("Hidden from your Blend — will be replaced in tomorrow's refresh")
+                }
+            }
+        }
     }
     if (showUnsyncAlertDialog) {
         AlertDialog(

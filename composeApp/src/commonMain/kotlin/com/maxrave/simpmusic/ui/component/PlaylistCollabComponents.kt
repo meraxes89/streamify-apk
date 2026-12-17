@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.ui.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,8 +51,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel
 import com.maxrave.simpmusic.ui.icon.Lock
 import com.maxrave.simpmusic.ui.icon.MoreVert
 import com.maxrave.simpmusic.ui.icon.SimpIcons
@@ -321,14 +326,80 @@ fun AddedByTrackByline(
                 .padding(top = 2.dp)
                 .let { if (onClick != null) it.heightIn(min = 48.dp).clickable(onClick = onClick) else it },
     ) {
-        UserAvatar(avatarUrl = addedBy.avatarUrl, displayName = addedBy.displayName, size = 16.dp)
-        Text(
-            text = stringResource(Res.string.collab_added_by, addedBy.displayName),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (!addedBy.isBlendAttribution) {
+            UserAvatar(avatarUrl = addedBy.avatarUrl, displayName = addedBy.displayName, size = 16.dp)
+            Text(
+                text = stringResource(Res.string.collab_added_by, addedBy.displayName),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            val contributors = addedBy.contributors
+            Row(
+                horizontalArrangement = Arrangement.spacedBy((-6).dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (contributors.size <= 3) {
+                    contributors.forEachIndexed { index, contributor ->
+                        Box(
+                            modifier =
+                                Modifier
+                                    .zIndex((3 - index).toFloat())
+                                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                    .clip(CircleShape),
+                        ) {
+                            UserAvatar(
+                                avatarUrl = contributor.avatarUrl,
+                                displayName = contributor.displayName,
+                                size = 16.dp,
+                            )
+                        }
+                    }
+                } else {
+                    contributors.take(2).forEachIndexed { index, contributor ->
+                        Box(
+                            modifier =
+                                Modifier
+                                    .zIndex((3 - index).toFloat())
+                                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                    .clip(CircleShape),
+                        ) {
+                            UserAvatar(
+                                avatarUrl = contributor.avatarUrl,
+                                displayName = contributor.displayName,
+                                size = 16.dp,
+                            )
+                        }
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier =
+                            Modifier
+                                .zIndex(1f)
+                                .size(16.dp)
+                                .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                    ) {
+                        Text(
+                            text = "+${contributors.size - 2}",
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+            }
+            Text(
+                text = PlaylistCollaborationViewModel.formatBlendBylineLabel(contributors),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
