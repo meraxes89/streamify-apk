@@ -1381,6 +1381,7 @@ fun NowPlayingBottomSheet(
     setSleepTimerEnable: Boolean = false,
     onNavigateToOtherScreen: () -> Unit = {},
     onDelete: (() -> Unit)? = null,
+    onHideFromBlend: (() -> Unit)? = null,
     onLibraryDelete: (() -> Unit)? = null,
     /** Set when opened from the "Cached" list: adds a row that drops the song from the player cache. */
     onRemoveFromCache: (() -> Unit)? = null,
@@ -1638,6 +1639,30 @@ fun NowPlayingBottomSheet(
                             ) {
                                 hideModalBottomSheet()
                                 onDelete?.invoke()
+                            }
+                        }
+                    }
+                    Crossfade(targetState = onHideFromBlend != null) {
+                        if (it) {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            hideModalBottomSheet()
+                                            onHideFromBlend?.invoke()
+                                        }.padding(horizontal = 20.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                Icon(
+                                    imageVector = SimpIcons.VisibilityOff,
+                                    contentDescription = "Hide from Blend",
+                                )
+                                Text(
+                                    text = "Hide from Blend",
+                                    style = typo().labelLarge,
+                                )
                             }
                         }
                     }
@@ -3071,6 +3096,8 @@ fun LocalPlaylistBottomSheet(
     onSync: () -> Unit,
     onUpdatePlaylist: () -> Unit,
     onDelete: () -> Unit,
+    isBlend: Boolean = false,
+    onLeaveBlend: (() -> Unit)? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
     var showEditTitle by remember { mutableStateOf(false) }
@@ -3199,11 +3226,13 @@ fun LocalPlaylistBottomSheet(
                         shape = RoundedCornerShape(50),
                     ) {}
                     Spacer(modifier = Modifier.height(5.dp))
-                    ActionButton(icon = SimpIcons.Edit, text = Res.string.edit_title) {
-                        showEditTitle = true
-                    }
-                    ActionButton(icon = SimpIcons.AddPhotoAlternate, text = Res.string.edit_thumbnail) {
-                        resultLauncher.launch()
+                    if (!isBlend) {
+                        ActionButton(icon = SimpIcons.Edit, text = Res.string.edit_title) {
+                            showEditTitle = true
+                        }
+                        ActionButton(icon = SimpIcons.AddPhotoAlternate, text = Res.string.edit_thumbnail) {
+                            resultLauncher.launch()
+                        }
                     }
                     val addToQueueBlock = rememberAddToQueueBlock()
                     // Blocked (radio/endless): onAddToQueue routes through addListToQueue,
@@ -3217,32 +3246,55 @@ fun LocalPlaylistBottomSheet(
                     ) {
                         onAddToQueue()
                     }
-                    ActionButton(
-                        icon =
-                            if (ytPlaylistId != null) {
-                                SimpIcons.SyncDisabled
-                            } else {
-                                SimpIcons.Sync
-                            },
-                        text =
-                            if (ytPlaylistId != null) {
-                                Res.string.synced
-                            } else {
-                                Res.string.sync
-                            },
-                    ) {
-                        onSync()
-                    }
-                    ActionButton(
-                        icon = SimpIcons.Update,
-                        text = Res.string.update_playlist,
-                        enable = (ytPlaylistId != null),
-                    ) {
-                        onUpdatePlaylist()
-                    }
-                    ActionButton(icon = SimpIcons.Delete, text = Res.string.delete_playlist) {
-                        onDelete()
-                        hideModalBottomSheet()
+                    if (!isBlend) {
+                        ActionButton(
+                            icon =
+                                if (ytPlaylistId != null) {
+                                    SimpIcons.SyncDisabled
+                                } else {
+                                    SimpIcons.Sync
+                                },
+                            text =
+                                if (ytPlaylistId != null) {
+                                    Res.string.synced
+                                } else {
+                                    Res.string.sync
+                                },
+                        ) {
+                            onSync()
+                        }
+                        ActionButton(
+                            icon = SimpIcons.Update,
+                            text = Res.string.update_playlist,
+                            enable = (ytPlaylistId != null),
+                        ) {
+                            onUpdatePlaylist()
+                        }
+                        ActionButton(icon = SimpIcons.Delete, text = Res.string.delete_playlist) {
+                            onDelete()
+                            hideModalBottomSheet()
+                        }
+                    } else if (onLeaveBlend != null) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        hideModalBottomSheet()
+                                        onLeaveBlend()
+                                    }.padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Icon(
+                                imageVector = SimpIcons.Delete,
+                                contentDescription = "Leave Blend",
+                            )
+                            Text(
+                                text = "Leave Blend",
+                                style = typo().labelLarge,
+                            )
+                        }
                     }
                     val shareTitle = stringResource(Res.string.share_url)
                     ActionButton(

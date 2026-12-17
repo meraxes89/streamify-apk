@@ -1,7 +1,12 @@
 package com.streamify.sync.v5.di
 
 import com.maxrave.domain.manager.DataStoreManager
+import com.streamify.blend.contract.ExternalBridgeTrack
+import com.streamify.brain.adapter.HybridCatalogAdapter
 import com.streamify.brain.adapter.TasteCapsuleUploadPort
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.api.TrackSeedMeta
+import com.streamify.brain.engine.ProviderOutcome
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.SupabaseWrappedSync
 import com.streamify.supabase.v5.PlaneAStateSyncClient
@@ -14,6 +19,7 @@ import com.streamify.supabase.v5.PlaneGRealtimeClient
 import com.streamify.supabase.v5.PlaneHBlendClient
 import com.streamify.supabase.v5.SupabaseRpcExecutor
 import com.streamify.sync.blend.BlendAssemblyCoordinator
+import com.streamify.sync.blend.BlendBridgeFetcher
 import com.streamify.sync.blend.BlendOverlayPersistence
 import com.streamify.sync.blend.BlendOverlayStore
 import com.streamify.sync.blend.BlendUploadPortAdapter
@@ -122,12 +128,52 @@ val syncV5Module = module {
     }
     single {
         val syncEngine = get<PlaylistSyncEngine>()
+        val catalogAdapter = getOrNull<HybridCatalogAdapter>()
         BlendAssemblyCoordinator(
             client = get(),
             capsuleCoordinator = get(),
             overlayStore = get(),
             currentUserIdProvider = { SupabaseClient.currentUserId },
             nowEpochMsProvider = { Clock.System.now().toEpochMilliseconds() },
+            bridgeFetcher =
+                BlendBridgeFetcher { queries ->
+                    if (catalogAdapter == null || queries.isEmpty()) {
+                        return@BlendBridgeFetcher emptyList()
+                    }
+                    val ownerBySeed = queries.associate { it.seedVideoId to it.seedOwnerUserId }
+                    val outcome =
+                        catalogAdapter.fetchTrackRadio(
+                            seedTrackIds = queries.map { TrackKey(it.seedVideoId) },
+                            perSeed = 15,
+                        )
+                    val items =
+                        when (outcome) {
+                            is ProviderOutcome.Ok -> outcome.data
+                            is ProviderOutcome.Partial -> outcome.data
+                            else -> emptyList()
+                        }
+                    val fallbackOwner = queries.first().seedOwnerUserId
+                    items.mapNotNull { cand ->
+                        val title = cand.title.trim()
+                        if (cand.videoId.length != 11 || title.isBlank() || cand.durationSeconds <= 0) {
+                            return@mapNotNull null
+                        }
+                        ExternalBridgeTrack(
+                            videoId = cand.videoId,
+                            seedOwnerUserId = ownerBySeed[cand.videoId] ?: fallbackOwner,
+                            meta =
+                                TrackSeedMeta(
+                                    title = title,
+                                    artistName = cand.artistNames.joinToString(", ").ifBlank { "Unknown Artist" },
+                                    primaryArtistId = cand.artistIds.firstOrNull()?.value,
+                                    albumName = cand.albumName,
+                                    durationSec = cand.durationSeconds,
+                                    thumbUrl = cand.thumbnailUrl,
+                                    isExplicit = cand.isExplicit,
+                                ),
+                        )
+                    }
+                },
             gzipDecompress = { gz -> GzipCodec.decompress(gz) },
             onSlateCommitted = { playlistId -> syncEngine.syncPlaylistImmediate(playlistId) },
         )

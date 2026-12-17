@@ -1767,6 +1767,18 @@ fun LocalPlaylistScreen(
                 } else {
                     null
                 },
+            onHideFromBlend =
+                if (blendState.isBlend && !uiState.syncId.isNullOrBlank()) {
+                    {
+                        val syncId = uiState.syncId!!
+                        collabViewModel.requestHideTrackFromBlend(syncId, track.videoId)
+                        if (playingTrack?.videoId == track.videoId) {
+                            sharedViewModel.onUIEvent(com.maxrave.simpmusic.viewModel.UIEvent.Next)
+                        }
+                    }
+                } else {
+                    null
+                },
             onDismiss = {
                 itemBottomSheetShow = false
                 currentItem = null
@@ -1807,6 +1819,18 @@ fun LocalPlaylistScreen(
                 viewModel.deletePlaylist(uiState.id)
                 navController.navigateUp()
             },
+            isBlend = blendState.isBlend,
+            onLeaveBlend =
+                if (blendState.isBlend && !uiState.syncId.isNullOrBlank()) {
+                    {
+                        val syncId = uiState.syncId!!
+                        collabViewModel.leaveBlend(syncId) {
+                            navController.navigateUp()
+                        }
+                    }
+                } else {
+                    null
+                },
         )
     }
     if (showSyncAlertDialog) {
