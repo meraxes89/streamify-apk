@@ -23,11 +23,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
-import com.maxrave.simpmusic.ui.icon.AutoGraph
-import com.maxrave.simpmusic.ui.icon.SimpIcons
-import androidx.compose.material3.Card
-import com.maxrave.simpmusic.ui.icon.AutoGraph
-import com.maxrave.simpmusic.ui.icon.SimpIconsDefaults
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +60,7 @@ import com.maxrave.simpmusic.data.scraper.ImportStage
 import com.maxrave.simpmusic.data.scraper.PlaylistImportManager
 import com.maxrave.simpmusic.data.scraper.PlaylistImportProgress
 import com.maxrave.simpmusic.ui.icon.Add
+import com.maxrave.simpmusic.ui.icon.AutoGraph
 import com.maxrave.simpmusic.ui.icon.Groups
 import com.maxrave.simpmusic.ui.icon.PlaylistAdd
 import com.maxrave.simpmusic.ui.icon.Search
