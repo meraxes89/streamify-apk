@@ -1,6 +1,7 @@
 package com.streamify.sync.v5.di
 
 import com.maxrave.domain.manager.DataStoreManager
+import com.streamify.brain.adapter.TasteCapsuleUploadPort
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.SupabaseWrappedSync
 import com.streamify.supabase.v5.PlaneAStateSyncClient
@@ -10,7 +11,15 @@ import com.streamify.supabase.v5.PlaneDCatalogClient
 import com.streamify.supabase.v5.PlaneFCompanionClient
 import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.PlaneGRealtimeClient
+import com.streamify.supabase.v5.PlaneHBlendClient
 import com.streamify.supabase.v5.SupabaseRpcExecutor
+import com.streamify.sync.blend.BlendAssemblyCoordinator
+import com.streamify.sync.blend.BlendOverlayPersistence
+import com.streamify.sync.blend.BlendOverlayStore
+import com.streamify.sync.blend.BlendUploadPortAdapter
+import com.streamify.sync.blend.DataStoreBlendOverlayPersistence
+import com.streamify.sync.blend.GzipCodec
+import com.streamify.sync.blend.InMemoryBlendOverlayPersistence
 import com.streamify.sync.playlist.KtorPlaylistRealtimeDoorbell
 import com.streamify.sync.playlist.PlaylistRealtimeDoorbell
 import com.streamify.sync.playlist.PlaylistSyncEngine
@@ -85,6 +94,44 @@ val syncV5Module = module {
     single { PlaneFCompanionClient(get()) }
     single { PlaneGPlaylistClient(get()) }
     single { PlaneGRealtimeClient() }
+    single { PlaneHBlendClient(executor = get()) }
+    single<TasteCapsuleUploadPort> {
+        BlendUploadPortAdapter(
+            client = get(),
+            currentUserIdProvider = { SupabaseClient.currentUserId },
+            gzipCompress = { raw -> GzipCodec.compress(raw) },
+        )
+    }
+    single<BlendOverlayPersistence> {
+        val ds = getOrNull<DataStoreManager>()
+        if (ds != null) {
+            DataStoreBlendOverlayPersistence(
+                readSnapshot = { ds.getString("streamify_blend_overlays_v1").firstOrNull() },
+                writeSnapshot = { payload -> ds.putString("streamify_blend_overlays_v1", payload) },
+            )
+        } else {
+            InMemoryBlendOverlayPersistence()
+        }
+    }
+    single {
+        BlendOverlayStore(
+            client = get(),
+            registry = get(),
+            persistence = get(),
+        )
+    }
+    single {
+        val syncEngine = get<PlaylistSyncEngine>()
+        BlendAssemblyCoordinator(
+            client = get(),
+            capsuleCoordinator = get(),
+            overlayStore = get(),
+            currentUserIdProvider = { SupabaseClient.currentUserId },
+            nowEpochMsProvider = { Clock.System.now().toEpochMilliseconds() },
+            gzipDecompress = { gz -> GzipCodec.decompress(gz) },
+            onSlateCommitted = { playlistId -> syncEngine.syncPlaylistImmediate(playlistId) },
+        )
+    }
     single<PlaylistRealtimeDoorbell> { KtorPlaylistRealtimeDoorbell(get()) }
     single<PlaylistSyncStore> { createPlatformPlaylistSyncStore() }
     single { PlaylistSyncEngine(client = get(), store = get(), doorbell = get()) }

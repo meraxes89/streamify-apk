@@ -200,6 +200,7 @@ fun LibraryScreen(
 
     val chipRowState = rememberScrollState()
     val currentFilter by viewModel.currentScreen.collectAsStateWithLifecycle()
+    var showOnlyBlends by rememberSaveable { mutableStateOf(false) }
     // A chip asked for by a deep link (simpmusic://library?tab=…), applied once and cleared.
     val libraryTabRequest by sharedViewModel.libraryTabRequest.collectAsStateWithLifecycle()
     LaunchedEffect(libraryTabRequest) {
@@ -320,10 +321,30 @@ fun LibraryScreen(
 
             LibraryChipType.LOCAL_PLAYLIST -> {
                 val yourLocalPlaylist by viewModel.yourLocalPlaylist.collectAsStateWithLifecycle()
+                val blendRegistry =
+                    remember {
+                        org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.brain.adapter.BlendPlaylistRegistry>()
+                    }
+                val blendLocalIds by (blendRegistry?.blendLocalIds ?: kotlinx.coroutines.flow.flowOf(emptySet()))
+                    .collectAsStateWithLifecycle(emptySet())
+                val blendSyncUuids by (blendRegistry?.blendSyncUuids ?: kotlinx.coroutines.flow.flowOf(emptySet()))
+                    .collectAsStateWithLifecycle(emptySet())
+                val displayedLocalPlaylists =
+                    remember(yourLocalPlaylist, showOnlyBlends, blendLocalIds, blendSyncUuids) {
+                        if (!showOnlyBlends) {
+                            yourLocalPlaylist
+                        } else {
+                            val filtered =
+                                yourLocalPlaylist.data.orEmpty().filter { pl ->
+                                    pl.id in blendLocalIds || (pl.syncId != null && pl.syncId in blendSyncUuids)
+                                }
+                            com.maxrave.domain.utils.LocalResource.Success(filtered)
+                        }
+                    }
                 GridLibraryPlaylist(
                     navController,
                     innerPadding.copy(top = topAppBarHeight),
-                    yourLocalPlaylist,
+                    displayedLocalPlaylists,
                     onScrolling = onScrolling,
                     emptyText = Res.string.no_playlists_added,
                     createNewPlaylist = {
@@ -511,7 +532,7 @@ fun LibraryScreen(
                 }
                 Chip(
                     isAnimated = false,
-                    isSelected = type == currentFilter,
+                    isSelected = type == currentFilter && !(type == LibraryChipType.LOCAL_PLAYLIST && showOnlyBlends),
                     text =
                         when (type) {
                             LibraryChipType.YOUR_LIBRARY -> stringResource(Res.string.your_library)
@@ -527,6 +548,26 @@ fun LibraryScreen(
                     backdrop = chipBackdrop,
                 ) {
                     viewModel.setCurrentScreen(type)
+                    showOnlyBlends = false
+                }
+            }
+            val blendRegistry =
+                remember {
+                    org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.brain.adapter.BlendPlaylistRegistry>()
+                }
+            val blendLocalIds by (blendRegistry?.blendLocalIds ?: kotlinx.coroutines.flow.flowOf(emptySet()))
+                .collectAsStateWithLifecycle(emptySet())
+            val blendSyncUuids by (blendRegistry?.blendSyncUuids ?: kotlinx.coroutines.flow.flowOf(emptySet()))
+                .collectAsStateWithLifecycle(emptySet())
+            if (blendLocalIds.isNotEmpty() || blendSyncUuids.isNotEmpty()) {
+                Chip(
+                    isAnimated = false,
+                    isSelected = currentFilter == LibraryChipType.LOCAL_PLAYLIST && showOnlyBlends,
+                    text = "Blends",
+                    backdrop = chipBackdrop,
+                ) {
+                    showOnlyBlends = true
+                    viewModel.setCurrentScreen(LibraryChipType.LOCAL_PLAYLIST)
                 }
             }
         }

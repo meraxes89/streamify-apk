@@ -33,6 +33,20 @@ interface BlendOverlayPersistence {
     suspend fun save(overlays: Map<String, BlendSessionOverlay>)
 }
 
+class DataStoreBlendOverlayPersistence(
+    private val readSnapshot: suspend () -> String?,
+    private val writeSnapshot: suspend (String) -> Unit,
+) : BlendOverlayPersistence {
+    override suspend fun load(): Map<String, BlendSessionOverlay> {
+        val raw = readSnapshot()?.takeIf { it.isNotBlank() } ?: return emptyMap()
+        return BlendOverlayStore.decodeMap(raw)
+    }
+
+    override suspend fun save(overlays: Map<String, BlendSessionOverlay>) {
+        writeSnapshot(BlendOverlayStore.encodeMap(overlays))
+    }
+}
+
 class InMemoryBlendOverlayPersistence : BlendOverlayPersistence {
     private var state: Map<String, BlendSessionOverlay> = emptyMap()
 
@@ -56,7 +70,33 @@ class BlendOverlayStore(
     private val _overlays = MutableStateFlow<Map<String, BlendSessionOverlay>>(emptyMap())
     val overlays: StateFlow<Map<String, BlendSessionOverlay>> = _overlays.asStateFlow()
 
+    private val _hiddenTracksByPlaylist = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
+    val hiddenTracksByPlaylist: StateFlow<Map<String, Set<String>>> = _hiddenTracksByPlaylist.asStateFlow()
+
     fun observeOverlay(playlistSyncId: String): Flow<BlendSessionOverlay?> = overlays.map { it[playlistSyncId] }
+
+    fun observeHiddenTracks(playlistSyncId: String): Flow<Set<String>> =
+        hiddenTracksByPlaylist.map { it[playlistSyncId].orEmpty() }
+
+    fun hideTrackLocally(
+        playlistSyncId: String,
+        trackId: String,
+    ) {
+        _hiddenTracksByPlaylist.update { current ->
+            val updated = current[playlistSyncId].orEmpty() + trackId
+            current + (playlistSyncId to updated)
+        }
+    }
+
+    fun unhideTrackLocally(
+        playlistSyncId: String,
+        trackId: String,
+    ) {
+        _hiddenTracksByPlaylist.update { current ->
+            val updated = current[playlistSyncId].orEmpty() - trackId
+            if (updated.isEmpty()) current - playlistSyncId else current + (playlistSyncId to updated)
+        }
+    }
 
     suspend fun warmFromDisk() {
         mutex.withLock {

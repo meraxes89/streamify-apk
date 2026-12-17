@@ -159,6 +159,7 @@ data class PlaneGInvitePreviewCardDto(
 data class PlaneGInvitePreviewResponse(
     @SerialName("status") val status: String,
     @SerialName("playlist_id") val playlistId: String? = null,
+    @SerialName("playlist_kind") val playlistKind: String = "standard",
     @SerialName("role") val role: String? = null,
     @SerialName("preview") val preview: PlaneGInvitePreviewCardDto? = null,
 )

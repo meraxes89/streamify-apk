@@ -12,6 +12,7 @@ private val APP_LINK_PATHS = setOf("notification", "watch", "playlist", "channel
 data class PlaylistJoinDeepLink(
     val playlistId: String,
     val rawToken: String,
+    val isBlendLink: Boolean = false,
 )
 
 private val UUID_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -39,6 +40,17 @@ fun parsePlaylistJoinDeepLink(link: String): PlaylistJoinDeepLink? {
             ?: return null
 
     val uri = runCatching { Uri.parse(base) }.getOrNull() ?: return null
+    val isBlendPath =
+        (base.startsWith("streamify://", ignoreCase = true) && uri.host == "blend") ||
+            (base.startsWith("https://", ignoreCase = true) && uri.pathSegments.firstOrNull() == "blend")
+    if (isBlendPath) {
+        return PlaylistJoinDeepLink(
+            playlistId = "blend",
+            rawToken = rawToken,
+            isBlendLink = true,
+        )
+    }
+
     val playlistId =
         when {
             base.startsWith("simpmusic://", ignoreCase = true) && uri.host == "join" ->

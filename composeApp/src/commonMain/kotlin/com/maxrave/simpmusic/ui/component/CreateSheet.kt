@@ -105,6 +105,10 @@ fun CreateActions(
     val room by koinInject<ListenTogetherRepository>().room.collectAsStateWithLifecycle()
     var showCreate by remember { mutableStateOf(false) }
     var showPlaylistName by remember { mutableStateOf(false) }
+    var showBlendInviteSheet by remember { mutableStateOf(false) }
+    val collabViewModel: com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel = org.koin.compose.viewmodel.koinViewModel()
+    val blendState by collabViewModel.blendState.collectAsStateWithLifecycle()
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val tint = MaterialTheme.colorScheme.onBackground
 
     val searchButton: @Composable () -> Unit = {
@@ -218,9 +222,30 @@ fun CreateActions(
                 showCreate = false
                 showPlaylistName = true
             },
+            onCreateBlend = {
+                showCreate = false
+                collabViewModel.createBlendInvite()
+                showBlendInviteSheet = true
+            },
             onListenTogether = {
                 showCreate = false
                 navController.navigate(ListenTogetherDestination)
+            },
+        )
+    }
+    if (showBlendInviteSheet) {
+        com.maxrave.simpmusic.ui.component.BlendInviteCreationSheet(
+            isCreating = blendState.isCreatingInvite,
+            webUrl = blendState.generatedBlendInviteWebUrl,
+            onCopyLink = { url ->
+                uriHandler.openUri(url)
+            },
+            onShareLink = { url ->
+                uriHandler.openUri(url)
+            },
+            onDismiss = {
+                showBlendInviteSheet = false
+                collabViewModel.clearBlendInviteState()
             },
         )
     }
@@ -238,6 +263,7 @@ private fun CreateSheet(
     liveRoom: Boolean,
     onDismiss: () -> Unit,
     onPlaylist: () -> Unit,
+    onCreateBlend: () -> Unit,
     onListenTogether: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -270,6 +296,48 @@ private fun CreateSheet(
                     subtitle = stringResource(Res.string.create_playlist_description),
                     onClick = onPlaylist,
                 )
+                androidx.compose.material3.Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.extraLarge,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .clickable(onClick = onCreateBlend),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = com.maxrave.simpmusic.ui.icon.AutoGraph,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Create a Blend",
+                                style = typo().titleSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Text(
+                                text = "Combine music tastes with up to 4 friends • Updates daily",
+                                style = typo().bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                            )
+                        }
+                    }
+                }
                 CreateRow(
                     icon = SimpIcons.Groups,
                     title = stringResource(Res.string.listen_together),
