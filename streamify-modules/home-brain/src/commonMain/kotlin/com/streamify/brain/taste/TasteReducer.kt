@@ -6,6 +6,7 @@ import com.streamify.brain.api.CircadianBucket
 import com.streamify.brain.api.DayType
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.InitiationSource
+import com.streamify.brain.api.PlaybackOriginKind
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SignalEnvelope
 import com.streamify.brain.api.SubjectRef
@@ -47,6 +48,11 @@ internal object TasteReducer {
     ): PersistedTasteState {
         val signal = envelope.signal
         if (envelope.cursor <= state.cursor) return state
+        if ((signal is Signal.Played && signal.origin.kind == PlaybackOriginKind.BLEND) ||
+            (signal is Signal.Skipped && signal.origin.kind == PlaybackOriginKind.BLEND)
+        ) {
+            return state.copy(cursor = envelope.cursor)
+        }
 
         // Seed dual-basis maps from legacy trackPlayWeights before decaying so fast/slow
         // half-lives diverge immediately on the first post-migration fold.

@@ -609,6 +609,7 @@ sealed interface HomeEvent {
         val surfaceFacts: TrackSurfaceFacts? = null,
         val wasAutoResumedOnRouteConnect: Boolean = false,
         val consecutiveSameTrackLoopIndex: Int = 0,
+        val origin: PlaybackOriginContext = PlaybackOriginContext.SOLO,
     ) : HomeEvent
 
     data class TrackSkipped(
@@ -635,6 +636,7 @@ sealed interface HomeEvent {
         val surfaceFacts: TrackSurfaceFacts? = null,
         val wasAutoResumedOnRouteConnect: Boolean = false,
         val consecutiveSameTrackLoopIndex: Int = 0,
+        val origin: PlaybackOriginContext = PlaybackOriginContext.SOLO,
     ) : HomeEvent
 
     data class QueuePromoted(

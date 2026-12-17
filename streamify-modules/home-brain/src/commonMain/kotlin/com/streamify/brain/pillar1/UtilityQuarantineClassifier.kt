@@ -3,6 +3,7 @@ package com.streamify.brain.pillar1
 import com.streamify.brain.api.AcousticSpace
 import com.streamify.brain.api.InitiationSource
 import com.streamify.brain.api.LyricsSemanticClass
+import com.streamify.brain.api.PlaybackOriginKind
 import com.streamify.brain.api.QuarantineTier
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.TrackLinguisticDescriptor
@@ -92,6 +93,23 @@ object UtilityQuarantineClassifier {
     ): SessionUtilityDecision {
         if (batch.isEmpty()) {
             return SessionUtilityDecision(UtilityScope.NONE, QuarantineTier.NONE, 0f, 0f, 0f)
+        }
+        val isBlendSession = batch.any { item ->
+            when (val sig = item.signal) {
+                is Signal.Played -> sig.origin.kind == PlaybackOriginKind.BLEND
+                is Signal.Skipped -> sig.origin.kind == PlaybackOriginKind.BLEND
+                else -> false
+            }
+        }
+        if (isBlendSession) {
+            return SessionUtilityDecision(
+                utilityScope = UtilityScope.SOCIAL_BLEND,
+                quarantineTier = QuarantineTier.HARD_QUARANTINE,
+                pSleep = 0f,
+                pFocus = 0f,
+                pHousehold = 0f,
+                trackImmunity = batch.associate { it.envelopeSeq to false },
+            )
         }
 
         val n = batch.size

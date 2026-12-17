@@ -46,6 +46,7 @@ sealed interface Signal {
         val surfaceFacts: TrackSurfaceFacts? = null,
         val wasAutoResumedOnRouteConnect: Boolean = false,
         val consecutiveSameTrackLoopIndex: Int = 0,
+        val origin: PlaybackOriginContext = PlaybackOriginContext.SOLO,
     ) : Signal
 
     @Serializable
@@ -80,6 +81,7 @@ sealed interface Signal {
         val surfaceFacts: TrackSurfaceFacts? = null,
         val wasAutoResumedOnRouteConnect: Boolean = false,
         val consecutiveSameTrackLoopIndex: Int = 0,
+        val origin: PlaybackOriginContext = PlaybackOriginContext.SOLO,
     ) : Signal
 
     @Serializable

@@ -15,6 +15,7 @@ import com.streamify.brain.api.LyricsInteractionFact
 import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.OutputRoute
 import com.streamify.brain.api.PlaybackContextFact
+import com.streamify.brain.api.PlaybackOriginContext
 import com.streamify.brain.api.PlaylistId
 import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.RouteTransitionKind
@@ -83,6 +84,7 @@ class PlaybackBrainObserver(
         val lastLyricsScrollMark: TimeMark? = null,
         val surfaceFacts: TrackSurfaceFacts? = null,
         val taintedPrivate: Boolean = false,
+        val origin: PlaybackOriginContext = PlaybackOriginContext.SOLO,
     ) {
         fun isReplayCompleted(): Boolean {
             if (accumulatedMs < MIN_SIGNIFICANT_PLAY_MS) return false
@@ -373,6 +375,7 @@ class PlaybackBrainObserver(
         sourceOrigin: OriginTag? = null,
         initiationSource: InitiationSource = InitiationSource.UNKNOWN,
         outputRoute: OutputRoute = OutputRoute.UNKNOWN,
+        origin: PlaybackOriginContext = PlaybackOriginContext.SOLO,
     ) {
         if (pauseTasteLearning) return
         val current = active.value
@@ -398,6 +401,7 @@ class PlaybackBrainObserver(
             sourceOrigin = sourceOrigin,
             initiationSource = initiationSource,
             outputRoute = outputRoute,
+            origin = origin,
         )
     }
 
@@ -617,6 +621,7 @@ class PlaybackBrainObserver(
         now: Long = clock.nowEpochMs(),
         initiationSource: InitiationSource = InitiationSource.UNKNOWN,
         outputRoute: OutputRoute = OutputRoute.UNKNOWN,
+        origin: PlaybackOriginContext = PlaybackOriginContext.SOLO,
     ) {
         if (videoId.isBlank() || videoId.startsWith("trk_")) {
             active.value = null
@@ -665,6 +670,7 @@ class PlaybackBrainObserver(
             wasAutoResumedOnRouteConnect = autoResumed,
             consecutiveSameTrackLoopIndex = loopIdx,
             surfaceFacts = sf,
+            origin = origin,
         )
     }
 
@@ -754,6 +760,7 @@ class PlaybackBrainObserver(
                     surfaceFacts = session.surfaceFacts,
                     wasAutoResumedOnRouteConnect = session.wasAutoResumedOnRouteConnect,
                     consecutiveSameTrackLoopIndex = session.consecutiveSameTrackLoopIndex,
+                    origin = session.origin,
                 ),
             )
         } else {
@@ -789,6 +796,7 @@ class PlaybackBrainObserver(
                     surfaceFacts = session.surfaceFacts,
                     wasAutoResumedOnRouteConnect = session.wasAutoResumedOnRouteConnect,
                     consecutiveSameTrackLoopIndex = session.consecutiveSameTrackLoopIndex,
+                    origin = session.origin,
                 ),
             )
         }

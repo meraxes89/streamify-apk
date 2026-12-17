@@ -1,0 +1,15 @@
+# Streamify Blend (Plane H / v30) Documentation
+
+This directory holds the architecture, wire contracts, and subsystem specifications for **Streamify Blend (Plane H / v30)**.
+
+## Documents
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — System topology, six decoupled subsystems (`B1`–`B6`), seven system-wide architectural invariants, and inter-subsystem contract matrix.
+- Subsystem deep-dives:
+  - [B1-taste-capsule-and-quarantine.md](B1-taste-capsule-and-quarantine.md) — `TasteCapsuleV1` schema, distillation, `SOCIAL_BLEND` quarantine, and host export coordinator
+  - `B2-B5-plane-h-control-and-transport.md` *(planned)*
+  - `B3-day1-deterministic-assembler.md` *(planned)*
+  - `B4-daily-ml-batch-engine.md` *(planned)*
+  - `B6-presentation-and-story-ui.md` *(planned)*
+
+<!-- doc-verified-against: 503173618f09d092f074f050fdbc51ce9e4ca65f -->

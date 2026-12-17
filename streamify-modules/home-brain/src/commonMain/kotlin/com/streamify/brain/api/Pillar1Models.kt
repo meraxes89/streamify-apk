@@ -298,6 +298,7 @@ enum class UtilityScope {
     FOCUS_WALLPAPER,
     WORKOUT,
     HOUSEHOLD_SHARED,
+    SOCIAL_BLEND,
 }
 
 enum class QuarantineTier {

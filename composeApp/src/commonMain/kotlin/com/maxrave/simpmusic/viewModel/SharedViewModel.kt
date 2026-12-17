@@ -181,6 +181,9 @@ class SharedViewModel(
     private val playbackBrainObserver: com.streamify.brain.adapter.PlaybackBrainObserver? by lazy {
         getKoin().getOrNull()
     }
+    private val blendPlaylistRegistry: com.streamify.brain.adapter.BlendPlaylistRegistry? by lazy {
+        getKoin().getOrNull()
+    }
     private val telemetrySpine: com.streamify.telemetry.ListeningTelemetrySpine? by lazy {
         getKoin().getOrNull()
     }
@@ -720,11 +723,14 @@ class SharedViewModel(
                                 albumName = track.albumName ?: "",
                                 durationSec = track.durationSeconds,
                             )
+                            val activeQueuePlaylistId = mediaPlayerHandler.queueData.value?.playlistId
                             playbackBrainObserver?.onTrackChanged(
                                 videoId = track.videoId,
                                 artistIds = track.artistId.orEmpty(),
                                 albumId = track.albumId,
                                 durationSeconds = track.durationSeconds,
+                                origin = blendPlaylistRegistry?.resolveOrigin(activeQueuePlaylistId)
+                                    ?: com.streamify.brain.api.PlaybackOriginContext.SOLO,
                             )
                             launch {
                                 runCatching {
