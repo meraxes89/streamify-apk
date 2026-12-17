@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -668,6 +669,38 @@ class ConnectPlaybackBridge(
                     }
             }
         }
+
+        // 6. Reconciliation heartbeat on ACTIVE_SPEAKER (10s playing / 30s paused)
+        activeScope.launch {
+            while (isActive) {
+                val cur = coordinator.state.value
+                val intervalMs = if (cur.role == ConnectRole.ACTIVE_SPEAKER && cur.isPlaying) {
+                    RECONCILIATION_PLAYING_MS
+                } else {
+                    RECONCILIATION_PAUSED_MS
+                }
+                delay(intervalMs)
+                if (coordinator.state.value.role == ConnectRole.ACTIVE_SPEAKER) {
+                    coordinator.emitReconciliationHeartbeat()
+                }
+            }
+        }
+    }
+
+    /**
+     * Foreground wake-up hook (`ON_START`): re-hydrates live presence and refreshes clock
+     * calibration so backgrounded controllers snap to live playback immediately.
+     */
+    fun onAppForegrounded() {
+        val activeScope = bridgeScope ?: return
+        val selfId = activeSelfDeviceId ?: return
+        if (!started) return
+        activeScope.launch {
+            hydrateFromLivePresence(selfId)
+        }
+        activeScope.launch {
+            syncClockBurst()
+        }
     }
 
     /**
@@ -1102,6 +1135,8 @@ private fun ConnectQueueWindowItem.toGenericMediaItem(): GenericMediaItem =
 private const val CHECKPOINT_DEBOUNCE_MS = 500L
 private const val MIN_PAUSE_FLUSH_INTERVAL_MS = 2_000L
 private const val HARDWARE_DEBOUNCE_MS = 60L
+private const val RECONCILIATION_PLAYING_MS = 10_000L
+private const val RECONCILIATION_PAUSED_MS = 30_000L
 private const val CLOCK_BURST_PROBES = 3
 private const val CLOCK_BURST_SPACING_MS = 250L
 private val BRIDGE_MONOTONIC_ORIGIN = TimeSource.Monotonic.markNow()

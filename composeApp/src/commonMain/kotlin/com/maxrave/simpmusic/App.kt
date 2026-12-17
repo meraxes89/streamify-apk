@@ -980,6 +980,16 @@ private fun MainAppContent(
                 },
             )
         }
+        androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
+            org.koin.mp.KoinPlatform.getKoin()
+                .getOrNull<com.streamify.continuity.bridge.ConnectPlaybackBridge>()
+                ?.onAppForegrounded()
+        }
+        androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+            org.koin.mp.KoinPlatform.getKoin()
+                .getOrNull<com.streamify.continuity.bridge.ConnectPlaybackBridge>()
+                ?.flushCheckpointNow()
+        }
         val streamifyAccessToken by com.streamify.supabase.SupabaseClient.accessToken.collectAsStateWithLifecycle()
         LaunchedEffect(streamifyAuthState, bootStage) {
             if (streamifyAuthState is AuthState.Authenticated) {

@@ -100,7 +100,7 @@ data class ConnectSessionState(
     val quarantineReason: String? = null,
 ) {
     fun computePlayheadMs(nowServerMs: Long): Long {
-        if (!isPlaying) return anchorPosMs.coerceIn(0L, durationMs.coerceAtLeast(anchorPosMs))
+        if (!isPlaying || isBuffering) return anchorPosMs.coerceIn(0L, durationMs.coerceAtLeast(anchorPosMs))
         val elapsed = (nowServerMs - anchorServerMs).coerceAtLeast(0L)
         val raw = anchorPosMs + (elapsed * playbackRate).toLong()
         return if (durationMs > 0L) raw.coerceIn(0L, durationMs) else raw.coerceAtLeast(0L)
@@ -127,7 +127,16 @@ class ConnectSessionCoordinator(
     private val _effects = MutableSharedFlow<ContinuityEffect>(extraBufferCapacity = 64)
     val effects: SharedFlow<ContinuityEffect> = _effects.asSharedFlow()
 
-    private var lastConfirmedState: ConnectSessionState? = null
+    private data class PendingMutation(
+        val cmdId: String,
+        val baseEpoch: Long,
+        val expiresAtServerMs: Long,
+        val transform: (ConnectSessionState) -> ConnectSessionState,
+    )
+
+    private var confirmedRemoteState: ConnectSessionState = ConnectSessionState()
+    private val pendingMutations = ArrayDeque<PendingMutation>()
+    private var lastQueueFullRequestAtMs: Long = 0L
     private var rollbackJob: Job? = null
     private var preMuteRollbackJob: Job? = null
     private var roleBeforeQuarantine: ConnectRole = ConnectRole.IDLE
@@ -137,11 +146,14 @@ class ConnectSessionCoordinator(
         rollbackJob = null
         preMuteRollbackJob?.cancel()
         preMuteRollbackJob = null
+        pendingMutations.clear()
+        lastQueueFullRequestAtMs = 0L
         arbitrator.reset()
         queueEngine.replaceAll(emptyList(), newVersion = 0L)
         roleBeforeQuarantine = ConnectRole.IDLE
-        _state.value = ConnectSessionState(selfDeviceId = selfDeviceId)
-        lastConfirmedState = _state.value
+        val init = ConnectSessionState(selfDeviceId = selfDeviceId)
+        confirmedRemoteState = init
+        _state.value = init
     }
 
     fun setQuarantined(quarantined: Boolean, reason: String? = null) {
@@ -163,11 +175,14 @@ class ConnectSessionCoordinator(
             }
             rollbackJob?.cancel()
             preMuteRollbackJob?.cancel()
-            _state.value = cur.copy(
+            pendingMutations.clear()
+            val quarantined = cur.copy(
                 role = ConnectRole.QUARANTINED,
                 quarantineReason = reason ?: "quarantined",
                 pendingCmdId = null,
             )
+            confirmedRemoteState = quarantined
+            _state.value = quarantined
         } else if (cur.role == ConnectRole.QUARANTINED) {
             _state.value = cur.copy(
                 role = roleBeforeQuarantine,
@@ -211,8 +226,9 @@ class ConnectSessionCoordinator(
             windowTracks = queueEngine.windowAround(track?.queueItemId),
             pendingCmdId = null,
         )
+        pendingMutations.clear()
+        confirmedRemoteState = next
         _state.value = next
-        lastConfirmedState = next
         broadcastStateSync(lastCmdId = null)
     }
 
@@ -285,8 +301,9 @@ class ConnectSessionCoordinator(
                         anchorServerMs = nowServerMs(),
                         pendingCmdId = null,
                     )
+                    pendingMutations.clear()
+                    confirmedRemoteState = won
                     _state.value = won
-                    lastConfirmedState = won
                     broadcastStateSync(lastCmdId = null)
                 }
                 is HandoffClaimOutcome.Conflict -> {
@@ -298,8 +315,9 @@ class ConnectSessionCoordinator(
                             stateSeq = 1L,
                             pendingCmdId = null,
                         )
+                        pendingMutations.clear()
+                        confirmedRemoteState = won
                         _state.value = won
-                        lastConfirmedState = won
                         broadcastStateSync(lastCmdId = null)
                     } else {
                         _effects.tryEmit(ContinuityEffect.YieldAndPauseLocalAudio)
@@ -310,8 +328,9 @@ class ConnectSessionCoordinator(
                             stateSeq = 0L,
                             pendingCmdId = null,
                         )
+                        pendingMutations.clear()
+                        confirmedRemoteState = yielded
                         _state.value = yielded
-                        lastConfirmedState = yielded
                     }
                 }
                 is HandoffClaimOutcome.Failed -> {
@@ -357,40 +376,67 @@ class ConnectSessionCoordinator(
             trackSummary = trackSummary,
         )
 
-        // Optimistic 0ms local projection for snappy UI.
-        val optimistic = when (type) {
-            ConnectCommandType.PLAY -> cur.copy(
-                isPlaying = true,
-                anchorPosMs = cur.computePlayheadMs(nowServerMs()),
-                anchorServerMs = nowServerMs(),
-                pendingCmdId = cmdId,
-            )
-            ConnectCommandType.PAUSE -> cur.copy(
-                isPlaying = false,
-                anchorPosMs = cur.computePlayheadMs(nowServerMs()),
-                anchorServerMs = nowServerMs(),
-                pendingCmdId = cmdId,
-            )
-            ConnectCommandType.SEEK -> cur.copy(
-                anchorPosMs = positionMs ?: cur.anchorPosMs,
-                anchorServerMs = nowServerMs(),
-                pendingCmdId = cmdId,
-            )
-            ConnectCommandType.SET_VOLUME -> cur.copy(
-                volumePct = (volumePct ?: cur.volumePct).coerceIn(0, 100),
-                pendingCmdId = cmdId,
-            )
-            ConnectCommandType.SET_SHUFFLE -> cur.copy(
-                shuffleEnabled = shuffleEnabled ?: cur.shuffleEnabled,
-                pendingCmdId = cmdId,
-            )
-            ConnectCommandType.SET_REPEAT -> cur.copy(
-                repeatMode = repeatMode ?: cur.repeatMode,
-                pendingCmdId = cmdId,
-            )
-            else -> cur.copy(pendingCmdId = cmdId)
+        val now = nowServerMs()
+        val transform: (ConnectSessionState) -> ConnectSessionState = when (type) {
+            ConnectCommandType.PLAY -> { base ->
+                base.copy(
+                    isPlaying = true,
+                    anchorPosMs = base.computePlayheadMs(now),
+                    anchorServerMs = now,
+                )
+            }
+            ConnectCommandType.PAUSE -> { base ->
+                base.copy(
+                    isPlaying = false,
+                    anchorPosMs = base.computePlayheadMs(now),
+                    anchorServerMs = now,
+                )
+            }
+            ConnectCommandType.SEEK -> { base ->
+                base.copy(
+                    anchorPosMs = positionMs ?: base.anchorPosMs,
+                    anchorServerMs = now,
+                )
+            }
+            ConnectCommandType.SET_VOLUME -> { base ->
+                base.copy(volumePct = (volumePct ?: base.volumePct).coerceIn(0, 100))
+            }
+            ConnectCommandType.SET_SHUFFLE -> { base ->
+                base.copy(shuffleEnabled = shuffleEnabled ?: base.shuffleEnabled)
+            }
+            ConnectCommandType.SET_REPEAT -> { base ->
+                base.copy(repeatMode = repeatMode ?: base.repeatMode)
+            }
+            ConnectCommandType.PLAY_TRACK -> { base ->
+                if (trackSummary != null) {
+                    base.copy(
+                        isPlaying = true,
+                        anchorPosMs = positionMs ?: 0L,
+                        anchorServerMs = now,
+                        durationMs = trackSummary.durationMs.takeIf { it > 0L } ?: base.durationMs,
+                        currentQueueItemId = trackSummary.queueItemId,
+                        windowTracks = listOf(trackSummary) + base.windowTracks.filterNot {
+                            it.queueItemId == trackSummary.queueItemId
+                        }.take(3),
+                    )
+                } else {
+                    base
+                }
+            }
+            else -> { base -> base }
         }
-        _state.value = optimistic
+        if (pendingMutations.size >= MAX_PENDING_MUTATIONS) {
+            pendingMutations.removeFirst()
+        }
+        pendingMutations.addLast(
+            PendingMutation(
+                cmdId = cmdId,
+                baseEpoch = cur.handoffEpoch,
+                expiresAtServerMs = now + HANDOFF_ROLLBACK_MS,
+                transform = transform,
+            ),
+        )
+        _state.value = projectState()
         armOptimisticRollback(cmdId)
 
         arbitrator.dispatchOutbound(scope, cmd) { toSend ->
@@ -494,8 +540,9 @@ class ConnectSessionCoordinator(
                         anchorServerMs = nowServerMs(),
                         pendingCmdId = null,
                     )
+                    pendingMutations.clear()
+                    confirmedRemoteState = won
                     _state.value = won
-                    lastConfirmedState = won
                     transport.broadcast(
                         ConnectEventNames.HANDOFF_CLAIM,
                         json.parseToJsonElement(
@@ -519,8 +566,9 @@ class ConnectSessionCoordinator(
                         activeDeviceId = outcome.winnerDeviceId,
                         handoffEpoch = outcome.winnerEpoch,
                     )
+                    pendingMutations.clear()
+                    confirmedRemoteState = next
                     _state.value = next
-                    lastConfirmedState = next
                 }
                 is HandoffClaimOutcome.Failed -> {
                     _effects.tryEmit(ContinuityEffect.AbortMutedPreBuffer)
@@ -595,8 +643,9 @@ class ConnectSessionCoordinator(
                         stateSeq = 0L,
                         pendingCmdId = null,
                     )
+                    pendingMutations.clear()
+                    confirmedRemoteState = next
                     _state.value = next
-                    lastConfirmedState = next
                 }
             }
             ConnectEventNames.QUEUE_DELTA -> {
@@ -613,12 +662,18 @@ class ConnectSessionCoordinator(
             ConnectEventNames.QUEUE_FULL_REQUEST -> {
                 val req = runCatching { json.decodeFromJsonElement<ConnectQueueFullRequest>(payload) }.getOrNull() ?: return
                 if (cur.role == ConnectRole.ACTIVE_SPEAKER && req.handoffEpoch == cur.handoffEpoch) {
+                    val ordered = queueEngine.orderedItems()
+                    val curIdx = cur.currentQueueItemId?.let { id ->
+                        ordered.indexOfFirst { it.queueItemId == id }
+                    }?.takeIf { it >= 0 } ?: 0
+                    val fromIdx = (curIdx - QUEUE_WINDOW_BEHIND).coerceAtLeast(0)
+                    val toIdx = (curIdx + QUEUE_WINDOW_AHEAD).coerceAtMost(ordered.size)
                     val res = ConnectQueueFullResponse(
                         targetDeviceId = req.requesterDeviceId,
                         handoffEpoch = cur.handoffEpoch,
                         queueVersion = queueEngine.version,
                         queueHash = queueEngine.queueHash(),
-                        items = queueEngine.orderedItems(),
+                        items = if (fromIdx < toIdx) ordered.subList(fromIdx, toIdx) else emptyList(),
                     )
                     transport.broadcast(
                         ConnectEventNames.QUEUE_FULL_RESPONSE,
@@ -631,11 +686,12 @@ class ConnectSessionCoordinator(
                 val res = runCatching { json.decodeFromJsonElement<ConnectQueueFullResponse>(payload) }.getOrNull() ?: return
                 if (res.targetDeviceId == cur.selfDeviceId && res.handoffEpoch >= cur.handoffEpoch) {
                     queueEngine.replaceAll(res.items, res.queueVersion)
-                    _state.value = _state.value.copy(
+                    confirmedRemoteState = confirmedRemoteState.copy(
                         queueVersion = queueEngine.version,
                         queueHash = queueEngine.queueHash(),
-                        windowTracks = queueEngine.windowAround(_state.value.currentQueueItemId),
+                        windowTracks = queueEngine.windowAround(confirmedRemoteState.currentQueueItemId),
                     )
+                    _state.value = projectState()
                 }
             }
         }
@@ -700,8 +756,9 @@ class ConnectSessionCoordinator(
             windowTracks = queueEngine.windowAround(item?.queueItemId),
             pendingCmdId = null,
         )
+        pendingMutations.clear()
+        confirmedRemoteState = hydrated
         _state.value = hydrated
-        lastConfirmedState = hydrated
     }
 
     /**
@@ -765,8 +822,9 @@ class ConnectSessionCoordinator(
             windowTracks = queueEngine.windowAround(item?.queueItemId),
             pendingCmdId = null,
         )
+        pendingMutations.clear()
+        confirmedRemoteState = dormant
         _state.value = dormant
-        lastConfirmedState = dormant
     }
 
     /**
@@ -848,8 +906,9 @@ class ConnectSessionCoordinator(
             queueHash = queueEngine.queueHash(),
             windowTracks = queueEngine.windowAround(effectiveQueueItemId),
         )
+        pendingMutations.clear()
+        confirmedRemoteState = next
         _state.value = next
-        lastConfirmedState = next
         broadcastStateSync(lastCmdId = lastCmdId)
     }
 
@@ -883,9 +942,46 @@ class ConnectSessionCoordinator(
             queueHash = queueEngine.queueHash(),
             windowTracks = queueEngine.windowAround(cur.currentQueueItemId),
         )
+        pendingMutations.clear()
+        confirmedRemoteState = next
         _state.value = next
-        lastConfirmedState = next
         broadcastStateSync(lastCmdId = cmd.cmdId)
+    }
+
+    /**
+     * Emits a periodic reconciliation `STATE_SYNC` from the `ACTIVE_SPEAKER` so any dropped
+     * `ack=false` broadcast self-heals on controllers.
+     */
+    fun emitReconciliationHeartbeat() {
+        val cur = _state.value
+        if (cur.role != ConnectRole.ACTIVE_SPEAKER) return
+        val now = nowServerMs()
+        val next = cur.copy(
+            stateSeq = cur.stateSeq + 1L,
+            anchorPosMs = cur.computePlayheadMs(now),
+            anchorServerMs = now,
+        )
+        confirmedRemoteState = next
+        _state.value = next
+        broadcastStateSync(lastCmdId = null)
+    }
+
+    /**
+     * Replaces the authoritative queue snapshot on `ACTIVE_SPEAKER` when local queue items change.
+     */
+    fun syncLocalQueue(items: List<ConnectQueueWindowItem>) {
+        val cur = _state.value
+        if (cur.role != ConnectRole.ACTIVE_SPEAKER) return
+        queueEngine.replaceAll(items)
+        val next = cur.copy(
+            stateSeq = cur.stateSeq + 1L,
+            queueVersion = queueEngine.version,
+            queueHash = queueEngine.queueHash(),
+            windowTracks = queueEngine.windowAround(cur.currentQueueItemId),
+        )
+        confirmedRemoteState = next
+        _state.value = next
+        broadcastStateSync(lastCmdId = null)
     }
 
     private fun handleInboundStateSync(sync: ConnectStateSync) {
@@ -903,12 +999,23 @@ class ConnectSessionCoordinator(
             _effects.tryEmit(ContinuityEffect.AbortMutedPreBuffer)
         }
 
-        val ackedPending = cur.pendingCmdId != null && sync.lastCmdId == cur.pendingCmdId
-        if (ackedPending) {
+        val now = nowServerMs()
+        if (sync.handoffEpoch > cur.handoffEpoch) {
+            pendingMutations.clear()
+        } else if (sync.lastCmdId != null) {
+            val ackIdx = pendingMutations.indexOfFirst { it.cmdId == sync.lastCmdId }
+            if (ackIdx >= 0) {
+                repeat(ackIdx + 1) { pendingMutations.removeFirst() }
+            }
+        }
+        while (pendingMutations.isNotEmpty() && pendingMutations.first().expiresAtServerMs <= now) {
+            pendingMutations.removeFirst()
+        }
+        if (pendingMutations.isEmpty()) {
             rollbackJob?.cancel()
         }
 
-        val updated = cur.copy(
+        confirmedRemoteState = confirmedRemoteState.copy(
             role = ConnectRole.CONTROLLER,
             activeDeviceId = sync.activeDeviceId,
             handoffEpoch = sync.handoffEpoch,
@@ -929,12 +1036,33 @@ class ConnectSessionCoordinator(
             queueVersion = sync.queueVersion,
             queueHash = sync.queueHash,
             windowTracks = sync.windowTracks,
-            pendingCmdId = if (ackedPending) null else cur.pendingCmdId,
+            pendingCmdId = null,
         )
-        _state.value = updated
-        if (cur.pendingCmdId == null || ackedPending) {
-            lastConfirmedState = updated
+        _state.value = projectState()
+
+        if (sync.queueHash != "0" &&
+            sync.queueHash != queueEngine.queueHash() &&
+            now - lastQueueFullRequestAtMs >= QUEUE_FULL_REQUEST_COOLDOWN_MS
+        ) {
+            lastQueueFullRequestAtMs = now
+            val req = ConnectQueueFullRequest(
+                requesterDeviceId = cur.selfDeviceId,
+                handoffEpoch = sync.handoffEpoch,
+            )
+            transport.broadcast(
+                ConnectEventNames.QUEUE_FULL_REQUEST,
+                json.parseToJsonElement(json.encodeToString(req)).jsonObject,
+            )
         }
+    }
+
+    private fun projectState(): ConnectSessionState {
+        val now = nowServerMs()
+        while (pendingMutations.isNotEmpty() && pendingMutations.first().expiresAtServerMs <= now) {
+            pendingMutations.removeFirst()
+        }
+        val folded = pendingMutations.fold(confirmedRemoteState) { acc, mut -> mut.transform(acc) }
+        return folded.copy(pendingCmdId = pendingMutations.lastOrNull()?.cmdId)
     }
 
     private fun broadcastStateSync(lastCmdId: String?) {
@@ -971,16 +1099,18 @@ class ConnectSessionCoordinator(
         rollbackJob?.cancel()
         rollbackJob = scope.launch {
             delay(HANDOFF_ROLLBACK_MS)
-            val cur = _state.value
-            if (cur.pendingCmdId == cmdId) {
-                lastConfirmedState?.let { confirmed ->
-                    _state.value = confirmed.copy(pendingCmdId = null)
-                }
+            val removed = pendingMutations.removeAll { it.cmdId == cmdId || it.expiresAtServerMs <= nowServerMs() }
+            if (removed) {
+                _state.value = projectState()
             }
         }
     }
 
     companion object {
         const val HANDOFF_ROLLBACK_MS = 1_500L
+        const val MAX_PENDING_MUTATIONS = 16
+        const val QUEUE_FULL_REQUEST_COOLDOWN_MS = 500L
+        const val QUEUE_WINDOW_BEHIND = 5
+        const val QUEUE_WINDOW_AHEAD = 50
     }
 }
