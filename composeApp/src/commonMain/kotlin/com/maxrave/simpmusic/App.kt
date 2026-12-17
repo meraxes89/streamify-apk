@@ -414,6 +414,8 @@ private fun MainAppContent(
 
     val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
     val nowPlayingData by viewModel.nowPlayingState.collectAsStateWithLifecycle()
+    val playbackSurface by viewModel.playbackSurface.collectAsStateWithLifecycle()
+    val isConnectSheetVisible by viewModel.isConnectSheetVisible.collectAsStateWithLifecycle()
     val updateData by viewModel.updateResponse.collectAsStateWithLifecycle()
     val intent by viewModel.intent.collectAsStateWithLifecycle()
     val intentSeq by viewModel.intentSeq.collectAsStateWithLifecycle()
@@ -469,7 +471,8 @@ private fun MainAppContent(
     val isShowMiniPlayer by remember {
         derivedStateOf {
             val item = nowPlayingData?.mediaItem
-            item != null && item != GenericMediaItem.EMPTY
+            (item != null && item != GenericMediaItem.EMPTY) ||
+                (playbackSurface.isRemoteControlling && playbackSurface.remoteTrack != null)
         }
     }
 
@@ -977,7 +980,8 @@ private fun MainAppContent(
                 },
             )
         }
-        LaunchedEffect(streamifyAuthState, bootStage) {
+        val streamifyAccessToken by com.streamify.supabase.SupabaseClient.accessToken.collectAsStateWithLifecycle()
+        LaunchedEffect(streamifyAuthState, bootStage, streamifyAccessToken) {
             if (streamifyAuthState is AuthState.Authenticated) {
                 collabViewModel.resumePendingJoinIfSignedIn(isAuthenticated = true)
             }
@@ -1040,6 +1044,11 @@ private fun MainAppContent(
                     .sovereignFrameTiming(isSovereignGraphicsBeta)
                     .background(Color(0xFF060608)),
         ) {
+            if (isConnectSheetVisible) {
+                com.maxrave.simpmusic.ui.component.ConnectDeviceSheet(
+                    onDismiss = viewModel::dismissConnectSheet,
+                )
+            }
             if (bootStage.ordinal < BootStage.SPLASH_PREMOUNT_SHELL.ordinal) {
                 Box(
                     modifier =

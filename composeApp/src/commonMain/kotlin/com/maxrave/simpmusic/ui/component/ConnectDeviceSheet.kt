@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.maxrave.simpmusic.ui.icon.MusicCast
 import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
@@ -25,7 +27,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -49,6 +56,7 @@ fun ConnectDeviceSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -77,6 +85,30 @@ fun ConnectDeviceSheet(
                     )
                 }
             } else {
+                if (state.role == ConnectRole.ACTIVE_SPEAKER) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = SimpIcons.Speaker,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = "Listening on this device",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
                 if (state.role == ConnectRole.CONTROLLER) {
                     val activeTrack = state.windowTracks.firstOrNull { it.queueItemId == state.currentQueueItemId }
                         ?: state.windowTracks.firstOrNull()
@@ -120,13 +152,25 @@ fun ConnectDeviceSheet(
                                     Icon(SimpIcons.SkipNext, contentDescription = "Next track")
                                 }
                             }
+                            var isDraggingVolume by remember { mutableStateOf(false) }
+                            var dragVolume by remember { mutableFloatStateOf(state.volumePct.toFloat()) }
+                            LaunchedEffect(state.volumePct) {
+                                if (!isDraggingVolume) {
+                                    dragVolume = state.volumePct.toFloat()
+                                }
+                            }
                             Text(
-                                text = "Remote Volume (${state.volumePct}%)",
+                                text = "Remote Volume (${dragVolume.toInt()}%)",
                                 style = MaterialTheme.typography.labelMedium,
                             )
                             Slider(
-                                value = state.volumePct.toFloat(),
-                                onValueChange = { viewModel.setRemoteVolume(it.toInt()) },
+                                value = dragVolume,
+                                onValueChange = {
+                                    isDraggingVolume = true
+                                    dragVolume = it
+                                    viewModel.setRemoteVolume(it.toInt())
+                                },
+                                onValueChangeFinished = { isDraggingVolume = false },
                                 valueRange = 0f..100f,
                             )
                             Button(
@@ -153,14 +197,22 @@ fun ConnectDeviceSheet(
                     )
                 } else {
                     devices.forEach { dev ->
+                        val isSelf = dev.deviceId == state.selfDeviceId
+                        val isActive = dev.isActiveSpeaker || dev.deviceId == state.activeDeviceId
                         Surface(
-                            color = if (dev.isActiveSpeaker) {
+                            onClick = {
+                                if (!isActive) {
+                                    viewModel.transferPlaybackToDevice(dev.deviceId)
+                                }
+                            },
+                            enabled = !isActive,
+                            color = if (isActive) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainer
                             },
                             shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -169,9 +221,15 @@ fun ConnectDeviceSheet(
                             ) {
                                 Icon(SimpIcons.Speaker, contentDescription = null)
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(dev.deviceName, style = MaterialTheme.typography.bodyLarge)
                                     Text(
-                                        text = if (dev.isActiveSpeaker) "${dev.platform} · Active" else dev.platform,
+                                        text = if (isSelf) "${dev.deviceName} (This device)" else dev.deviceName,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                    Text(
+                                        text = when {
+                                            isActive -> "${dev.platform} · Active"
+                                            else -> "${dev.platform} · Tap to transfer"
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
                                     )
                                 }

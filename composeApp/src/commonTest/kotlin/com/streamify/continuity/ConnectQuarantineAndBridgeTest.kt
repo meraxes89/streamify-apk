@@ -2,8 +2,11 @@ package com.streamify.continuity
 
 import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.continuity.bridge.ConnectPlayerPort
+import com.streamify.continuity.protocol.ConnectCommand
 import com.streamify.continuity.protocol.ConnectCommandType
 import com.streamify.continuity.protocol.ConnectEventNames
+import com.streamify.continuity.protocol.ConnectQueueWindowItem
+import com.streamify.continuity.protocol.ConnectRepeatMode
 import com.streamify.continuity.protocol.ConnectStateSync
 import com.streamify.playback.PlaybackOriginGate
 import com.streamify.supabase.PlatformDeviceInfo
@@ -11,8 +14,13 @@ import com.streamify.supabase.realtime.InMemoryNetworkMonitor
 import com.streamify.supabase.realtime.RealtimeSocketFactory
 import com.streamify.supabase.realtime.RealtimeSocketSession
 import com.streamify.supabase.realtime.SupabaseRealtimeClient
+import com.streamify.supabase.v5.PlaneCPresenceClient
+import com.streamify.sync.v5.FakeRpcExecutor
+import com.streamify.sync.v5.FakeRpcResponse
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
@@ -21,13 +29,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectQuarantineAndBridgeTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test
-    fun vaultPrivateQuarantineDetachesConnectAndRestoresOnCatalog() = runTest {
+    fun vaultPrivateQuarantineDetachesConnectAndRestoresOnCatalog() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val originGate = PlaybackOriginGate()
         val dummySocketFactory = object : RealtimeSocketFactory {
@@ -52,6 +61,9 @@ class ConnectQuarantineAndBridgeTest {
                 durationMs: Long?,
                 sourceContext: String,
                 sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
             ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
         }
         val coord = ConnectSessionCoordinator(
@@ -111,6 +123,517 @@ class ConnectQuarantineAndBridgeTest {
         runCurrent()
         assertEquals(ConnectRole.IDLE, coord.state.value.role)
 
+        bridge.stop()
+    }
+
+    @Test
+    fun bridgeAppliesShuffleRepeatAndLocalSeekOnActiveSpeaker() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val dummySocketFactory = object : RealtimeSocketFactory {
+            override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                override suspend fun sendText(text: String) = Unit
+                override suspend fun receiveTextOrNull(): String? = null
+                override suspend fun close(reason: String) = Unit
+            }
+        }
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = dummySocketFactory,
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val broadcasts = mutableListOf<Pair<String, JsonObject>>()
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcasts.add(eventName to payload)
+                return true
+            }
+
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { 2_000L },
+            dispatcher = dispatcher,
+        )
+        val playerCalls = mutableListOf<String>()
+        val playerPort = object : ConnectPlayerPort {
+            override fun play() { playerCalls.add("play") }
+            override fun pause() { playerCalls.add("pause") }
+            override fun seekTo(positionMs: Long) { playerCalls.add("seek:$positionMs") }
+            override fun skipNext() { playerCalls.add("next") }
+            override fun skipPrev() { playerCalls.add("prev") }
+            override fun setVolumePercent(volumePct: Int) { playerCalls.add("vol:$volumePct") }
+            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
+                playerCalls.add("load:$trackId")
+            }
+            override fun setShuffle(enabled: Boolean) { playerCalls.add("shuffle:$enabled") }
+            override fun setRepeat(mode: ConnectRepeatMode) { playerCalls.add("repeat:$mode") }
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = playerPort,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+
+        bridge.start("dev-a")
+        coord.becomeActiveSpeaker(
+            epoch = 1L,
+            track = ConnectQueueWindowItem(queueItemId = "q1", sortKey = "V", trackId = "t1", title = "Song 1"),
+            isPlaying = true,
+            positionMs = 1_000L,
+        )
+        runCurrent()
+
+        coord.onBroadcastReceived(
+            ConnectEventNames.CMD,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectCommand(
+                        cmdId = "c-shuf",
+                        controllerDeviceId = "dev-b",
+                        targetDeviceId = "dev-a",
+                        expectedEpoch = 1L,
+                        cmdSeq = 1L,
+                        type = ConnectCommandType.SET_SHUFFLE,
+                        shuffleEnabled = true,
+                    ),
+                ),
+            ).jsonObject,
+        )
+        coord.onBroadcastReceived(
+            ConnectEventNames.CMD,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectCommand(
+                        cmdId = "c-rep",
+                        controllerDeviceId = "dev-b",
+                        targetDeviceId = "dev-a",
+                        expectedEpoch = 1L,
+                        cmdSeq = 2L,
+                        type = ConnectCommandType.SET_REPEAT,
+                        repeatMode = ConnectRepeatMode.ALL,
+                    ),
+                ),
+            ).jsonObject,
+        )
+        runCurrent()
+
+        assertEquals(listOf("shuffle:true", "repeat:ALL"), playerCalls)
+        assertEquals(true, coord.state.value.shuffleEnabled)
+        assertEquals(ConnectRepeatMode.ALL, coord.state.value.repeatMode)
+
+        broadcasts.clear()
+        bridge.onLocalSeek(42_000L)
+        assertEquals(42_000L, coord.state.value.anchorPosMs)
+        assertEquals(1, broadcasts.count { it.first == ConnectEventNames.STATE_SYNC })
+
+        bridge.stop()
+    }
+
+    @Test
+    fun bridgeHydratesControllerFromLivePresenceOnConnectAndTracksDormantOfflineHandoff() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val incoming = Channel<String>(Channel.UNLIMITED)
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = incoming.receiveCatching().getOrNull()
+                    override suspend fun close(reason: String) { incoming.close() }
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        var returnLiveOwner = true
+        val presenceClient = PlaneCPresenceClient(
+            FakeRpcExecutor { rpcName, _ ->
+                assertEquals("get_live_presence", rpcName)
+                if (returnLiveOwner) {
+                    FakeRpcResponse(
+                        200,
+                        """
+                        {
+                          "status": "OK",
+                          "server_time_ms": "90000",
+                          "live_devices": [{
+                            "device_id": "dev-1",
+                            "device_name": "Pixel 9",
+                            "platform": "android",
+                            "is_playing": true,
+                            "track_id": "vid-live",
+                            "anchor_position_ms": 12000,
+                            "effective_position_ms": 14500,
+                            "duration_ms": 200000,
+                            "track_title": "Live Song",
+                            "artist_name": "Artist A"
+                          }],
+                          "handoff": {
+                            "device_id": "dev-1",
+                            "device_name": "Pixel 9",
+                            "platform": "android",
+                            "track_id": "vid-live",
+                            "position_ms": 12000,
+                            "duration_ms": 200000,
+                            "handoff_epoch": "7"
+                          }
+                        }
+                        """.trimIndent(),
+                    )
+                } else {
+                    FakeRpcResponse(
+                        200,
+                        """
+                        {
+                          "status": "OK",
+                          "server_time_ms": "90000",
+                          "live_devices": [],
+                          "handoff": {
+                            "device_id": "dev-dead",
+                            "device_name": "Old Phone",
+                            "platform": "android",
+                            "track_id": "vid-old",
+                            "position_ms": 5000,
+                            "handoff_epoch": "3"
+                          }
+                        }
+                        """.trimIndent(),
+                    )
+                }
+            },
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { 90_000L },
+            dispatcher = dispatcher,
+        )
+        val noopPort = object : ConnectPlayerPort {
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun seekTo(positionMs: Long) = Unit
+            override fun skipNext() = Unit
+            override fun skipPrev() = Unit
+            override fun setVolumePercent(volumePct: Int) = Unit
+            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = noopPort,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            presenceClient = presenceClient,
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+
+        // Case 1: Live owner in get_live_presence -> hydrates CONTROLLER
+        try {
+            bridge.start("dev-2")
+            rtClient.start("uid-1", "dev-2", "jwt-1")
+            runCurrent()
+
+            assertEquals(ConnectRole.CONTROLLER, coord.state.value.role)
+            assertEquals("dev-1", coord.state.value.activeDeviceId)
+            assertEquals(7L, coord.state.value.handoffEpoch)
+            assertEquals(14_500L, coord.state.value.anchorPosMs)
+            assertEquals("Live Song", coord.state.value.windowTracks.firstOrNull()?.title)
+            assertEquals(null, bridge.dormantHandoff.value)
+        } finally {
+            rtClient.stop()
+            bridge.stop()
+        }
+
+        // Case 2: Offline owner -> stays IDLE and records dormantHandoff
+        returnLiveOwner = false
+        val coord2 = ConnectSessionCoordinator(transport = transport, nowServerMs = { 90_000L }, dispatcher = dispatcher)
+        val incoming2 = Channel<String>(Channel.UNLIMITED)
+        val rtClient2 = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = incoming2.receiveCatching().getOrNull()
+                    override suspend fun close(reason: String) { incoming2.close() }
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val bridge2 = ConnectPlaybackBridge(
+            coordinator = coord2,
+            realtimeClient = rtClient2,
+            playerPort = noopPort,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            presenceClient = presenceClient,
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        try {
+            bridge2.start("dev-2")
+            rtClient2.start("uid-1", "dev-2", "jwt-1")
+            runCurrent()
+
+            assertEquals(ConnectRole.IDLE, coord2.state.value.role)
+            assertEquals("vid-old", bridge2.dormantHandoff.value?.trackId)
+        } finally {
+            rtClient2.stop()
+            bridge2.stop()
+        }
+    }
+
+    @Test
+    fun checkpointWorkerDebouncesRapidTrackSkipsAndFlushesImmediatelyOnPause() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var nowMs = 10_000L
+        val checkpointPayloads = mutableListOf<String>()
+        val incoming = Channel<String>(Channel.UNLIMITED)
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = incoming.receiveCatching().getOrNull()
+                    override suspend fun close(reason: String) { incoming.close() }
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val presenceClient = PlaneCPresenceClient(
+            FakeRpcExecutor { rpcName, body ->
+                if (rpcName == "checkpoint_active_playback") {
+                    checkpointPayloads.add(body)
+                    FakeRpcResponse(200, """{"status":"OK","handoff_epoch":"2"}""")
+                } else {
+                    FakeRpcResponse(200, """{"status":"OK","live_devices":[]}""")
+                }
+            },
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { nowMs }, dispatcher = dispatcher)
+        val noopPort = object : ConnectPlayerPort {
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun seekTo(positionMs: Long) = Unit
+            override fun skipNext() = Unit
+            override fun skipPrev() = Unit
+            override fun setVolumePercent(volumePct: Int) = Unit
+            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = noopPort,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            presenceClient = presenceClient,
+            nowLocalMs = { nowMs },
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+
+        bridge.start("dev-1")
+        coord.becomeActiveSpeaker(
+            epoch = 2L,
+            track = ConnectQueueWindowItem("q1", "V", "t1", title = "Track 1", durationMs = 120_000L),
+            isPlaying = true,
+            positionMs = 0L,
+        )
+        advanceTimeBy(100L)
+        coord.publishLocalPlayerState(
+            isPlaying = true,
+            isBuffering = false,
+            positionMs = 0L,
+            durationMs = 130_000L,
+            volumePct = 100,
+            currentQueueItemId = "q2",
+            currentTrack = ConnectQueueWindowItem("q2", "h", "t2", title = "Track 2", durationMs = 130_000L),
+        )
+        advanceTimeBy(100L)
+        coord.publishLocalPlayerState(
+            isPlaying = true,
+            isBuffering = false,
+            positionMs = 0L,
+            durationMs = 140_000L,
+            volumePct = 100,
+            currentQueueItemId = "q3",
+            currentTrack = ConnectQueueWindowItem("q3", "t", "t3", title = "Track 3", durationMs = 140_000L),
+        )
+        runCurrent()
+        // Before 500ms debounce settles, zero checkpoint RPCs fired
+        assertEquals(0, checkpointPayloads.size)
+
+        advanceTimeBy(500L)
+        runCurrent()
+        // Only the final settled track (Track 3) was checkpointed
+        assertEquals(1, checkpointPayloads.size)
+        assertEquals(true, checkpointPayloads.single().contains("\"p_track_id\":\"t3\""))
+
+        // Pause flushes immediately without waiting 500ms
+        nowMs += 3_000L
+        coord.publishLocalPlayerState(
+            isPlaying = false,
+            isBuffering = false,
+            positionMs = 15_000L,
+            durationMs = 140_000L,
+            volumePct = 100,
+            currentQueueItemId = "q3",
+        )
+        runCurrent()
+        assertEquals(2, checkpointPayloads.size)
+
+        bridge.stop()
+    }
+
+    @Test
+    fun bridgeLoadsPlayTrackWithSummaryAndAppliesQueueCommand() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = null
+                    override suspend fun close(reason: String) = Unit
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { 1_000L }, dispatcher = dispatcher)
+        val portEvents = mutableListOf<String>()
+        val playerPort = object : ConnectPlayerPort {
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun seekTo(positionMs: Long) = Unit
+            override fun skipNext() = Unit
+            override fun skipPrev() = Unit
+            override fun setVolumePercent(volumePct: Int) = Unit
+            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
+                portEvents.add("stub:$trackId")
+            }
+            override fun loadTrackWithSummary(
+                summary: ConnectQueueWindowItem,
+                positionMs: Long,
+                mutedPreBuffer: Boolean,
+                onComplete: () -> Unit,
+            ) {
+                portEvents.add("summary:${summary.trackId}:${summary.title}")
+                onComplete()
+            }
+            override fun applyQueueCommand(cmd: ConnectCommand) {
+                portEvents.add("queue:${cmd.type}:${cmd.items.size}")
+            }
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = playerPort,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+
+        bridge.start("dev-spk")
+        coord.becomeActiveSpeaker(
+            epoch = 1L,
+            track = ConnectQueueWindowItem("q1", "V", "t1", title = "One", durationMs = 100_000L),
+            isPlaying = true,
+            positionMs = 0L,
+        )
+        runCurrent()
+
+        val summary = ConnectQueueWindowItem("q2", "h", "t2", title = "Full Title", artist = "Artist", durationMs = 210_000L)
+        coord.onBroadcastReceived(
+            ConnectEventNames.CMD,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectCommand(
+                        cmdId = "c-play",
+                        controllerDeviceId = "dev-ctrl",
+                        targetDeviceId = "dev-spk",
+                        expectedEpoch = 1L,
+                        cmdSeq = 1L,
+                        type = ConnectCommandType.PLAY_TRACK,
+                        trackId = "t2",
+                        trackSummary = summary,
+                    ),
+                ),
+            ).jsonObject,
+        )
+        coord.onBroadcastReceived(
+            ConnectEventNames.CMD,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectCommand(
+                        cmdId = "c-q",
+                        controllerDeviceId = "dev-ctrl",
+                        targetDeviceId = "dev-spk",
+                        expectedEpoch = 1L,
+                        cmdSeq = 2L,
+                        type = ConnectCommandType.QUEUE_INSERT,
+                        items = listOf(ConnectQueueWindowItem("q3", "t", "t3", title = "Three")),
+                    ),
+                ),
+            ).jsonObject,
+        )
+        runCurrent()
+
+        assertEquals(listOf("summary:t2:Full Title", "queue:QUEUE_INSERT:1"), portEvents)
         bridge.stop()
     }
 }

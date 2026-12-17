@@ -19,7 +19,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,9 +37,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import com.maxrave.simpmusic.ui.icon.MusicCast
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -254,8 +259,9 @@ fun NowPlayingScreenContent(
     val coroutineScope = rememberCoroutineScope()
 
     // ViewModel State
-    val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
-    val screenDataState by sharedViewModel.nowPlayingScreenData.collectAsStateWithLifecycle()
+    val controllerState by sharedViewModel.surfaceControllerState.collectAsStateWithLifecycle()
+    val playbackSurface by sharedViewModel.playbackSurface.collectAsStateWithLifecycle()
+    val screenDataState by sharedViewModel.surfaceScreenData.collectAsStateWithLifecycle()
     // Audio-delay correction, read here for in-line word sweeps (Apple Music lyric strip).
     val lyricsOffsetMs by sharedViewModel.getLyricsOffsetMs().collectAsStateWithLifecycle(0)
     val autoBluetoothDelayMs by com.streamify.lyrics.slyr.BluetoothLatencyTracker.dynamicDelayMs.collectAsStateWithLifecycle()
@@ -284,19 +290,32 @@ fun NowPlayingScreenContent(
     val nowPlayingState by sharedViewModel.nowPlayingState.collectAsStateWithLifecycle()
     val queueDataState by sharedViewModel.getQueueDataState().collectAsStateWithLifecycle()
     val artworkQueue =
-        remember(queueDataState) {
-            queueDataState?.data?.listTracks ?: emptyList()
+        remember(queueDataState, playbackSurface.isRemoteControlling) {
+            if (playbackSurface.isRemoteControlling) {
+                emptyList()
+            } else {
+                queueDataState?.data?.listTracks ?: emptyList()
+            }
         }
     // Note: Use track.videoId (already prefix-stripped at MediaServiceHandlerImpl.kt:386).
     // Do NOT use mediaItem.mediaId — it carries the "Video" prefix for video items.
-    val nowPlayingVideoId: String? = nowPlayingState?.track?.videoId
+    val nowPlayingVideoId: String? =
+        if (playbackSurface.isRemoteControlling) {
+            playbackSurface.remoteTrack?.trackId
+        } else {
+            nowPlayingState?.track?.videoId
+        }
     // The comments sheet reads the id off the media item instead: track is null whenever the item
     // was not in the queue list at the moment it started, and comments exist for every track.
     val commentsVideoId: String? =
-        nowPlayingState
-            ?.mediaItem
-            ?.let { if (it.isVideo()) it.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO) else it.mediaId }
-            ?.takeIf { it.isNotEmpty() }
+        if (playbackSurface.isRemoteControlling) {
+            playbackSurface.remoteTrack?.trackId
+        } else {
+            nowPlayingState
+                ?.mediaItem
+                ?.let { if (it.isVideo()) it.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO) else it.mediaId }
+                ?.takeIf { it.isNotEmpty() }
+        }
     // currentOrderIndex() is a plain getter over the player, NOT Compose state, so it is read
     // inside this remember block — whose keys (the queue, and the track now playing) are exactly
     // the two things that can move the player's position. nowPlayingState is published FROM the
@@ -492,10 +511,6 @@ fun NowPlayingScreenContent(
         mutableStateOf(false)
     }
 
-    var showConnectSheet by rememberSaveable {
-        mutableStateOf(false)
-    }
-
     // NEW: Add to Playlist state
     var showAddToPlaylistDirectly by rememberSaveable {
         mutableStateOf(false)
@@ -651,7 +666,7 @@ fun NowPlayingScreenContent(
                 runCatching {
                     BestPartRepository.shared.startFor(
                         videoId = commentsVideoId,
-                        durationMs = sharedViewModel.timeline.value.total,
+                        durationMs = sharedViewModel.surfaceTimeline.value.total,
                         lines = bestPartLines,
                     )
                 }.getOrNull()
@@ -661,9 +676,13 @@ fun NowPlayingScreenContent(
         NowPlayingContentState(
             screenData = screenDataState,
             controllerState = controllerState,
-            timelineFlow = sharedViewModel.timeline,
+            timelineFlow = sharedViewModel.surfaceTimeline,
             currentLyricLineIndexFlow = sharedViewModel.currentLyricLineIndex,
-            likeStatus = likeStatus == YouTubeLikeStatus.LIKE,
+            likeStatus = if (playbackSurface.isRemoteControlling) {
+                controllerState.isLiked
+            } else {
+                likeStatus == YouTubeLikeStatus.LIKE
+            },
             castState = castState,
             shouldShowVideo = shouldShowVideo,
             isUserLoggedIn = isUserLoggedIn,
@@ -929,7 +948,7 @@ fun NowPlayingScreenContent(
                 onTimestamp = { raw ->
                     // The rule the Info card's description follows: only a time inside the track seeks.
                     val timestamp = parseTimestampToMilliseconds(raw)
-                    val total = sharedViewModel.timeline.value.total
+                    val total = sharedViewModel.surfaceTimeline.value.total
                     if (timestamp != 0.0 && timestamp < total) {
                         sharedViewModel.onUIEvent(UIEvent.UpdateProgress(((timestamp * 100) / total).toFloat()))
                     }
@@ -1046,23 +1065,48 @@ fun NowPlayingScreenContent(
                 )
         }
 
-        Surface(
-            color = Color.Black.copy(alpha = 0.45f),
-            shape = androidx.compose.foundation.shape.CircleShape,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .padding(top = 12.dp, end = 12.dp),
         ) {
-            IconButton(
-                onClick = { showConnectSheet = true },
-                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            playbackSurface.activeTargetBanner?.let { banner ->
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    onClick = { sharedViewModel.openConnectSheet() },
+                ) {
+                    Text(
+                        text = banner,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            Surface(
+                color = Color.Black.copy(alpha = 0.45f),
+                shape = androidx.compose.foundation.shape.CircleShape,
             ) {
-                Icon(
-                    imageVector = SimpIcons.MusicCast,
-                    contentDescription = "Streamify Connect",
-                    tint = Color.White,
-                )
+                IconButton(
+                    onClick = { sharedViewModel.openConnectSheet() },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = SimpIcons.MusicCast,
+                        contentDescription = "Streamify Connect",
+                        tint = if (playbackSurface.isRemoteControlling) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.White
+                        },
+                    )
+                }
             }
         }
     }
@@ -1071,12 +1115,6 @@ fun NowPlayingScreenContent(
         LyricsProviderSheetHost(
             sharedViewModel = sharedViewModel,
             onDismiss = { showLyricsProvidersState.value = false },
-        )
-    }
-
-    if (showConnectSheet) {
-        com.maxrave.simpmusic.ui.component.ConnectDeviceSheet(
-            onDismiss = { showConnectSheet = false },
         )
     }
 }

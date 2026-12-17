@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -126,6 +127,9 @@ class ConnectSessionSimulationTest {
                 durationMs: Long?,
                 sourceContext: String,
                 sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
             ): HandoffClaimOutcome = HandoffClaimOutcome.Conflict(winnerDeviceId = "dev-c", winnerEpoch = expectedEpoch + 1L)
         }
 
@@ -181,5 +185,385 @@ class ConnectSessionSimulationTest {
         // Quarantine air-gap detaches cleanly
         coord.setQuarantined(true, "VAULT_PRIVATE")
         assertEquals(ConnectRole.QUARANTINED, coord.state.value.role)
+    }
+
+    @Test
+    fun handoffToSelfPassesCurrentTrackMetadataToClaimEpoch() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var capturedTitle: String? = null
+        var capturedArtist: String? = null
+        var capturedArt: String? = null
+        var capturedDuration: Long? = null
+
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome {
+                capturedTitle = trackTitle
+                capturedArtist = artistName
+                capturedArt = artworkUrl
+                capturedDuration = durationMs
+                return HandoffClaimOutcome.Won(expectedEpoch + 1L)
+            }
+        }
+
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { 10_000L },
+            dispatcher = dispatcher,
+        )
+        coord.initialize("dev-2")
+        val track = ConnectQueueWindowItem(
+            queueItemId = "q1",
+            sortKey = "V",
+            trackId = "vid-123",
+            title = "Midnight City",
+            artist = "M83",
+            artworkUrl = "https://img.example/m83.jpg",
+            durationMs = 243_000L,
+        )
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-1",
+                        handoffEpoch = 2L,
+                        stateSeq = 4L,
+                        isPlaying = true,
+                        anchorPosMs = 12_000L,
+                        anchorServerMs = 10_000L,
+                        durationMs = 243_000L,
+                        currentQueueItemId = "q1",
+                        windowTracks = listOf(track),
+                    ),
+                ),
+            ).jsonObject,
+        )
+
+        coord.requestHandoffToSelf()
+        runCurrent()
+
+        assertEquals("Midnight City", capturedTitle)
+        assertEquals("M83", capturedArtist)
+        assertEquals("https://img.example/m83.jpg", capturedArt)
+        assertEquals(243_000L, capturedDuration)
+        assertEquals(ConnectRole.ACTIVE_SPEAKER, coord.state.value.role)
+        assertEquals(3L, coord.state.value.handoffEpoch)
+    }
+
+    @Test
+    fun activeSpeakerAppliesAuthoritativeQueueCommandsAndBroadcastsStateSync() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val broadcasts = mutableListOf<Pair<String, JsonObject>>()
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcasts.add(eventName to payload)
+                return true
+            }
+
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { 5_000L },
+            dispatcher = dispatcher,
+        )
+        coord.initialize("dev-speaker")
+        val initial = ConnectQueueWindowItem(queueItemId = "q1", sortKey = "V", trackId = "t1", title = "One")
+        coord.becomeActiveSpeaker(epoch = 1L, track = initial, isPlaying = true, positionMs = 0L)
+        broadcasts.clear()
+
+        val added = ConnectQueueWindowItem(queueItemId = "q2", sortKey = "h", trackId = "t2", title = "Two")
+        val insertCmd = ConnectCommand(
+            cmdId = "cmd-q-insert",
+            controllerDeviceId = "dev-ctrl",
+            targetDeviceId = "dev-speaker",
+            expectedEpoch = 1L,
+            cmdSeq = 1L,
+            type = ConnectCommandType.QUEUE_INSERT,
+            items = listOf(added),
+        )
+        coord.onBroadcastReceived(
+            ConnectEventNames.CMD,
+            json.parseToJsonElement(json.encodeToString(insertCmd)).jsonObject,
+        )
+
+        assertEquals(listOf("t1", "t2"), coord.state.value.windowTracks.map { it.trackId })
+        val syncPayload = broadcasts.lastOrNull { it.first == ConnectEventNames.STATE_SYNC }?.second
+        val decoded = json.decodeFromJsonElement<ConnectStateSync>(syncPayload!!)
+        assertEquals("cmd-q-insert", decoded.lastCmdId)
+        assertEquals(2, decoded.windowTracks.size)
+    }
+
+    @Test
+    fun coldBootHydrationObeysEpochSeqFencingAndLateJoinRebroadcast() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val broadcasts = mutableListOf<Pair<String, JsonObject>>()
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcasts.add(eventName to payload)
+                return true
+            }
+
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { 50_000L },
+            dispatcher = dispatcher,
+        )
+        coord.initialize("dev-2")
+
+        // 1. Cold-boot hydration sets CONTROLLER with stateSeq = 0
+        coord.hydrateFromRemoteSnapshot(
+            activeDeviceId = "dev-1",
+            handoffEpoch = 4L,
+            trackId = "vid-1",
+            trackTitle = "Intro",
+            artistName = "The xx",
+            artworkUrl = null,
+            positionMs = 15_000L,
+            durationMs = 120_000L,
+            isPlaying = true,
+            capturedServerMs = 50_000L,
+        )
+        assertEquals(ConnectRole.CONTROLLER, coord.state.value.role)
+        assertEquals(4L, coord.state.value.handoffEpoch)
+        assertEquals(0L, coord.state.value.stateSeq)
+        assertEquals("Intro", coord.state.value.windowTracks.firstOrNull()?.title)
+
+        // 2. Live WebSocket STATE_SYNC (seq = 1) overrides DB checkpoint on same epoch
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-1",
+                        handoffEpoch = 4L,
+                        stateSeq = 1L,
+                        isPlaying = true,
+                        anchorPosMs = 30_000L,
+                        anchorServerMs = 50_000L,
+                        durationMs = 120_000L,
+                        currentQueueItemId = "q-live",
+                        windowTracks = listOf(ConnectQueueWindowItem("q-live", "V", "vid-2", title = "Live Track")),
+                    ),
+                ),
+            ).jsonObject,
+        )
+        assertEquals(1L, coord.state.value.stateSeq)
+        assertEquals("Live Track", coord.state.value.windowTracks.firstOrNull()?.title)
+
+        // 3. Late-arriving DB snapshot for same epoch is dropped because stateSeq > 0
+        coord.hydrateFromRemoteSnapshot(
+            activeDeviceId = "dev-1",
+            handoffEpoch = 4L,
+            trackId = "vid-stale",
+            trackTitle = "Stale DB Track",
+            artistName = null,
+            artworkUrl = null,
+            positionMs = 5_000L,
+            durationMs = 120_000L,
+            isPlaying = false,
+            capturedServerMs = 49_000L,
+        )
+        assertEquals("Live Track", coord.state.value.windowTracks.firstOrNull()?.title)
+        assertEquals(1L, coord.state.value.stateSeq)
+
+        // 4. ACTIVE_SPEAKER re-broadcasts STATE_SYNC when a remote device joins Presence
+        coord.becomeActiveSpeaker(
+            epoch = 5L,
+            track = ConnectQueueWindowItem("q-own", "V", "vid-own", title = "Own"),
+            isPlaying = true,
+            positionMs = 2_000L,
+        )
+        broadcasts.clear()
+        coord.onRemoteDeviceJoined(setOf("dev-2"))
+        assertEquals(0, broadcasts.size)
+        coord.onRemoteDeviceJoined(setOf("dev-3"))
+        assertEquals(1, broadcasts.count { it.first == ConnectEventNames.STATE_SYNC })
+    }
+
+    @Test
+    fun requestTransferToDeviceTriggersHandoffOnTargetDevice() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val broadcastsToC = mutableListOf<Pair<String, JsonObject>>()
+        val transportA = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcastsToC.add(eventName to payload)
+                return true
+            }
+
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coordA = ConnectSessionCoordinator(transportA, { 1_000L }, dispatcher = dispatcher)
+        val coordC = ConnectSessionCoordinator(transportA, { 1_000L }, dispatcher = dispatcher)
+        coordA.initialize("dev-a")
+        coordC.initialize("dev-c")
+
+        val syncPayload = json.parseToJsonElement(
+            json.encodeToString(
+                ConnectStateSync(
+                    activeDeviceId = "dev-b",
+                    handoffEpoch = 4L,
+                    stateSeq = 1L,
+                    isPlaying = true,
+                    anchorPosMs = 20_000L,
+                    anchorServerMs = 1_000L,
+                    durationMs = 180_000L,
+                    currentQueueItemId = "q1",
+                    windowTracks = listOf(ConnectQueueWindowItem("q1", "V", "vid-1", title = "Track 1")),
+                ),
+            ),
+        ).jsonObject
+        coordA.onBroadcastReceived(ConnectEventNames.STATE_SYNC, syncPayload)
+        coordC.onBroadcastReceived(ConnectEventNames.STATE_SYNC, syncPayload)
+
+        // Device A transfers playback from Device B to Device C
+        coordA.requestTransferToDevice("dev-c")
+        val transferCmd = broadcastsToC.lastOrNull { it.first == ConnectEventNames.CMD }?.second
+        coordC.onBroadcastReceived(ConnectEventNames.CMD, transferCmd!!)
+        runCurrent()
+
+        assertEquals(ConnectRole.ACTIVE_SPEAKER, coordC.state.value.role)
+        assertEquals("dev-c", coordC.state.value.activeDeviceId)
+        assertEquals(5L, coordC.state.value.handoffEpoch)
+    }
+
+    @Test
+    fun doubleTapHandoffIsIdempotentAndQuarantineMidClaimIsNotBypassed() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var claimCalls = 0
+        val claimGate = kotlinx.coroutines.CompletableDeferred<HandoffClaimOutcome>()
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome {
+                claimCalls++
+                return claimGate.await()
+            }
+        }
+        val coord = ConnectSessionCoordinator(transport, { 1_000L }, dispatcher = dispatcher)
+        coord.initialize("dev-2")
+
+        // Double-tap handoff while HANDOFF_PENDING -> only 1 claimEpoch RPC is launched
+        coord.requestHandoffToSelf()
+        coord.requestHandoffToSelf()
+        runCurrent()
+        assertEquals(1, claimCalls)
+        assertEquals(ConnectRole.HANDOFF_PENDING, coord.state.value.role)
+
+        // Quarantine activates mid-claim -> winning claimEpoch does not break out of QUARANTINED
+        coord.setQuarantined(true, "VAULT_PRIVATE")
+        claimGate.complete(HandoffClaimOutcome.Won(2L))
+        runCurrent()
+        assertEquals(ConnectRole.QUARANTINED, coord.state.value.role)
+    }
+
+    @Test
+    fun handoffClaimCancelsOptimisticRollbackJob() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { 1_000L }, dispatcher = dispatcher)
+        coord.initialize("dev-ctrl")
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-a",
+                        handoffEpoch = 1L,
+                        stateSeq = 1L,
+                        isPlaying = false,
+                        anchorPosMs = 0L,
+                        anchorServerMs = 1_000L,
+                    ),
+                ),
+            ).jsonObject,
+        )
+        coord.sendCommand(ConnectCommandType.PLAY)
+        assertEquals(true, coord.state.value.isPlaying)
+
+        // Another device wins epoch 2 before PLAY ack arrives
+        coord.onAuthoritativeHandoffRow(ownerDeviceId = "dev-b", remoteEpoch = 2L)
+        assertEquals(2L, coord.state.value.handoffEpoch)
+        assertEquals("dev-b", coord.state.value.activeDeviceId)
+
+        // 1,500ms later, rollbackJob must NOT revert epoch 2 back to epoch 1
+        advanceTimeBy(ConnectSessionCoordinator.HANDOFF_ROLLBACK_MS + 100L)
+        runCurrent()
+        assertEquals(2L, coord.state.value.handoffEpoch)
+        assertEquals("dev-b", coord.state.value.activeDeviceId)
     }
 }

@@ -193,6 +193,41 @@ class SharedViewModel(
     private val vaultQuarantineCoordinator: com.streamify.vault.bridge.VaultPlaybackQuarantineCoordinator? by lazy {
         getKoin().getOrNull()
     }
+    private val playbackSurfaceRouter: com.streamify.continuity.router.PlaybackSurfaceRouter? by lazy {
+        getKoin().getOrNull()
+    }
+    val playbackSurface: StateFlow<com.streamify.continuity.router.PlaybackSurfaceState> by lazy {
+        playbackSurfaceRouter?.state ?: MutableStateFlow(com.streamify.continuity.router.PlaybackSurfaceState()).asStateFlow()
+    }
+    private val _isConnectSheetVisible = MutableStateFlow(false)
+    val isConnectSheetVisible: StateFlow<Boolean> = _isConnectSheetVisible.asStateFlow()
+
+    private val _remoteEnrichedSong = MutableStateFlow<SongEntity?>(null)
+
+    init {
+        viewModelScope.launch {
+            playbackSurface
+                .map { it.isRemoteControlling to it.remoteTrack?.trackId }
+                .distinctUntilChanged()
+                .collect { (isRemote, trackId) ->
+                    if (!isRemote || trackId == null) {
+                        _remoteEnrichedSong.value = null
+                    } else {
+                        _remoteEnrichedSong.value = runCatching {
+                            songRepository.getSongById(trackId).firstOrNull()
+                        }.getOrNull()
+                    }
+                }
+        }
+    }
+
+    fun openConnectSheet() {
+        _isConnectSheetVisible.value = true
+    }
+
+    fun dismissConnectSheet() {
+        _isConnectSheetVisible.value = false
+    }
     private val artUpgradeResolver by lazy { AmazonArtUpgradeResolver(amazonCatalog) }
     private val lyricsLadderStore by lazy {
         LyricsLadderSettingsStore(runCatching { createPlatformBrainSegmentWriter() }.getOrNull())
@@ -410,6 +445,66 @@ class SharedViewModel(
             NowPlayingScreenData.initial(),
         )
     val nowPlayingScreenData: StateFlow<NowPlayingScreenData> = _nowPlayingScreenData
+
+    val surfaceScreenData: StateFlow<NowPlayingScreenData> by lazy {
+        combine(_nowPlayingScreenData, playbackSurface, _remoteEnrichedSong) { local, surface, enriched ->
+            if (!surface.isRemoteControlling || surface.remoteTrack == null) {
+                local
+            } else {
+                val track = surface.remoteTrack!!
+                NowPlayingScreenData(
+                    playlistName = surface.activeTargetBanner ?: "",
+                    isRadioQueue = false,
+                    nowPlayingTitle = track.title.ifBlank { "Remote Playback" },
+                    artistName = track.artist,
+                    isVideo = false,
+                    isExplicit = enriched?.isExplicit ?: false,
+                    thumbnailURL = track.artworkUrl ?: enriched?.thumbnails,
+                    canvasData = null,
+                    lyricsData = null,
+                    songInfoData = null,
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), _nowPlayingScreenData.value)
+    }
+
+    val surfaceTimeline: StateFlow<TimeLine> by lazy {
+        combine(_timeline, playbackSurface) { local, surface ->
+            if (!surface.isRemoteControlling) {
+                local
+            } else {
+                TimeLine(
+                    current = surface.playheadMs,
+                    total = surface.durationMs,
+                    bufferedPercent = 100,
+                    loading = false,
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), _timeline.value)
+    }
+
+    val surfaceControllerState: StateFlow<ControlState> by lazy {
+        combine(_controllerState, playbackSurface, _remoteEnrichedSong) { local, surface, enriched ->
+            if (!surface.isRemoteControlling) {
+                local
+            } else {
+                ControlState(
+                    isPlaying = surface.isPlaying,
+                    isShuffle = surface.shuffleEnabled,
+                    repeatState = when (surface.repeatMode) {
+                        com.streamify.continuity.protocol.ConnectRepeatMode.OFF -> RepeatState.None
+                        com.streamify.continuity.protocol.ConnectRepeatMode.ALL -> RepeatState.All
+                        com.streamify.continuity.protocol.ConnectRepeatMode.ONE -> RepeatState.One
+                    },
+                    isLiked = enriched?.liked ?: false,
+                    isNextAvailable = true,
+                    isPreviousAvailable = true,
+                    isCrossfading = false,
+                    volume = surface.volumePct / 100f,
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), _controllerState.value)
+    }
 
     private var lastComputedLyricLineIndex = -1
     val currentLyricLineIndex: StateFlow<Int> =
@@ -1324,6 +1419,20 @@ class SharedViewModel(
             }
             originGate.enterCatalog()
             if (type != RECOVER_TRACK_QUEUE) {
+                val summary = com.streamify.continuity.protocol.ConnectQueueWindowItem(
+                    queueItemId = track.videoId,
+                    sortKey = com.streamify.continuity.queue.FractionalQueueEngine.keyBetween(null, null),
+                    trackId = track.videoId,
+                    title = track.title,
+                    artist = track.artists?.joinToString(", ") { it.name }.orEmpty(),
+                    artworkUrl = track.thumbnails?.lastOrNull()?.url,
+                    durationMs = (track.durationSeconds ?: 0) * 1000L,
+                )
+                if (playbackSurfaceRouter?.onPlayTrackRequested(track.videoId, summary) == true) {
+                    return@launch
+                }
+            }
+            if (type != RECOVER_TRACK_QUEUE) {
                 val surface = when {
                     type.contains("ALBUM", ignoreCase = true) -> com.streamify.telemetry.SourceSurface.ALBUM
                     type.contains("PLAYLIST", ignoreCase = true) -> com.streamify.telemetry.SourceSurface.PLAYLIST
@@ -1430,6 +1539,11 @@ class SharedViewModel(
         viewModelScope.launch {
             when (uiEvent) {
                 UIEvent.Backward -> {
+                    val surface = playbackSurface.value
+                    if (surface.isRemoteControlling) {
+                        val target = (surface.playheadMs - 10_000L).coerceAtLeast(0L)
+                        if (playbackSurfaceRouter?.onSeekTo(target) == true) return@launch
+                    }
                     _nowPlayingState.value?.songEntity?.let { track ->
                         playbackBrainObserver?.onSeekBackward(track.videoId, _timeline.value.current)
                     }
@@ -1440,11 +1554,19 @@ class SharedViewModel(
                 }
 
                 UIEvent.Forward -> {
+                    val surface = playbackSurface.value
+                    if (surface.isRemoteControlling) {
+                        val dur = surface.durationMs
+                        val rawTarget = surface.playheadMs + 10_000L
+                        val target = if (dur > 0L) rawTarget.coerceAtMost(dur) else rawTarget
+                        if (playbackSurfaceRouter?.onSeekTo(target) == true) return@launch
+                    }
                     telemetrySpine?.contextTracker?.recordSeek(forward = true)
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.Forward)
                 }
 
                 UIEvent.PlayPause -> {
+                    if (playbackSurfaceRouter?.onPlayPause() == true) return@launch
                     val activeId = nowPlayingState.value?.let { it.mediaItem?.mediaId ?: it.songEntity?.videoId }
                     if (controllerState.value.isPlaying && !originGate.isVaultPrivateMedia(activeId)) {
                         playbackBrainObserver?.onPlaybackPaused()
@@ -1455,16 +1577,19 @@ class SharedViewModel(
                 }
 
                 UIEvent.Next -> {
+                    if (playbackSurfaceRouter?.onSkipNext() == true) return@launch
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.Next)
                 }
 
                 UIEvent.Previous -> {
+                    if (playbackSurfaceRouter?.onSkipPrevious() == true) return@launch
                     mediaPlayerHandler.onPlayerEvent(
                         PlayerEvent.Previous,
                     )
                 }
 
                 UIEvent.SkipToPrevious -> {
+                    if (playbackSurfaceRouter?.onSkipPrevious() == true) return@launch
                     mediaPlayerHandler.onPlayerEvent(
                         PlayerEvent.SkipToPrevious,
                     )
@@ -1475,10 +1600,16 @@ class SharedViewModel(
                 }
 
                 is UIEvent.UpdateProgress -> {
+                    val surface = playbackSurface.value
+                    if (surface.isRemoteControlling && surface.durationMs > 0L) {
+                        val targetMs = ((uiEvent.newProgress.coerceIn(0f, 100f) / 100f) * surface.durationMs).toLong()
+                        if (playbackSurfaceRouter?.onSeekTo(targetMs) == true) return@launch
+                    }
                     applyProgressPercent(uiEvent.newProgress)
                 }
 
                 is UIEvent.SeekToPositionMs -> {
+                    if (playbackSurfaceRouter?.onSeekTo(uiEvent.positionMs) == true) return@launch
                     val total = _timeline.value.total
                     if (total > 0L) {
                         applyProgressPercent(
@@ -1488,14 +1619,25 @@ class SharedViewModel(
                 }
 
                 UIEvent.Repeat -> {
+                    if (playbackSurfaceRouter?.onCycleRepeat() == true) return@launch
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.Repeat)
                 }
 
                 UIEvent.Shuffle -> {
+                    if (playbackSurfaceRouter?.onToggleShuffle() == true) return@launch
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.Shuffle)
                 }
 
                 UIEvent.ToggleLike -> {
+                    val surface = playbackSurface.value
+                    if (surface.isRemoteControlling) {
+                        val remoteTrackId = surface.remoteTrack?.trackId ?: return@launch
+                        val currentLiked = _remoteEnrichedSong.value?.liked ?: false
+                        val newLiked = !currentLiked
+                        songRepository.updateLikeStatus(remoteTrackId, if (newLiked) 1 else 0)
+                        _remoteEnrichedSong.value = _remoteEnrichedSong.value?.copy(liked = newLiked)
+                        return@launch
+                    }
                     Logger.w(tag, "ToggleLike")
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.ToggleLike)
                     _nowPlayingState.value?.songEntity?.let { track ->
@@ -1531,6 +1673,9 @@ class SharedViewModel(
 
                 is UIEvent.UpdateVolume -> {
                     val newVolume = uiEvent.newVolume
+                    if (playbackSurfaceRouter?.onSetVolume((newVolume * 100f).toInt().coerceIn(0, 100)) == true) {
+                        return@launch
+                    }
                     playbackBrainObserver?.onVolumeChanged(newVolume)
                     // Apply to the player first: persisting to DataStore is a suspending disk write
                     // and must not sit between the user's gesture and the audible change.
