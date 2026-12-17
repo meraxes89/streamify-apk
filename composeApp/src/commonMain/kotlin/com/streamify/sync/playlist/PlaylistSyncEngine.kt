@@ -5,6 +5,7 @@ import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.PlaneGPushOpDto
 import com.streamify.supabase.v5.RpcResult
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,6 +60,17 @@ class PlaylistSyncEngine(
     fun isCircuitOpen(): Boolean = nowMs() < healthState.value.circuitOpenUntilMs
 
     fun estimatedClockOffsetMs(): Long = healthState.value.hlcOffsetMs
+
+    fun observeCollabState(playlistSyncId: String): Flow<PlaylistCollabStoreState?> =
+        store.observeCollabState(playlistSyncId)
+
+    fun observeDeadLetterCount(playlistSyncId: String): Flow<Int> =
+        store.observeDeadLetterCount(playlistSyncId)
+
+    suspend fun enqueueAndPushOp(op: QueuedPlaylistOp): Boolean {
+        store.enqueueOp(op)
+        return pushPendingForPlaylist(op.playlistSyncId)
+    }
 
     private suspend fun <T> withPlaylistLock(
         playlistSyncId: String,

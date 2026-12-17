@@ -93,6 +93,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.geometry.Offset
@@ -257,18 +260,21 @@ fun LocalPlaylistScreen(
     var showActivitySheet by rememberSaveable { mutableStateOf(false) }
     var showReportDialog by rememberSaveable { mutableStateOf(false) }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(uiState.syncId) {
         val syncId = uiState.syncId
         if (!syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
             collabViewModel.loadPlaylistCollabState(syncId)
         }
     }
-    LaunchedEffect(collabUiState.isCollaborative, uiState.syncId) {
+    LaunchedEffect(collabUiState.isCollaborative, uiState.syncId, lifecycleOwner) {
         val syncId = uiState.syncId
         if (collabUiState.isCollaborative && !syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
-            while (true) {
-                kotlinx.coroutines.delay(30_000L)
-                collabViewModel.refreshPlaylist(syncId)
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    kotlinx.coroutines.delay(30_000L)
+                    collabViewModel.refreshPlaylist(syncId)
+                }
             }
         }
     }
