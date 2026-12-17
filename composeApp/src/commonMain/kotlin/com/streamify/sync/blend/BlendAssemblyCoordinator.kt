@@ -14,6 +14,7 @@ import com.streamify.brain.api.TasteCapsuleV1
 import com.streamify.supabase.v5.BlendBootstrapDto
 import com.streamify.supabase.v5.BlendSlateTrackPayloadDto
 import com.streamify.supabase.v5.PlaneHBlendClient
+import com.streamify.supabase.v5.RpcResult
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -79,10 +80,17 @@ class BlendAssemblyCoordinator(
         capsuleCoordinator.ensureFreshCapsuleForBlend()
 
         for (attempt in 0..1) {
-            val bootstrapResult = client.prepareBlendAssembly(playlistId)
             val bootstrap =
-                bootstrapResult.getOrElse { err ->
-                    return BlendAssemblyOutcome.Failed(err.message ?: "prepare_blend_assembly failed")
+                when (val bootstrapResult = client.prepareBlendAssembly(playlistId)) {
+                    is RpcResult.Ok -> bootstrapResult.data
+                    is RpcResult.TransientFailure ->
+                        return BlendAssemblyOutcome.Failed(bootstrapResult.message)
+                    is RpcResult.TerminalError ->
+                        return BlendAssemblyOutcome.Failed("${bootstrapResult.errorCode}: ${bootstrapResult.message}")
+                    is RpcResult.Unauthorized ->
+                        return BlendAssemblyOutcome.Failed("Unauthorized: ${bootstrapResult.reason}")
+                    else ->
+                        return BlendAssemblyOutcome.Failed("prepare_blend_assembly failed")
                 }
 
             if (bootstrap.status != "OK" || bootstrap.memberSetHash.isNullOrBlank()) {
@@ -149,17 +157,26 @@ class BlendAssemblyCoordinator(
                 }
             val overlayJson = json.encodeToJsonElement(BlendOverlayV1.serializer(), assembled.overlay).jsonObject
 
-            val commitRes =
-                client.commitBlendSlate(
-                    playlistId = playlistId,
-                    expectedEpoch = bootstrap.blendEpoch,
-                    tracks = payloadTracks,
-                    overlayV1 = overlayJson,
-                    matchPct = assembled.matchPct,
-                )
             val commitDto =
-                commitRes.getOrElse { err ->
-                    return BlendAssemblyOutcome.Failed(err.message ?: "commit_blend_slate failed")
+                when (
+                    val commitRes =
+                        client.commitBlendSlate(
+                            playlistId = playlistId,
+                            expectedEpoch = bootstrap.blendEpoch,
+                            tracks = payloadTracks,
+                            overlayV1 = overlayJson,
+                            matchPct = assembled.matchPct,
+                        )
+                ) {
+                    is RpcResult.Ok -> commitRes.data
+                    is RpcResult.TransientFailure ->
+                        return BlendAssemblyOutcome.Failed(commitRes.message)
+                    is RpcResult.TerminalError ->
+                        return BlendAssemblyOutcome.Failed("${commitRes.errorCode}: ${commitRes.message}")
+                    is RpcResult.Unauthorized ->
+                        return BlendAssemblyOutcome.Failed("Unauthorized: ${commitRes.reason}")
+                    else ->
+                        return BlendAssemblyOutcome.Failed("commit_blend_slate failed")
                 }
 
             when (commitDto.status) {

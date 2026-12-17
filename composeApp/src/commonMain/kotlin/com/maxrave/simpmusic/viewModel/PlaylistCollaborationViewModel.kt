@@ -705,7 +705,7 @@ class PlaylistCollaborationViewModel(
                     val isBlend = sessionOverlay != null && sessionOverlay.status != "archived"
                     _blendState.update { prev ->
                         val selectedPeer = prev.selectedMemberId
-                        val currentUid = SupabaseClient.currentUserId
+                        val currentUid = SupabaseClient.currentUser.value?.id
                         val pairInfo =
                             if (selectedPeer != null && currentUid != null && parsedOverlay != null) {
                                 findPairwiseMatch(parsedOverlay, currentUid, selectedPeer)
@@ -751,7 +751,7 @@ class PlaylistCollaborationViewModel(
         _blendState.update { prev ->
             val nextSelected = if (prev.selectedMemberId == userId) null else userId
             val overlay = prev.overlay
-            val currentUid = SupabaseClient.currentUserId
+            val currentUid = SupabaseClient.currentUser.value?.id
             val pairInfo =
                 if (nextSelected != null && currentUid != null && overlay != null) {
                     findPairwiseMatch(overlay, currentUid, nextSelected)
@@ -869,7 +869,7 @@ class PlaylistCollaborationViewModel(
                     when (data.status) {
                         "REDIRECTED_EXISTING", "ALREADY_MEMBER" -> {
                             if (!pid.isNullOrBlank()) {
-                                syncEngine.syncPlaylistImmediate(pid)
+                                syncEngine.syncPlaylist(pid)
                                 blendOverlayStore?.refreshFromServer(listOf(pid))
                                 _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE) }
                                 onJoined(pid, false, data.status == "REDIRECTED_EXISTING")
@@ -890,19 +890,22 @@ class PlaylistCollaborationViewModel(
                             val coordinator = blendAssemblyCoordinator
                             if (coordinator != null) {
                                 when (val outcome = coordinator.assembleAndCommit(pid)) {
-                                    is BlendAssemblyOutcome.Committed, is BlendAssemblyOutcome.InsufficientSignal -> {
-                                        syncEngine.syncPlaylistImmediate(pid)
+                                    is BlendAssemblyOutcome.Committed,
+                                    is BlendAssemblyOutcome.AlreadyFresh,
+                                    is BlendAssemblyOutcome.InsufficientSignal,
+                                    -> {
+                                        syncEngine.syncPlaylist(pid)
                                         _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE, showStoryModal = true) }
                                         onJoined(pid, true, false)
                                     }
                                     is BlendAssemblyOutcome.Failed -> {
                                         _blendState.update {
-                                            it.copy(joinStep = BlendJoinStep.FAILED, joinError = outcome.reason)
+                                            it.copy(joinStep = BlendJoinStep.FAILED, joinError = outcome.message)
                                         }
                                     }
                                 }
                             } else {
-                                syncEngine.syncPlaylistImmediate(pid)
+                                syncEngine.syncPlaylist(pid)
                                 _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE, showStoryModal = true) }
                                 onJoined(pid, true, false)
                             }
@@ -914,9 +917,24 @@ class PlaylistCollaborationViewModel(
                         }
                     }
                 }
-                is RpcResult.Failure -> {
+                is RpcResult.TransientFailure -> {
                     _blendState.update {
                         it.copy(joinStep = BlendJoinStep.FAILED, joinError = res.message)
+                    }
+                }
+                is RpcResult.TerminalError -> {
+                    _blendState.update {
+                        it.copy(joinStep = BlendJoinStep.FAILED, joinError = "${res.errorCode}: ${res.message}")
+                    }
+                }
+                is RpcResult.Unauthorized -> {
+                    _blendState.update {
+                        it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Unauthorized: ${res.reason}")
+                    }
+                }
+                else -> {
+                    _blendState.update {
+                        it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Failed to join Blend")
                     }
                 }
             }

@@ -723,7 +723,7 @@ class SharedViewModel(
                                 albumName = track.albumName ?: "",
                                 durationSec = track.durationSeconds,
                             )
-                            val activeQueuePlaylistId = mediaPlayerHandler.queueData.value?.playlistId
+                            val activeQueuePlaylistId = mediaPlayerHandler.queueData.value?.data?.playlistId
                             playbackBrainObserver?.onTrackChanged(
                                 videoId = track.videoId,
                                 artistIds = track.artistId.orEmpty(),

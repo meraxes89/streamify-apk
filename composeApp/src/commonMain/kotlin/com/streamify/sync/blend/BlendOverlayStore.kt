@@ -147,6 +147,17 @@ class BlendOverlayStore(
         }
     }
 
+    suspend fun removeOverlay(playlistSyncId: String) {
+        mutex.withLock {
+            val next = _overlays.value.toMutableMap()
+            if (next.remove(playlistSyncId) != null) {
+                _overlays.value = next
+                persistence.save(next)
+                syncRegistryLocked(next)
+            }
+        }
+    }
+
     private fun syncRegistryLocked(map: Map<String, BlendSessionOverlay>) {
         val activeSyncIds =
             map.values

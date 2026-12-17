@@ -1598,7 +1598,7 @@ fun LocalPlaylistScreen(
                                         collabViewModel.openTrackWhySheet(
                                             videoId = item.videoId,
                                             title = item.title,
-                                            artistName = item.artistName.joinToString(", "),
+                                            artistName = item.artistName?.joinToString(", ").orEmpty(),
                                         )
                                     }
                                 } else {
@@ -1670,7 +1670,7 @@ fun LocalPlaylistScreen(
                                         collabViewModel.openTrackWhySheet(
                                             videoId = item.videoId,
                                             title = item.title,
-                                            artistName = item.artistName.joinToString(", "),
+                                            artistName = item.artistName?.joinToString(", ").orEmpty(),
                                         )
                                     }
                                 } else {
