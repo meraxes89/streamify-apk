@@ -2,11 +2,11 @@ package com.streamify.sync.v5.di
 
 import com.maxrave.domain.manager.DataStoreManager
 import com.streamify.blend.contract.ExternalBridgeTrack
-import com.streamify.brain.adapter.HybridCatalogAdapter
 import com.streamify.brain.adapter.TasteCapsuleUploadPort
 import com.streamify.brain.api.ProviderOutcome
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.TrackSeedMeta
+import com.streamify.brain.spi.CatalogPort
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.SupabaseWrappedSync
 import com.streamify.supabase.v5.PlaneAStateSyncClient
@@ -132,7 +132,7 @@ val syncV5Module = module {
     }
     single {
         val syncEngine = get<PlaylistSyncEngine>()
-        val catalogAdapter = getOrNull<HybridCatalogAdapter>()
+        val catalogAdapter = getOrNull<CatalogPort>()
         BlendAssemblyCoordinator(
             client = get(),
             capsuleCoordinator = get(),

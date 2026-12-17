@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import logging
 from pathlib import Path
+import zlib
 
 import httpx
 import msgspec
@@ -23,7 +24,7 @@ def _cache_filename(user_id: str, sha256_hex: str) -> str:
 def _decompress_and_verify(gz_bytes: bytes, expected_sha256: str) -> TasteCapsuleV1 | None:
     try:
         raw_json = gzip.decompress(gz_bytes)
-    except OSError:
+    except (OSError, EOFError, zlib.error):
         raw_json = gz_bytes
     actual_sha = hashlib.sha256(raw_json).hexdigest()
     if actual_sha != expected_sha256:
@@ -83,8 +84,11 @@ async def sync_capsules_delta(
                         return head.user_id, None
                     target = config.capsule_cache_dir / expected_files[head.user_id]
                     tmp = target.with_suffix(".tmp")
-                    tmp.write_bytes(resp.content)
-                    tmp.replace(target)
+                    try:
+                        tmp.write_bytes(resp.content)
+                        tmp.replace(target)
+                    finally:
+                        tmp.unlink(missing_ok=True)
                     return head.user_id, parsed
                 except httpx.HTTPError as exc:
                     log.warning("Capsule fetch error for %s: %s", head.user_id, exc)

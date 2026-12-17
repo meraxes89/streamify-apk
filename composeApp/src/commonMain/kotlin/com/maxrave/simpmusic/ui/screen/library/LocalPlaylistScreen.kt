@@ -286,13 +286,20 @@ fun LocalPlaylistScreen(
                 ?.registerKnownBlend(syncId, id)
         }
     }
-    LaunchedEffect(collabUiState.isCollaborative, blendState.isBlend, uiState.syncId, lifecycleOwner) {
+    val isCollabOrBlend = collabUiState.isCollaborative || blendState.isBlend
+    LaunchedEffect(isCollabOrBlend, uiState.syncId, lifecycleOwner) {
         val syncId = uiState.syncId
-        if ((collabUiState.isCollaborative || blendState.isBlend) && !syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
+        if (isCollabOrBlend && !syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
             val syncEngine = org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.sync.playlist.PlaylistSyncEngine>()
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    syncEngine?.observeForegroundPlaylist(syncId)?.collect {}
+                    try {
+                        syncEngine?.observeForegroundPlaylist(syncId)?.collect {}
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        // Keep 30s fallback refresh alive.
+                    }
                 }
                 while (true) {
                     kotlinx.coroutines.delay(30_000L)

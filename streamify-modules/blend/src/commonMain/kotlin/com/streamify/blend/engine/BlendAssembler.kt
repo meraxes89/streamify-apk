@@ -164,11 +164,23 @@ object BlendAssembler {
         for (member in pool.sortedMembers) {
             val cap = member.capsule ?: continue
             val sig =
-                cap.topGenres.maxByOrNull { it.normScore }?.genreKey
+                cap.topGenres
+                    .sortedWith(
+                        compareByDescending<com.streamify.brain.api.CapsuleGenreAffinity> {
+                            FixedPoint.quantize1e6(it.normScore)
+                        }.thenBy { it.genreKey },
+                    ).firstOrNull()
+                    ?.genreKey
                     ?: cap.topArtists
-                        .maxByOrNull { it.normScore }
+                        .asSequence()
+                        .filter { !it.name.isNullOrBlank() }
+                        .sortedWith(
+                            compareByDescending<com.streamify.brain.api.CapsuleArtistAffinity> {
+                                FixedPoint.quantize1e6(it.normScore)
+                            }.thenBy { it.artistId },
+                        ).firstOrNull()
                         ?.name
-                        ?.takeIf { it.isNotBlank() }
+                        ?.trim()
             if (sig != null) {
                 memberSignatures[member.userId] = sig
             }

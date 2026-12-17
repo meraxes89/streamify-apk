@@ -361,10 +361,17 @@ def resolve_contributors(track: EvaluatedTrack, sorted_ids: list[str]) -> list[s
 def _build_fatigue_map(history: tuple[ImpressionHistoryRow, ...], utc_date_iso: str) -> dict[str, float]:
     if not history:
         return {}
-    today = date.fromisoformat(utc_date_iso)
+    try:
+        today = date.fromisoformat(utc_date_iso)
+    except ValueError:
+        return {}
     out: dict[str, float] = {}
     for row in history:
-        age = (today - date.fromisoformat(row.last_served_date)).days
+        try:
+            served = date.fromisoformat(row.last_served_date)
+        except ValueError:
+            continue
+        age = (today - served).days
         if not (0 <= age <= 3):
             continue
         if row.serve_streak <= 0:
@@ -697,10 +704,14 @@ def build_overlay_and_tracks(
         if cap is None:
             continue
         if cap.top_genres:
-            member_signatures[uid] = max(cap.top_genres, key=lambda g: (quantize_1e6(g.norm_score), g.genre)).genre
+            member_signatures[uid] = min(
+                cap.top_genres,
+                key=lambda g: (-quantize_1e6(g.norm_score), g.genre),
+            ).genre
         elif cap.top_artists:
-            best_a = max(cap.top_artists, key=lambda a: (quantize_1e6(a.norm_score), a.id))
-            if best_a.name and best_a.name.strip():
+            named_artists = [a for a in cap.top_artists if a.name and a.name.strip()]
+            if named_artists:
+                best_a = min(named_artists, key=lambda a: (-quantize_1e6(a.norm_score), a.id))
                 member_signatures[uid] = best_a.name.strip()
 
     vibe_archetype = (

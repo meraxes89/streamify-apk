@@ -283,6 +283,17 @@ BEGIN
 
     PERFORM set_config('streamify.plane_g_active', 'true', TRUE);
 
+    -- Lock playlists BEFORE blend_sessions to match accept_blend_invite/leave_blend lock order (zero 40P01).
+    SELECT user_id, head_seq + 1
+    INTO v_owner_id, v_new_head_seq
+    FROM public.playlists
+    WHERE id = p_playlist_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('status', 'NOT_FOUND');
+    END IF;
+
     UPDATE public.blend_sessions
     SET blend_epoch       = blend_epoch + 1,
         match_pct         = p_match_pct,
@@ -298,12 +309,6 @@ BEGIN
     IF NOT FOUND THEN
         RETURN jsonb_build_object('status', 'EPOCH_CONFLICT');
     END IF;
-
-    SELECT user_id, head_seq + 1
-    INTO v_owner_id, v_new_head_seq
-    FROM public.playlists
-    WHERE id = p_playlist_id
-    FOR UPDATE;
 
     v_hlc := private._plane_g_server_hlc(p_playlist_id);
 

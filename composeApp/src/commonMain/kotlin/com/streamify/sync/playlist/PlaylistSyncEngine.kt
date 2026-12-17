@@ -5,11 +5,13 @@ import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.PlaneGPushOpDto
 import com.streamify.supabase.v5.PlaneGSnapshotResponse
 import com.streamify.supabase.v5.RpcResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -76,14 +78,23 @@ class PlaylistSyncEngine(
      * Foreground-only Plane G/H doorbell consumer: subscribes [doorbell] while the playlist
      * screen is STARTED..STOPPED and triggers [syncPlaylist] whenever `head_seq` advances.
      */
-    fun observeForegroundPlaylist(playlistSyncId: String): Flow<Unit> = flow {
-        doorbell.observePings(setOf(playlistSyncId)).collect { ping ->
-            if (ping.playlistId == playlistSyncId && ping.headSeq > store.getCursor(playlistSyncId)) {
-                syncPlaylist(playlistSyncId)
-                emit(Unit)
+    fun observeForegroundPlaylist(playlistSyncId: String): Flow<Unit> =
+        flow {
+            doorbell.observePings(setOf(playlistSyncId)).collect { ping ->
+                if (ping.playlistId == playlistSyncId && ping.headSeq > store.getCursor(playlistSyncId)) {
+                    try {
+                        syncPlaylist(playlistSyncId)
+                        emit(Unit)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        // Keep doorbell stream alive across transient sync failures.
+                    }
+                }
             }
+        }.catch { err ->
+            if (err is CancellationException) throw err
         }
-    }
 
     suspend fun enqueueAndPushOp(op: QueuedPlaylistOp): Boolean {
         store.enqueueOp(op)

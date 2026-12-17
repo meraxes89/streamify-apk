@@ -153,13 +153,14 @@ class TasteCapsuleAndQuarantineTest {
                             TrackKey("vV444444444") to 50.0, // vetoed
                         ),
                     vetoedTracks = setOf(TrackKey("vV444444444")),
+                    artistScores = mapOf(ArtistId("a_a") to 12.0),
                 )
             val metadataPort =
                 object : CapsuleMetadataPort {
                     override suspend fun resolveTrackSeeds(keys: Set<TrackKey>): Map<TrackKey, TrackSeedMeta> =
                         mapOf(
                             TrackKey("zZ999999999") to TrackSeedMeta("Song Z", "Artist Z", durationSec = 200),
-                            TrackKey("aA111111111") to TrackSeedMeta("Song A", "Artist A", durationSec = 210),
+                            TrackKey("aA111111111") to TrackSeedMeta("Song A", "Artist A", primaryArtistId = "a_a", durationSec = 210),
                             TrackKey("bB222222222") to TrackSeedMeta("Synced Track", "Unknown", durationSec = 180), // placeholder!
                             TrackKey("cC333333333") to TrackSeedMeta("Song C", "Artist C", durationSec = 190),
                         )
@@ -203,5 +204,6 @@ class TasteCapsuleAndQuarantineTest {
             assertEquals(listOf("dD555555555"), capsule.discoveryCandidates.map { it.videoId })
             assertEquals(setOf("aA111111111", "zZ999999999", "cC333333333", "dD555555555"), capsule.trackCatalog.keys)
             assertEquals(listOf("vV444444444"), capsule.vetoedVideoIds)
+            assertEquals("Artist A", capsule.topArtists.first { it.artistId == "a_a" }.name)
         }
 }

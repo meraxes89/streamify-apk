@@ -148,4 +148,58 @@ class BlendOverlayStoreTest {
             assertTrue(pushed)
             assertEquals(0, store.getPendingOps("blend-1").size)
         }
+
+    @Test
+    fun `PlaylistSyncEngine observeForegroundPlaylist survives transient sync failure`() =
+        runTest {
+            val store = InMemoryPlaylistSyncStore()
+            var callCount = 0
+            val fakeExec =
+                object : SupabaseRpcExecutor(httpClient = HttpClient(MockEngine { respond("") })) {
+                    override suspend fun <T> invoke(
+                        rpcName: String,
+                        bodyJson: String,
+                        decode: (kotlinx.serialization.json.JsonElement) -> T,
+                    ): RpcResult<T> {
+                        callCount++
+                        if (callCount == 1) {
+                            return RpcResult.TransientFailure(503, "transient")
+                        }
+                        val snap =
+                            PlaneGSnapshotResponse(
+                                status = "OK",
+                                snapshotSeq = 7L,
+                                playlist =
+                                    PlaneGPlaylistMetaDto(
+                                        id = "blend-1",
+                                        title = "Us",
+                                        playlistKind = "blend",
+                                        headSeq = 7L,
+                                    ),
+                                tracks = emptyList(),
+                            )
+                        @Suppress("UNCHECKED_CAST")
+                        return RpcResult.Ok(snap as T)
+                    }
+                }
+            val doorbell =
+                object : PlaylistRealtimeDoorbell {
+                    override fun observePings(playlistIds: Set<String>): Flow<PlaylistDoorbellPing> =
+                        flowOf(
+                            PlaylistDoorbellPing("blend-1", headSeq = 6L),
+                            PlaylistDoorbellPing("blend-1", headSeq = 7L),
+                        )
+
+                    override suspend fun unsubscribe() = Unit
+                }
+            val engine =
+                PlaylistSyncEngine(
+                    client = PlaneGPlaylistClient(executor = fakeExec),
+                    store = store,
+                    doorbell = doorbell,
+                )
+            val events = engine.observeForegroundPlaylist("blend-1").take(2).toList()
+            assertEquals(2, events.size)
+            assertEquals(7L, store.getCursor("blend-1"))
+        }
 }

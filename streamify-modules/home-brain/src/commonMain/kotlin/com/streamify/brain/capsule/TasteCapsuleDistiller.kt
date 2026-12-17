@@ -180,13 +180,21 @@ object TasteCapsuleDistiller {
                 .sortedWith(compareByDescending<Pair<String, Double>> { it.second }.thenBy { it.first })
                 .take(CapsuleCaps.MAX_TOP_ARTISTS)
                 .toList()
+        val artistNameById = LinkedHashMap<String, String>()
+        for ((_, meta) in catalog.entries.sortedBy { it.key }) {
+            val aid = meta.primaryArtistId?.takeIf { it.isNotBlank() } ?: continue
+            val rawName = meta.artistName.substringBefore(",").trim()
+            if (rawName.isNotBlank() && rawName != "Unknown Artist" && aid !in artistNameById) {
+                artistNameById[aid] = rawName
+            }
+        }
         val maxArtist = topArtistsRaw.maxOfOrNull { it.second } ?: 0.0
         val artistDenom = ln(1.0 + maxArtist).takeIf { it > EPS } ?: 1.0
         val topArtists =
             topArtistsRaw.map { (id, raw) ->
                 CapsuleArtistAffinity(
                     artistId = id,
-                    name = null,
+                    name = artistNameById[id],
                     normScore = quantize1e6((ln(1.0 + raw) / artistDenom).coerceIn(0.0, 1.0)),
                     isAnchor =
                         com.streamify.brain.api

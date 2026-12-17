@@ -35,8 +35,15 @@ class SplitMixParityTest(unittest.TestCase):
         seed_u64, _ = derive_epoch_seed("pl-1", "2026-12-17", "abc")
         j = track_jitter(seed_u64, "dQw4w9WgXcQ")
         self.assertTrue(0.0 <= j < 0.025)
-        self.assertEqual(quantize_1e6(0.5000005), 500001)
-        self.assertEqual(quantize_1e6(0.5000004), 500000)
+        # 0.5000005 * 1e6 = 500000.49999999994 in IEEE-754 -> 500000 in both Kotlin and Python
+        self.assertEqual(quantize_1e6(0.5000005), 500000)
+        self.assertEqual(quantize_1e6(0.5000006), 500001)
+        self.assertEqual(quantize_1e6(-0.5000006), -500001)
+
+    def test_non_ascii_fnv1a_utf16_units(self) -> None:
+        from blend_engine.crypto_seed import fnv1a_64_utf16_units
+
+        self.assertNotEqual(fnv1a_64_utf16_units("🎵"), 0)
 
 
 if __name__ == "__main__":

@@ -9,10 +9,8 @@ YT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
 def quantize_1e6(x: float) -> int:
-    """Round-half-up at 1e-6 precision matching Kotlin FixedPoint.quantize1e6 for non-negative scores."""
-    if x >= 0.0:
-        return int(math.floor(x * 1_000_000.0 + 0.5))
-    return -int(math.floor((-x) * 1_000_000.0 + 0.5))
+    """Round-half-towards-+inf at 1e-6 precision matching Kotlin Double.roundToLong()."""
+    return int(math.floor(x * 1_000_000.0 + 0.5))
 
 
 def derive_epoch_seed(
@@ -35,10 +33,12 @@ def splitmix64_next_double(state: int) -> tuple[int, float]:
 
 
 def fnv1a_64_utf16_units(video_id: str) -> int:
-    """Matches Kotlin Sha256Pure.trackJitter FNV-1a 64-bit hash over Char codes."""
+    """Matches Kotlin Sha256Pure.trackJitter FNV-1a 64-bit hash over UTF-16 code units."""
     h = 0xCBF29CE484222325
-    for ch in video_id:
-        h ^= ord(ch)
+    encoded = video_id.encode("utf-16-be")
+    for idx in range(0, len(encoded), 2):
+        unit = (encoded[idx] << 8) | encoded[idx + 1]
+        h ^= unit
         h = (h * 0x100000001B3) & MASK64
     return h
 
