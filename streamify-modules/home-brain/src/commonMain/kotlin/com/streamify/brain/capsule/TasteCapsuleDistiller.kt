@@ -149,20 +149,20 @@ object TasteCapsuleDistiller {
                             .thenBy { it.seedTrackId },
                     )
                 val normBridge = quantize1e6((ln(1.0 + rawScore) / discoveryDenom).coerceIn(0.0, 1.0))
-                catalog.putIfAbsent(
-                    track.videoId,
-                    TrackSeedMeta(
-                        title = track.title.trim(),
-                        artistName = track.artistNames.joinToString(", ").ifBlank { "Unknown Artist" },
-                        primaryArtistId = track.artistIds.firstOrNull()?.value,
-                        albumName = track.albumName,
-                        durationSec = track.durationSeconds,
-                        thumbUrl = track.thumbnailUrl,
-                        isExplicit = track.isExplicit,
-                        bpm = track.audioFeatures?.bpm,
-                        energy = track.audioFeatures?.energy,
-                    ),
-                )
+                if (track.videoId !in catalog) {
+                    catalog[track.videoId] =
+                        TrackSeedMeta(
+                            title = track.title.trim(),
+                            artistName = track.artistNames.joinToString(", ").ifBlank { "Unknown Artist" },
+                            primaryArtistId = track.artistIds.firstOrNull()?.value,
+                            albumName = track.albumName,
+                            durationSec = track.durationSeconds,
+                            thumbUrl = track.thumbnailUrl,
+                            isExplicit = track.isExplicit,
+                            bpm = track.audioFeatures?.bpm,
+                            energy = track.audioFeatures?.energy,
+                        )
+                }
                 CapsuleDiscoveryTrack(
                     videoId = track.videoId,
                     bridgeScore = normBridge,
@@ -221,16 +221,16 @@ object TasteCapsuleDistiller {
                 val (a, b) = if (u.value < v.value) u.value to v.value else v.value to u.value
                 val pairKey = "$a|$b"
                 if (seenPairs.add(pairKey)) {
-                    coPlayPairs.add(CapsuleCoPlayEdge(a = a, b = b, w = quantize1e6(weight)))
+                    coPlayPairs.add(CapsuleCoPlayEdge(videoIdA = a, videoIdB = b, weight = quantize1e6(weight)))
                 }
             }
         }
         val coPlayEdges =
             coPlayPairs
                 .sortedWith(
-                    compareByDescending<CapsuleCoPlayEdge> { it.w }
-                        .thenBy { it.a }
-                        .thenBy { it.b },
+                    compareByDescending<CapsuleCoPlayEdge> { it.weight }
+                        .thenBy { it.videoIdA }
+                        .thenBy { it.videoIdB },
                 ).take(CapsuleCaps.MAX_CO_PLAY_EDGES)
 
         val acousticProfile =

@@ -215,25 +215,37 @@ REVOKE ALL ON FUNCTION private._blend_active_participants(UUID) FROM PUBLIC, ano
 REVOKE ALL ON FUNCTION private._format_blend_title(UUID[]) FROM PUBLIC, anon, authenticated;
 
 -- Storage Buckets: taste-capsules (160 KB cap) & ml-artifacts (50 MB cap, service_role only)
-INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-VALUES
-    ('taste-capsules', 'taste-capsules', FALSE, 163840, ARRAY['application/gzip', 'application/octet-stream']),
-    ('ml-artifacts',   'ml-artifacts',   FALSE, 52428800, ARRAY['application/octet-stream'])
-ON CONFLICT (id) DO NOTHING;
+-- Guarded for CI Postgres containers where Supabase `storage` schema is absent.
+DO $storage$
+BEGIN
+    IF to_regclass('storage.buckets') IS NOT NULL
+       AND to_regclass('storage.objects') IS NOT NULL THEN
+        INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+        VALUES
+            ('taste-capsules', 'taste-capsules', FALSE, 163840, ARRAY['application/gzip', 'application/octet-stream']),
+            ('ml-artifacts',   'ml-artifacts',   FALSE, 52428800, ARRAY['application/octet-stream'])
+        ON CONFLICT (id) DO NOTHING;
 
-DROP POLICY IF EXISTS taste_capsules_owner_write ON storage.objects;
-CREATE POLICY taste_capsules_owner_write ON storage.objects
-    FOR ALL TO authenticated
-    USING (bucket_id = 'taste-capsules' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text)
-    WITH CHECK (bucket_id = 'taste-capsules' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text);
+        EXECUTE 'DROP POLICY IF EXISTS taste_capsules_owner_write ON storage.objects';
+        EXECUTE $pol$
+            CREATE POLICY taste_capsules_owner_write ON storage.objects
+                FOR ALL TO authenticated
+                USING (bucket_id = 'taste-capsules' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text)
+                WITH CHECK (bucket_id = 'taste-capsules' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text)
+        $pol$;
 
-DROP POLICY IF EXISTS taste_capsules_blend_peer_read ON storage.objects;
-CREATE POLICY taste_capsules_blend_peer_read ON storage.objects
-    FOR SELECT TO authenticated
-    USING (
-        bucket_id = 'taste-capsules'
-        AND private.shares_active_blend_with(((storage.foldername(name))[1])::uuid)
-    );
+        EXECUTE 'DROP POLICY IF EXISTS taste_capsules_blend_peer_read ON storage.objects';
+        EXECUTE $pol$
+            CREATE POLICY taste_capsules_blend_peer_read ON storage.objects
+                FOR SELECT TO authenticated
+                USING (
+                    bucket_id = 'taste-capsules'
+                    AND private.shares_active_blend_with(((storage.foldername(name))[1])::uuid)
+                )
+        $pol$;
+    END IF;
+END;
+$storage$;
 
 -- 6. Shared Core Slate Applicator (used by both client Day-1 B3 and nightly batch B4)
 CREATE OR REPLACE FUNCTION private._apply_single_blend_slate(
