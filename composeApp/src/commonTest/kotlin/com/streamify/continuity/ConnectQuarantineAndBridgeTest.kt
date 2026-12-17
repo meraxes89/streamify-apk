@@ -2,6 +2,7 @@ package com.streamify.continuity
 
 import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.continuity.bridge.ConnectPlayerPort
+import com.streamify.continuity.bridge.PreBufferHandle
 import com.streamify.continuity.protocol.ConnectCommand
 import com.streamify.continuity.protocol.ConnectCommandType
 import com.streamify.continuity.protocol.ConnectEventNames
@@ -73,13 +74,13 @@ class ConnectQuarantineAndBridgeTest {
         )
         val playerCalls = mutableListOf<String>()
         val playerPort = object : ConnectPlayerPort {
-            override fun play() { playerCalls.add("play") }
-            override fun pause() { playerCalls.add("pause") }
-            override fun seekTo(positionMs: Long) { playerCalls.add("seek:$positionMs") }
-            override fun skipNext() { playerCalls.add("next") }
-            override fun skipPrev() { playerCalls.add("prev") }
-            override fun setVolumePercent(volumePct: Int) { playerCalls.add("vol:$volumePct") }
-            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
+            override suspend fun play() { playerCalls.add("play") }
+            override suspend fun pause() { playerCalls.add("pause") }
+            override suspend fun seekTo(positionMs: Long) { playerCalls.add("seek:$positionMs") }
+            override suspend fun skipNext() { playerCalls.add("next") }
+            override suspend fun skipPrev() { playerCalls.add("prev") }
+            override suspend fun setVolumePercent(volumePct: Int) { playerCalls.add("vol:$volumePct") }
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
                 playerCalls.add("load:$trackId")
             }
         }
@@ -168,17 +169,17 @@ class ConnectQuarantineAndBridgeTest {
         )
         val playerCalls = mutableListOf<String>()
         val playerPort = object : ConnectPlayerPort {
-            override fun play() { playerCalls.add("play") }
-            override fun pause() { playerCalls.add("pause") }
-            override fun seekTo(positionMs: Long) { playerCalls.add("seek:$positionMs") }
-            override fun skipNext() { playerCalls.add("next") }
-            override fun skipPrev() { playerCalls.add("prev") }
-            override fun setVolumePercent(volumePct: Int) { playerCalls.add("vol:$volumePct") }
-            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
+            override suspend fun play() { playerCalls.add("play") }
+            override suspend fun pause() { playerCalls.add("pause") }
+            override suspend fun seekTo(positionMs: Long) { playerCalls.add("seek:$positionMs") }
+            override suspend fun skipNext() { playerCalls.add("next") }
+            override suspend fun skipPrev() { playerCalls.add("prev") }
+            override suspend fun setVolumePercent(volumePct: Int) { playerCalls.add("vol:$volumePct") }
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
                 playerCalls.add("load:$trackId")
             }
-            override fun setShuffle(enabled: Boolean) { playerCalls.add("shuffle:$enabled") }
-            override fun setRepeat(mode: ConnectRepeatMode) { playerCalls.add("repeat:$mode") }
+            override suspend fun setShuffle(enabled: Boolean) { playerCalls.add("shuffle:$enabled") }
+            override suspend fun setRepeat(mode: ConnectRepeatMode) { playerCalls.add("repeat:$mode") }
         }
         val bridge = ConnectPlaybackBridge(
             coordinator = coord,
@@ -337,13 +338,13 @@ class ConnectQuarantineAndBridgeTest {
             dispatcher = dispatcher,
         )
         val noopPort = object : ConnectPlayerPort {
-            override fun play() = Unit
-            override fun pause() = Unit
-            override fun seekTo(positionMs: Long) = Unit
-            override fun skipNext() = Unit
-            override fun skipPrev() = Unit
-            override fun setVolumePercent(volumePct: Int) = Unit
-            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
         }
         val bridge = ConnectPlaybackBridge(
             coordinator = coord,
@@ -453,13 +454,13 @@ class ConnectQuarantineAndBridgeTest {
         }
         val coord = ConnectSessionCoordinator(transport, { nowMs }, dispatcher = dispatcher)
         val noopPort = object : ConnectPlayerPort {
-            override fun play() = Unit
-            override fun pause() = Unit
-            override fun seekTo(positionMs: Long) = Unit
-            override fun skipNext() = Unit
-            override fun skipPrev() = Unit
-            override fun setVolumePercent(volumePct: Int) = Unit
-            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
         }
         val bridge = ConnectPlaybackBridge(
             coordinator = coord,
@@ -557,25 +558,23 @@ class ConnectQuarantineAndBridgeTest {
         val coord = ConnectSessionCoordinator(transport, { 1_000L }, dispatcher = dispatcher)
         val portEvents = mutableListOf<String>()
         val playerPort = object : ConnectPlayerPort {
-            override fun play() = Unit
-            override fun pause() = Unit
-            override fun seekTo(positionMs: Long) = Unit
-            override fun skipNext() = Unit
-            override fun skipPrev() = Unit
-            override fun setVolumePercent(volumePct: Int) = Unit
-            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
                 portEvents.add("stub:$trackId")
             }
-            override fun loadTrackWithSummary(
+            override suspend fun loadTrackWithSummary(
                 summary: ConnectQueueWindowItem,
                 positionMs: Long,
                 mutedPreBuffer: Boolean,
-                onComplete: () -> Unit,
             ) {
                 portEvents.add("summary:${summary.trackId}:${summary.title}")
-                onComplete()
             }
-            override fun applyQueueCommand(cmd: ConnectCommand) {
+            override suspend fun applyQueueCommand(cmd: ConnectCommand) {
                 portEvents.add("queue:${cmd.type}:${cmd.items.size}")
             }
         }
@@ -634,6 +633,120 @@ class ConnectQuarantineAndBridgeTest {
         runCurrent()
 
         assertEquals(listOf("summary:t2:Full Title", "queue:QUEUE_INSERT:1"), portEvents)
+        bridge.stop()
+    }
+
+    @Test
+    fun twoPhasePreBufferCommitsUnmuteAndClearsLocalSessionOnYield() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val events = mutableListOf<String>()
+        val broadcasts = mutableListOf<Pair<String, JsonObject>>()
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = null
+                    override suspend fun close(reason: String) = Unit
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcasts.add(eventName to payload)
+                return true
+            }
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { 20_000L }, dispatcher = dispatcher)
+        val port = object : ConnectPlayerPort {
+            override suspend fun play() { events.add("play") }
+            override suspend fun pause() { events.add("pause") }
+            override suspend fun seekTo(positionMs: Long) { events.add("seek:$positionMs") }
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) { events.add("vol:$volumePct") }
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+            override suspend fun startPreBuffer(
+                trackId: String,
+                summary: ConnectQueueWindowItem?,
+                positionMs: Long,
+            ): PreBufferHandle {
+                events.add("prebuffer:$trackId:$positionMs")
+                return object : PreBufferHandle {
+                    override suspend fun awaitReady(timeoutMs: Long): Boolean {
+                        events.add("awaitReady")
+                        return true
+                    }
+                    override suspend fun commitUnmuteAndPlay(adjustedPosMs: Long, targetVolumePct: Int) {
+                        events.add("commit:$adjustedPosMs:$targetVolumePct")
+                    }
+                    override suspend fun abort() {
+                        events.add("abort")
+                    }
+                }
+            }
+            override suspend fun clearLocalSession() {
+                events.add("clearLocalSession")
+            }
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = port,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        bridge.start("dev-b")
+        runCurrent()
+
+        // Hydrate as CONTROLLER from dev-a at epoch 3
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-a",
+                        handoffEpoch = 3L,
+                        stateSeq = 1L,
+                        isPlaying = true,
+                        volumePct = 75,
+                        anchorPosMs = 10_000L,
+                        anchorServerMs = 20_000L,
+                        windowTracks = listOf(ConnectQueueWindowItem("q1", "V", "vid-1", title = "Song")),
+                        currentQueueItemId = "q1",
+                    ),
+                ),
+            ).jsonObject,
+        )
+
+        // Request handoff to self -> prebuffer + awaitReady + commitUnmuteAndPlay
+        coord.requestHandoffToSelf()
+        runCurrent()
+        assertEquals(
+            listOf("prebuffer:vid-1:10000", "awaitReady", "commit:10000:75"),
+            events,
+        )
+        assertEquals(ConnectRole.ACTIVE_SPEAKER, coord.state.value.role)
+
+        // Another device claims epoch 5 -> YieldAndPauseLocalAudio invokes clearLocalSession()
+        coord.onAuthoritativeHandoffRow(ownerDeviceId = "dev-c", remoteEpoch = 5L)
+        runCurrent()
+        assertEquals(ConnectRole.CONTROLLER, coord.state.value.role)
+        assertEquals("clearLocalSession", events.last())
         bridge.stop()
     }
 }

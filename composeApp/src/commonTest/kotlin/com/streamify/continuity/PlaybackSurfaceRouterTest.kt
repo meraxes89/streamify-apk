@@ -77,13 +77,13 @@ class PlaybackSurfaceRouterTest {
             dispatcher = dispatcher,
         )
         val noopPort = object : ConnectPlayerPort {
-            override fun play() = Unit
-            override fun pause() = Unit
-            override fun seekTo(positionMs: Long) = Unit
-            override fun skipNext() = Unit
-            override fun skipPrev() = Unit
-            override fun setVolumePercent(volumePct: Int) = Unit
-            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
         }
         val bridge = ConnectPlaybackBridge(
             coordinator = coord,
@@ -203,13 +203,13 @@ class PlaybackSurfaceRouterTest {
         }
         val coord = ConnectSessionCoordinator(transport, { nowMs }, dispatcher = dispatcher)
         val noopPort = object : ConnectPlayerPort {
-            override fun play() = Unit
-            override fun pause() = Unit
-            override fun seekTo(positionMs: Long) = Unit
-            override fun skipNext() = Unit
-            override fun skipPrev() = Unit
-            override fun setVolumePercent(volumePct: Int) = Unit
-            override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
         }
         val bridge = ConnectPlaybackBridge(
             coordinator = coord,
