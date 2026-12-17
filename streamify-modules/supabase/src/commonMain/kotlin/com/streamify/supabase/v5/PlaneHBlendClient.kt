@@ -168,16 +168,19 @@ class PlaneHBlendClient(
                 }
             }
             is RpcResult.Unauthorized -> {
-                Result.failure(IllegalStateException("Unauthorized"))
+                Result.failure(IllegalStateException("Unauthorized: ${rpc.reason}"))
             }
-            is RpcResult.HttpError -> {
-                Result.failure(IllegalStateException("HTTP ${rpc.statusCode}: ${rpc.message}"))
+            is RpcResult.TransientFailure -> {
+                Result.failure(IllegalStateException("HTTP ${rpc.httpStatus}: ${rpc.message}"))
             }
-            is RpcResult.NetworkError -> {
-                Result.failure(rpc.cause)
+            is RpcResult.TerminalError -> {
+                Result.failure(IllegalStateException("${rpc.errorCode}: ${rpc.message}"))
+            }
+            is RpcResult.RateLimited -> {
+                Result.failure(IllegalStateException("Rate limited (${rpc.retryAfterMs}ms)"))
             }
             else -> {
-                Result.failure(IllegalStateException("upsert_taste_head unexpected result"))
+                Result.failure(IllegalStateException("upsert_taste_head unexpected result: $rpc"))
             }
         }
     }
