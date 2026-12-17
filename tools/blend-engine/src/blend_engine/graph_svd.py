@@ -104,6 +104,10 @@ def train_graph_svd_and_voyager(
             if gr.genre.strip():
                 genre_ids_set.add(gr.genre.strip().lower())
             nnz_edges += 1
+
+    # Pass 2: ingest co_play_edges after full catalog is populated
+    for uid in active_users:
+        cap = capsules_by_user[uid]
         for edge in cap.co_play_edges:
             if edge.a in catalog and edge.b in catalog and edge.a != edge.b and edge.w > 0.0:
                 w = alpha_co * math.log1p(edge.w)
@@ -246,6 +250,14 @@ def train_graph_svd_and_voyager(
     if sppmi.nnz == 0:
         emb = np.zeros((n_nodes, dim), dtype=np.float64)
         emb[:, 0] = 1.0
+    elif n_nodes <= 128:
+        dense_sym = sppmi.toarray()
+        dense_sym = 0.5 * (dense_sym + dense_sym.T)
+        eigvals, eigvecs = np.linalg.eigh(dense_sym)
+        order = np.argsort(-np.abs(eigvals))[:dim]
+        u_svd = eigvecs[:, order]
+        s_svd = np.maximum(np.abs(eigvals[order]), 0.0)
+        emb = u_svd * np.sqrt(s_svd)[None, :]
     else:
         v0 = np.ones(n_nodes, dtype=np.float64) / math.sqrt(float(n_nodes))
         u_svd, s_svd, _ = svds(sppmi, k=dim, v0=v0)

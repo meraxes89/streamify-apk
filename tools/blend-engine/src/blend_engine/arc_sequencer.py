@@ -43,6 +43,7 @@ def sequence_arc_beam_tsp(
     w_en: float = 0.50,
     w_turn: float = 0.30,
     w_co: float = 0.65,
+    w_same_artist: float = 1.50,
 ) -> list[SelectedSlateTrack]:
     """Deterministic Width-64 Beam Search TSP + 2-opt polish over the 50-track listening arc."""
     m = len(selected)
@@ -67,6 +68,7 @@ def sequence_arc_beam_tsp(
         dtype=np.float64,
     )
     owners = [t.primary_contributor for t in selected]
+    artists = [(t.meta.aid or t.meta.a).strip().lower() for t in selected]
     vids = [t.video_id for t in selected]
 
     has_vecs = getattr(artifacts, "track_vecs_norm", None) is not None and getattr(artifacts, "dim", 0) > 0
@@ -91,6 +93,8 @@ def sequence_arc_beam_tsp(
             c += w_bpm * _octave_bpm_dist(bpms[i], bpms[j])
             if owners[i] == owners[j]:
                 c += w_turn
+            if artists[i] and artists[i] == artists[j]:
+                c += w_same_artist
             co_w = co_play_adj.get((vids[i], vids[j]), 0.0)
             if co_w > 0.0:
                 c -= w_co * math.log1p(co_w)

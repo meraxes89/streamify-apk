@@ -143,41 +143,39 @@ def select_nash_welfare_slate(
     available = np.ones(n_c, dtype=bool)
     soft_floor = max(1, (35 // n_u) if k_select >= 35 else (k_select // (2 * n_u)))
 
+    artist_keys = [(catalog[vid].aid or catalog[vid].a).strip().lower() for vid in candidate_ids]
+    owner_indices = np.argmax(u_tilde, axis=0)
+    joy_vec = lambda_joy * np.max(u_tilde, axis=0)
+    misery_vec = lambda_misery * np.sum(np.maximum(0.0, tau_floor - u_tilde) ** 2, axis=0)
+
     for step in range(k_select):
+        base_nash = float(np.sum(np.log(eps_nash + cum_utility)))
+        new_nash = np.sum(np.log(eps_nash + cum_utility[:, None] + u_tilde), axis=0)
+        gains = (new_nash - base_nash) + joy_vec - misery_vec
+
+        if sim_medoid is not None and current_cov is not None and medoid_w is not None:
+            cov_gain = np.maximum(0.0, sim_medoid - current_cov[None, :])
+            gains = gains + lambda_div * (cov_gain @ medoid_w)
+
+        if step < k_select - 2:
+            need_boost = np.where(primary_counts < soft_floor, 0.08, 0.0)
+            gains = gains + need_boost[owner_indices]
+
         best_idx = -1
         best_key = (10**18, "")  # minimize (-quantize1e6(gain), video_id)
-
-        base_nash = np.sum(np.log(eps_nash + cum_utility))
-        need_boost = np.where(primary_counts < soft_floor, 0.08, 0.0)
-
-        for c_idx in range(n_c):
-            if not available[c_idx]:
-                continue
-            vid = candidate_ids[c_idx]
-            meta = catalog[vid]
-            artist_key = (meta.aid or meta.a).strip().lower()
-            if artist_key and artist_counts.get(artist_key, 0) >= max_per_artist:
-                continue
-
-            u_col = u_tilde[:, c_idx]
-            new_nash = float(np.sum(np.log(eps_nash + cum_utility + u_col)))
-            delta_nash = new_nash - base_nash
-            joy = lambda_joy * float(np.max(u_col))
-            misery = lambda_misery * float(np.sum(np.maximum(0.0, tau_floor - u_col) ** 2))
-
-            div_gain = 0.0
-            if sim_medoid is not None and current_cov is not None and medoid_w is not None:
-                cov_gain = np.maximum(0.0, sim_medoid[c_idx] - current_cov)
-                div_gain = lambda_div * float(np.sum(medoid_w * cov_gain))
-
-            owner_idx = int(np.argmax(u_col))
-            quota_nudge = float(need_boost[owner_idx]) if step < k_select - 2 else 0.0
-            gain = delta_nash + joy - misery + div_gain + quota_nudge
-
-            key = (-_quantize1e6(gain), vid)
-            if key < best_key:
-                best_key = key
-                best_idx = c_idx
+        for cap_limit in (max_per_artist, max_per_artist + 2):
+            for c_idx in range(n_c):
+                if not available[c_idx]:
+                    continue
+                akey = artist_keys[c_idx]
+                if akey and artist_counts.get(akey, 0) >= cap_limit:
+                    continue
+                key = (-_quantize1e6(float(gains[c_idx])), candidate_ids[c_idx])
+                if key < best_key:
+                    best_key = key
+                    best_idx = c_idx
+            if best_idx >= 0:
+                break
 
         if best_idx < 0:
             break
@@ -186,14 +184,11 @@ def select_nash_welfare_slate(
         selected_indices.append(best_idx)
         cum_utility += u_tilde[:, best_idx]
 
-        vid = candidate_ids[best_idx]
-        meta = catalog[vid]
-        artist_key = (meta.aid or meta.a).strip().lower()
-        if artist_key:
-            artist_counts[artist_key] = artist_counts.get(artist_key, 0) + 1
+        akey = artist_keys[best_idx]
+        if akey:
+            artist_counts[akey] = artist_counts.get(akey, 0) + 1
 
-        owner_idx = int(np.argmax(u_tilde[:, best_idx]))
-        primary_counts[owner_idx] += 1
+        primary_counts[int(owner_indices[best_idx])] += 1
 
         if sim_medoid is not None and current_cov is not None:
             current_cov = np.maximum(current_cov, sim_medoid[best_idx])

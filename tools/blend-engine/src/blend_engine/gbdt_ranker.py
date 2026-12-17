@@ -293,19 +293,29 @@ def train_self_supervised_ranker(
                 labels.append(0)
                 weights.append(2.0)
 
-        for vid, meta in sorted(cap.track_catalog.items())[:40]:
-            if meta.aid and meta.aid in veto_aids and vid not in veto_set:
-                cands.append(vid)
-                labels.append(0)
-                weights.append(2.0)
+        vetoed_artist_tracks = [
+            vid
+            for vid, meta in sorted(cap.track_catalog.items())
+            if meta.aid and meta.aid in veto_aids and vid not in veto_set
+        ][:40]
+        for vid in vetoed_artist_tracks:
+            cands.append(vid)
+            labels.append(0)
+            weights.append(2.0)
 
         if len(cands) < 4 or len(set(labels)) < 2:
             continue
 
+        # Prevent target leakage: mask holdout tracks from familiar_map during training feature extraction
+        train_u_ctx = dict(u_ctx)
+        holdout_set = set(cands)
+        train_u_ctx["familiar_map"] = {
+            k: v for k, v in u_ctx["familiar_map"].items() if k not in holdout_set
+        }
         x_u = extract_pair_features(
             uid=uid,
             cap=cap,
-            u_ctx=u_ctx,
+            u_ctx=train_u_ctx,
             candidate_ids=cands,
             catalog=artifacts.eligible_catalog,
             artifacts=artifacts,
