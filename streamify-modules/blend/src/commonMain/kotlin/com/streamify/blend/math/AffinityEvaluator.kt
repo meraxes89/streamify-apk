@@ -65,7 +65,7 @@ object AffinityEvaluator {
             val capsule = member.capsule ?: continue
             for ((vid, meta) in capsule.trackCatalog) {
                 if (FixedPoint.isValidVideoId(vid) && meta.title.isNotBlank() && meta.durationSec > 0) {
-                    catalogByVideoId.putIfAbsent(vid, meta)
+                    if (vid !in catalogByVideoId) catalogByVideoId[vid] = meta
                 }
             }
 
@@ -83,7 +83,7 @@ object AffinityEvaluator {
                 if (FixedPoint.isValidVideoId(entry.videoId)) {
                     discMap[entry.videoId] = entry.bridgeScore
                     discoverySet.add(entry.videoId)
-                    seedOwnerByVideoId.putIfAbsent(entry.videoId, member.userId)
+                    if (entry.videoId !in seedOwnerByVideoId) seedOwnerByVideoId[entry.videoId] = member.userId
                 }
             }
             discoveryByUser[member.userId] = discMap
@@ -109,10 +109,10 @@ object AffinityEvaluator {
         for (ext in externalBridgeCandidates) {
             if (!FixedPoint.isValidVideoId(ext.videoId)) continue
             if (ext.meta.title.isBlank() || ext.meta.durationSec <= 0) continue
-            catalogByVideoId.putIfAbsent(ext.videoId, ext.meta)
-            externalBridgeByVideoId.putIfAbsent(ext.videoId, ext)
+            if (ext.videoId !in catalogByVideoId) catalogByVideoId[ext.videoId] = ext.meta
+            if (ext.videoId !in externalBridgeByVideoId) externalBridgeByVideoId[ext.videoId] = ext
             discoverySet.add(ext.videoId)
-            seedOwnerByVideoId.putIfAbsent(ext.videoId, ext.seedOwnerUserId)
+            if (ext.videoId !in seedOwnerByVideoId) seedOwnerByVideoId[ext.videoId] = ext.seedOwnerUserId
         }
 
         val candidateIds =

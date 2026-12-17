@@ -135,7 +135,7 @@ object BlendAssembler {
             for (artist in cap.topArtists) {
                 val name = artist.name?.trim()?.takeIf { it.isNotBlank() } ?: continue
                 val key = name.lowercase()
-                artistDisplayName.putIfAbsent(key, name)
+                if (key !in artistDisplayName) artistDisplayName[key] = name
             }
         }
         for (key in artistDisplayName.keys) {

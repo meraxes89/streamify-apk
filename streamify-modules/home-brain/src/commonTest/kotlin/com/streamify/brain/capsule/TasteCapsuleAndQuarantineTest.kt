@@ -19,7 +19,7 @@ import com.streamify.brain.candidate.DiscoveryRingBufferSnapshot
 import com.streamify.brain.candidate.HarvestSource
 import com.streamify.brain.candidate.ProvenanceEdge
 import com.streamify.brain.config.HomeBrainConfig
-import com.streamify.brain.pillar1.Pillar1Config
+import com.streamify.brain.config.Pillar1Config
 import com.streamify.brain.pillar1.Pillar1PersistedState
 import com.streamify.brain.pillar1.Pillar1Pipeline
 import com.streamify.brain.spi.CapsuleMetadataPort
@@ -127,7 +127,7 @@ class TasteCapsuleAndQuarantineTest {
                 weights = wCfg,
             )
         // Flush staging buffer via session boundary
-        val (_, flushed) = pipeline.onSessionBoundary(nextState, p1Cfg, wCfg, nowMs + 1000L)
+        val (_, flushed) = pipeline.onSessionBoundary(nextState, p1Cfg, wCfg)
         val interpreted = (batch + flushed).single()
         assertEquals(QuarantineTier.HARD_QUARANTINE, interpreted.quarantineTier)
         assertEquals(UtilityScope.SOCIAL_BLEND, interpreted.utilityScope)
@@ -177,8 +177,8 @@ class TasteCapsuleAndQuarantineTest {
                                         title = "Bridge Song D",
                                         artistNames = listOf("Artist D"),
                                         durationSeconds = 220,
-                                        sourcePool = SlotPool.FRESH_DISCOVERY,
-                                        originTag = OriginTag.YTM_HOME,
+                                        sourcePool = SlotPool.DISCOVERY,
+                                        originTag = OriginTag.YTM_PERSONALIZED,
                                     ),
                                 edges =
                                     listOf(
