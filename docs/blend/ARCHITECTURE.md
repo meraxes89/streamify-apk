@@ -124,4 +124,4 @@ Every cross-subsystem blob stored in Supabase Storage or Postgres JSONB carries 
 4. **Subsystem B4 (GitHub Actions `uv` Python ML & Daily Batch Worker):** Sparse matrix construction, `implicit` 64D ALS training, `voyager` HNSW indexing, `pot` Wasserstein Match %, 3-day impression fatigue, and `psycopg` bulk `COPY` commit.
 5. **Subsystem B6 (Compose UI, Multi-Avatar `AddedByUi` & Group Story Header):** Read-only `LocalPlaylistScreen` mode, 1–5 overlapping `UserAvatar` badges, pairwise Match % switcher for 3–5 friends, and "Hide from Blend" veto flow.
 
-<!-- doc-verified-against: b9d7ed89d46e6dec95afd4bf7dfab882106b98e3 -->
+<!-- doc-verified-against: d4dc90d3c4b6882600e6509eb50c62cbf4a0c6b4 -->
