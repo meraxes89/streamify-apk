@@ -58,4 +58,4 @@ B1 knows **nothing** about Supabase, friends, Plane G playlists, or group blendi
   - `maybeUploadPassive(nowEpochMs)`: `12h` cooldown, `cursor` delta `>= 8` or veto change, SHA-256 idempotency short-circuit, GZIP compression, and upload via `TasteCapsuleUploadPort` (wired to `PlaneHBlendClient` in B5).
   - `ensureFreshCapsuleForBlend(nowEpochMs)`: eager pre-invite/pre-join sync if missing or `cursor` delta `>= 3` (bootstrapping via `RoomBrainBootstrapMiner` if `cursor == 0`).
 
-<!-- doc-verified-against: 503173618f09d092f074f050fdbc51ce9e4ca65f -->
+<!-- doc-verified-against: b9d7ed89d46e6dec95afd4bf7dfab882106b98e3 -->

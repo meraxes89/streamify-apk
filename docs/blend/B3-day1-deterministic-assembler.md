@@ -34,4 +34,4 @@ Located in `composeApp/src/commonMain/kotlin/com/streamify/sync/blend/BlendAssem
 4. `BlendAssembler.assemble(...)`
 5. `PlaneHBlendClient.commitBlendSlate(...)` with 1x `EPOCH_CONFLICT` retry, updating `BlendOverlayStore` and invoking `onSlateCommitted(playlistId)`.
 
-<!-- doc-verified-against: 503173618f09d092f074f050fdbc51ce9e4ca65f -->
+<!-- doc-verified-against: b9d7ed89d46e6dec95afd4bf7dfab882106b98e3 -->

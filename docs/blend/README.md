@@ -12,4 +12,4 @@ This directory holds the architecture, wire contracts, and subsystem specificati
   - [B4-daily-ml-batch-engine.md](B4-daily-ml-batch-engine.md) — `tools/blend-engine/` Python 3.12 + `uv` daily ML (64D ALS, `voyager` HNSW, `pot` OT) & Supavisor batch worker
   - [B6-presentation-and-story-ui.md](B6-presentation-and-story-ui.md) — `composeApp` M3 Expressive UI, multi-avatar `AddedByUi`, `BlendStoryModal`, optimistic veto, `GzipCodec`, and Koin DI wiring
 
-<!-- doc-verified-against: 503173618f09d092f074f050fdbc51ce9e4ca65f -->
+<!-- doc-verified-against: b9d7ed89d46e6dec95afd4bf7dfab882106b98e3 -->

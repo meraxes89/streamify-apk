@@ -21,4 +21,4 @@ Status: Implemented in `tools/blend-engine/` and `.github/workflows/blend-daily-
 - **`ml-artifacts` Bucket:** Uploads `latest/model_bundle_v1.tar.zst` (`run_manifest.json`, `voyager_64d.hnsw`, `tracks_64d.parquet`).
 - **Workflow:** `.github/workflows/blend-daily-engine.yml` (`cron: "37 3 * * *"` UTC + `workflow_dispatch` with `dry_run`).
 
-<!-- doc-verified-against: 503173618f09d092f074f050fdbc51ce9e4ca65f -->
+<!-- doc-verified-against: b9d7ed89d46e6dec95afd4bf7dfab882106b98e3 -->
