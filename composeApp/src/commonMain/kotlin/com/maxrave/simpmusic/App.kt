@@ -980,7 +980,8 @@ private fun MainAppContent(
                 },
             )
         }
-        LaunchedEffect(streamifyAuthState, bootStage) {
+        val streamifyAccessToken by com.streamify.supabase.SupabaseClient.accessToken.collectAsStateWithLifecycle()
+        LaunchedEffect(streamifyAuthState, bootStage, streamifyAccessToken) {
             if (streamifyAuthState is AuthState.Authenticated) {
                 collabViewModel.resumePendingJoinIfSignedIn(isAuthenticated = true)
             }

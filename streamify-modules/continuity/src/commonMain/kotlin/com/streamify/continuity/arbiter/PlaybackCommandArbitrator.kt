@@ -4,8 +4,12 @@ import com.streamify.continuity.protocol.ConnectCommand
 import com.streamify.continuity.protocol.ConnectCommandType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.incrementAndFetch
 
 /**
  * Arbitrates inbound and outbound Connect commands:
@@ -15,6 +19,7 @@ import kotlinx.coroutines.launch
  * - **Causal Mutation Token:** Generates monotonic tokens so `ConnectPlaybackBridge` can
  *   distinguish remote-applied player callbacks from local hardware interruptions.
  */
+@OptIn(ExperimentalAtomicApi::class)
 class PlaybackCommandArbitrator(
     private val ringCapacity: Int = DISCRETE_DEDUP_CAPACITY,
     private val scrubThrottleMs: Long = SCRUB_THROTTLE_MS,
@@ -23,18 +28,18 @@ class PlaybackCommandArbitrator(
     private val highestVolumeSeqByController = HashMap<String, Long>()
     private val highestSeekSeqByController = HashMap<String, Long>()
 
-    private var outboundSeq: Long = 0L
-    private var mutationTokenCounter: Long = 0L
+    private val outboundSeq = AtomicLong(0L)
+    private val mutationTokenCounter = AtomicLong(0L)
 
-    private var pendingVolumeCmd: ConnectCommand? = null
+    private val volumeChannel = Channel<ConnectCommand>(Channel.CONFLATED)
     private var volumeThrottleJob: Job? = null
 
-    private var pendingSeekCmd: ConnectCommand? = null
+    private val seekChannel = Channel<ConnectCommand>(Channel.CONFLATED)
     private var seekThrottleJob: Job? = null
 
-    fun nextCmdSeq(): Long = ++outboundSeq
+    fun nextCmdSeq(): Long = outboundSeq.incrementAndFetch()
 
-    fun nextCausalMutationToken(): Long = ++mutationTokenCounter
+    fun nextCausalMutationToken(): Long = mutationTokenCounter.incrementAndFetch()
 
     /**
      * Returns `true` if the inbound [cmd] should be executed by the active speaker,
@@ -87,25 +92,27 @@ class PlaybackCommandArbitrator(
     ) {
         when (cmd.type) {
             ConnectCommandType.SET_VOLUME -> {
-                pendingVolumeCmd = cmd
+                volumeChannel.trySend(cmd)
                 if (volumeThrottleJob?.isActive != true) {
                     volumeThrottleJob = scope.launch {
                         delay(scrubThrottleMs)
-                        pendingVolumeCmd?.let {
-                            pendingVolumeCmd = null
-                            emit(it)
+                        while (true) {
+                            val next = volumeChannel.tryReceive().getOrNull() ?: break
+                            emit(next)
+                            delay(scrubThrottleMs)
                         }
                     }
                 }
             }
             ConnectCommandType.SEEK -> {
-                pendingSeekCmd = cmd
+                seekChannel.trySend(cmd)
                 if (seekThrottleJob?.isActive != true) {
                     seekThrottleJob = scope.launch {
                         delay(scrubThrottleMs)
-                        pendingSeekCmd?.let {
-                            pendingSeekCmd = null
-                            emit(it)
+                        while (true) {
+                            val next = seekChannel.tryReceive().getOrNull() ?: break
+                            emit(next)
+                            delay(scrubThrottleMs)
                         }
                     }
                 }
@@ -122,8 +129,8 @@ class PlaybackCommandArbitrator(
         volumeThrottleJob = null
         seekThrottleJob?.cancel()
         seekThrottleJob = null
-        pendingVolumeCmd = null
-        pendingSeekCmd = null
+        while (volumeChannel.tryReceive().isSuccess) Unit
+        while (seekChannel.tryReceive().isSuccess) Unit
     }
 
     companion object {

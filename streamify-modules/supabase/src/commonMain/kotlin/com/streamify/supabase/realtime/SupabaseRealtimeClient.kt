@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.coroutines.coroutineContext
 import kotlin.random.Random
 import kotlin.time.Clock
 
@@ -69,7 +74,8 @@ class NtpClockFilter(
 ) {
     data class Sample(val rttMs: Long, val offsetMs: Long)
 
-    private val samples = ArrayDeque<Sample>()
+    @Volatile
+    private var samples: List<Sample> = emptyList()
 
     @Volatile
     var bestOffsetMs: Long = 0L
@@ -82,9 +88,9 @@ class NtpClockFilter(
     fun recordSample(t1LocalSentMs: Long, t2ServerMs: Long, t3ServerMs: Long, t4LocalRecvMs: Long): Long {
         val rtt = ((t4LocalRecvMs - t1LocalSentMs) - (t3ServerMs - t2ServerMs)).coerceAtLeast(0L)
         val offset = ((t2ServerMs - t1LocalSentMs) + (t3ServerMs - t4LocalRecvMs)) / 2L
-        if (samples.size >= maxSamples) samples.removeFirst()
-        samples.addLast(Sample(rttMs = rtt, offsetMs = offset))
-        val best = samples.minByOrNull { it.rttMs }!!
+        val next = (samples + Sample(rttMs = rtt, offsetMs = offset)).takeLast(maxSamples)
+        samples = next
+        val best = next.minByOrNull { it.rttMs }!!
         bestRttMs = best.rttMs
         bestOffsetMs = best.offsetMs
         return bestOffsetMs
@@ -103,7 +109,7 @@ class NtpClockFilter(
     }
 
     fun reset() {
-        samples.clear()
+        samples = emptyList()
         bestOffsetMs = 0L
         bestRttMs = Long.MAX_VALUE
     }
@@ -185,8 +191,8 @@ class SupabaseRealtimeClient(
     @Volatile
     private var lastInboundAtMs: Long = 0L
 
-    @Volatile
-    private var refCounter: Long = 0L
+    @OptIn(ExperimentalAtomicApi::class)
+    private val refCounter = AtomicLong(0L)
 
     @Volatile
     private var activeSession: RealtimeSocketSession? = null
@@ -255,6 +261,7 @@ class SupabaseRealtimeClient(
         activeDeviceId = null
         activeAccessToken = null
         pendingHeartbeatRef = null
+        while (outboundQueue.tryReceive().isSuccess) Unit
         clockFilter.reset()
         _connectionState.value = RealtimeConnectionState.DISCONNECTED
     }
@@ -318,9 +325,10 @@ class SupabaseRealtimeClient(
     }
 
     private suspend fun runConnectionLoop() {
+        val currentLoopJob = coroutineContext[Job]
         var attempt = 0
         var hasConnectedBefore = false
-        while (scope.isActive && activeUserId != null) {
+        while (scope.isActive && activeUserId != null && runnerJob === currentLoopJob) {
             val uid = activeUserId ?: break
             val devId = activeDeviceId ?: "unknown"
             val token = activeAccessToken ?: break
@@ -340,48 +348,47 @@ class SupabaseRealtimeClient(
 
                 session.sendText(buildJoinFrame(uid, devId, token, nextRef()))
 
-                val writerJob = scope.launch {
-                    while (isActive) {
-                        val msg = outboundQueue.receive()
-                        session.sendText(msg)
-                    }
-                }
-
-                val heartbeatJob = scope.launch {
-                    while (isActive) {
-                        delay(heartbeatIntervalMs())
-                        val hbRef = nextRef()
-                        pendingHeartbeatRef = hbRef
-                        pendingHeartbeatSentAtMs = nowMs()
-                        session.sendText(
-                            buildPhoenixFrame(
-                                topic = "phoenix",
-                                event = "heartbeat",
-                                payload = JsonObject(emptyMap()),
-                                ref = hbRef,
-                            ),
-                        )
-                        // Strict 4s phx_reply watchdog to kill half-open CGNAT sockets immediately.
-                        delay(HEARTBEAT_WATCHDOG_MS)
-                        if (pendingHeartbeatRef == hbRef) {
-                            session.close("heartbeat_watchdog_timeout")
-                            break
+                coroutineScope {
+                    val writerJob = launch {
+                        while (isActive) {
+                            val msg = outboundQueue.receive()
+                            session.sendText(msg)
                         }
                     }
-                }
 
-                try {
+                    val heartbeatJob = launch {
+                        while (isActive) {
+                            delay(heartbeatIntervalMs())
+                            val hbRef = nextRef()
+                            pendingHeartbeatRef = hbRef
+                            pendingHeartbeatSentAtMs = nowMs()
+                            session.sendText(
+                                buildPhoenixFrame(
+                                    topic = "phoenix",
+                                    event = "heartbeat",
+                                    payload = JsonObject(emptyMap()),
+                                    ref = hbRef,
+                                ),
+                            )
+                            // Strict 4s phx_reply watchdog to kill half-open CGNAT sockets immediately.
+                            delay(HEARTBEAT_WATCHDOG_MS)
+                            if (pendingHeartbeatRef == hbRef) {
+                                session.close("heartbeat_watchdog_timeout")
+                                break
+                            }
+                        }
+                    }
+
                     _connectionState.value = RealtimeConnectionState.CONNECTED
                     _events.tryEmit(RealtimeEvent.Connected(userId = uid, resumed = hasConnectedBefore))
                     hasConnectedBefore = true
                     attempt = 0
 
-                    while (scope.isActive) {
+                    while (isActive) {
                         val text = session.receiveTextOrNull() ?: break
                         lastInboundAtMs = nowMs()
                         handleInboundText(text)
                     }
-                } finally {
                     writerJob.cancel()
                     heartbeatJob.cancel()
                 }
@@ -390,15 +397,17 @@ class SupabaseRealtimeClient(
             } catch (_: Exception) {
                 // Handled by backoff / OS network cutover below.
             } finally {
-                activeSession = null
-                pendingHeartbeatRef = null
-                session?.close("loop_cleanup")
-                if (_connectionState.value != RealtimeConnectionState.DISCONNECTED) {
-                    _events.tryEmit(RealtimeEvent.Disconnected(reason = "socket_closed"))
+                if (runnerJob === currentLoopJob || runnerJob == null) {
+                    activeSession = null
+                    pendingHeartbeatRef = null
+                    if (_connectionState.value != RealtimeConnectionState.DISCONNECTED) {
+                        _events.tryEmit(RealtimeEvent.Disconnected(reason = "socket_closed"))
+                    }
                 }
+                session?.close("loop_cleanup")
             }
 
-            if (!scope.isActive || activeUserId == null) break
+            if (!scope.isActive || activeUserId == null || runnerJob !== currentLoopJob) break
             val backoff = computeBackoffMs(attempt++)
             withTimeoutOrNull(backoff) {
                 forceReconnectSignal.receive()
@@ -450,7 +459,8 @@ class SupabaseRealtimeClient(
         }
     }
 
-    private fun nextRef(): String = (++refCounter).toString()
+    @OptIn(ExperimentalAtomicApi::class)
+    private fun nextRef(): String = refCounter.incrementAndFetch().toString()
 
     internal fun buildJoinFrame(userId: String, deviceId: String, jwt: String, ref: String): String {
         val pgChanges = buildJsonArray {

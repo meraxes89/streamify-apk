@@ -475,4 +475,94 @@ class ConnectSessionSimulationTest {
         assertEquals("dev-c", coordC.state.value.activeDeviceId)
         assertEquals(5L, coordC.state.value.handoffEpoch)
     }
+
+    @Test
+    fun doubleTapHandoffIsIdempotentAndQuarantineMidClaimIsNotBypassed() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var claimCalls = 0
+        val claimGate = kotlinx.coroutines.CompletableDeferred<HandoffClaimOutcome>()
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome {
+                claimCalls++
+                return claimGate.await()
+            }
+        }
+        val coord = ConnectSessionCoordinator(transport, { 1_000L }, dispatcher = dispatcher)
+        coord.initialize("dev-2")
+
+        // Double-tap handoff while HANDOFF_PENDING -> only 1 claimEpoch RPC is launched
+        coord.requestHandoffToSelf()
+        coord.requestHandoffToSelf()
+        runCurrent()
+        assertEquals(1, claimCalls)
+        assertEquals(ConnectRole.HANDOFF_PENDING, coord.state.value.role)
+
+        // Quarantine activates mid-claim -> winning claimEpoch does not break out of QUARANTINED
+        coord.setQuarantined(true, "VAULT_PRIVATE")
+        claimGate.complete(HandoffClaimOutcome.Won(2L))
+        runCurrent()
+        assertEquals(ConnectRole.QUARANTINED, coord.state.value.role)
+    }
+
+    @Test
+    fun handoffClaimCancelsOptimisticRollbackJob() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { 1_000L }, dispatcher = dispatcher)
+        coord.initialize("dev-ctrl")
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-a",
+                        handoffEpoch = 1L,
+                        stateSeq = 1L,
+                        isPlaying = false,
+                        anchorPosMs = 0L,
+                        anchorServerMs = 1_000L,
+                    ),
+                ),
+            ).jsonObject,
+        )
+        coord.sendCommand(ConnectCommandType.PLAY)
+        assertEquals(true, coord.state.value.isPlaying)
+
+        // Another device wins epoch 2 before PLAY ack arrives
+        coord.onAuthoritativeHandoffRow(ownerDeviceId = "dev-b", remoteEpoch = 2L)
+        assertEquals(2L, coord.state.value.handoffEpoch)
+        assertEquals("dev-b", coord.state.value.activeDeviceId)
+
+        // 1,500ms later, rollbackJob must NOT revert epoch 2 back to epoch 1
+        kotlinx.coroutines.test.advanceTimeBy(ConnectSessionCoordinator.HANDOFF_ROLLBACK_MS + 100L)
+        runCurrent()
+        assertEquals(2L, coord.state.value.handoffEpoch)
+        assertEquals("dev-b", coord.state.value.activeDeviceId)
+    }
 }

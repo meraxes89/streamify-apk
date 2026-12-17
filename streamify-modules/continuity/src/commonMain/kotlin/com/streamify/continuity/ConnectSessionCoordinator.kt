@@ -131,6 +131,13 @@ class ConnectSessionCoordinator(
     private var roleBeforeQuarantine: ConnectRole = ConnectRole.IDLE
 
     fun initialize(selfDeviceId: String) {
+        rollbackJob?.cancel()
+        rollbackJob = null
+        preMuteRollbackJob?.cancel()
+        preMuteRollbackJob = null
+        arbitrator.reset()
+        queueEngine.replaceAll(emptyList(), newVersion = 0L)
+        roleBeforeQuarantine = ConnectRole.IDLE
         _state.value = ConnectSessionState(selfDeviceId = selfDeviceId)
         lastConfirmedState = _state.value
     }
@@ -139,7 +146,18 @@ class ConnectSessionCoordinator(
         val cur = _state.value
         if (quarantined) {
             if (cur.role != ConnectRole.QUARANTINED) {
-                roleBeforeQuarantine = cur.role
+                roleBeforeQuarantine = when (cur.role) {
+                    ConnectRole.HANDOFF_PENDING, ConnectRole.ACTIVE_SPEAKER ->
+                        if (cur.activeDeviceId != null && cur.activeDeviceId != cur.selfDeviceId) {
+                            ConnectRole.CONTROLLER
+                        } else {
+                            ConnectRole.IDLE
+                        }
+                    else -> cur.role
+                }
+            }
+            if (cur.role == ConnectRole.HANDOFF_PENDING) {
+                _effects.tryEmit(ContinuityEffect.AbortMutedPreBuffer)
             }
             rollbackJob?.cancel()
             preMuteRollbackJob?.cancel()
@@ -307,7 +325,12 @@ class ConnectSessionCoordinator(
      */
     fun requestHandoffToSelf() {
         val cur = _state.value
-        if (cur.role == ConnectRole.QUARANTINED || cur.role == ConnectRole.ACTIVE_SPEAKER) return
+        if (cur.role == ConnectRole.QUARANTINED ||
+            cur.role == ConnectRole.ACTIVE_SPEAKER ||
+            cur.role == ConnectRole.HANDOFF_PENDING
+        ) {
+            return
+        }
         val baseEpoch = cur.handoffEpoch
         val intentId = idGenerator()
         val now = nowServerMs()
@@ -345,6 +368,10 @@ class ConnectSessionCoordinator(
                 artistName = currentTrack?.artist?.takeIf { it.isNotBlank() },
                 artworkUrl = currentTrack?.artworkUrl,
             )
+            if (_state.value.role == ConnectRole.QUARANTINED) {
+                _effects.tryEmit(ContinuityEffect.AbortMutedPreBuffer)
+                return@launch
+            }
             when (outcome) {
                 is HandoffClaimOutcome.Won -> {
                     val resumePos = _state.value.computePlayheadMs(nowServerMs())
@@ -377,15 +404,23 @@ class ConnectSessionCoordinator(
                 }
                 is HandoffClaimOutcome.Conflict -> {
                     _effects.tryEmit(ContinuityEffect.AbortMutedPreBuffer)
-                    _state.value = _state.value.copy(
-                        role = ConnectRole.CONTROLLER,
+                    val isSelf = outcome.winnerDeviceId == cur.selfDeviceId
+                    val next = _state.value.copy(
+                        role = if (isSelf) ConnectRole.ACTIVE_SPEAKER else ConnectRole.CONTROLLER,
                         activeDeviceId = outcome.winnerDeviceId,
                         handoffEpoch = outcome.winnerEpoch,
                     )
+                    _state.value = next
+                    lastConfirmedState = next
                 }
                 is HandoffClaimOutcome.Failed -> {
                     _effects.tryEmit(ContinuityEffect.AbortMutedPreBuffer)
-                    _state.value = _state.value.copy(role = ConnectRole.CONTROLLER)
+                    val fallbackRole = if (cur.activeDeviceId != null && cur.activeDeviceId != cur.selfDeviceId) {
+                        ConnectRole.CONTROLLER
+                    } else {
+                        ConnectRole.IDLE
+                    }
+                    _state.value = _state.value.copy(role = fallbackRole)
                 }
             }
         }
@@ -438,18 +473,25 @@ class ConnectSessionCoordinator(
                 val claim = runCatching { json.decodeFromJsonElement<ConnectHandoffClaim>(payload) }.getOrNull() ?: return
                 if (claim.newOwnerDeviceId != cur.selfDeviceId && claim.newEpoch > cur.handoffEpoch) {
                     preMuteRollbackJob?.cancel()
+                    rollbackJob?.cancel()
                     if (cur.role == ConnectRole.ACTIVE_SPEAKER) {
                         _effects.tryEmit(ContinuityEffect.YieldAndPauseLocalAudio)
+                    } else if (cur.role == ConnectRole.HANDOFF_PENDING) {
+                        _effects.tryEmit(ContinuityEffect.AbortMutedPreBuffer)
                     }
-                    _state.value = cur.copy(
+                    val next = cur.copy(
                         role = ConnectRole.CONTROLLER,
                         activeDeviceId = claim.newOwnerDeviceId,
                         handoffEpoch = claim.newEpoch,
                         stateSeq = 0L,
+                        pendingCmdId = null,
                     )
+                    _state.value = next
+                    lastConfirmedState = next
                 }
             }
             ConnectEventNames.QUEUE_DELTA -> {
+                if (cur.role == ConnectRole.ACTIVE_SPEAKER) return
                 val batch = runCatching { json.decodeFromJsonElement<ConnectQueueDeltaBatch>(payload) }.getOrNull() ?: return
                 if (batch.handoffEpoch < cur.handoffEpoch) return
                 batch.ops.forEach { queueEngine.applyDelta(it) }
@@ -476,6 +518,7 @@ class ConnectSessionCoordinator(
                 }
             }
             ConnectEventNames.QUEUE_FULL_RESPONSE -> {
+                if (cur.role == ConnectRole.ACTIVE_SPEAKER) return
                 val res = runCatching { json.decodeFromJsonElement<ConnectQueueFullResponse>(payload) }.getOrNull() ?: return
                 if (res.targetDeviceId == cur.selfDeviceId && res.handoffEpoch >= cur.handoffEpoch) {
                     queueEngine.replaceAll(res.items, res.queueVersion)
@@ -572,15 +615,21 @@ class ConnectSessionCoordinator(
         if (cur.role == ConnectRole.QUARANTINED) return
         if (remoteEpoch > cur.handoffEpoch && ownerDeviceId != cur.selfDeviceId) {
             preMuteRollbackJob?.cancel()
+            rollbackJob?.cancel()
             if (cur.role == ConnectRole.ACTIVE_SPEAKER) {
                 _effects.tryEmit(ContinuityEffect.YieldAndPauseLocalAudio)
+            } else if (cur.role == ConnectRole.HANDOFF_PENDING) {
+                _effects.tryEmit(ContinuityEffect.AbortMutedPreBuffer)
             }
-            _state.value = cur.copy(
+            val next = cur.copy(
                 role = ConnectRole.CONTROLLER,
                 activeDeviceId = ownerDeviceId,
                 handoffEpoch = remoteEpoch,
                 stateSeq = 0L,
+                pendingCmdId = null,
             )
+            _state.value = next
+            lastConfirmedState = next
         }
     }
 
@@ -670,12 +719,16 @@ class ConnectSessionCoordinator(
         if (sync.activeDeviceId == cur.selfDeviceId) return
         if (sync.handoffEpoch < cur.handoffEpoch) return
         if (sync.handoffEpoch == cur.handoffEpoch && sync.stateSeq <= cur.stateSeq) return
+        if (cur.role == ConnectRole.HANDOFF_PENDING && sync.handoffEpoch == cur.handoffEpoch) return
 
         if (cur.role == ConnectRole.ACTIVE_SPEAKER && sync.handoffEpoch > cur.handoffEpoch) {
             _effects.tryEmit(ContinuityEffect.YieldAndPauseLocalAudio)
+        } else if (cur.role == ConnectRole.HANDOFF_PENDING && sync.handoffEpoch > cur.handoffEpoch) {
+            _effects.tryEmit(ContinuityEffect.AbortMutedPreBuffer)
         }
 
-        if (cur.pendingCmdId != null && sync.lastCmdId == cur.pendingCmdId) {
+        val ackedPending = cur.pendingCmdId != null && sync.lastCmdId == cur.pendingCmdId
+        if (ackedPending) {
             rollbackJob?.cancel()
         }
 
@@ -700,10 +753,12 @@ class ConnectSessionCoordinator(
             queueVersion = sync.queueVersion,
             queueHash = sync.queueHash,
             windowTracks = sync.windowTracks,
-            pendingCmdId = if (sync.lastCmdId == cur.pendingCmdId) null else cur.pendingCmdId,
+            pendingCmdId = if (ackedPending) null else cur.pendingCmdId,
         )
         _state.value = updated
-        lastConfirmedState = updated
+        if (cur.pendingCmdId == null || ackedPending) {
+            lastConfirmedState = updated
+        }
     }
 
     private fun broadcastStateSync(lastCmdId: String?) {

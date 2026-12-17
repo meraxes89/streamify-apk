@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 
 /**
@@ -74,6 +76,8 @@ class PlaybackSurfaceRouter(
     val state: StateFlow<PlaybackSurfaceState> = _state.asStateFlow()
 
     private var tickerJob: Job? = null
+
+    @Volatile
     private var pendingSeek: PendingSeek? = null
 
     init {
@@ -253,6 +257,12 @@ class PlaybackSurfaceRouter(
 
     fun transferPlaybackToSelf() {
         coordinator.requestHandoffToSelf()
+    }
+
+    fun close() {
+        tickerJob?.cancel()
+        tickerJob = null
+        scope.cancel()
     }
 
     companion object {

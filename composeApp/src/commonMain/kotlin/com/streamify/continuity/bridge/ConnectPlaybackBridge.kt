@@ -28,8 +28,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,8 +68,19 @@ interface ConnectPlayerPort {
     fun skipPrev()
     fun setVolumePercent(volumePct: Int)
     fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean)
-    fun loadTrackWithSummary(summary: ConnectQueueWindowItem, positionMs: Long, mutedPreBuffer: Boolean) =
-        loadTrackAndPlay(summary.trackId, positionMs, mutedPreBuffer)
+    fun loadTrackWithSummary(
+        summary: ConnectQueueWindowItem,
+        positionMs: Long,
+        mutedPreBuffer: Boolean,
+        onComplete: () -> Unit = {},
+    ) {
+        loadTrackWithSummary(summary, positionMs, mutedPreBuffer)
+        onComplete()
+    }
+    fun applyQueueCommand(cmd: ConnectCommand, onComplete: () -> Unit) {
+        applyQueueCommand(cmd)
+        onComplete()
+    }
     fun applyQueueCommand(cmd: ConnectCommand) = Unit
     fun setShuffle(enabled: Boolean) = Unit
     fun setRepeat(mode: ConnectRepeatMode) = Unit
@@ -80,16 +91,16 @@ class MediaPlayerHandlerConnectPort(
     private val portScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) : ConnectPlayerPort {
     override fun play() {
-        if (!handler.controlState.value.isPlaying) {
-            portScope.launch {
+        portScope.launch {
+            if (!handler.controlState.value.isPlaying) {
                 handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.PlayPause)
             }
         }
     }
 
     override fun pause() {
-        if (handler.controlState.value.isPlaying) {
-            portScope.launch {
+        portScope.launch {
+            if (handler.controlState.value.isPlaying) {
                 handler.onPlayerEvent(com.maxrave.domain.mediaservice.handler.PlayerEvent.PlayPause)
             }
         }
@@ -167,34 +178,43 @@ class MediaPlayerHandlerConnectPort(
         )
     }
 
-    override fun loadTrackWithSummary(summary: ConnectQueueWindowItem, positionMs: Long, mutedPreBuffer: Boolean) {
-        loadTrackInternal(summary.toCatalogTrack(), positionMs, mutedPreBuffer)
+    override fun loadTrackWithSummary(
+        summary: ConnectQueueWindowItem,
+        positionMs: Long,
+        mutedPreBuffer: Boolean,
+        onComplete: () -> Unit,
+    ) {
+        loadTrackInternal(summary.toCatalogTrack(), positionMs, mutedPreBuffer, onComplete)
     }
 
-    override fun applyQueueCommand(cmd: ConnectCommand) {
+    override fun applyQueueCommand(cmd: ConnectCommand, onComplete: () -> Unit) {
         portScope.launch {
-            when (cmd.type) {
-                ConnectCommandType.QUEUE_INSERT -> {
-                    val tracks = ArrayList(cmd.items.map { it.toCatalogTrack() })
-                    if (tracks.isNotEmpty()) {
-                        handler.loadMoreCatalog(tracks, isAddToQueue = true)
+            try {
+                when (cmd.type) {
+                    ConnectCommandType.QUEUE_INSERT -> {
+                        val tracks = ArrayList(cmd.items.map { it.toCatalogTrack() })
+                        if (tracks.isNotEmpty()) {
+                            handler.loadMoreCatalog(tracks, isAddToQueue = true)
+                        }
                     }
-                }
-                ConnectCommandType.QUEUE_DELETE -> {
-                    val queue = handler.queueData.value?.data?.listTracks ?: return@launch
-                    val targetId = cmd.trackId ?: cmd.queueItemId ?: return@launch
-                    val idx = queue.indexOfFirst { it.videoId == targetId }
-                    if (idx >= 0) {
-                        handler.removeMediaItem(idx)
+                    ConnectCommandType.QUEUE_DELETE -> {
+                        val queue = handler.queueData.value?.data?.listTracks ?: return@launch
+                        val targetId = cmd.trackId ?: cmd.queueItemId ?: return@launch
+                        val idx = queue.indexOfFirst { it.videoId == targetId }
+                        if (idx >= 0) {
+                            handler.removeMediaItem(idx)
+                        }
                     }
-                }
-                ConnectCommandType.SET_QUEUE -> {
-                    val tracks = ArrayList(cmd.items.map { it.toCatalogTrack() })
-                    if (tracks.isNotEmpty()) {
-                        handler.loadMoreCatalog(tracks, isAddToQueue = false)
+                    ConnectCommandType.SET_QUEUE -> {
+                        val tracks = ArrayList(cmd.items.map { it.toCatalogTrack() })
+                        if (tracks.isNotEmpty()) {
+                            handler.loadMoreCatalog(tracks, isAddToQueue = false)
+                        }
                     }
+                    else -> Unit
                 }
-                else -> Unit
+            } finally {
+                onComplete()
             }
         }
     }
@@ -203,19 +223,24 @@ class MediaPlayerHandlerConnectPort(
         track: com.maxrave.domain.data.model.browse.album.Track,
         positionMs: Long,
         mutedPreBuffer: Boolean,
+        onComplete: () -> Unit = {},
     ) {
         // Whole body on Main (see seekTo): volume/seek touch the player directly.
         portScope.launch {
-            handler.player.volume = if (mutedPreBuffer) 0f else 1f
-            val currentId = handler.nowPlayingState.value.songEntity?.videoId
-            if (currentId == track.videoId) {
-                handler.player.seekTo(positionMs.coerceAtLeast(0L))
-                if (!mutedPreBuffer) play()
-            } else {
-                handler.loadMoreCatalog(arrayListOf(track), isAddToQueue = false)
-                if (positionMs > 0L) {
-                    handler.player.seekTo(positionMs)
+            try {
+                handler.player.volume = if (mutedPreBuffer) 0f else 1f
+                val currentId = handler.nowPlayingState.value.songEntity?.videoId
+                if (currentId == track.videoId) {
+                    handler.player.seekTo(positionMs.coerceAtLeast(0L))
+                    if (!mutedPreBuffer) play()
+                } else {
+                    handler.loadMoreCatalog(arrayListOf(track), isAddToQueue = false)
+                    if (positionMs > 0L) {
+                        handler.player.seekTo(positionMs)
+                    }
                 }
+            } finally {
+                onComplete()
             }
         }
     }
@@ -293,14 +318,13 @@ class ConnectPlaybackBridge(
     private val rpcExecutor: SupabaseRpcExecutor? = null,
     private val presenceClient: PlaneCPresenceClient? = null,
     private val nowLocalMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     // Player-touching jobs (effects, handler observers) run here, not on [dispatcher]:
     // Media3 players are confined to their application thread, and reading
     // `getPlayerDuration()`/`player.volume` or seeking from Dispatchers.Default
     // throws IllegalStateException ("Player is accessed on the wrong thread").
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val _onlineDevices = MutableStateFlow<List<ConnectOnlineDevice>>(emptyList())
     val onlineDevices: StateFlow<List<ConnectOnlineDevice>> = _onlineDevices.asStateFlow()
 
@@ -317,18 +341,25 @@ class ConnectPlaybackBridge(
     private var started: Boolean = false
 
     @Volatile
+    private var activeSelfDeviceId: String? = null
+
+    @Volatile
     private var lastPauseCheckpointAtMs: Long = 0L
 
-    private var jobs = mutableListOf<Job>()
+    private var bridgeScope: CoroutineScope? = null
 
     fun start(selfDeviceId: String) {
-        if (started) return
+        if (started && activeSelfDeviceId == selfDeviceId) return
+        if (started) stop()
         started = true
+        activeSelfDeviceId = selfDeviceId
+        val activeScope = CoroutineScope(SupervisorJob() + dispatcher)
+        bridgeScope = activeScope
         coordinator.initialize(selfDeviceId)
 
         rpcExecutor?.let { exec ->
             realtimeClient.clockFilter.seedOffsetMs(exec.estimatedClockOffsetMs.value)
-            jobs += scope.launch {
+            activeScope.launch {
                 exec.estimatedClockOffsetMs.collect { offset ->
                     realtimeClient.clockFilter.seedOffsetMs(offset)
                 }
@@ -337,7 +368,7 @@ class ConnectPlaybackBridge(
 
         // 1. Quarantine air-gap: VAULT_PRIVATE or ListenTogether detaches S29 before serialization.
         if (originGate != null || listenTogetherRepository != null) {
-            jobs += scope.launch {
+            activeScope.launch {
                 val originFlow = originGate?.origin ?: MutableStateFlow(PlaybackOrigin.CATALOG)
                 val roomFlow = listenTogetherRepository?.room?.map { it.inRoom }?.distinctUntilChanged()
                     ?: MutableStateFlow(false)
@@ -354,12 +385,12 @@ class ConnectPlaybackBridge(
         }
 
         // 2. Inbound Realtime events -> ConnectSessionCoordinator & Presence roster
-        jobs += scope.launch {
+        activeScope.launch {
             realtimeClient.events.collect { ev ->
                 when (ev) {
                     is RealtimeEvent.Connected -> {
                         announcePresence(selfDeviceId)
-                        jobs += scope.launch {
+                        activeScope.launch {
                             hydrateFromLivePresence(selfDeviceId)
                         }
                     }
@@ -391,7 +422,7 @@ class ConnectPlaybackBridge(
 
         // 3. Coordinator effects -> MediaPlayerHandler (with causal token tagging)
         // On mainDispatcher: handleEffect seeks/volumes and reads player position/duration.
-        jobs += scope.launch(mainDispatcher) {
+        activeScope.launch(mainDispatcher) {
             coordinator.effects.collect { effect ->
                 handleEffect(effect)
             }
@@ -400,7 +431,7 @@ class ConnectPlaybackBridge(
         // 4. Observe local player transitions when ACTIVE_SPEAKER
         // On mainDispatcher: the collectors read getProgress()/getPlayerDuration()/player.volume.
         mediaPlayerHandler?.let { handler ->
-            jobs += scope.launch(mainDispatcher) {
+            activeScope.launch(mainDispatcher) {
                 handler.controlState
                     .map { Triple(it.isPlaying, it.isShuffle, it.repeatState.toConnectRepeatMode()) }
                     .distinctUntilChanged()
@@ -428,7 +459,7 @@ class ConnectPlaybackBridge(
                     }
             }
 
-            jobs += scope.launch(mainDispatcher) {
+            activeScope.launch(mainDispatcher) {
                 handler.nowPlayingState
                     .map { it.songEntity?.videoId to it.songEntity?.title }
                     .distinctUntilChanged()
@@ -481,7 +512,7 @@ class ConnectPlaybackBridge(
         // 5. HandoffCheckpointWorker: debounced track/context checkpoints + immediate pause flush
         if (presenceClient != null) {
             @OptIn(FlowPreview::class)
-            jobs += scope.launch {
+            activeScope.launch {
                 coordinator.state
                     .map { s ->
                         val activeTrack = s.windowTracks.firstOrNull { it.queueItemId == s.currentQueueItemId }
@@ -497,7 +528,7 @@ class ConnectPlaybackBridge(
                     }
             }
 
-            jobs += scope.launch {
+            activeScope.launch {
                 var wasPlaying = false
                 coordinator.state
                     .map { it.role to it.isPlaying }
@@ -520,13 +551,14 @@ class ConnectPlaybackBridge(
      * Immediate lifecycle flush (e.g., `ON_STOP`) for solo `ACTIVE_SPEAKER` sessions.
      */
     fun flushCheckpointNow() {
+        val activeScope = bridgeScope ?: return
         val state = coordinator.state.value
-        if (state.role != ConnectRole.ACTIVE_SPEAKER) return
+        if (!started || state.role != ConnectRole.ACTIVE_SPEAKER) return
         val selfId = state.selfDeviceId.ifBlank { return }
         val now = nowLocalMs()
         if (now - lastPauseCheckpointAtMs < MIN_PAUSE_FLUSH_INTERVAL_MS) return
         lastPauseCheckpointAtMs = now
-        scope.launch {
+        activeScope.launch {
             checkpointActiveSpeakerIfValid(selfId)
         }
     }
@@ -575,16 +607,28 @@ class ConnectPlaybackBridge(
     }
 
     fun stop() {
-        jobs.forEach { it.cancel() }
-        jobs.clear()
+        bridgeScope?.cancel()
+        bridgeScope = null
         started = false
+        activeSelfDeviceId = null
+        activeCausalToken = 0L
+        isApplyingRemoteQueueMutation = false
+        lastPauseCheckpointAtMs = 0L
+        _onlineDevices.value = emptyList()
+        _dormantHandoff.value = null
     }
 
     private fun handleEffect(effect: ContinuityEffect) {
         when (effect) {
             is ContinuityEffect.ApplyInboundCommand -> {
-                activeCausalToken = effect.causalToken
                 val cmd = effect.command
+                val mutatesControlState = cmd.type == ConnectCommandType.PLAY ||
+                    cmd.type == ConnectCommandType.PAUSE ||
+                    cmd.type == ConnectCommandType.SET_SHUFFLE ||
+                    cmd.type == ConnectCommandType.SET_REPEAT
+                if (mutatesControlState) {
+                    activeCausalToken = effect.causalToken
+                }
                 when (cmd.type) {
                     ConnectCommandType.PLAY -> playerPort.play()
                     ConnectCommandType.PAUSE -> playerPort.pause()
@@ -598,13 +642,15 @@ class ConnectPlaybackBridge(
                         val summary = cmd.trackSummary
                             ?: coordinator.state.value.windowTracks.firstOrNull { it.trackId == tid }
                         isApplyingRemoteQueueMutation = true
-                        try {
-                            if (summary != null) {
-                                playerPort.loadTrackWithSummary(summary, cmd.positionMs ?: 0L, mutedPreBuffer = false)
-                            } else {
-                                playerPort.loadTrackAndPlay(tid, cmd.positionMs ?: 0L, mutedPreBuffer = false)
-                            }
-                        } finally {
+                        if (summary != null) {
+                            playerPort.loadTrackWithSummary(
+                                summary = summary,
+                                positionMs = cmd.positionMs ?: 0L,
+                                mutedPreBuffer = false,
+                                onComplete = { isApplyingRemoteQueueMutation = false },
+                            )
+                        } else {
+                            playerPort.loadTrackAndPlay(tid, cmd.positionMs ?: 0L, mutedPreBuffer = false)
                             isApplyingRemoteQueueMutation = false
                         }
                     }
@@ -614,11 +660,10 @@ class ConnectPlaybackBridge(
                     ConnectCommandType.SET_QUEUE,
                     -> {
                         isApplyingRemoteQueueMutation = true
-                        try {
-                            playerPort.applyQueueCommand(cmd)
-                        } finally {
-                            isApplyingRemoteQueueMutation = false
-                        }
+                        playerPort.applyQueueCommand(
+                            cmd = cmd,
+                            onComplete = { isApplyingRemoteQueueMutation = false },
+                        )
                         return
                     }
                 }
