@@ -137,6 +137,15 @@ data class ClaimActivePlaybackEpochResponse(
 /**
  * Plane C Supabase RPC transport for presence leases, Connect handoff, and device fleet management.
  */
+@Serializable
+data class CheckpointPlaybackResponse(
+    @SerialName("status") val status: String,
+    @Serializable(with = LongAsStringSerializer::class)
+    @SerialName("handoff_epoch") val handoffEpoch: Long? = null,
+    @Serializable(with = LongAsStringSerializer::class)
+    @SerialName("server_time_ms") val serverTimeMs: Long? = null,
+)
+
 class PlaneCPresenceClient(
     private val executor: SupabaseRpcExecutor,
     private val json: Json = SupabaseRpcExecutor.DefaultJson,
@@ -299,6 +308,35 @@ class PlaneCPresenceClient(
         }
         return executor.invoke("claim_active_playback_epoch", json.encodeToString(body), deviceId) { root ->
             json.decodeFromJsonElement<ClaimActivePlaybackEpochResponse>(root)
+        }
+    }
+
+    suspend fun checkpointActivePlayback(
+        expectedEpoch: Long,
+        deviceId: String,
+        trackId: String,
+        positionMs: Long,
+        durationMs: Long? = null,
+        sourceContext: String = "unknown",
+        sourceId: String? = null,
+        trackTitle: String? = null,
+        artistName: String? = null,
+        artworkUrl: String? = null,
+    ): RpcResult<CheckpointPlaybackResponse> {
+        val body = buildJsonObject {
+            put("p_expected_epoch", expectedEpoch)
+            put("p_device_id", deviceId)
+            put("p_track_id", trackId)
+            put("p_position_ms", positionMs.coerceAtLeast(0L))
+            if (durationMs != null) put("p_duration_ms", durationMs)
+            put("p_source_context", sourceContext)
+            if (sourceId != null) put("p_source_id", sourceId)
+            if (trackTitle != null) put("p_track_title", trackTitle)
+            if (artistName != null) put("p_artist_name", artistName)
+            if (artworkUrl != null) put("p_artwork_url", artworkUrl)
+        }
+        return executor.invoke("checkpoint_active_playback", json.encodeToString(body), deviceId) { root ->
+            json.decodeFromJsonElement<CheckpointPlaybackResponse>(root)
         }
     }
 }

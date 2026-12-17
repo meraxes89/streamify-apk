@@ -27,12 +27,14 @@ import com.streamify.supabase.v5.SupabaseRpcExecutor
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -66,6 +68,9 @@ interface ConnectPlayerPort {
     fun skipPrev()
     fun setVolumePercent(volumePct: Int)
     fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean)
+    fun loadTrackWithSummary(summary: ConnectQueueWindowItem, positionMs: Long, mutedPreBuffer: Boolean) =
+        loadTrackAndPlay(summary.trackId, positionMs, mutedPreBuffer)
+    fun applyQueueCommand(cmd: ConnectCommand) = Unit
     fun setShuffle(enabled: Boolean) = Unit
     fun setRepeat(mode: ConnectRepeatMode) = Unit
 }
@@ -140,35 +145,76 @@ class MediaPlayerHandlerConnectPort(
     }
 
     override fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
+        loadTrackInternal(
+            track = com.maxrave.domain.data.model.browse.album.Track(
+                album = null,
+                artists = null,
+                duration = null,
+                durationSeconds = null,
+                isAvailable = true,
+                isExplicit = false,
+                likeStatus = null,
+                thumbnails = null,
+                title = trackId,
+                videoId = trackId,
+                videoType = null,
+                category = null,
+                feedbackTokens = null,
+                resultType = null,
+            ),
+            positionMs = positionMs,
+            mutedPreBuffer = mutedPreBuffer,
+        )
+    }
+
+    override fun loadTrackWithSummary(summary: ConnectQueueWindowItem, positionMs: Long, mutedPreBuffer: Boolean) {
+        loadTrackInternal(summary.toCatalogTrack(), positionMs, mutedPreBuffer)
+    }
+
+    override fun applyQueueCommand(cmd: ConnectCommand) {
+        portScope.launch {
+            when (cmd.type) {
+                ConnectCommandType.QUEUE_INSERT -> {
+                    val tracks = ArrayList(cmd.items.map { it.toCatalogTrack() })
+                    if (tracks.isNotEmpty()) {
+                        handler.loadMoreCatalog(tracks, isAddToQueue = true)
+                    }
+                }
+                ConnectCommandType.QUEUE_DELETE -> {
+                    val queue = handler.queueData.value?.data?.listTracks ?: return@launch
+                    val targetId = cmd.trackId ?: cmd.queueItemId ?: return@launch
+                    val idx = queue.indexOfFirst { it.videoId == targetId }
+                    if (idx >= 0) {
+                        handler.removeMediaItem(idx)
+                    }
+                }
+                ConnectCommandType.SET_QUEUE -> {
+                    val tracks = ArrayList(cmd.items.map { it.toCatalogTrack() })
+                    if (tracks.isNotEmpty()) {
+                        handler.loadMoreCatalog(tracks, isAddToQueue = false)
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private fun loadTrackInternal(
+        track: com.maxrave.domain.data.model.browse.album.Track,
+        positionMs: Long,
+        mutedPreBuffer: Boolean,
+    ) {
         // Whole body on Main (see seekTo): volume/seek touch the player directly.
         portScope.launch {
             handler.player.volume = if (mutedPreBuffer) 0f else 1f
             val currentId = handler.nowPlayingState.value.songEntity?.videoId
-            if (currentId == trackId) {
+            if (currentId == track.videoId) {
                 handler.player.seekTo(positionMs.coerceAtLeast(0L))
                 if (!mutedPreBuffer) play()
             } else {
-                val stubTrack = com.maxrave.domain.data.model.browse.album.Track(
-                    album = null,
-                    artists = null,
-                    duration = null,
-                    durationSeconds = null,
-                    isAvailable = true,
-                    isExplicit = false,
-                    likeStatus = null,
-                    thumbnails = null,
-                    title = trackId,
-                    videoId = trackId,
-                    videoType = null,
-                    category = null,
-                    feedbackTokens = null,
-                    resultType = null,
-                )
-                portScope.launch {
-                    handler.loadMoreCatalog(arrayListOf(stubTrack), isAddToQueue = false)
-                    if (positionMs > 0L) {
-                        handler.player.seekTo(positionMs)
-                    }
+                handler.loadMoreCatalog(arrayListOf(track), isAddToQueue = false)
+                if (positionMs > 0L) {
+                    handler.player.seekTo(positionMs)
                 }
             }
         }
@@ -246,6 +292,7 @@ class ConnectPlaybackBridge(
     private val mediaPlayerHandler: MediaPlayerHandler? = null,
     private val rpcExecutor: SupabaseRpcExecutor? = null,
     private val presenceClient: PlaneCPresenceClient? = null,
+    private val nowLocalMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     // Player-touching jobs (effects, handler observers) run here, not on [dispatcher]:
     // Media3 players are confined to their application thread, and reading
@@ -264,7 +311,13 @@ class ConnectPlaybackBridge(
     private var activeCausalToken: Long = 0L
 
     @Volatile
+    private var isApplyingRemoteQueueMutation: Boolean = false
+
+    @Volatile
     private var started: Boolean = false
+
+    @Volatile
+    private var lastPauseCheckpointAtMs: Long = 0L
 
     private var jobs = mutableListOf<Job>()
 
@@ -352,6 +405,7 @@ class ConnectPlaybackBridge(
                     .map { Triple(it.isPlaying, it.isShuffle, it.repeatState.toConnectRepeatMode()) }
                     .distinctUntilChanged()
                     .collect { (isPlaying, isShuffle, repeatMode) ->
+                        if (isApplyingRemoteQueueMutation) return@collect
                         if (activeCausalToken != 0L) {
                             activeCausalToken = 0L
                             return@collect
@@ -379,6 +433,7 @@ class ConnectPlaybackBridge(
                     .map { it.songEntity?.videoId to it.songEntity?.title }
                     .distinctUntilChanged()
                     .collect { (videoId, title) ->
+                        if (isApplyingRemoteQueueMutation) return@collect
                         if (videoId == null || coordinator.state.value.role == ConnectRole.QUARANTINED) return@collect
                         val song = handler.nowPlayingState.value.songEntity
                         val item = ConnectQueueWindowItem(
@@ -422,6 +477,82 @@ class ConnectPlaybackBridge(
                     }
             }
         }
+
+        // 5. HandoffCheckpointWorker: debounced track/context checkpoints + immediate pause flush
+        if (presenceClient != null) {
+            @OptIn(FlowPreview::class)
+            jobs += scope.launch {
+                coordinator.state
+                    .map { s ->
+                        val activeTrack = s.windowTracks.firstOrNull { it.queueItemId == s.currentQueueItemId }
+                            ?: s.windowTracks.firstOrNull()
+                        Triple(s.role, activeTrack?.trackId to s.sourceContext, s.handoffEpoch to s.durationMs)
+                    }
+                    .distinctUntilChanged()
+                    .debounce(CHECKPOINT_DEBOUNCE_MS)
+                    .collect { (role, _, _) ->
+                        if (role == ConnectRole.ACTIVE_SPEAKER) {
+                            checkpointActiveSpeakerIfValid(selfDeviceId)
+                        }
+                    }
+            }
+
+            jobs += scope.launch {
+                var wasPlaying = false
+                coordinator.state
+                    .map { it.role to it.isPlaying }
+                    .distinctUntilChanged()
+                    .collect { (role, isPlaying) ->
+                        if (role == ConnectRole.ACTIVE_SPEAKER && wasPlaying && !isPlaying) {
+                            val now = nowLocalMs()
+                            if (now - lastPauseCheckpointAtMs >= MIN_PAUSE_FLUSH_INTERVAL_MS) {
+                                lastPauseCheckpointAtMs = now
+                                checkpointActiveSpeakerIfValid(selfDeviceId)
+                            }
+                        }
+                        wasPlaying = (role == ConnectRole.ACTIVE_SPEAKER && isPlaying)
+                    }
+            }
+        }
+    }
+
+    /**
+     * Immediate lifecycle flush (e.g., `ON_STOP`) for solo `ACTIVE_SPEAKER` sessions.
+     */
+    fun flushCheckpointNow() {
+        val state = coordinator.state.value
+        if (state.role != ConnectRole.ACTIVE_SPEAKER) return
+        val selfId = state.selfDeviceId.ifBlank { return }
+        val now = nowLocalMs()
+        if (now - lastPauseCheckpointAtMs < MIN_PAUSE_FLUSH_INTERVAL_MS) return
+        lastPauseCheckpointAtMs = now
+        scope.launch {
+            checkpointActiveSpeakerIfValid(selfId)
+        }
+    }
+
+    private suspend fun checkpointActiveSpeakerIfValid(selfDeviceId: String) {
+        val client = presenceClient ?: return
+        val s = coordinator.state.value
+        if (s.role != ConnectRole.ACTIVE_SPEAKER) return
+        val activeTrack = s.windowTracks.firstOrNull { it.queueItemId == s.currentQueueItemId }
+            ?: s.windowTracks.firstOrNull()
+            ?: return
+        if (activeTrack.title.isBlank()) return
+        val dur = s.durationMs.takeIf { it > 0L } ?: activeTrack.durationMs.takeIf { it > 0L } ?: return
+        val serverNow = realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs())
+        client.checkpointActivePlayback(
+            expectedEpoch = s.handoffEpoch,
+            deviceId = selfDeviceId,
+            trackId = activeTrack.trackId,
+            positionMs = s.computePlayheadMs(serverNow),
+            durationMs = dur,
+            sourceContext = s.sourceContext,
+            sourceId = s.sourceId,
+            trackTitle = activeTrack.title,
+            artistName = activeTrack.artist.takeIf { it.isNotBlank() },
+            artworkUrl = activeTrack.artworkUrl,
+        )
     }
 
     /**
@@ -463,14 +594,33 @@ class ConnectPlaybackBridge(
                     ConnectCommandType.SET_VOLUME -> cmd.volumePct?.let { playerPort.setVolumePercent(it) }
                     ConnectCommandType.SET_SHUFFLE -> cmd.shuffleEnabled?.let { playerPort.setShuffle(it) }
                     ConnectCommandType.SET_REPEAT -> cmd.repeatMode?.let { playerPort.setRepeat(it) }
-                    ConnectCommandType.PLAY_TRACK -> cmd.trackId?.let {
-                        playerPort.loadTrackAndPlay(it, cmd.positionMs ?: 0L, mutedPreBuffer = false)
+                    ConnectCommandType.PLAY_TRACK -> cmd.trackId?.let { tid ->
+                        val summary = cmd.trackSummary
+                            ?: coordinator.state.value.windowTracks.firstOrNull { it.trackId == tid }
+                        isApplyingRemoteQueueMutation = true
+                        try {
+                            if (summary != null) {
+                                playerPort.loadTrackWithSummary(summary, cmd.positionMs ?: 0L, mutedPreBuffer = false)
+                            } else {
+                                playerPort.loadTrackAndPlay(tid, cmd.positionMs ?: 0L, mutedPreBuffer = false)
+                            }
+                        } finally {
+                            isApplyingRemoteQueueMutation = false
+                        }
                     }
                     ConnectCommandType.QUEUE_INSERT,
                     ConnectCommandType.QUEUE_MOVE,
                     ConnectCommandType.QUEUE_DELETE,
                     ConnectCommandType.SET_QUEUE,
-                    -> return
+                    -> {
+                        isApplyingRemoteQueueMutation = true
+                        try {
+                            playerPort.applyQueueCommand(cmd)
+                        } finally {
+                            isApplyingRemoteQueueMutation = false
+                        }
+                        return
+                    }
                 }
                 val handler = mediaPlayerHandler
                 coordinator.publishLocalPlayerState(
@@ -602,3 +752,35 @@ private fun RepeatState.toConnectRepeatMode(): ConnectRepeatMode =
         RepeatState.All -> ConnectRepeatMode.ALL
         RepeatState.One -> ConnectRepeatMode.ONE
     }
+
+private fun ConnectQueueWindowItem.toCatalogTrack(): com.maxrave.domain.data.model.browse.album.Track =
+    com.maxrave.domain.data.model.browse.album.Track(
+        album = null,
+        artists = if (artist.isBlank()) {
+            null
+        } else {
+            listOf(
+                com.maxrave.domain.data.model.searchResult.songs.Artist(
+                    id = null,
+                    name = artist,
+                ),
+            )
+        },
+        duration = null,
+        durationSeconds = (durationMs / 1000L).toInt().takeIf { it > 0 },
+        isAvailable = true,
+        isExplicit = false,
+        likeStatus = null,
+        thumbnails = artworkUrl?.let {
+            listOf(com.maxrave.domain.data.model.searchResult.songs.Thumbnail(height = 544, width = 544, url = it))
+        },
+        title = title.ifBlank { trackId },
+        videoId = trackId,
+        videoType = null,
+        category = null,
+        feedbackTokens = null,
+        resultType = null,
+    )
+
+private const val CHECKPOINT_DEBOUNCE_MS = 500L
+private const val MIN_PAUSE_FLUSH_INTERVAL_MS = 2_000L

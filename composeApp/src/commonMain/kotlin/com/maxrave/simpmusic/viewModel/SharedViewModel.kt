@@ -1418,8 +1418,19 @@ class SharedViewModel(
                 runCatching { vaultApi?.releasePlaybackLease(previousVaultId) }
             }
             originGate.enterCatalog()
-            if (type != RECOVER_TRACK_QUEUE && playbackSurfaceRouter?.onPlayTrackRequested(track.videoId) == true) {
-                return@launch
+            if (type != RECOVER_TRACK_QUEUE) {
+                val summary = com.streamify.continuity.protocol.ConnectQueueWindowItem(
+                    queueItemId = track.videoId,
+                    sortKey = com.streamify.continuity.queue.FractionalQueueEngine.keyBetween(null, null),
+                    trackId = track.videoId,
+                    title = track.title,
+                    artist = track.artists?.joinToString(", ") { it.name }.orEmpty(),
+                    artworkUrl = track.thumbnails?.lastOrNull()?.url,
+                    durationMs = (track.durationSeconds ?: 0) * 1000L,
+                )
+                if (playbackSurfaceRouter?.onPlayTrackRequested(track.videoId, summary) == true) {
+                    return@launch
+                }
             }
             if (type != RECOVER_TRACK_QUEUE) {
                 val surface = when {

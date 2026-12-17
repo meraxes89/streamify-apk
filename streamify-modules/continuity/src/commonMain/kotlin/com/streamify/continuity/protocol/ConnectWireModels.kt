@@ -68,6 +68,7 @@ data class ConnectCommand(
     @SerialName("sc") val sourceContext: String? = null,
     @SerialName("sid") val sourceId: String? = null,
     @SerialName("items") val items: List<ConnectQueueWindowItem> = emptyList(),
+    @SerialName("tsum") val trackSummary: ConnectQueueWindowItem? = null,
 )
 
 /**

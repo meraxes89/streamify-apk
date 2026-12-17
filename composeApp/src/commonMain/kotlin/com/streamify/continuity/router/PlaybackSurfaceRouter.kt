@@ -237,12 +237,16 @@ class PlaybackSurfaceRouter(
      * Spotify rule: tapping a track while controlling a remote speaker routes `PLAY_TRACK`
      * to the active speaker instead of starting split-brain local audio.
      */
-    fun onPlayTrackRequested(trackId: String): Boolean {
+    fun onPlayTrackRequested(
+        trackId: String,
+        trackSummary: ConnectQueueWindowItem? = null,
+    ): Boolean {
         if (coordinator.state.value.role != ConnectRole.CONTROLLER) return false
         coordinator.sendCommand(
             type = ConnectCommandType.PLAY_TRACK,
             trackId = trackId,
             positionMs = 0L,
+            trackSummary = trackSummary,
         )
         return true
     }

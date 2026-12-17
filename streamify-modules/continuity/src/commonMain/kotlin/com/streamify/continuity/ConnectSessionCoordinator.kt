@@ -206,6 +206,7 @@ class ConnectSessionCoordinator(
         queueItemId: String? = null,
         sortKey: String? = null,
         items: List<ConnectQueueWindowItem> = emptyList(),
+        trackSummary: ConnectQueueWindowItem? = null,
     ) {
         val cur = _state.value
         if (cur.role != ConnectRole.CONTROLLER) return
@@ -227,6 +228,7 @@ class ConnectSessionCoordinator(
             queueItemId = queueItemId,
             sortKey = sortKey,
             items = items,
+            trackSummary = trackSummary,
         )
 
         // Optimistic 0ms local projection for snappy UI.
