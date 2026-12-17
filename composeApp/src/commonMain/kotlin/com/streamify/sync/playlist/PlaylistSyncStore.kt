@@ -1,7 +1,12 @@
 package com.streamify.sync.playlist
 
+import com.streamify.supabase.v5.PlaneGMemberDto
 import com.streamify.supabase.v5.PlaneGOplogEntryDto
 import com.streamify.supabase.v5.PlaneGSnapshotResponse
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 data class QueuedPlaylistOp(
     val mutationId: String,
@@ -29,6 +34,16 @@ enum class PlaylistSyncAccessState {
     TRASHED,
 }
 
+data class PlaylistCollabStoreState(
+    val playlistSyncId: String,
+    val role: String = "owner",
+    val isCollaborative: Boolean = false,
+    val memberCount: Int = 1,
+    val members: List<PlaneGMemberDto> = emptyList(),
+    val accessState: PlaylistSyncAccessState = PlaylistSyncAccessState.ACTIVE,
+    val deadLetterCount: Int = 0,
+)
+
 /**
  * Persistence seam for [PlaylistSyncEngine] (backed by Room `PlaylistCollabDao` in production
  * and [InMemoryPlaylistSyncStore] in commonTest / Wasm).
@@ -47,6 +62,10 @@ interface PlaylistSyncStore {
     suspend fun getAllPendingPlaylistIds(): Set<String>
 
     suspend fun getDeadLetterCount(playlistSyncId: String): Int
+
+    fun observeDeadLetterCount(playlistSyncId: String): Flow<Int>
+
+    fun observeCollabState(playlistSyncId: String): Flow<PlaylistCollabStoreState?>
 
     suspend fun enqueueOp(op: QueuedPlaylistOp)
 
@@ -91,6 +110,12 @@ class InMemoryPlaylistSyncStore : PlaylistSyncStore {
     val snapshots = mutableMapOf<String, PlaneGSnapshotResponse>()
     val appliedDeltas = mutableListOf<Pair<String, PlaneGOplogEntryDto>>()
     val clonedPersonalPlaylists = mutableListOf<String>()
+    private val collabStates = mutableMapOf<String, PlaylistCollabStoreState>()
+    private val changeVersion = MutableStateFlow(0L)
+
+    private fun notifyChanged() {
+        changeVersion.value++
+    }
 
     override suspend fun getCursor(playlistSyncId: String): Long = cursors[playlistSyncId] ?: 0L
 
@@ -111,13 +136,29 @@ class InMemoryPlaylistSyncStore : PlaylistSyncStore {
     override suspend fun getDeadLetterCount(playlistSyncId: String): Int =
         ops.count { it.playlistSyncId == playlistSyncId && it.status == QueuedPlaylistOp.STATUS_DEAD_LETTER }
 
+    override fun observeDeadLetterCount(playlistSyncId: String): Flow<Int> =
+        changeVersion
+            .map { ops.count { it.playlistSyncId == playlistSyncId && it.status == QueuedPlaylistOp.STATUS_DEAD_LETTER } }
+            .distinctUntilChanged()
+
+    override fun observeCollabState(playlistSyncId: String): Flow<PlaylistCollabStoreState?> =
+        changeVersion
+            .map {
+                val base = collabStates[playlistSyncId]
+                val deadCount = ops.count { it.playlistSyncId == playlistSyncId && it.status == QueuedPlaylistOp.STATUS_DEAD_LETTER }
+                base?.copy(deadLetterCount = deadCount)
+            }
+            .distinctUntilChanged()
+
     override suspend fun enqueueOp(op: QueuedPlaylistOp) {
         ops.removeAll { it.mutationId == op.mutationId }
         ops.add(op)
+        notifyChanged()
     }
 
     override suspend fun markAcked(mutationId: String) {
         ops.removeAll { it.mutationId == mutationId }
+        notifyChanged()
     }
 
     override suspend fun markPlaylistDeadLetter(
@@ -130,6 +171,7 @@ class InMemoryPlaylistSyncStore : PlaylistSyncStore {
                 ops[i] = cur.copy(status = QueuedPlaylistOp.STATUS_DEAD_LETTER, errorCode = errorCode)
             }
         }
+        notifyChanged()
     }
 
     override suspend fun setAccessState(
@@ -140,18 +182,38 @@ class InMemoryPlaylistSyncStore : PlaylistSyncStore {
         memberCount: Int?,
     ) {
         accessStates[playlistSyncId] = state
+        val prev = collabStates[playlistSyncId] ?: PlaylistCollabStoreState(playlistSyncId = playlistSyncId)
+        collabStates[playlistSyncId] =
+            prev.copy(
+                role = role ?: prev.role,
+                isCollaborative = isCollaborative ?: prev.isCollaborative,
+                memberCount = memberCount ?: prev.memberCount,
+                accessState = state,
+            )
+        notifyChanged()
     }
 
     override suspend fun applySnapshot(snapshot: PlaneGSnapshotResponse) {
         val id = snapshot.playlist?.id ?: return
         snapshots[id] = snapshot
         cursors[id] = snapshot.snapshotSeq
-        accessStates[id] =
+        val accessState =
             if (snapshot.playlist?.deleted == true) {
                 PlaylistSyncAccessState.TRASHED
             } else {
                 PlaylistSyncAccessState.ACTIVE
             }
+        accessStates[id] = accessState
+        collabStates[id] =
+            PlaylistCollabStoreState(
+                playlistSyncId = id,
+                role = snapshot.role ?: "viewer",
+                isCollaborative = snapshot.playlist?.isCollaborative ?: false,
+                memberCount = snapshot.playlist?.memberCount ?: 1,
+                members = snapshot.members,
+                accessState = accessState,
+            )
+        notifyChanged()
     }
 
     override suspend fun applyDeltaOp(
@@ -161,6 +223,10 @@ class InMemoryPlaylistSyncStore : PlaylistSyncStore {
         appliedDeltas.add(playlistSyncId to op)
         if (op.opKind == "playlist_deleted") {
             accessStates[playlistSyncId] = PlaylistSyncAccessState.TRASHED
+            collabStates[playlistSyncId]?.let { prev ->
+                collabStates[playlistSyncId] = prev.copy(accessState = PlaylistSyncAccessState.TRASHED)
+            }
+            notifyChanged()
         } else if (op.opKind == "playlist_restored") {
             return false // Trigger snapshot re-hydration
         }
@@ -177,6 +243,8 @@ class InMemoryPlaylistSyncStore : PlaylistSyncStore {
         ops.removeAll { it.playlistSyncId == revokedSyncId }
         accessStates.remove(revokedSyncId)
         cursors.remove(revokedSyncId)
+        collabStates.remove(revokedSyncId)
+        notifyChanged()
         return true
     }
 
@@ -184,6 +252,8 @@ class InMemoryPlaylistSyncStore : PlaylistSyncStore {
         ops.removeAll { it.playlistSyncId == revokedSyncId }
         accessStates.remove(revokedSyncId)
         cursors.remove(revokedSyncId)
+        collabStates.remove(revokedSyncId)
+        notifyChanged()
     }
 
     override suspend fun resetForAccountSwitch(newUserId: String?) {
@@ -192,5 +262,7 @@ class InMemoryPlaylistSyncStore : PlaylistSyncStore {
         accessStates.clear()
         snapshots.clear()
         appliedDeltas.clear()
+        collabStates.clear()
+        notifyChanged()
     }
 }

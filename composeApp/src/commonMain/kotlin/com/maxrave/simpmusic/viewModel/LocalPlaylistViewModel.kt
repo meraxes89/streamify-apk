@@ -96,6 +96,18 @@ class LocalPlaylistViewModel(
 ) : BaseViewModel() {
     private val converter = Converters()
     private val downloadUtils: DownloadHandler by inject<DownloadHandler>()
+    private val playlistSyncEngine: com.streamify.sync.playlist.PlaylistSyncEngine? by lazy {
+        runCatching { getKoin().getOrNull<com.streamify.sync.playlist.PlaylistSyncEngine>() }.getOrNull()
+    }
+
+    private fun triggerPlaneGPushIfSynced(syncId: String? = _uiState.value.syncId) {
+        val targetSyncId = syncId?.takeIf { it.isNotBlank() } ?: return
+        if (!com.streamify.sync.StreamifySyncEngine.planeGPlaylistFenceEnabled) return
+        val engine = playlistSyncEngine ?: return
+        viewModelScope.launch {
+            engine.pushPendingForPlaylist(targetSyncId)
+        }
+    }
 
     private var _offset: MutableStateFlow<Int> = MutableStateFlow(0)
     val offset: StateFlow<Int> get() = _offset.asStateFlow()
@@ -489,6 +501,7 @@ class LocalPlaylistViewModel(
                     onSuccess = {
                         makeToast(it)
                         updatePlaylistState(id)
+                        triggerPlaneGPushIfSynced()
                         hideLoadingDialog()
                     },
                     onError = {
@@ -499,6 +512,7 @@ class LocalPlaylistViewModel(
         }
     }
 
+    @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
     fun deletePlaylist(id: Long) {
         viewModelScope.launch {
             val deleteText = resolveString(Res.string.delete)
@@ -513,7 +527,24 @@ class LocalPlaylistViewModel(
                     onSuccess = {
                         if (syncId != null) {
                             viewModelScope.launch {
-                                com.streamify.supabase.SupabaseLibrarySync.deleteCloudPlaylist(syncId)
+                                val engine = playlistSyncEngine
+                                if (com.streamify.sync.StreamifySyncEngine.planeGPlaylistFenceEnabled && engine != null) {
+                                    val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                                    engine.enqueueAndPushOp(
+                                        com.streamify.sync.playlist.QueuedPlaylistOp(
+                                            mutationId = kotlin.uuid.Uuid.random().toString(),
+                                            playlistSyncId = syncId,
+                                            opKind = "playlist_deleted",
+                                            targetKey = syncId,
+                                            payloadJson = "{}",
+                                            hlc = now,
+                                            deviceId = "local",
+                                            createdAtEpochMs = now,
+                                        ),
+                                    )
+                                } else {
+                                    com.streamify.supabase.SupabaseLibrarySync.deleteCloudPlaylist(syncId)
+                                }
                             }
                         }
                         makeToast(it)
@@ -539,6 +570,7 @@ class LocalPlaylistViewModel(
                     onSuccess = {
                         makeToast(it)
                         updatePlaylistState(id)
+                        triggerPlaneGPushIfSynced()
                         hideLoadingDialog()
                     },
                     onError = {
@@ -567,6 +599,7 @@ class LocalPlaylistViewModel(
                         makeToast(it)
                         onApplyActions(PagingActions.Remove(song to pair))
                         updatePlaylistState(id)
+                        triggerPlaneGPushIfSynced()
                     },
                     onError = {
                         makeToast(it)
@@ -794,6 +827,7 @@ class LocalPlaylistViewModel(
                     ).collectLatestResource(
                         onSuccess = {
                             makeToast(it)
+                            triggerPlaneGPushIfSynced()
                             viewModelScope.launch {
                                 localPlaylistRepository.getPlaylistPairOfSong(id, track.videoId).lastOrNull()?.let { pair ->
                                     // Add to UI

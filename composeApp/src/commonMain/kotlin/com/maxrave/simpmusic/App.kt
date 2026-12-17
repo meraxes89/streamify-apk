@@ -424,7 +424,19 @@ private fun MainAppContent(
     val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(initialThemeSnapshot.enableLiquidGlass)
     val collabViewModel: com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel = koinViewModel()
     val collabUiState by collabViewModel.uiState.collectAsStateWithLifecycle()
-    var activeJoinDeepLink by remember { mutableStateOf<com.maxrave.simpmusic.utils.PlaylistJoinDeepLink?>(null) }
+    var activeJoinDeepLink by rememberSaveable(
+        stateSaver =
+            androidx.compose.runtime.saveable.Saver(
+                save = { link -> link?.let { listOf(it.playlistId, it.rawToken) } },
+                restore = { saved ->
+                    if (saved.size == 2) {
+                        com.maxrave.simpmusic.utils.PlaylistJoinDeepLink(playlistId = saved[0], rawToken = saved[1])
+                    } else {
+                        null
+                    }
+                },
+            ),
+    ) { mutableStateOf<com.maxrave.simpmusic.utils.PlaylistJoinDeepLink?>(null) }
     val sovereignGraphicsBetaController: SovereignGraphicsBetaController = koinInject()
     LaunchedEffect(sovereignGraphicsBetaController) {
         sovereignGraphicsBetaController.observeDataStore()
@@ -978,6 +990,8 @@ private fun MainAppContent(
                     activeJoinDeepLink = null
                     collabViewModel.dismissPreview()
                 },
+                errorMessage = collabUiState.previewError,
+                isSubmitting = collabUiState.isAcceptingInvite,
             )
         }
         androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
