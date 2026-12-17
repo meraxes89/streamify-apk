@@ -261,6 +261,7 @@ class RoomPlaylistSyncStoreTest {
                     arrayOf(PlaylistCollabDao::class.java),
                 ) { _, method, _ ->
                     when (method.name) {
+                        "getPlaylistBySyncId" -> null
                         "insertPlaylist" -> 11L
                         "getDeadLetterOps" -> emptyList<PlaylistOutboxOpEntity>()
                         else -> Unit
