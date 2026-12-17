@@ -7,7 +7,7 @@ import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
 import com.maxrave.domain.mediaservice.handler.RepeatState
 import com.maxrave.domain.repository.ListenTogetherRepository
-import com.maxrave.domain.utils.MERGING_DATA_TYPE
+import com.maxrave.common.MERGING_DATA_TYPE
 import com.streamify.continuity.ConnectRole
 import com.streamify.continuity.ConnectSessionCoordinator
 import com.streamify.continuity.ConnectTransportPort
