@@ -435,7 +435,8 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-    v_uid UUID := auth.uid();
+    v_uid           UUID := auth.uid();
+    v_expected_path TEXT;
 BEGIN
     IF v_uid IS NULL THEN
         RETURN jsonb_build_object('status', 'UNAUTHORIZED');
@@ -443,9 +444,13 @@ BEGIN
     IF p_capsule_rev < 0 OR p_sha256 IS NULL OR char_length(p_sha256) <> 64 THEN
         RETURN jsonb_build_object('status', 'INVALID_ARGUMENT');
     END IF;
+    v_expected_path := v_uid::TEXT || '/v1.json.gz';
+    IF p_storage_path IS DISTINCT FROM v_expected_path THEN
+        RETURN jsonb_build_object('status', 'FORBIDDEN_PATH');
+    END IF;
 
     INSERT INTO public.user_taste_heads (user_id, capsule_rev, capsule_sha256, storage_path, updated_at)
-    VALUES (v_uid, p_capsule_rev, p_sha256, p_storage_path, now())
+    VALUES (v_uid, p_capsule_rev, p_sha256, v_expected_path, now())
     ON CONFLICT (user_id) DO UPDATE
     SET capsule_rev    = EXCLUDED.capsule_rev,
         capsule_sha256 = EXCLUDED.capsule_sha256,

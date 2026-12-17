@@ -3,9 +3,13 @@ package com.streamify.sync.blend
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.convert
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.usePinned
+import platform.posix.memset
 import platform.zlib.MAX_WBITS
 import platform.zlib.Z_DEFAULT_COMPRESSION
 import platform.zlib.Z_DEFAULT_STRATEGY
@@ -31,6 +35,7 @@ actual object GzipCodec {
         if (raw.isEmpty()) return raw
         return memScoped {
             val stream = alloc<z_stream>()
+            memset(stream.ptr, 0, sizeOf<z_stream>().convert())
             val initRc =
                 deflateInit2(
                     stream.ptr,
@@ -75,8 +80,9 @@ actual object GzipCodec {
         }
         return memScoped {
             val stream = alloc<z_stream>()
+            memset(stream.ptr, 0, sizeOf<z_stream>().convert())
             val initRc = inflateInit2(stream.ptr, GZIP_WINDOW_BITS)
-            if (initRc != Z_OK) return@memScoped compressed
+            if (initRc != Z_OK) throw IllegalStateException("zlib inflateInit2 failed: rc=$initRc")
 
             try {
                 val outChunks = mutableListOf<ByteArray>()
@@ -96,7 +102,7 @@ actual object GzipCodec {
                             }
                         }
                         if (rc == Z_STREAM_END) break
-                        if (rc != Z_OK) return@memScoped compressed
+                        if (rc != Z_OK) throw IllegalStateException("zlib inflate failed: rc=$rc")
                     }
                 }
                 concatChunks(outChunks)

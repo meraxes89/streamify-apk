@@ -15,9 +15,12 @@ import com.streamify.supabase.v5.BlendBootstrapDto
 import com.streamify.supabase.v5.BlendSlateTrackPayloadDto
 import com.streamify.supabase.v5.PlaneHBlendClient
 import com.streamify.supabase.v5.RpcResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -133,29 +136,35 @@ class BlendAssemblyCoordinator(
                     externalBridgeCandidates = externalBridges,
                 )
 
-            val assembled =
-                when (val result = BlendAssembler.assemble(input)) {
-                    is BlendAssemblyResult.InsufficientSignal -> {
-                        return BlendAssemblyOutcome.InsufficientSignal(result.reason)
-                    }
-                    is BlendAssemblyResult.Success -> {
-                        result.slate
-                    }
+            val (assembled, payloadTracks, overlayJson) =
+                withContext(Dispatchers.Default) {
+                    val slate =
+                        when (val result = BlendAssembler.assemble(input)) {
+                            is BlendAssemblyResult.InsufficientSignal -> {
+                                return@withContext Triple(null, emptyList<BlendSlateTrackPayloadDto>(), null)
+                            }
+                            is BlendAssemblyResult.Success -> result.slate
+                        }
+                    val tracksPayload =
+                        slate.tracks.map { track ->
+                            BlendSlateTrackPayloadDto(
+                                videoId = track.videoId,
+                                title = track.meta.title,
+                                artistName = track.meta.artistName,
+                                albumName = track.meta.albumName,
+                                durationSec = track.meta.durationSec,
+                                thumbUrl = track.meta.thumbUrl,
+                                primaryContributor = track.primaryContributor,
+                            )
+                        }
+                    val oJson = json.encodeToJsonElement(BlendOverlayV1.serializer(), slate.overlay).jsonObject
+                    Triple(slate, tracksPayload, oJson)
                 }
-
-            val payloadTracks =
-                assembled.tracks.map { track ->
-                    BlendSlateTrackPayloadDto(
-                        videoId = track.videoId,
-                        title = track.meta.title,
-                        artistName = track.meta.artistName,
-                        albumName = track.meta.albumName,
-                        durationSec = track.meta.durationSec,
-                        thumbUrl = track.meta.thumbUrl,
-                        primaryContributor = track.primaryContributor,
-                    )
-                }
-            val overlayJson = json.encodeToJsonElement(BlendOverlayV1.serializer(), assembled.overlay).jsonObject
+            if (assembled == null || overlayJson == null) {
+                val reason = (BlendAssembler.assemble(input) as? BlendAssemblyResult.InsufficientSignal)?.reason
+                    ?: "Insufficient taste signal"
+                return BlendAssemblyOutcome.InsufficientSignal(reason)
+            }
 
             val commitDto =
                 when (
@@ -226,11 +235,17 @@ class BlendAssemblyCoordinator(
                             if (selfUid != null && head.userId == selfUid) {
                                 capsuleCoordinator.getOrDistillLocalCapsule()
                             } else if (head.capsuleRev != null && head.storagePath != null) {
-                                runCatching {
+                                try {
                                     val bytes = client.downloadPeerCapsule(head.userId).getOrThrow()
-                                    val rawJson = gzipDecompress(bytes).decodeToString()
-                                    json.decodeFromString(TasteCapsuleV1.serializer(), rawJson)
-                                }.getOrNull()
+                                    withContext(Dispatchers.Default) {
+                                        val rawJson = gzipDecompress(bytes).decodeToString()
+                                        json.decodeFromString(TasteCapsuleV1.serializer(), rawJson)
+                                    }
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (_: Throwable) {
+                                    null
+                                }
                             } else {
                                 null
                             }

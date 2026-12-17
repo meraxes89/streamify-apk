@@ -58,6 +58,12 @@ class BlendOverlayStoreTest {
                 PlaybackOriginKind.BLEND,
                 coldRegistry.resolveOrigin(com.maxrave.common.LOCAL_PLAYLIST_ID + "42").kind,
             )
+
+            // Sign-out clear() clears in-memory state & registry without wiping persisted disk cache
+            coldStore.clear()
+            assertEquals(0, coldStore.overlays.value.size)
+            assertEquals(PlaybackOriginKind.STANDARD_PLAYLIST, coldRegistry.resolveOrigin("blend-uuid-1").kind)
+            assertEquals(1, persistence.load().size)
         }
 
     @Test

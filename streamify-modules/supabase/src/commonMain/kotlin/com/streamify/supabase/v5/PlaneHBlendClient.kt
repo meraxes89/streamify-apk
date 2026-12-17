@@ -132,14 +132,19 @@ class PlaneHBlendClient(
         val storagePath = "$uid/v1.json.gz"
         val putUrl = "${supabaseUrl.trimEnd('/')}/storage/v1/object/taste-capsules/$storagePath"
 
+        val isGzip = gzippedBytes.size >= 2 && gzippedBytes[0] == 0x1f.toByte() && gzippedBytes[1] == 0x8b.toByte()
         val response =
             runCatching {
                 httpClient.put(putUrl) {
                     header(HttpHeaders.Authorization, "Bearer $token")
                     header("apikey", anonKey)
                     header("x-upsert", "true")
-                    header(HttpHeaders.ContentEncoding, "gzip")
-                    contentType(ContentType.Application.GZip)
+                    if (isGzip) {
+                        header(HttpHeaders.ContentEncoding, "gzip")
+                        contentType(ContentType.Application.GZip)
+                    } else {
+                        contentType(ContentType.Application.Json)
+                    }
                     setBody(gzippedBytes)
                 }
             }.getOrElse { return Result.failure(it) }

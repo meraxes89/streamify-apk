@@ -188,10 +188,18 @@ val homeBrainModule =
             )
         }
         single {
+            val candidateCache = get<CandidateCachePort>()
+            val tasteStore = get<TasteStorePort>()
+            val brainClock = get<BrainClock>()
             CapsuleExportCoordinator(
                 tasteCore = get(),
                 metadataPort = get(),
-                clock = get(),
+                clock = brainClock,
+                ringBufferProvider = {
+                    candidateCache.read(Long.MAX_VALUE, brainClock.nowEpochMs())?.discoveryRingBuffer
+                        ?: com.streamify.brain.candidate.DiscoveryRingBufferSnapshot()
+                },
+                persistedStateProvider = { tasteStore.read()?.state },
                 uploadPort = getOrNull(),
             )
         }

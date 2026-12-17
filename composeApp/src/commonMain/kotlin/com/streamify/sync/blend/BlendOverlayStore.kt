@@ -142,7 +142,7 @@ class BlendOverlayStore(
     suspend fun clear() {
         mutex.withLock {
             _overlays.value = emptyMap()
-            persistence.save(emptyMap())
+            _hiddenTracksByPlaylist.value = emptyMap()
             registry.replaceAll(emptySet(), emptySet())
         }
     }

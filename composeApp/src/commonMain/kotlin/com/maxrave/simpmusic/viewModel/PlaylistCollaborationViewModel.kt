@@ -996,11 +996,14 @@ class PlaylistCollaborationViewModel(
         runGuardedAction("leave_blend:$playlistSyncId") {
             when (val res = bClient.leaveBlend(playlistSyncId)) {
                 is RpcResult.Ok -> {
-                    if (res.data.status == "OK" || res.data.status == "ARCHIVED") {
-                        blendOverlayStore?.removeOverlay(playlistSyncId)
-                        onLeft()
-                    } else {
-                        _uiState.update { it.copy(statusMessage = "LEAVE_BLEND_FAILED:${res.data.status}") }
+                    when (res.data.status) {
+                        "OK", "ARCHIVED", "LEFT_NEEDS_ASSEMBLY", "ARCHIVED_DUPLICATE" -> {
+                            blendOverlayStore?.removeOverlay(playlistSyncId)
+                            onLeft()
+                        }
+                        else -> {
+                            _uiState.update { it.copy(statusMessage = "LEAVE_BLEND_FAILED:${res.data.status}") }
+                        }
                     }
                 }
                 else -> _uiState.update { it.copy(statusMessage = "LEAVE_BLEND_FAILED") }

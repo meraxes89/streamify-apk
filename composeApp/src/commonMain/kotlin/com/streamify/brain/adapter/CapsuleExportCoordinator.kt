@@ -7,8 +7,10 @@ import com.streamify.brain.capsule.TasteCapsuleDistiller
 import com.streamify.brain.spi.BrainClock
 import com.streamify.brain.spi.CapsuleMetadataPort
 import com.streamify.brain.spi.PersistedTasteState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okio.ByteString.Companion.encodeUtf8
 
@@ -34,8 +36,8 @@ class CapsuleExportCoordinator(
     private val tasteCore: TasteCore,
     private val metadataPort: CapsuleMetadataPort,
     private val clock: BrainClock,
-    private val ringBufferProvider: () -> DiscoveryRingBufferSnapshot = { DiscoveryRingBufferSnapshot() },
-    private val persistedStateProvider: () -> PersistedTasteState? = { null },
+    private val ringBufferProvider: suspend () -> DiscoveryRingBufferSnapshot = { DiscoveryRingBufferSnapshot() },
+    private val persistedStateProvider: suspend () -> PersistedTasteState? = { null },
     private val bootstrapIfEmpty: suspend () -> Unit = {},
     private val uploadPort: TasteCapsuleUploadPort? = null,
 ) {
@@ -86,40 +88,41 @@ class CapsuleExportCoordinator(
     private suspend fun exportAndUploadLocked(
         nowEpochMs: Long,
         vetoHash: Int,
-    ): Result<Boolean> {
-        val port = uploadPort ?: return Result.success(false)
-        val snapshot = tasteCore.snapshot.value
-        val capsule =
-            TasteCapsuleDistiller.distill(
-                snapshot = snapshot,
-                ringBuffer = ringBufferProvider(),
-                metadataPort = metadataPort,
-                nowEpochMs = nowEpochMs,
-                persistedState = persistedStateProvider(),
-            )
-        lastDistilledCapsule = capsule
-        val jsonString = canonicalJson.encodeToString(TasteCapsuleV1.serializer(), capsule)
-        val sha256Hex = jsonString.encodeUtf8().sha256().hex()
-        if (sha256Hex == lastUploadedSha256) {
-            lastUploadedAtMs = nowEpochMs
-            lastUploadedCursor = snapshot.cursor
-            lastVetoHash = vetoHash
-            return Result.success(false)
+    ): Result<Boolean> =
+        withContext(Dispatchers.Default) {
+            val port = uploadPort ?: return@withContext Result.success(false)
+            val snapshot = tasteCore.snapshot.value
+            val capsule =
+                TasteCapsuleDistiller.distill(
+                    snapshot = snapshot,
+                    ringBuffer = ringBufferProvider(),
+                    metadataPort = metadataPort,
+                    nowEpochMs = nowEpochMs,
+                    persistedState = persistedStateProvider(),
+                )
+            lastDistilledCapsule = capsule
+            val jsonString = canonicalJson.encodeToString(TasteCapsuleV1.serializer(), capsule)
+            val sha256Hex = jsonString.encodeUtf8().sha256().hex()
+            if (sha256Hex == lastUploadedSha256) {
+                lastUploadedAtMs = nowEpochMs
+                lastUploadedCursor = snapshot.cursor
+                lastVetoHash = vetoHash
+                return@withContext Result.success(false)
+            }
+            val uploadResult =
+                port.uploadCapsule(
+                    capsuleRev = snapshot.cursor,
+                    sha256Hex = sha256Hex,
+                    canonicalJsonUtf8 = jsonString.encodeToByteArray(),
+                )
+            uploadResult.map {
+                lastUploadedAtMs = nowEpochMs
+                lastUploadedCursor = snapshot.cursor
+                lastUploadedSha256 = sha256Hex
+                lastVetoHash = vetoHash
+                true
+            }
         }
-        val uploadResult =
-            port.uploadCapsule(
-                capsuleRev = snapshot.cursor,
-                sha256Hex = sha256Hex,
-                canonicalJsonUtf8 = jsonString.encodeToByteArray(),
-            )
-        return uploadResult.map {
-            lastUploadedAtMs = nowEpochMs
-            lastUploadedCursor = snapshot.cursor
-            lastUploadedSha256 = sha256Hex
-            lastVetoHash = vetoHash
-            true
-        }
-    }
 
     suspend fun getOrDistillLocalCapsule(): TasteCapsuleV1 =
         mutex.withLock {
@@ -128,16 +131,18 @@ class CapsuleExportCoordinator(
             if (cached != null && cached.sourceCursor == snapshot.cursor) {
                 return@withLock cached
             }
-            val distilled =
-                TasteCapsuleDistiller.distill(
-                    snapshot = snapshot,
-                    ringBuffer = ringBufferProvider(),
-                    metadataPort = metadataPort,
-                    nowEpochMs = clock.nowEpochMs(),
-                    persistedState = persistedStateProvider(),
-                )
-            lastDistilledCapsule = distilled
-            distilled
+            withContext(Dispatchers.Default) {
+                val distilled =
+                    TasteCapsuleDistiller.distill(
+                        snapshot = snapshot,
+                        ringBuffer = ringBufferProvider(),
+                        metadataPort = metadataPort,
+                        nowEpochMs = clock.nowEpochMs(),
+                        persistedState = persistedStateProvider(),
+                    )
+                lastDistilledCapsule = distilled
+                distilled
+            }
         }
 
     companion object {

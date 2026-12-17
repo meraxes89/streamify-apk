@@ -111,9 +111,13 @@ val syncV5Module = module {
     single<BlendOverlayPersistence> {
         val ds = getOrNull<DataStoreManager>()
         if (ds != null) {
+            val overlayKey = {
+                val uid = SupabaseClient.currentUser.value?.id?.takeIf { it.isNotBlank() } ?: "anon"
+                "streamify_blend_overlays_v1_$uid"
+            }
             DataStoreBlendOverlayPersistence(
-                readSnapshot = { ds.getString("streamify_blend_overlays_v1").firstOrNull() },
-                writeSnapshot = { payload -> ds.putString("streamify_blend_overlays_v1", payload) },
+                readSnapshot = { ds.getString(overlayKey()).firstOrNull() },
+                writeSnapshot = { payload -> ds.putString(overlayKey(), payload) },
             )
         } else {
             InMemoryBlendOverlayPersistence()
@@ -178,7 +182,31 @@ val syncV5Module = module {
     }
     single<PlaylistRealtimeDoorbell> { KtorPlaylistRealtimeDoorbell(get()) }
     single<PlaylistSyncStore> { createPlatformPlaylistSyncStore() }
-    single { PlaylistSyncEngine(client = get(), store = get(), doorbell = get()) }
+    single {
+        val overlayStore = get<BlendOverlayStore>()
+        val hydrator = getOrNull<CatalogHydrationCoordinator>()
+        PlaylistSyncEngine(
+            client = get(),
+            store = get(),
+            doorbell = get(),
+            isReadOnlyBlend = { syncId ->
+                val status = overlayStore.overlays.value[syncId]?.status
+                status == "pending" || status == "active"
+            },
+            onHydrateMissingTracks = { trackIds ->
+                if (hydrator != null && trackIds.isNotEmpty()) {
+                    trackIds.forEach { hydrator.enqueueMissingId(it) }
+                    hydrator.repairMissingTracks(force = true)
+                }
+            },
+            onBlendSnapshotApplied = { snapshot ->
+                val pid = snapshot.playlist?.id
+                if (!pid.isNullOrBlank()) {
+                    overlayStore.refreshFromServer(listOf(pid))
+                }
+            },
+        )
+    }
 
     single<PlaybackEventStorage> {
         val ds = getOrNull<DataStoreManager>()
