@@ -8,7 +8,7 @@ This directory holds the architecture, wire contracts, and subsystem specificati
 - Subsystem deep-dives:
   - [B1-taste-capsule-and-quarantine.md](B1-taste-capsule-and-quarantine.md) — `TasteCapsuleV1` schema, distillation, `SOCIAL_BLEND` quarantine, and host export coordinator
   - [B2-B5-plane-h-control-and-transport.md](B2-B5-plane-h-control-and-transport.md) — Plane H Postgres ledger, RLS, CAS RPCs, `PlaneHBlendClient`, and `PlaylistSyncEngine` doorbell/hydration hooks
-  - `B3-day1-deterministic-assembler.md` *(planned)*
+  - [B3-day1-deterministic-assembler.md](B3-day1-deterministic-assembler.md) — `:streamify-blend` pure KMP deterministic engine, 5-modal Match %, Sainte-Laguë quota, acoustic sequencing, and `BlendAssemblyCoordinator`
   - `B4-daily-ml-batch-engine.md` *(planned)*
   - `B6-presentation-and-story-ui.md` *(planned)*
 

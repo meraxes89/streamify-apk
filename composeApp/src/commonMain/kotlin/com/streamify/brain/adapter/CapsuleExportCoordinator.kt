@@ -50,6 +50,7 @@ class CapsuleExportCoordinator(
     private var lastUploadedCursor: Long = 0L
     private var lastUploadedSha256: String? = null
     private var lastVetoHash: Int = 0
+    private var lastDistilledCapsule: TasteCapsuleV1? = null
 
     suspend fun maybeUploadPassive(): Result<Boolean> =
         mutex.withLock {
@@ -96,6 +97,7 @@ class CapsuleExportCoordinator(
                 nowEpochMs = nowEpochMs,
                 persistedState = persistedStateProvider(),
             )
+        lastDistilledCapsule = capsule
         val jsonString = canonicalJson.encodeToString(TasteCapsuleV1.serializer(), capsule)
         val sha256Hex = jsonString.encodeUtf8().sha256().hex()
         if (sha256Hex == lastUploadedSha256) {
@@ -118,6 +120,25 @@ class CapsuleExportCoordinator(
             true
         }
     }
+
+    suspend fun getOrDistillLocalCapsule(): TasteCapsuleV1 =
+        mutex.withLock {
+            val snapshot = tasteCore.snapshot.value
+            val cached = lastDistilledCapsule
+            if (cached != null && cached.sourceCursor == snapshot.cursor) {
+                return@withLock cached
+            }
+            val distilled =
+                TasteCapsuleDistiller.distill(
+                    snapshot = snapshot,
+                    ringBuffer = ringBufferProvider(),
+                    metadataPort = metadataPort,
+                    nowEpochMs = clock.nowEpochMs(),
+                    persistedState = persistedStateProvider(),
+                )
+            lastDistilledCapsule = distilled
+            distilled
+        }
 
     companion object {
         const val PASSIVE_COOLDOWN_MS = 12L * 60L * 60L * 1000L
