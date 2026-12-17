@@ -13,6 +13,7 @@ dependencies = [
     "voyager>=2.0.9",
     "POT>=0.9.4",
     "scikit-learn>=1.5",
+    "lightgbm>=4.5",
     "msgspec>=0.18",
     "zstandard>=0.23",
 ]
