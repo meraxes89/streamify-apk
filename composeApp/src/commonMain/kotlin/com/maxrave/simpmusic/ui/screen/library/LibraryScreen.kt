@@ -329,6 +329,17 @@ fun LibraryScreen(
                     .collectAsStateWithLifecycle(emptySet())
                 val blendSyncUuids by (blendRegistry?.blendSyncUuids ?: kotlinx.coroutines.flow.flowOf(emptySet()))
                     .collectAsStateWithLifecycle(emptySet())
+                LaunchedEffect(yourLocalPlaylist, blendSyncUuids) {
+                    val items = yourLocalPlaylist.data.orEmpty()
+                    if (blendRegistry != null && items.isNotEmpty() && blendSyncUuids.isNotEmpty()) {
+                        for (pl in items) {
+                            val syncId = pl.syncId
+                            if (syncId != null && syncId in blendSyncUuids && pl.id !in blendLocalIds) {
+                                blendRegistry.registerBlendPlaylist(localId = pl.id, syncUuid = syncId)
+                            }
+                        }
+                    }
+                }
                 val displayedLocalPlaylists =
                     remember(yourLocalPlaylist, showOnlyBlends, blendLocalIds, blendSyncUuids) {
                         if (!showOnlyBlends) {

@@ -24,6 +24,7 @@ import com.streamify.sync.blend.BlendOverlayStore
 import com.streamify.sync.playlist.CollabFeatureFlags
 import com.streamify.sync.playlist.PlaylistSyncAccessState
 import com.streamify.sync.playlist.PlaylistSyncEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.serialization.json.Json
@@ -176,7 +177,8 @@ class PlaylistCollaborationViewModel(
     private var observeJob: Job? = null
     private var blendObserveJob: Job? = null
     private var refreshJob: Job? = null
-    private var vetoCommitJob: Job? = null
+    private val pendingVetoJobs = mutableMapOf<String, Job>()
+    private var joinBlendJob: Job? = null
     private var lastTouchOpenedMsByPlaylist = mutableMapOf<String, Long>()
     private var latestMemberDirectory: Map<String, ContributorBadgeUi> = emptyMap()
     private var latestTrackAdders: Map<String, String?> = emptyMap()
@@ -770,13 +772,18 @@ class PlaylistCollaborationViewModel(
         playlistSyncId: String,
         videoId: String,
     ) {
+        val key = "$playlistSyncId:$videoId"
         blendOverlayStore?.hideTrackLocally(playlistSyncId, videoId)
         _blendState.update { it.copy(pendingUndoVetoTrackId = videoId) }
-        vetoCommitJob?.cancel()
-        vetoCommitJob =
+        pendingVetoJobs.remove(key)?.cancel()
+        pendingVetoJobs[key] =
             viewModelScope.launch {
-                delay(4_000L)
-                commitPendingVeto(playlistSyncId, videoId)
+                try {
+                    delay(4_000L)
+                    commitPendingVeto(playlistSyncId, videoId)
+                } finally {
+                    pendingVetoJobs.remove(key)
+                }
             }
     }
 
@@ -784,8 +791,8 @@ class PlaylistCollaborationViewModel(
         playlistSyncId: String,
         videoId: String,
     ) {
-        vetoCommitJob?.cancel()
-        vetoCommitJob = null
+        val key = "$playlistSyncId:$videoId"
+        pendingVetoJobs.remove(key)?.cancel()
         blendOverlayStore?.unhideTrackLocally(playlistSyncId, videoId)
         _blendState.update { state ->
             if (state.pendingUndoVetoTrackId == videoId) {
@@ -803,8 +810,26 @@ class PlaylistCollaborationViewModel(
         _blendState.update { state ->
             if (state.pendingUndoVetoTrackId == videoId) state.copy(pendingUndoVetoTrackId = null) else state
         }
-        blendClient?.vetoBlendTrack(playlistSyncId, videoId)
-        homeBrain?.onEvent(HomeEvent.TrackVetoed(TrackKey(videoId)))
+        val bClient = blendClient
+        if (bClient == null) {
+            blendOverlayStore?.unhideTrackLocally(playlistSyncId, videoId)
+            _uiState.update { it.copy(statusMessage = "VETO_FAILED") }
+            return
+        }
+        when (val res = bClient.vetoBlendTrack(playlistSyncId, videoId)) {
+            is RpcResult.Ok -> {
+                if (res.data.status == "OK" || res.data.status == "ALREADY_VETOED") {
+                    homeBrain?.onEvent(HomeEvent.TrackVetoed(TrackKey(videoId)))
+                } else {
+                    blendOverlayStore?.unhideTrackLocally(playlistSyncId, videoId)
+                    _uiState.update { it.copy(statusMessage = "VETO_FAILED:${res.data.status}") }
+                }
+            }
+            else -> {
+                blendOverlayStore?.unhideTrackLocally(playlistSyncId, videoId)
+                _uiState.update { it.copy(statusMessage = "VETO_FAILED") }
+            }
+        }
     }
 
     fun createBlendInvite() {
@@ -835,6 +860,8 @@ class PlaylistCollaborationViewModel(
                         _uiState.update { it.copy(statusMessage = "BLEND_INVITE_FAILED") }
                     }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Throwable) {
                 _blendState.update { it.copy(isCreatingInvite = false) }
                 _uiState.update { it.copy(statusMessage = "BLEND_INVITE_FAILED") }
@@ -857,91 +884,107 @@ class PlaylistCollaborationViewModel(
         onJoined: (playlistId: String, isFirstOpen: Boolean, redirectedNotice: Boolean) -> Unit,
     ) {
         val bClient = blendClient ?: return
-        viewModelScope.launch {
-            _blendState.update { it.copy(joinStep = BlendJoinStep.SYNCING_TASTE, joinError = null) }
-            capsuleExportCoordinator?.ensureFreshCapsuleForBlend()
+        if (joinBlendJob?.isActive == true) return
+        joinBlendJob =
+            viewModelScope.launch {
+                try {
+                    _blendState.update { it.copy(joinStep = BlendJoinStep.SYNCING_TASTE, joinError = null) }
+                    capsuleExportCoordinator?.ensureFreshCapsuleForBlend()
 
-            _blendState.update { it.copy(joinStep = BlendJoinStep.JOINING_INVITE) }
-            when (val res = bClient.acceptBlendInvite(rawToken)) {
-                is RpcResult.Ok -> {
-                    val data = res.data
-                    val pid = data.playlistId
-                    when (data.status) {
-                        "REDIRECTED_EXISTING", "ALREADY_MEMBER" -> {
-                            if (!pid.isNullOrBlank()) {
-                                syncEngine.syncPlaylist(pid)
-                                blendOverlayStore?.refreshFromServer(listOf(pid))
-                                _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE) }
-                                onJoined(pid, false, data.status == "REDIRECTED_EXISTING")
-                            } else {
-                                _blendState.update {
-                                    it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Missing Blend ID")
+                    _blendState.update { it.copy(joinStep = BlendJoinStep.JOINING_INVITE) }
+                    when (val res = bClient.acceptBlendInvite(rawToken)) {
+                        is RpcResult.Ok -> {
+                            val data = res.data
+                            val pid = data.playlistId
+                            when (data.status) {
+                                "REDIRECTED_EXISTING", "ALREADY_MEMBER" -> {
+                                    if (!pid.isNullOrBlank()) {
+                                        syncEngine.syncPlaylist(pid)
+                                        blendOverlayStore?.refreshFromServer(listOf(pid))
+                                        _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE) }
+                                        onJoined(pid, false, data.status == "REDIRECTED_EXISTING")
+                                    } else {
+                                        _blendState.update {
+                                            it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Missing Blend ID")
+                                        }
+                                    }
                                 }
-                            }
-                        }
-                        "ACCEPTED_NEEDS_ASSEMBLY" -> {
-                            if (pid.isNullOrBlank()) {
-                                _blendState.update {
-                                    it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Missing Blend ID")
-                                }
-                                return@launch
-                            }
-                            _blendState.update { it.copy(joinStep = BlendJoinStep.BLENDING_TASTES) }
-                            val coordinator = blendAssemblyCoordinator
-                            if (coordinator != null) {
-                                when (val outcome = coordinator.assembleAndCommit(pid)) {
-                                    is BlendAssemblyOutcome.Committed,
-                                    is BlendAssemblyOutcome.AlreadyFresh,
-                                    is BlendAssemblyOutcome.InsufficientSignal,
-                                    -> {
+                                "ACCEPTED_NEEDS_ASSEMBLY" -> {
+                                    if (pid.isNullOrBlank()) {
+                                        _blendState.update {
+                                            it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Missing Blend ID")
+                                        }
+                                        return@launch
+                                    }
+                                    _blendState.update { it.copy(joinStep = BlendJoinStep.BLENDING_TASTES) }
+                                    val coordinator = blendAssemblyCoordinator
+                                    if (coordinator != null) {
+                                        when (val outcome = coordinator.assembleAndCommit(pid)) {
+                                            is BlendAssemblyOutcome.Committed,
+                                            is BlendAssemblyOutcome.AlreadyFresh,
+                                            is BlendAssemblyOutcome.InsufficientSignal,
+                                            -> {
+                                                syncEngine.syncPlaylist(pid)
+                                                _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE, showStoryModal = true) }
+                                                onJoined(pid, true, false)
+                                            }
+                                            is BlendAssemblyOutcome.Failed -> {
+                                                _blendState.update {
+                                                    it.copy(joinStep = BlendJoinStep.FAILED, joinError = outcome.message)
+                                                }
+                                            }
+                                        }
+                                    } else {
                                         syncEngine.syncPlaylist(pid)
                                         _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE, showStoryModal = true) }
                                         onJoined(pid, true, false)
                                     }
-                                    is BlendAssemblyOutcome.Failed -> {
-                                        _blendState.update {
-                                            it.copy(joinStep = BlendJoinStep.FAILED, joinError = outcome.message)
-                                        }
+                                }
+                                else -> {
+                                    _blendState.update {
+                                        it.copy(joinStep = BlendJoinStep.FAILED, joinError = data.status)
                                     }
                                 }
-                            } else {
-                                syncEngine.syncPlaylist(pid)
-                                _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE, showStoryModal = true) }
-                                onJoined(pid, true, false)
+                            }
+                        }
+                        is RpcResult.TransientFailure -> {
+                            _blendState.update {
+                                it.copy(joinStep = BlendJoinStep.FAILED, joinError = res.message)
+                            }
+                        }
+                        is RpcResult.TerminalError -> {
+                            _blendState.update {
+                                it.copy(joinStep = BlendJoinStep.FAILED, joinError = "${res.errorCode}: ${res.message}")
+                            }
+                        }
+                        is RpcResult.Unauthorized -> {
+                            _blendState.update {
+                                it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Unauthorized: ${res.reason}")
                             }
                         }
                         else -> {
                             _blendState.update {
-                                it.copy(joinStep = BlendJoinStep.FAILED, joinError = data.status)
+                                it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Failed to join Blend")
                             }
                         }
                     }
-                }
-                is RpcResult.TransientFailure -> {
+                } catch (ce: CancellationException) {
+                    _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE, joinError = null) }
+                    throw ce
+                } catch (t: Throwable) {
                     _blendState.update {
-                        it.copy(joinStep = BlendJoinStep.FAILED, joinError = res.message)
-                    }
-                }
-                is RpcResult.TerminalError -> {
-                    _blendState.update {
-                        it.copy(joinStep = BlendJoinStep.FAILED, joinError = "${res.errorCode}: ${res.message}")
-                    }
-                }
-                is RpcResult.Unauthorized -> {
-                    _blendState.update {
-                        it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Unauthorized: ${res.reason}")
-                    }
-                }
-                else -> {
-                    _blendState.update {
-                        it.copy(joinStep = BlendJoinStep.FAILED, joinError = "Failed to join Blend")
+                        it.copy(
+                            joinStep = BlendJoinStep.FAILED,
+                            joinError = t.message ?: "Unexpected error joining Blend",
+                        )
                     }
                 }
             }
-        }
     }
 
     fun dismissBlendJoinOverlay() {
+        joinBlendJob?.cancel()
+        joinBlendJob = null
         _blendState.update { it.copy(joinStep = BlendJoinStep.IDLE, joinError = null) }
     }
 

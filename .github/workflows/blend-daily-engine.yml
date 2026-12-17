@@ -36,7 +36,7 @@ jobs:
       - uses: astral-sh/setup-uv@v4
         with:
           enable-cache: true
-          cache-dependency-glob: "tools/blend-engine/uv.lock"
+          cache-dependency-glob: "tools/blend-engine/pyproject.toml"
 
       - name: Restore Taste Capsule Delta Cache
         uses: actions/cache@v4
@@ -46,9 +46,9 @@ jobs:
           restore-keys: |
             blend-capsules-v1-${{ runner.os }}-
 
-      - name: Install Python 3.12 & Locked Wheel Graph
+      - name: Install Python 3.12 & Dependencies
         working-directory: tools/blend-engine
-        run: uv sync --frozen --no-dev
+        run: uv sync --no-dev
 
       - name: Run Plane H Daily Blend Engine
         working-directory: tools/blend-engine

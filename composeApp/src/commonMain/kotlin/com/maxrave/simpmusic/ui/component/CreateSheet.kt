@@ -235,14 +235,18 @@ fun CreateActions(
         )
     }
     if (showBlendInviteSheet) {
+        val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
         com.maxrave.simpmusic.ui.component.BlendInviteCreationSheet(
             isCreating = blendState.isCreatingInvite,
             webUrl = blendState.generatedBlendInviteWebUrl,
             onCopyLink = { url ->
-                uriHandler.openUri(url)
+                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(url))
             },
             onShareLink = { url ->
-                uriHandler.openUri(url)
+                com.maxrave.simpmusic.expect.shareUrl(
+                    title = "Join my Streamify Blend",
+                    url = url,
+                )
             },
             onDismiss = {
                 showBlendInviteSheet = false

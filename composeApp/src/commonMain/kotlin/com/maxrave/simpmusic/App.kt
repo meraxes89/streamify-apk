@@ -1029,6 +1029,9 @@ private fun MainAppContent(
                     if (bootStage == BootStage.INTERACTIVE_READY) {
                         com.streamify.sync.StreamifySyncEngine.planeGPlaylistFenceEnabled = true
                         org.koin.mp.KoinPlatform.getKoin()
+                            .getOrNull<com.streamify.sync.blend.BlendOverlayStore>()
+                            ?.warmFromDisk()
+                        org.koin.mp.KoinPlatform.getKoin()
                             .getOrNull<com.streamify.sync.playlist.PlaylistSyncEngine>()
                             ?.syncHeadsAndCatchUp()
                         com.streamify.sync.StreamifySyncEngine.onAuthenticatedUser(auth.user.id)
@@ -1070,6 +1073,9 @@ private fun MainAppContent(
                         .getOrNull<com.streamify.sync.v5.RealtimeSyncWakeupCoordinator>()
                         ?.stop()
                     v5Coordinator?.onAccountSignedOut(com.streamify.sync.v5.SignOutReason.USER_SIGN_OUT)
+                    org.koin.mp.KoinPlatform.getKoin()
+                        .getOrNull<com.streamify.sync.blend.BlendOverlayStore>()
+                        ?.clear()
                 }
                 else -> Unit
             }

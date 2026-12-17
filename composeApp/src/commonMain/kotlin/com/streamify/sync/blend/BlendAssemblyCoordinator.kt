@@ -180,7 +180,7 @@ class BlendAssemblyCoordinator(
                 }
 
             when (commitDto.status) {
-                "APPLIED" -> {
+                "OK", "APPLIED" -> {
                     val newEpoch = commitDto.blendEpoch ?: (bootstrap.blendEpoch + 1L)
                     overlayStore.upsertOverlay(
                         BlendSessionOverlay(

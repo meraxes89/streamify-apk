@@ -1117,25 +1117,42 @@ BEGIN
     ELSIF TG_TABLE_NAME = 'playlist_tracks' THEN
         IF EXISTS (
             SELECT 1 FROM public.playlists p
-            WHERE p.id = NEW.playlist_id AND (p.is_collaborative OR p.playlist_kind = 'blend')
+            WHERE p.id = COALESCE(NEW.playlist_id, OLD.playlist_id) AND (p.is_collaborative OR p.playlist_kind = 'blend')
         ) AND current_setting('streamify.plane_g_active', TRUE) IS DISTINCT FROM 'true' THEN
             RAISE EXCEPTION 'UPGRADE_REQUIRED: collaborative/blend playlists require Plane G/H'
                 USING ERRCODE = 'P0001';
+        END IF;
+        IF TG_OP = 'DELETE' THEN
+            RETURN OLD;
         END IF;
     END IF;
     RETURN NEW;
 END;
 $$;
 
+DROP TRIGGER IF EXISTS trg_plane_g_guard_legacy_playlists ON public.playlists;
+CREATE TRIGGER trg_plane_g_guard_legacy_playlists
+    BEFORE UPDATE ON public.playlists
+    FOR EACH ROW
+    EXECUTE FUNCTION public._plane_g_guard_legacy_playlist_write();
+
+DROP TRIGGER IF EXISTS trg_plane_g_guard_legacy_playlist_tracks ON public.playlist_tracks;
+CREATE TRIGGER trg_plane_g_guard_legacy_playlist_tracks
+    BEFORE INSERT OR UPDATE OR DELETE ON public.playlist_tracks
+    FOR EACH ROW
+    EXECUTE FUNCTION public._plane_g_guard_legacy_playlist_write();
+
 -- Inject Blend read-only / USE_BLEND_RPC / SEQ_EXPIRED guards into Plane G RPCs
 DO $$
 DECLARE
-    v_def TEXT;
+    v_fn      TEXT;
+    v_def     TEXT;
+    v_patched TEXT;
 BEGIN
     -- 1) pull_playlist_delta: always return SEQ_EXPIRED when p_since_seq < head_seq for Blend
     SELECT pg_get_functiondef('public.pull_playlist_delta(uuid, bigint, integer)'::regprocedure) INTO v_def;
     IF position('playlist_kind = ''blend''' IN v_def) = 0 THEN
-        v_def := replace(
+        v_patched := replace(
             v_def,
             'IF p_since_seq < v_head_seq THEN',
             'IF p_since_seq < v_head_seq THEN
@@ -1143,13 +1160,16 @@ BEGIN
             RETURN jsonb_build_object(''status'', ''SEQ_EXPIRED'', ''head_seq'', v_head_seq::TEXT, ''min_available_seq'', v_head_seq::TEXT);
         END IF;'
         );
-        EXECUTE v_def;
+        IF position('playlist_kind = ''blend''' IN v_patched) = 0 THEN
+            RAISE EXCEPTION 'Plane H patch did not match pull_playlist_delta';
+        END IF;
+        EXECUTE v_patched;
     END IF;
 
     -- 2) push_playlist_ops: reject all user mutations on Blend
     SELECT pg_get_functiondef('public.push_playlist_ops(uuid, text, jsonb)'::regprocedure) INTO v_def;
     IF position('BLEND_READ_ONLY' IN v_def) = 0 THEN
-        v_def := replace(
+        v_patched := replace(
             v_def,
             'v_role := private.playlist_role(p_playlist_id);',
             'IF EXISTS (SELECT 1 FROM public.playlists WHERE id = p_playlist_id AND playlist_kind = ''blend'') THEN
@@ -1157,54 +1177,59 @@ BEGIN
     END IF;
     v_role := private.playlist_role(p_playlist_id);'
         );
-        EXECUTE v_def;
+        IF position('BLEND_READ_ONLY' IN v_patched) = 0 THEN
+            RAISE EXCEPTION 'Plane H patch did not match push_playlist_ops';
+        END IF;
+        EXECUTE v_patched;
     END IF;
 
     -- 3) set_member_role, remove_member, leave_playlist, create_playlist_invite: USE_BLEND_RPC
-    FOREACH v_def IN ARRAY ARRAY[
+    FOREACH v_fn IN ARRAY ARRAY[
         'public.set_member_role(uuid, uuid, text)',
         'public.remove_member(uuid, uuid, boolean)',
         'public.leave_playlist(uuid)',
         'public.create_playlist_invite(uuid, text, integer, integer, text)'
     ]
     LOOP
-        SELECT pg_get_functiondef(v_def::regprocedure) INTO v_def;
+        SELECT pg_get_functiondef(v_fn::regprocedure) INTO v_def;
         IF position('USE_BLEND_RPC' IN v_def) = 0 THEN
-            v_def := replace(
+            v_patched := replace(
                 v_def,
-                'v_role := private.playlist_role(p_playlist_id);',
-                'IF EXISTS (SELECT 1 FROM public.playlists WHERE id = p_playlist_id AND playlist_kind = ''blend'') THEN
-        RETURN jsonb_build_object(''status'', ''USE_BLEND_RPC'');
+                '    IF v_uid IS NULL THEN
+        RETURN jsonb_build_object(''status'', ''UNAUTHORIZED'');
+    END IF;',
+                '    IF v_uid IS NULL THEN
+        RETURN jsonb_build_object(''status'', ''UNAUTHORIZED'');
     END IF;
-    v_role := private.playlist_role(p_playlist_id);'
-            );
-            -- leave_playlist may check playlist_role without assigning v_role
-            v_def := replace(
-                v_def,
-                'IF private.playlist_role(p_playlist_id) IS NULL THEN',
-                'IF EXISTS (SELECT 1 FROM public.playlists WHERE id = p_playlist_id AND playlist_kind = ''blend'') THEN
+
+    IF EXISTS (SELECT 1 FROM public.playlists WHERE id = p_playlist_id AND playlist_kind = ''blend'') THEN
         RETURN jsonb_build_object(''status'', ''USE_BLEND_RPC'');
-    END IF;
-    IF private.playlist_role(p_playlist_id) IS NULL THEN'
+    END IF;'
             );
-            EXECUTE v_def;
+            IF position('USE_BLEND_RPC' IN v_patched) = 0 THEN
+                RAISE EXCEPTION 'Plane H USE_BLEND_RPC patch did not match %', v_fn;
+            END IF;
+            EXECUTE v_patched;
         END IF;
     END LOOP;
 
-    -- 4) accept_playlist_invite: USE_BLEND_RPC when invite targets a Blend
+    -- 4) accept_playlist_invite: preserve INVITE_NOT_FOUND and return USE_BLEND_RPC when invite targets a Blend
     SELECT pg_get_functiondef('public.accept_playlist_invite(text)'::regprocedure) INTO v_def;
     IF position('USE_BLEND_RPC' IN v_def) = 0 THEN
-        v_def := replace(
+        v_patched := replace(
             v_def,
-            'IF NOT FOUND THEN',
-            'IF NOT FOUND THEN
-        RETURN jsonb_build_object(''status'', ''INVITE_INVALID'');
+            '        RETURN jsonb_build_object(''status'', ''INVITE_NOT_FOUND'');
+    END IF;',
+            '        RETURN jsonb_build_object(''status'', ''INVITE_NOT_FOUND'');
     END IF;
+
     IF EXISTS (SELECT 1 FROM public.playlists WHERE id = v_inv.playlist_id AND playlist_kind = ''blend'') THEN
         RETURN jsonb_build_object(''status'', ''USE_BLEND_RPC'');
-    END IF;
-    IF FALSE THEN'
+    END IF;'
         );
-        EXECUTE v_def;
+        IF position('USE_BLEND_RPC' IN v_patched) = 0 THEN
+            RAISE EXCEPTION 'Plane H USE_BLEND_RPC patch did not match accept_playlist_invite';
+        END IF;
+        EXECUTE v_patched;
     END IF;
 END $$;

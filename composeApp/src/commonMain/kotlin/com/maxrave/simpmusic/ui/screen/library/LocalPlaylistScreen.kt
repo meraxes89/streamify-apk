@@ -278,6 +278,14 @@ fun LocalPlaylistScreen(
             collabViewModel.touchBlendOpenedIfNeeded(syncId)
         }
     }
+    LaunchedEffect(blendState.isBlend, uiState.syncId, id) {
+        val syncId = uiState.syncId
+        if (blendState.isBlend && !syncId.isNullOrBlank() && id > 0L) {
+            org.koin.mp.KoinPlatform.getKoin()
+                .getOrNull<com.streamify.sync.blend.BlendOverlayStore>()
+                ?.registerKnownBlend(syncId, id)
+        }
+    }
     LaunchedEffect(collabUiState.isCollaborative, blendState.isBlend, uiState.syncId, lifecycleOwner) {
         val syncId = uiState.syncId
         if ((collabUiState.isCollaborative || blendState.isBlend) && !syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {

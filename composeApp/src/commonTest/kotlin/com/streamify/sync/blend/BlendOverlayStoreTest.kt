@@ -46,6 +46,18 @@ class BlendOverlayStoreTest {
             assertTrue(registry.isBlendPlaylist("blend-uuid-1"))
             assertEquals(PlaybackOriginKind.BLEND, registry.resolveOrigin("blend-uuid-1").kind)
             assertEquals(88, store.overlays.value["blend-uuid-1"]?.matchPct)
+
+            // Warm from disk + registerKnownBlend must tag LOCAL_PLAYLIST_ID+<id> as BLEND
+            val persistence = InMemoryBlendOverlayPersistence()
+            persistence.save(mapOf("blend-uuid-1" to overlay))
+            val coldRegistry = BlendPlaylistRegistry()
+            val coldStore = BlendOverlayStore(registry = coldRegistry, persistence = persistence)
+            coldStore.warmFromDisk()
+            coldStore.registerKnownBlend("blend-uuid-1", 42L)
+            assertEquals(
+                PlaybackOriginKind.BLEND,
+                coldRegistry.resolveOrigin(com.maxrave.common.LOCAL_PLAYLIST_ID + "42").kind,
+            )
         }
 
     @Test
