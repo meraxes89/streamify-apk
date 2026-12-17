@@ -251,6 +251,7 @@ class PlaybackSurfaceRouterTest {
         // User drags slider to 80_000ms and releases: playhead pins at 80_000ms and advances smoothly
         assertTrue(router.onSeekTo(80_000L))
         assertEquals(80_000L, router.state.value.playheadMs)
+        val seekCmdId = coord.state.value.pendingCmdId
 
         nowMs += 250L
         advanceTimeBy(PlaybackSurfaceRouter.TICKER_INTERVAL_MS)
@@ -272,6 +273,7 @@ class PlaybackSurfaceRouterTest {
                         durationMs = 200_000L,
                         currentQueueItemId = "q1",
                         windowTracks = listOf(ConnectQueueWindowItem("q1", "V", "vid-1", title = "Track")),
+                        lastCmdId = seekCmdId,
                     ),
                 ),
             ).jsonObject,
