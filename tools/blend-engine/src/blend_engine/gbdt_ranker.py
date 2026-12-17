@@ -17,7 +17,7 @@ FEATURE_NAMES: tuple[str, ...] = (
     "u_cos",
     "max_subtaste_cos",
     "bpr_margin",
-    "dot_prod",
+    "track_deg_norm",
     "min_veto_l2",
     "artist_cos",
     # Co-Play & Graph Proximity (5)
@@ -189,18 +189,20 @@ def extract_pair_features(
         is_familiar = 1.0 if ft is not None else 0.0
         imp = impression_map.get(vid)
         serve_streak = float(imp.serve_streak) if imp is not None else 0.0
-        days_since = (
-            float(max(0, (ref_date - date.fromisoformat(imp.last_served_date)).days))
-            if imp is not None
-            else 30.0
-        )
+        days_since = 30.0
+        if imp is not None and imp.last_served_date:
+            try:
+                days_since = float(max(0, (ref_date - date.fromisoformat(imp.last_served_date[:10])).days))
+            except ValueError:
+                days_since = 30.0
         idf_debias = math.log(float(n_users) / (1.0 + deg)) if deg >= 0 else 0.0
+        track_deg_norm = min(1.0, math.log1p(max(0.0, deg)) / 6.0)
 
         row_vals = (
             u_cos,
             max_sub_cos,
             bpr_margin,
-            u_cos,
+            track_deg_norm,
             min_veto_l2,
             a_cos,
             max_coplay,
@@ -270,7 +272,7 @@ def train_self_supervised_ranker(
         weights: list[float] = []
 
         for ft in cap.familiar_tracks:
-            if ft.id not in cap.track_catalog or not _is_holdout_pair(uid, ft.id):
+            if ft.id not in artifacts.eligible_catalog or not _is_holdout_pair(uid, ft.id):
                 continue
             cands.append(ft.id)
             if ft.liked and ft.norm_score >= 0.7:
@@ -282,7 +284,7 @@ def train_self_supervised_ranker(
             weights.append(1.0)
 
         for dc in cap.discovery_candidates[:20]:
-            if dc.id in cap.track_catalog and dc.id not in veto_set:
+            if dc.id in artifacts.eligible_catalog and dc.id not in veto_set:
                 cands.append(dc.id)
                 labels.append(1)
                 weights.append(1.0)
@@ -296,7 +298,7 @@ def train_self_supervised_ranker(
         vetoed_artist_tracks = [
             vid
             for vid, meta in sorted(cap.track_catalog.items())
-            if meta.aid and meta.aid in veto_aids and vid not in veto_set
+            if vid in artifacts.eligible_catalog and meta.aid and meta.aid in veto_aids and vid not in veto_set
         ][:40]
         for vid in vetoed_artist_tracks:
             cands.append(vid)
@@ -390,8 +392,11 @@ def score_member_candidates(
         if ranker_artifacts.is_fallback or ranker_artifacts.model is None:
             probs = _linear_prior_score(feats)
         else:
-            raw_pred = ranker_artifacts.model.predict(feats)
-            probs = _sigmoid(np.asarray(raw_pred, dtype=np.float64))
+            raw_pred = np.asarray(ranker_artifacts.model.predict(feats), dtype=np.float64)
+            mean_r = float(np.mean(raw_pred))
+            std_r = max(float(np.std(raw_pred)), 1e-6)
+            z_pred = np.clip((raw_pred - mean_r) / std_r, -4.0, 4.0)
+            probs = _sigmoid(1.5 * z_pred)
 
         scores[u_i, :] = np.asarray([_quantize1e6(float(p)) for p in probs], dtype=np.float64)
 

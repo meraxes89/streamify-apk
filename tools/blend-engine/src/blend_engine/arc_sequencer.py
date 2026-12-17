@@ -13,20 +13,20 @@ def _quantize1e6(val: float) -> int:
 
 
 def target_energy_curve(pos: int, total: int) -> float:
-    """4-phase DJ/radio listening arc: Hook -> Build -> Peak -> Cool-down."""
+    """Continuous 4-phase DJ/radio listening arc: Hook -> Build -> Peak -> Cool-down."""
     if total <= 1:
         return 0.65
     frac = float(pos) / float(total - 1)
     if frac <= 0.10:  # Slots 0-5: Hook & Handshake
         return 0.65
-    if frac <= 0.48:  # Slots 6-24: Rising wave
+    if frac <= 0.48:  # Slots 6-24: Rising wave (0.65 -> 0.85)
         t = (frac - 0.10) / 0.38
-        return 0.55 + 0.30 * t
+        return 0.65 + 0.20 * t
     if frac <= 0.76:  # Slots 25-37: Peak momentum
         return 0.85
-    # Slots 38-49: Smooth melodic landing
+    # Slots 38-49: Smooth melodic landing (0.85 -> 0.40)
     t = (frac - 0.76) / 0.24
-    return 0.75 - 0.35 * t
+    return 0.85 - 0.45 * t
 
 
 def _octave_bpm_dist(b_i: float, b_j: float) -> float:

@@ -7,6 +7,7 @@ from .b3_parity import (
     allocate_and_sequence,
     build_overlay_and_tracks,
     evaluate_pool,
+    quantize_1e6,
 )
 from .config import BlendEngineConfig
 from .crypto_seed import derive_epoch_seed
@@ -29,16 +30,20 @@ def assemble_batch(
     utc_date_iso: str,
     config: BlendEngineConfig,
     ranker_artifacts: GbdtRankerArtifacts | None = None,
+    clusters_by_user: dict[str, UserSubClusters | None] | None = None,
 ) -> list[BlendCommitItem]:
     is_ml_regime = getattr(artifacts, "regime", "") in ("HYBRID_ALS_OT", "GRAPH_SVD_OT")
-    subclusters_cache: dict[str, UserSubClusters | None] = {}
-    if is_ml_regime:
-        for uid in sorted(capsules_by_user.keys()):
-            subclusters_cache[uid] = extract_user_subclusters(
-                capsules_by_user[uid],
-                artifacts,
-                random_seed=config.random_seed,
-            )
+    if clusters_by_user is not None:
+        subclusters_cache = dict(clusters_by_user)
+    else:
+        subclusters_cache = {}
+        if is_ml_regime:
+            for uid in sorted(capsules_by_user.keys()):
+                subclusters_cache[uid] = extract_user_subclusters(
+                    capsules_by_user[uid],
+                    artifacts,
+                    random_seed=config.random_seed,
+                )
 
     commits: list[BlendCommitItem] = []
     for job in sorted(jobs, key=lambda j: j.playlist_id):
@@ -93,7 +98,17 @@ def assemble_batch(
         if getattr(artifacts, "regime", "") == "GRAPH_SVD_OT" and len(pool.active_member_ids) >= 2:
             active_members = [u for u in pool.sorted_member_ids if u in pool.active_member_ids]
             track_by_id = {t.video_id: t for t in pool.tracks}
-            cand_ids = sorted(track_by_id.keys())[:350]
+            ranked_pool = sorted(
+                pool.tracks,
+                key=lambda t: (
+                    -quantize_1e6(
+                        max(t.affinity_by_user.values(), default=0.0)
+                        + 0.5 * (sum(t.affinity_by_user.values()) / max(1, len(t.affinity_by_user)))
+                    ),
+                    t.video_id,
+                ),
+            )
+            cand_ids = [t.video_id for t in ranked_pool[:350]]
             catalog = {vid: track_by_id[vid].meta for vid in cand_ids}
             imp_map = {row.track_id: row for row in job.impression_history}
             effective_ranker = ranker_artifacts or GbdtRankerArtifacts(model=None, is_fallback=True)

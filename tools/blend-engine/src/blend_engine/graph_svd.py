@@ -244,27 +244,42 @@ def train_graph_svd_and_voyager(
         shape=(n_nodes, n_nodes),
         dtype=np.float64,
     )
+    # Symmetrize SPPMI before spectral decomposition
+    sppmi = (0.5 * (sppmi + sppmi.T)).tocsr()
     sppmi.sort_indices()
 
-    dim = min(embedding_dim, max(2, n_nodes - 2))
+    raw_dim = min(embedding_dim, max(2, n_nodes - 2))
     if sppmi.nnz == 0:
-        emb = np.zeros((n_nodes, dim), dtype=np.float64)
+        emb = np.zeros((n_nodes, raw_dim), dtype=np.float64)
         emb[:, 0] = 1.0
     elif n_nodes <= 128:
         dense_sym = sppmi.toarray()
-        dense_sym = 0.5 * (dense_sym + dense_sym.T)
         eigvals, eigvecs = np.linalg.eigh(dense_sym)
-        order = np.argsort(-np.abs(eigvals))[:dim]
+        order = np.argsort(-eigvals)[:raw_dim]
         u_svd = eigvecs[:, order]
-        s_svd = np.maximum(np.abs(eigvals[order]), 0.0)
+        s_svd = np.maximum(eigvals[order], 0.0)
         emb = u_svd * np.sqrt(s_svd)[None, :]
     else:
-        v0 = np.ones(n_nodes, dtype=np.float64) / math.sqrt(float(n_nodes))
-        u_svd, s_svd, _ = svds(sppmi, k=dim, v0=v0)
-        order = np.argsort(-s_svd)
-        u_svd = u_svd[:, order]
-        s_svd = np.maximum(s_svd[order], 0.0)
-        emb = u_svd * np.sqrt(s_svd)[None, :]
+        try:
+            v0 = np.ones(n_nodes, dtype=np.float64) / math.sqrt(float(n_nodes))
+            u_svd, s_svd, _ = svds(sppmi, k=raw_dim, v0=v0)
+            order = np.argsort(-s_svd)
+            u_svd = u_svd[:, order]
+            s_svd = np.maximum(s_svd[order], 0.0)
+            emb = u_svd * np.sqrt(s_svd)[None, :]
+        except Exception:
+            dense_sym = sppmi.toarray()
+            eigvals, eigvecs = np.linalg.eigh(dense_sym)
+            order = np.argsort(-eigvals)[:raw_dim]
+            u_svd = eigvecs[:, order]
+            s_svd = np.maximum(eigvals[order], 0.0)
+            emb = u_svd * np.sqrt(s_svd)[None, :]
+
+    if raw_dim < embedding_dim:
+        padded = np.zeros((n_nodes, embedding_dim), dtype=np.float64)
+        padded[:, :raw_dim] = emb
+        emb = padded
+    dim = embedding_dim
 
     emb = _l2_normalize_rows(emb)
     u_vecs = emb[:n_u].copy()
@@ -436,7 +451,7 @@ def build_graph_bundle_tar_zst(
 
         if artifacts.voyager_index is not None and artifacts.track_vecs_norm is not None:
             hnsw_bytes = artifacts.voyager_index.as_bytes()
-            h_info = tarfile.TarInfo(f"voyager_{artifacts.dim}d.hnsw")
+            h_info = tarfile.TarInfo("voyager_64d.hnsw")
             h_info.size = len(hnsw_bytes)
             tar.addfile(h_info, io.BytesIO(hnsw_bytes))
 
@@ -450,7 +465,7 @@ def build_graph_bundle_tar_zst(
             pq_buf = io.BytesIO()
             df_tracks.write_parquet(pq_buf)
             pq_bytes = pq_buf.getvalue()
-            p_info = tarfile.TarInfo(f"tracks_{artifacts.dim}d.parquet")
+            p_info = tarfile.TarInfo("tracks_64d.parquet")
             p_info.size = len(pq_bytes)
             tar.addfile(p_info, io.BytesIO(pq_bytes))
 

@@ -37,17 +37,11 @@ async def run_async(config: BlendEngineConfig) -> int:
 
     capsules = await sync_capsules_delta(snapshot.taste_heads, config)
 
-    session_vetoes_by_user: dict[str, set[str]] = {}
-    for job in snapshot.active_jobs:
-        if not job.vetoed_track_ids:
-            continue
-        for member in job.members:
-            session_vetoes_by_user.setdefault(member.user_id, set()).update(job.vetoed_track_ids)
-
+    # Do NOT fan out per-session blend_track_vetoes into global user embeddings;
+    # per-session vetoes are enforced per-job inside evaluate_pool().
     artifacts = train_graph_svd_and_voyager(
         capsules_by_user=capsules,
         config=config,
-        session_vetoes_by_user=session_vetoes_by_user,
     )
     log.info(
         "Stage 1 Graph-SVD regime=%s lambda_collab=%.4f active_users=%d tracks_df2=%d edges=%d",
@@ -84,11 +78,12 @@ async def run_async(config: BlendEngineConfig) -> int:
         utc_date_iso=utc_date_iso,
         config=config,
         ranker_artifacts=ranker_artifacts,
+        clusters_by_user=clusters_by_user,
     )
     log.info("Assembled %d/%d active Blend slates", len(commits), len(snapshot.active_jobs))
 
-    if config.dry_run:
-        log.info("Dry run enabled; skipping DB commit and ml-artifacts upload.")
+    if config.dry_run or not commits:
+        log.info("Skipping DB commit and ml-artifacts upload (dry_run=%s, commits=%d).", config.dry_run, len(commits))
         return 0
 
     applied, stale = commit_blend_batches(commits, config)

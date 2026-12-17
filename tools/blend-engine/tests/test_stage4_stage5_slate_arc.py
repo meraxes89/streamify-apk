@@ -69,8 +69,9 @@ class Stage4Stage5SlateArcTest(unittest.TestCase):
             self.assertIn(t.primary_contributor, members)
         self.assertTrue(all(c <= 2 for c in artist_counts.values()))
 
-        # Energy curve shape & Beam TSP determinism
+        # Energy curve continuity & shape
         self.assertAlmostEqual(target_energy_curve(0, 50), 0.65, places=2)
+        self.assertAlmostEqual(target_energy_curve(5, 50), 0.65, places=1)
         self.assertAlmostEqual(target_energy_curve(30, 50), 0.85, places=2)
         self.assertLess(target_energy_curve(49, 50), target_energy_curve(30, 50))
 
