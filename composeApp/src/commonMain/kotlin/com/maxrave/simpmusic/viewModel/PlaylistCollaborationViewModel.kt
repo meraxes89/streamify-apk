@@ -127,9 +127,18 @@ class PlaylistCollaborationViewModel(
         actionKey: String,
         block: suspend () -> Unit,
     ) {
-        if (actionKey in _uiState.value.inFlightActions) return
+        var acquired = false
+        _uiState.update { state ->
+            acquired = false
+            if (actionKey in state.inFlightActions) {
+                state
+            } else {
+                acquired = true
+                state.copy(inFlightActions = state.inFlightActions + actionKey)
+            }
+        }
+        if (!acquired) return
         viewModelScope.launch {
-            _uiState.update { it.copy(inFlightActions = it.inFlightActions + actionKey) }
             try {
                 block()
             } finally {
