@@ -861,7 +861,8 @@ class ConnectSessionCoordinator(
                 pendingCmdId = null,
             )
             _state.value = next
-            lastConfirmedState = next
+            pendingMutations.clear()
+            confirmedRemoteState = next
         }
     }
 
