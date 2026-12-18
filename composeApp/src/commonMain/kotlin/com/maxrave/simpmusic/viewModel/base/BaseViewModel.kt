@@ -36,6 +36,9 @@ abstract class BaseViewModel :
     ViewModel(),
     KoinComponent {
     protected val mediaPlayerHandler: MediaPlayerHandler by inject<MediaPlayerHandler>()
+    protected val playbackGateway: com.streamify.continuity.router.PlaybackGateway? by lazy {
+        getKoin().getOrNull()
+    }
 
     /**
      * Get now playing video id
@@ -114,8 +117,13 @@ abstract class BaseViewModel :
      * Communicate with SimpleMediaServiceHandler to load media item
      */
     fun setQueueData(queueData: QueueData.Data) {
-        mediaPlayerHandler.reset()
-        mediaPlayerHandler.setQueueData(queueData)
+        val gateway = playbackGateway
+        if (gateway != null) {
+            gateway.setQueueData(queueData)
+        } else {
+            mediaPlayerHandler.reset()
+            mediaPlayerHandler.setQueueData(queueData)
+        }
     }
 
     fun <T> loadMediaItem(
@@ -124,16 +132,30 @@ abstract class BaseViewModel :
         index: Int? = null,
     ) {
         viewModelScope.launch {
-            mediaPlayerHandler.loadMediaItem(
-                anyTrack = anyTrack,
-                type = type,
-                index = index,
-            )
+            val gateway = playbackGateway
+            if (gateway != null) {
+                gateway.loadMediaItem(
+                    anyTrack = anyTrack,
+                    type = type,
+                    index = index,
+                )
+            } else {
+                mediaPlayerHandler.loadMediaItem(
+                    anyTrack = anyTrack,
+                    type = type,
+                    index = index,
+                )
+            }
         }
     }
 
     fun shufflePlaylist(firstPlayIndex: Int = 0) {
-        mediaPlayerHandler.shufflePlaylist(firstPlayIndex)
+        val gateway = playbackGateway
+        if (gateway != null) {
+            gateway.shufflePlaylist(firstPlayIndex)
+        } else {
+            mediaPlayerHandler.shufflePlaylist(firstPlayIndex)
+        }
     }
 
     private val playbackSongRepository: SongRepository by inject<SongRepository>()

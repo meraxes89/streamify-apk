@@ -7,6 +7,7 @@ import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.continuity.bridge.ConnectPlayerPort
 import com.streamify.continuity.bridge.MediaPlayerHandlerConnectPort
 import com.streamify.continuity.bridge.SupabaseConnectTransport
+import com.streamify.continuity.router.PlaybackGateway
 import com.streamify.continuity.router.PlaybackSurfaceRouter
 import com.streamify.supabase.realtime.SupabaseRealtimeClient
 import com.streamify.supabase.resolvePlatformDeviceInfo
@@ -62,5 +63,14 @@ val continuityModule = module {
             bridge = get(),
             realtimeClient = get(),
         )
+    }
+
+    single<PlaybackGateway?> {
+        getOrNull<MediaPlayerHandler>()?.let { handler ->
+            PlaybackGateway(
+                localHandler = handler,
+                surfaceRouter = get(),
+            )
+        }
     }
 }

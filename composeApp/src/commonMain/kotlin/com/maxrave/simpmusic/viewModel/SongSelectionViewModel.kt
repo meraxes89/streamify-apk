@@ -63,7 +63,12 @@ class SongSelectionViewModel(
                 makeToast(getString(Res.string.error_occurred))
                 return@launch
             }
-            songs.asReversed().forEach { mediaPlayerHandler.playNext(it.toTrack()) }
+            val gateway = playbackGateway
+            if (gateway != null) {
+                songs.asReversed().forEach { gateway.playNext(it.toTrack()) }
+            } else {
+                songs.asReversed().forEach { mediaPlayerHandler.playNext(it.toTrack()) }
+            }
             makeToast(getString(Res.string.play_next))
         }
     }
@@ -75,10 +80,16 @@ class SongSelectionViewModel(
                 makeToast(getString(Res.string.error_occurred))
                 return@launch
             }
-            mediaPlayerHandler.loadMoreCatalog(
-                ArrayList(songs.map { it.toTrack() }),
-                isAddToQueue = true,
-            )
+            val tracks = songs.map { it.toTrack() }
+            val gateway = playbackGateway
+            if (gateway != null) {
+                gateway.addToQueue(tracks)
+            } else {
+                mediaPlayerHandler.loadMoreCatalog(
+                    ArrayList(tracks),
+                    isAddToQueue = true,
+                )
+            }
             makeToast(getString(Res.string.added_to_queue))
         }
     }

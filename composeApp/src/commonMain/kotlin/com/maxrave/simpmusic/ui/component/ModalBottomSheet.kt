@@ -1268,7 +1268,7 @@ fun QueueBottomSheet(
                                                 .fillMaxWidth(),
                                         onClickListener = { videoId ->
                                             if (videoId == track.videoId) {
-                                                musicServiceHandler.playMediaItemInMediaSource(index)
+                                                sharedViewModel.playMediaItemInMediaSource(index, debounced = false)
                                             }
                                         },
                                         onMoreClickListener = {

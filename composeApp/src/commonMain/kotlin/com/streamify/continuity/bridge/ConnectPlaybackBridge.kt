@@ -238,7 +238,11 @@ class MediaPlayerHandlerConnectPort(
                 ConnectCommandType.QUEUE_INSERT -> {
                     val tracks = ArrayList(cmd.items.map { it.toCatalogTrack() })
                     if (tracks.isNotEmpty()) {
-                        handler.loadMoreCatalog(tracks, isAddToQueue = true)
+                        if (cmd.sortKey == com.streamify.continuity.router.PlaybackSurfaceRouter.QUEUE_INSERT_NEXT_MARKER) {
+                            tracks.asReversed().forEach { handler.playNext(it) }
+                        } else {
+                            handler.loadMoreCatalog(tracks, isAddToQueue = true)
+                        }
                     }
                 }
                 ConnectCommandType.QUEUE_DELETE -> {
@@ -250,11 +254,22 @@ class MediaPlayerHandlerConnectPort(
                     }
                 }
                 ConnectCommandType.SET_QUEUE -> {
+                    val tracks = cmd.items.map { it.toCatalogTrack() }
                     val items = cmd.items.map { it.toGenericMediaItem() }
                     if (items.isNotEmpty()) {
+                        val startIdx = cmd.trackId?.let { tid ->
+                            cmd.items.indexOfFirst { it.trackId == tid }.takeIf { it >= 0 }
+                        } ?: 0
                         handler.clearMediaItems()
+                        handler.setQueueData(
+                            com.maxrave.domain.mediaservice.handler.QueueData.Data(
+                                listTracks = ArrayList(tracks),
+                                firstPlayedTrack = tracks.getOrNull(startIdx),
+                                playlistId = cmd.sourceId,
+                            ),
+                        )
                         handler.addMediaItemList(items)
-                        handler.playMediaItemInMediaSource(0)
+                        handler.playMediaItemInMediaSource(startIdx)
                     }
                 }
                 else -> Unit
@@ -620,9 +635,22 @@ class ConnectPlaybackBridge(
                 handler.controlState
                     .map { Triple(it.isPlaying, it.isShuffle, it.repeatState.toConnectRepeatMode()) }
                     .distinctUntilChanged()
-                    .collect {
+                    .collect { (isPlaying, _, _) ->
                         if (inFlightRemoteMutations > 0) return@collect
-                        if (coordinator.state.value.role == ConnectRole.ACTIVE_SPEAKER) {
+                        val session = coordinator.state.value
+                        if (session.role == ConnectRole.CONTROLLER && isPlaying) {
+                            inFlightRemoteMutations++
+                            try {
+                                playerPort.pause()
+                            } finally {
+                                inFlightRemoteMutations = (inFlightRemoteMutations - 1).coerceAtLeast(0)
+                            }
+                            if (!session.isPlaying) {
+                                coordinator.sendCommand(ConnectCommandType.PLAY)
+                            }
+                            return@collect
+                        }
+                        if (session.role == ConnectRole.ACTIVE_SPEAKER) {
                             hardwareDirtySignal.tryEmit(Unit)
                         }
                     }
@@ -656,6 +684,16 @@ class ConnectPlaybackBridge(
                             ConnectRole.ACTIVE_SPEAKER -> {
                                 publishHardwareSnapshot(handler, currentTrack = item, lastCmdId = pendingAckCmdId)
                                 pendingAckCmdId = null
+                            }
+                            ConnectRole.CONTROLLER -> {
+                                if (handler.controlState.value.isPlaying) {
+                                    inFlightRemoteMutations++
+                                    try {
+                                        playerPort.pause()
+                                    } finally {
+                                        inFlightRemoteMutations = (inFlightRemoteMutations - 1).coerceAtLeast(0)
+                                    }
+                                }
                             }
                             else -> Unit
                         }

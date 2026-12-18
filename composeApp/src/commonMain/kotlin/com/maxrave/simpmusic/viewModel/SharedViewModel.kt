@@ -199,6 +199,9 @@ class SharedViewModel(
     private val playbackSurfaceRouter: com.streamify.continuity.router.PlaybackSurfaceRouter? by lazy {
         getKoin().getOrNull()
     }
+    private val playbackGateway: com.streamify.continuity.router.PlaybackGateway? by lazy {
+        getKoin().getOrNull()
+    }
     val playbackSurface: StateFlow<com.streamify.continuity.router.PlaybackSurfaceState> by lazy {
         playbackSurfaceRouter?.state ?: MutableStateFlow(com.streamify.continuity.router.PlaybackSurfaceState()).asStateFlow()
     }
@@ -480,9 +483,7 @@ class SharedViewModel(
         MutableStateFlow<NowPlayingScreenData>(
             NowPlayingScreenData.initial(),
         )
-    val nowPlayingScreenData: StateFlow<NowPlayingScreenData> = _nowPlayingScreenData
-
-    val surfaceScreenData: StateFlow<NowPlayingScreenData> by lazy {
+    val nowPlayingScreenData: StateFlow<NowPlayingScreenData> by lazy {
         combine(_nowPlayingScreenData, playbackSurface, _remoteEnrichedSong, _remoteLyricsData) { local, surface, enriched, remoteLyrics ->
             if ((!surface.isRemoteControlling && !surface.isDormant) || surface.remoteTrack == null) {
                 local
@@ -503,6 +504,9 @@ class SharedViewModel(
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), _nowPlayingScreenData.value)
     }
+
+    val surfaceScreenData: StateFlow<NowPlayingScreenData>
+        get() = nowPlayingScreenData
 
     val surfaceTimeline: StateFlow<TimeLine> by lazy {
         combine(_timeline, playbackSurface) { local, surface ->
@@ -647,13 +651,13 @@ class SharedViewModel(
                             if (timeline.isLive) return@collectLatest
                             log("Timeline job ${(it.first.total.toString() + it.second.songEntity?.videoId).hashCode()}")
                             if (timeline.total > 0 && nowPlaying.songEntity != null) {
-                                if (nowPlaying.mediaItem.isSong() && nowPlayingScreenData.value.canvasData == null) {
+                                if (nowPlaying.mediaItem.isSong() && _nowPlayingScreenData.value.canvasData == null) {
                                     Logger.w(tag, "Duration is ${timeline.total}")
                                     Logger.w(tag, "MediaId is ${nowPlaying.mediaItem.mediaId}")
                                     getCanvas(nowPlaying.mediaItem.mediaId, (timeline.total / 1000).toInt())
                                 }
                                 nowPlaying.songEntity?.let { song ->
-                                    if (nowPlayingScreenData.value.lyricsData == null) {
+                                    if (_nowPlayingScreenData.value.lyricsData == null) {
                                         Logger.w(tag, "Get lyrics from format")
                                         getLyricsFromFormat(nowPlaying.mediaItem.isVideo(), song, (timeline.total / 1000).toInt())
                                     }
@@ -2166,7 +2170,7 @@ class SharedViewModel(
                                     }
                                 }
                         }
-                        nowPlayingScreenData.value.lyricsData?.lyrics?.let {
+                        _nowPlayingScreenData.value.lyricsData?.lyrics?.let {
                             getAITranslationLyrics(
                                 videoId,
                                 it,
@@ -2612,16 +2616,39 @@ class SharedViewModel(
         _recreateActivity.value = false
     }
 
+    fun playMediaItemInMediaSource(
+        index: Int,
+        debounced: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            val gateway = playbackGateway
+            if (gateway != null) {
+                gateway.playMediaItemInMediaSource(index = index, debounced = debounced)
+            } else {
+                mediaPlayerHandler.playMediaItemInMediaSource(index)
+            }
+        }
+    }
+
     fun addListToQueue(listTrack: ArrayList<Track>) {
         viewModelScope.launch {
             // A radio, a mix or an Endless queue has no end to append to, so a single song (the swipe
             // on a song row) goes right after the current one instead.
             val endlessQueue = dataStoreManager.endlessQueue.first() == TRUE
+            val gateway = playbackGateway
             if (listTrack.size == 1 && mediaPlayerHandler.queueData.value.addToQueueBlock(endlessQueue) != null) {
-                mediaPlayerHandler.playNext(listTrack.first())
+                if (gateway != null) {
+                    gateway.playNext(listTrack.first())
+                } else {
+                    mediaPlayerHandler.playNext(listTrack.first())
+                }
                 makeToast(getString(Res.string.play_next))
             } else {
-                mediaPlayerHandler.loadMoreCatalog(listTrack)
+                if (gateway != null) {
+                    gateway.addToQueue(listTrack)
+                } else {
+                    mediaPlayerHandler.loadMoreCatalog(listTrack)
+                }
                 makeToast(getString(Res.string.added_to_queue))
             }
         }

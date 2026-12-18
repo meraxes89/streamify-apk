@@ -350,7 +350,13 @@ class NowPlayingBottomSheetViewModel(
 
                 is NowPlayingBottomSheetUIEvent.PlayNext -> {
                     val songEntity = songRepository.getSongById(songUIState.videoId).singleOrNull() ?: return@launch
-                    mediaPlayerHandler.playNext(songEntity.toTrack())
+                    val track = songEntity.toTrack()
+                    val gateway = playbackGateway
+                    if (gateway != null) {
+                        gateway.playNext(track)
+                    } else {
+                        mediaPlayerHandler.playNext(track)
+                    }
                     playbackBrainObserver?.onQueuePromoted(
                         videoId = songEntity.videoId,
                         artistIds = songEntity.artistId.orEmpty(),
@@ -361,7 +367,13 @@ class NowPlayingBottomSheetViewModel(
 
                 is NowPlayingBottomSheetUIEvent.AddToQueue -> {
                     val songEntity = songRepository.getSongById(songUIState.videoId).singleOrNull() ?: return@launch
-                    mediaPlayerHandler.loadMoreCatalog(arrayListOf(songEntity.toTrack()), isAddToQueue = true)
+                    val track = songEntity.toTrack()
+                    val gateway = playbackGateway
+                    if (gateway != null) {
+                        gateway.addToQueue(listOf(track))
+                    } else {
+                        mediaPlayerHandler.loadMoreCatalog(arrayListOf(track), isAddToQueue = true)
+                    }
                     playbackBrainObserver?.onQueuePromoted(
                         videoId = songEntity.videoId,
                         artistIds = songEntity.artistId.orEmpty(),

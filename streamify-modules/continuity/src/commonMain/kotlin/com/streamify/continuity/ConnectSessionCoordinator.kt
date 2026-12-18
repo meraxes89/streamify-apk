@@ -434,6 +434,25 @@ class ConnectSessionCoordinator(
                     base
                 }
             }
+            ConnectCommandType.SET_QUEUE -> { base ->
+                if (items.isNotEmpty()) {
+                    val active = trackId?.let { tid -> items.firstOrNull { it.trackId == tid } }
+                        ?: trackSummary
+                        ?: items.first()
+                    base.copy(
+                        isPlaying = true,
+                        anchorPosMs = positionMs ?: 0L,
+                        anchorServerMs = now,
+                        durationMs = active.durationMs.takeIf { it > 0L } ?: base.durationMs,
+                        currentQueueItemId = active.queueItemId,
+                        sourceContext = sourceContext ?: base.sourceContext,
+                        sourceId = sourceId ?: base.sourceId,
+                        windowTracks = items,
+                    )
+                } else {
+                    base
+                }
+            }
             else -> { base -> base }
         }
         if (pendingMutations.size >= MAX_PENDING_MUTATIONS) {

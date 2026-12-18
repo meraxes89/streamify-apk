@@ -443,7 +443,7 @@ fun NowPlayingScreenContent(
                             sharedViewModel.onUIEvent(UIEvent.SkipToPrevious)
                         }
                         is ArtworkSeekAction.Skip -> {
-                            mediaPlayerHandler.playMediaItemInMediaSource(action.index)
+                            sharedViewModel.playMediaItemInMediaSource(action.index, debounced = true)
                         }
                         ArtworkSeekAction.NoOp -> {
                             Unit
@@ -718,7 +718,7 @@ fun NowPlayingScreenContent(
             NowPlayingContentActions(
                 onUIEvent = { sharedViewModel.onUIEvent(it) },
                 onSeekToQueueIndex = { index ->
-                    mediaPlayerHandler.playMediaItemInMediaSource(index)
+                    sharedViewModel.playMediaItemInMediaSource(index, debounced = false)
                 },
                 onArtworkBitmap = { sharedViewModel.setBitmap(it) },
                 onSliderChange = {},

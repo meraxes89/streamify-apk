@@ -79,6 +79,7 @@ class PlaybackSurfaceRouter(
     val state: StateFlow<PlaybackSurfaceState> = _state.asStateFlow()
 
     private var tickerJob: Job? = null
+    private var swipeDebounceJob: Job? = null
 
     @OptIn(ExperimentalAtomicApi::class)
     private val pendingSeek = AtomicReference<PendingSeek?>(null)
@@ -285,11 +286,95 @@ class PlaybackSurfaceRouter(
         return true
     }
 
+    /**
+     * Dispatches an atomic `SET_QUEUE` command with an asymmetric 50-track window
+     * (`-10` behind / `+39` ahead of [startTrackId]) and lightweight context metadata
+     * so large playlists never exceed Supabase Realtime broadcast limits.
+     */
+    fun onSetQueueAndPlayRequested(
+        queueTracks: List<ConnectQueueWindowItem>,
+        startTrackId: String,
+        sourceContext: String? = null,
+        sourceId: String? = null,
+    ): Boolean {
+        if (coordinator.state.value.role != ConnectRole.CONTROLLER) return false
+        if (queueTracks.isEmpty()) {
+            return onPlayTrackRequested(startTrackId)
+        }
+        val window = sliceAsymmetricWindow(queueTracks, startTrackId)
+        val summary = window.firstOrNull { it.trackId == startTrackId } ?: window.first()
+        coordinator.sendCommand(
+            type = ConnectCommandType.SET_QUEUE,
+            trackId = summary.trackId,
+            positionMs = 0L,
+            sourceContext = sourceContext,
+            sourceId = sourceId,
+            items = window,
+            trackSummary = summary,
+        )
+        return true
+    }
+
+    /**
+     * Routes `playNext` (`insertNext = true`) or `addToQueue` (`insertNext = false`)
+     * to the active remote speaker when controlling.
+     */
+    fun onQueueInsertRequested(
+        items: List<ConnectQueueWindowItem>,
+        insertNext: Boolean,
+    ): Boolean {
+        if (coordinator.state.value.role != ConnectRole.CONTROLLER) return false
+        if (items.isEmpty()) return true
+        coordinator.sendCommand(
+            type = ConnectCommandType.QUEUE_INSERT,
+            sortKey = if (insertNext) QUEUE_INSERT_NEXT_MARKER else null,
+            items = items,
+        )
+        return true
+    }
+
+    /**
+     * Routes a queue index tap (or debounced artwork pager swipe) to `PLAY_TRACK` on the speaker.
+     */
+    fun onPlayQueueIndexRequested(
+        index: Int,
+        debounced: Boolean = false,
+    ): Boolean {
+        val cur = coordinator.state.value
+        if (cur.role != ConnectRole.CONTROLLER) return false
+        val target = cur.windowTracks.getOrNull(index) ?: return true
+        if (!debounced) {
+            swipeDebounceJob?.cancel()
+            coordinator.sendCommand(
+                type = ConnectCommandType.PLAY_TRACK,
+                trackId = target.trackId,
+                positionMs = 0L,
+                trackSummary = target,
+            )
+            return true
+        }
+        swipeDebounceJob?.cancel()
+        swipeDebounceJob = scope.launch {
+            delay(SWIPE_DEBOUNCE_MS)
+            if (coordinator.state.value.role == ConnectRole.CONTROLLER) {
+                coordinator.sendCommand(
+                    type = ConnectCommandType.PLAY_TRACK,
+                    trackId = target.trackId,
+                    positionMs = 0L,
+                    trackSummary = target,
+                )
+            }
+        }
+        return true
+    }
+
     fun transferPlaybackToSelf() {
         coordinator.requestHandoffToSelf()
     }
 
     fun close() {
+        swipeDebounceJob?.cancel()
+        swipeDebounceJob = null
         tickerJob?.cancel()
         tickerJob = null
         scope.cancel()
@@ -298,5 +383,23 @@ class PlaybackSurfaceRouter(
     companion object {
         const val TICKER_INTERVAL_MS = 250L
         const val PENDING_SEEK_TIMEOUT_MS = 1_500L
+        const val SWIPE_DEBOUNCE_MS = 150L
+        const val QUEUE_WINDOW_MAX = 50
+        const val QUEUE_WINDOW_BEHIND = 10
+        const val QUEUE_INSERT_NEXT_MARKER = "NEXT"
+
+        fun sliceAsymmetricWindow(
+            tracks: List<ConnectQueueWindowItem>,
+            startTrackId: String,
+        ): List<ConnectQueueWindowItem> {
+            if (tracks.size <= QUEUE_WINDOW_MAX) return tracks
+            val idx = tracks.indexOfFirst { it.trackId == startTrackId }.coerceAtLeast(0)
+            var start = (idx - QUEUE_WINDOW_BEHIND).coerceAtLeast(0)
+            val endExclusive = (start + QUEUE_WINDOW_MAX).coerceAtMost(tracks.size)
+            if (endExclusive - start < QUEUE_WINDOW_MAX) {
+                start = (endExclusive - QUEUE_WINDOW_MAX).coerceAtLeast(0)
+            }
+            return tracks.subList(start, endExclusive)
+        }
     }
 }
