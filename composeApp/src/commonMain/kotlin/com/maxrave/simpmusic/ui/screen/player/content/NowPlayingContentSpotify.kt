@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -1116,37 +1117,52 @@ fun NowPlayingContentSpotify(
                                                 // Cyan rather than colorScheme.primary: this screen is force-dark whatever
                                                 // the app theme is, so a light-theme primary would sink into the black
                                                 // backdrop. Mirrors the `if (forceDark) Color.Cyan` rule in FullWidthItems.
-                                                IconButton(
+                                                val outputTint by androidx.compose.animation.animateColorAsState(
+                                                    targetValue =
+                                                        if (state.activeOutput.isExternalOrRemote) {
+                                                            Color.Cyan
+                                                        } else {
+                                                            Color.White.copy(alpha = 0.72f)
+                                                        },
+                                                    animationSpec = tween(180),
+                                                    label = "spotifyOutputTint",
+                                                )
+                                                Row(
                                                     modifier =
                                                         Modifier
-                                                            .size(24.dp)
-                                                            .aspectRatio(1f)
-                                                            .clip(CircleShape),
-                                                    onClick = { showOutputSheet = true },
+                                                            .weight(1f, fill = false)
+                                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable(
+                                                                role = androidx.compose.ui.semantics.Role.Button,
+                                                                onClick = { showOutputSheet = true },
+                                                            )
+                                                            .semantics {
+                                                                contentDescription = state.activeOutput.accessibilityStateLabel()
+                                                            },
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                 ) {
-                                                    Icon(
-                                                        imageVector = SimpIcons.Headphones,
-                                                        tint = if (state.castState.isRemote) Color.Cyan else Color.White,
-                                                        contentDescription = stringResource(Res.string.audio_output),
+                                                    OutputGlyphWithPresenceDot(
+                                                        icon = state.activeOutput.icon(),
+                                                        tint = outputTint,
+                                                        showPresenceDot = state.activeOutput.hasAvailableConnectPeers,
+                                                        dotColor = Color.Cyan,
+                                                        dotCutoutColor = PlayerBackdropColor,
+                                                        iconSize = 22.dp,
                                                     )
-                                                }
-                                                // The receiver's name sits beside the output button it belongs to. Weighted so a long
-                                                // name ellipsizes in what is left instead of pushing Comments out of the row.
-                                                AnimatedVisibility(
-                                                    visible = state.castState.isRemote,
-                                                    modifier = Modifier.weight(1f, fill = false),
-                                                ) {
-                                                    Text(
-                                                        text =
-                                                            stringResource(
-                                                                Res.string.playing_on_device,
-                                                                state.castState.deviceName ?: "Cast",
-                                                            ),
-                                                        style = typo().bodySmall,
-                                                        color = Color.Cyan,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
+                                                    AnimatedVisibility(
+                                                        visible = state.activeOutput.isExternalOrRemote,
+                                                        modifier = Modifier.weight(1f, fill = false),
+                                                    ) {
+                                                        Text(
+                                                            text = state.activeOutput.label ?: "Remote",
+                                                            style = typo().bodySmall,
+                                                            color = Color.Cyan,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
                                                 }
                                                 // Comments: YouTube Music's comment sheet for this track. The bubble
                                                 // fills its 20×20 live area, so its corners reach 13.3dp from the

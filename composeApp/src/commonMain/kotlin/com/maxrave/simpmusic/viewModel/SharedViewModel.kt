@@ -490,7 +490,7 @@ class SharedViewModel(
             } else {
                 val track = surface.remoteTrack!!
                 NowPlayingScreenData(
-                    playlistName = surface.activeTargetBanner ?: "",
+                    playlistName = local.playlistName,
                     isRadioQueue = false,
                     nowPlayingTitle = track.title.ifBlank { enriched?.title ?: "Remote Playback" },
                     artistName = track.artist.ifBlank { enriched?.artistName?.joinToString(", ").orEmpty() },

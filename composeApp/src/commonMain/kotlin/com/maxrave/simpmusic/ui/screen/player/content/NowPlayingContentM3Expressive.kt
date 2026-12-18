@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -1007,13 +1009,25 @@ private fun ExpressiveConnectedGroup(
         // An active Cast session tints primary, like Classic's cyan.
         ExpressiveConnectedSlot(
             shape = middle,
+            active = state.activeOutput.isExternalOrRemote,
             onClick = onOpenOutput,
         ) {
-            Icon(
-                imageVector = SimpIcons.Headphones,
-                contentDescription = stringResource(Res.string.audio_output),
-                tint = if (state.castState.isRemote) colorScheme.primary else colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
+            OutputGlyphWithPresenceDot(
+                icon = state.activeOutput.icon(),
+                tint =
+                    if (state.activeOutput.isExternalOrRemote) {
+                        colorScheme.onPrimaryContainer
+                    } else {
+                        colorScheme.onSurfaceVariant
+                    },
+                showPresenceDot = state.activeOutput.hasAvailableConnectPeers,
+                dotColor = colorScheme.primary,
+                dotCutoutColor = colorScheme.surfaceContainerHigh,
+                iconSize = 22.dp,
+                modifier =
+                    Modifier.semantics {
+                        contentDescription = state.activeOutput.accessibilityStateLabel()
+                    },
             )
         }
         ExpressiveConnectedSlot(

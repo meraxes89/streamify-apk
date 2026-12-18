@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -547,12 +549,29 @@ private fun NowPlayingSoundCloudLayout(
                         onClick = actions.onDismiss,
                     )
                     // The output button Classic and M3 Expressive use, opening the same sheet.
-                    CornerIconButton(
-                        backdrop = backdrop,
-                        icon = SimpIcons.Headphones,
-                        tint = if (state.castState.isRemote) colors.primary else colors.onSurface,
-                        onClick = { showOutputSheet = true },
-                    )
+                    Box(
+                        modifier =
+                            Modifier.semantics {
+                                contentDescription = state.activeOutput.accessibilityStateLabel()
+                            },
+                    ) {
+                        CornerIconButton(
+                            backdrop = backdrop,
+                            icon = state.activeOutput.icon(),
+                            tint = if (state.activeOutput.isExternalOrRemote) colors.primary else colors.onSurface,
+                            onClick = { showOutputSheet = true },
+                        )
+                        if (state.activeOutput.hasAvailableConnectPeers) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(7.dp)
+                                        .background(colors.primary, CircleShape),
+                            )
+                        }
+                    }
                     CornerIconButton(
                         backdrop = backdrop,
                         icon = SimpIcons.Lyrics,

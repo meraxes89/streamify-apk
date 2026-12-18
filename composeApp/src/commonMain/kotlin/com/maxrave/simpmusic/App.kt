@@ -416,6 +416,7 @@ private fun MainAppContent(
     val nowPlayingData by viewModel.nowPlayingState.collectAsStateWithLifecycle()
     val playbackSurface by viewModel.playbackSurface.collectAsStateWithLifecycle()
     val isConnectSheetVisible by viewModel.isConnectSheetVisible.collectAsStateWithLifecycle()
+    val castState by viewModel.castState.collectAsStateWithLifecycle()
     val updateData by viewModel.updateResponse.collectAsStateWithLifecycle()
     val intent by viewModel.intent.collectAsStateWithLifecycle()
     val intentSeq by viewModel.intentSeq.collectAsStateWithLifecycle()
@@ -1121,11 +1122,11 @@ private fun MainAppContent(
                     .sovereignFrameTiming(isSovereignGraphicsBeta)
                     .background(Color(0xFF060608)),
         ) {
-            if (isConnectSheetVisible) {
-                com.maxrave.simpmusic.ui.component.ConnectDeviceSheet(
-                    onDismiss = viewModel::dismissConnectSheet,
-                )
-            }
+            com.maxrave.simpmusic.ui.screen.player.content.applemusic.AudioOutputSheetHost(
+                showOutputSheet = isConnectSheetVisible,
+                castState = castState,
+                onDismiss = viewModel::dismissConnectSheet,
+            )
             if (bootStage.ordinal < BootStage.SPLASH_PREMOUNT_SHELL.ordinal) {
                 Box(
                     modifier =
