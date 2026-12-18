@@ -927,10 +927,6 @@ class PlaylistCollaborationViewModel(
         _blendInviteState.value = BlendInviteUiState.Idle
     }
 
-    private companion object {
-        private const val INVITE_MINT_TIMEOUT_MS = 8_000L
-    }
-
     fun joinBlendWithToken(
         rawToken: String,
         onJoined: (playlistId: String, isFirstOpen: Boolean, redirectedNotice: Boolean) -> Unit,
@@ -1096,6 +1092,8 @@ class PlaylistCollaborationViewModel(
     }
 
     companion object {
+        private const val INVITE_MINT_TIMEOUT_MS = 8_000L
+
         internal fun sha256Hex(rawToken: String): String = rawToken.encodeUtf8().sha256().hex()
 
         internal fun generateRawInviteToken(): String {
