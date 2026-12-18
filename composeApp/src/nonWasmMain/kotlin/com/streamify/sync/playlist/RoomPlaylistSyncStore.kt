@@ -233,7 +233,7 @@ class RoomPlaylistSyncStore(
                 )
             }
             pendingAdds.forEachIndexed { offset, op ->
-                val payloadObj = runCatching { json.parseToJsonElement(op.payloadJson).jsonObject }.getOrNull()
+                val payloadObj = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(op.payloadJson).jsonObject }.getOrNull()
                 val sortKey = payloadObj?.get("sort_key")?.jsonPrimitive?.contentOrNull ?: "V"
                 dao.insertPair(
                     PairSongLocalPlaylist(

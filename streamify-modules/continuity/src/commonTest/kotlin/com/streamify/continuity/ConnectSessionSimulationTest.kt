@@ -864,7 +864,7 @@ class ConnectSessionSimulationTest {
         val item = ConnectQueueWindowItem("q-del", "V", "vid-del", title = "Delete Me")
         spk.becomeActiveSpeaker(epoch = 2L, track = item, isPlaying = true, positionMs = 0L)
         val emittedEffects = mutableListOf<ContinuityEffect>()
-        val collectJob = kotlinx.coroutines.launch(dispatcher) {
+        val collectJob = backgroundScope.launch {
             spk.effects.collect { emittedEffects.add(it) }
         }
         runCurrent()
