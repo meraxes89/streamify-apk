@@ -64,6 +64,7 @@ import com.maxrave.simpmusic.ui.icon.ContentCopy
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.Share
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.viewModel.BlendInviteUiState
 import com.maxrave.simpmusic.viewModel.BlendJoinStep
 import com.maxrave.simpmusic.viewModel.BlendScreenUiState
 import com.maxrave.simpmusic.viewModel.BlendTrackWhyUi
@@ -647,10 +648,10 @@ fun BlendTrackWhySheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BlendInviteCreationSheet(
-    isCreating: Boolean,
-    webUrl: String?,
+    state: BlendInviteUiState,
     onCopyLink: (String) -> Unit,
     onShareLink: (String) -> Unit,
+    onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -668,50 +669,83 @@ fun BlendInviteCreationSheet(
             )
             Spacer(modifier = Modifier.height(18.dp))
 
-            if (isCreating || webUrl.isNullOrBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                    Text("Preparing your Taste Capsule & invite link…")
-                }
-            } else {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth().clickable { onCopyLink(webUrl) },
-                ) {
+            when (state) {
+                BlendInviteUiState.Idle,
+                BlendInviteUiState.MintingLink,
+                -> {
                     Row(
-                        modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     ) {
-                        Text(
-                            text = webUrl,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(imageVector = SimpIcons.ContentCopy, contentDescription = "Copy link")
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                        Text("Creating invite link…")
                     }
                 }
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = { onCopyLink(webUrl) },
-                        modifier = Modifier.weight(1f),
+                is BlendInviteUiState.Ready -> {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth().clickable { onCopyLink(state.webUrl) },
                     ) {
-                        Text("Copy link")
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = state.webUrl,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(imageVector = SimpIcons.ContentCopy, contentDescription = "Copy link")
+                        }
                     }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { onCopyLink(state.webUrl) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Copy link")
+                        }
+                        Button(
+                            onClick = { onShareLink(state.webUrl) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Share")
+                        }
+                    }
+                    if (state.capsuleSyncingInBackground) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = "Syncing taste profile in background…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                is BlendInviteUiState.Error -> {
+                    Text(
+                        text = state.reason,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
                     Button(
-                        onClick = { onShareLink(webUrl) },
-                        modifier = Modifier.weight(1f),
+                        onClick = onRetry,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Share")
+                        Text("Retry")
                     }
                 }
             }

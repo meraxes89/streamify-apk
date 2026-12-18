@@ -1,0 +1,201 @@
+package com.maxrave.simpmusic.viewModel
+
+import com.streamify.brain.adapter.CapsuleExportCoordinator
+import com.streamify.brain.adapter.TasteCapsuleUploadPort
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.Signal
+import com.streamify.brain.api.TasteCore
+import com.streamify.brain.api.TasteSnapshot
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.api.TrackSeedMeta
+import com.streamify.brain.spi.BrainClock
+import com.streamify.brain.spi.CapsuleMetadataPort
+import com.streamify.supabase.v5.PlaneGPlaylistClient
+import com.streamify.supabase.v5.PlaneHBlendClient
+import com.streamify.supabase.v5.RpcResult
+import com.streamify.supabase.v5.SupabaseRpcExecutor
+import com.streamify.sync.playlist.InMemoryPlaylistSyncStore
+import com.streamify.sync.playlist.PlaylistSyncEngine
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class BlendInviteStateTest {
+    private lateinit var testDispatcher: TestDispatcher
+
+    private class FakeTasteCore(
+        initial: TasteSnapshot,
+    ) : TasteCore {
+        override val snapshot: StateFlow<TasteSnapshot> = MutableStateFlow(initial)
+
+        override fun scoreArtist(id: ArtistId): Double = 0.0
+
+        override fun scoreGenre(id: GenreId): Double = 0.0
+
+        override fun relatedArtists(limit: Int): List<ArtistId> = emptyList()
+
+        override fun circadianBoost(
+            artistIds: List<ArtistId>,
+            genres: List<GenreId>,
+            hourOfDay: Int,
+        ): Double = 1.0
+
+        override suspend fun ingest(signal: Signal) = Unit
+
+        override suspend fun syncFromLog() = Unit
+
+        override suspend fun rebuild() = Unit
+    }
+
+    private fun fakeExecutor(responseJson: String): SupabaseRpcExecutor {
+        val rpcJson = Json { ignoreUnknownKeys = true }
+        return object : SupabaseRpcExecutor(httpClient = HttpClient(MockEngine { respond("") })) {
+            override suspend fun <T> invoke(
+                rpcName: String,
+                bodyJson: String,
+                deviceId: String?,
+                decode: (JsonObject) -> T,
+            ): RpcResult<T> {
+                val root = rpcJson.decodeFromString(JsonObject.serializer(), responseJson)
+                return RpcResult.Ok(decode(root))
+            }
+        }
+    }
+
+    @BeforeTest
+    fun setUp() {
+        testDispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `createBlendInvite enters Error when blendClient is null instead of infinite spinner`() {
+        val dummyClient = PlaneGPlaylistClient(fakeExecutor("""{"status":"OK"}"""))
+        val sync = PlaylistSyncEngine(dummyClient, InMemoryPlaylistSyncStore())
+        val vm = PlaylistCollaborationViewModel(dummyClient, sync, blendClient = null)
+
+        vm.createBlendInvite()
+        assertIs<BlendInviteUiState.Error>(vm.blendInviteState.value)
+
+        vm.clearBlendInviteState()
+        assertIs<BlendInviteUiState.Idle>(vm.blendInviteState.value)
+    }
+
+    @Test
+    fun `createBlendInvite mints link immediately without waiting for background capsule upload`() =
+        runTest(testDispatcher) {
+            val executor =
+                fakeExecutor(
+                    """
+                    {
+                      "status": "OK",
+                      "playlist_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+                      "invite_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1",
+                      "raw_token": "tok_fast_12345"
+                    }
+                    """.trimIndent(),
+                )
+            val pgClient = PlaneGPlaylistClient(executor)
+            val sync = PlaylistSyncEngine(pgClient, InMemoryPlaylistSyncStore())
+            val bClient = PlaneHBlendClient(executor = executor)
+
+            val uploadGate = CompletableDeferred<Unit>()
+            val coordinator =
+                CapsuleExportCoordinator(
+                    tasteCore = FakeTasteCore(TasteSnapshot(cursor = 5L, trackScores = mapOf(TrackKey("dQw4w9WgXcQ") to 1.0))),
+                    metadataPort =
+                        object : CapsuleMetadataPort {
+                            override suspend fun resolveTrackSeeds(keys: Set<TrackKey>): Map<TrackKey, TrackSeedMeta> =
+                                keys.associateWith { TrackSeedMeta("T", "A", durationSec = 200) }
+                        },
+                    clock =
+                        object : BrainClock {
+                            override fun nowEpochMs(): Long = 1_700_000_000_000L
+
+                            override fun localHourOfDay(): Int = 12
+
+                            override fun regionCode(): String = "IN"
+                        },
+                    uploadPort =
+                        TasteCapsuleUploadPort { _, _, _ ->
+                            uploadGate.await()
+                            Result.success(Unit)
+                        },
+                    syncScope = backgroundScope,
+                )
+
+            val vm =
+                PlaylistCollaborationViewModel(
+                    client = pgClient,
+                    syncEngine = sync,
+                    blendClient = bClient,
+                    capsuleExportCoordinator = coordinator,
+                )
+
+            vm.createBlendInvite()
+            advanceUntilIdle()
+
+            val ready = assertIs<BlendInviteUiState.Ready>(vm.blendInviteState.value)
+            assertEquals("https://streamify.app/blend#t=tok_fast_12345", ready.webUrl)
+            assertTrue(ready.capsuleSyncingInBackground, "Ready state should render immediately while upload runs in background")
+
+            uploadGate.complete(Unit)
+            var attempts = 0
+            while ((vm.blendInviteState.value as? BlendInviteUiState.Ready)?.capsuleSyncingInBackground == true && attempts < 100) {
+                withContext(Dispatchers.Default) { delay(10L) }
+                advanceUntilIdle()
+                attempts++
+            }
+
+            val afterUpload = assertIs<BlendInviteUiState.Ready>(vm.blendInviteState.value)
+            assertFalse(afterUpload.capsuleSyncingInBackground)
+        }
+
+    @Test
+    fun `createBlendInvite enters Error on RPC failure`() =
+        runTest(testDispatcher) {
+            val executor = fakeExecutor("""{"status": "BLEND_CAP_REACHED"}""")
+            val pgClient = PlaneGPlaylistClient(executor)
+            val sync = PlaylistSyncEngine(pgClient, InMemoryPlaylistSyncStore())
+            val bClient = PlaneHBlendClient(executor = executor)
+            val vm = PlaylistCollaborationViewModel(pgClient, sync, blendClient = bClient)
+
+            vm.createBlendInvite()
+            advanceUntilIdle()
+
+            val err = assertIs<BlendInviteUiState.Error>(vm.blendInviteState.value)
+            assertTrue(
+                err.reason.contains("BLEND_CAP_REACHED"),
+                "Expected BLEND_CAP_REACHED in error, got: ${err.reason}",
+            )
+        }
+}
