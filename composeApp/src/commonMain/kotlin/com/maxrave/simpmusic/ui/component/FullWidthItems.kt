@@ -104,7 +104,7 @@ import com.maxrave.simpmusic.ui.icon.QueueMusic
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.SkipNext
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
-import com.maxrave.simpmusic.ui.theme.LocalForceDarkText
+import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.ui.theme.typo
@@ -153,7 +153,7 @@ fun SongFullWidthItems(
     onSelectToggle: ((videoId: String) -> Unit)? = null,
     modifier: Modifier,
     rightView: @Composable (() -> Unit)? = null,
-    forceDark: Boolean = LocalForceDarkText.current,
+    forceDark: Boolean = LocalIsDarkTheme.current,
     downloadedIds: Set<String>? = null,
     extraCustomActions: List<CustomAccessibilityAction> = emptyList(),
     addedBy: com.maxrave.simpmusic.viewModel.AddedByUi? = null,
@@ -570,7 +570,7 @@ fun SuggestItems(
     isPlaying: Boolean,
     onClickListener: (() -> Unit)? = null,
     onAddClickListener: (() -> Unit)? = null,
-    forceDark: Boolean = LocalForceDarkText.current,
+    forceDark: Boolean = LocalIsDarkTheme.current,
 ) {
     val contentColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
     val subtitleColor = if (forceDark) Color(0xC4FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant
@@ -703,7 +703,7 @@ fun PlaylistFullWidthItems(
     onClickListener: (() -> Unit)? = null,
     rightView: @Composable (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    forceDark: Boolean = LocalForceDarkText.current,
+    forceDark: Boolean = LocalIsDarkTheme.current,
 ) {
     val contentColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
     val subtitleColor = if (forceDark) Color(0xC4FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant
@@ -903,7 +903,7 @@ fun ArtistFullWidthItems(
     onClickListener: (() -> Unit)? = null,
     rightView: @Composable (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    forceDark: Boolean = LocalForceDarkText.current,
+    forceDark: Boolean = LocalIsDarkTheme.current,
 ) {
     val contentColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
     val subtitleColor = if (forceDark) Color(0xC4FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant

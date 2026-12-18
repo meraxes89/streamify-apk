@@ -9,7 +9,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import com.maxrave.simpmusic.ui.theme.LocalForceDarkText
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import org.jetbrains.compose.resources.imageResource
 import simpmusic.composeapp.generated.resources.Res
@@ -42,7 +41,7 @@ private const val MIN_PADDING = 0.30f
  */
 @Composable
 fun rememberHolderPainter(square: Boolean = false): Painter {
-    val dark = LocalForceDarkText.current || LocalIsDarkTheme.current
+    val dark = LocalIsDarkTheme.current
     val art = imageResource(if (dark) Res.drawable.holder else Res.drawable.holder_light)
     return remember(art, square) { HolderPainter(art, square) }
 }

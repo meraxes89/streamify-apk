@@ -101,8 +101,8 @@ internal fun PendingSettingsCard(
         pending.keys.forEach { Text(text = "• ${settingLabel(it)}", style = typo().bodyMedium) }
         Text(text = stringResource(Res.string.library_sync_apply_question), style = typo().bodySmall)
         Row(modifier = Modifier.align(Alignment.End)) {
-            TextButton(onClick = onNotNow) { Text(text = stringResource(Res.string.library_sync_not_now), color = LocalContentColor.current) }
-            TextButton(onClick = onApply) { Text(text = stringResource(Res.string.library_sync_apply_restart), color = LocalContentColor.current) }
+            TextButton(onClick = onNotNow) { Text(text = stringResource(Res.string.library_sync_not_now)) }
+            TextButton(onClick = onApply) { Text(text = stringResource(Res.string.library_sync_apply_restart)) }
         }
     }
 }

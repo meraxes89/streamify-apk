@@ -4,7 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
-import com.maxrave.simpmusic.ui.theme.LocalForceDarkText
+import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 
 /**
  * Color set for overlay surfaces (bottom sheets & dialogs) that must **inherit force-dark** from the
@@ -30,7 +30,7 @@ data class SurfaceDarkColors(
 @Composable
 fun rememberSurfaceDarkColors(): SurfaceDarkColors {
     val cs = MaterialTheme.colorScheme
-    return if (LocalForceDarkText.current) {
+    return if (LocalIsDarkTheme.current) {
         SurfaceDarkColors(
             container = Color(0xFF242424),
             handle = Color(0xFF474545),

@@ -287,26 +287,23 @@ fun AppTheme(
             reduceMotion = reduceMotion,
         )
     SystemBarAppearanceEffect(isDark)
-    val baseTypography = typo(colorScheme = colorScheme, forceDark = false)
-    val forcedDarkTypography = typo(colorScheme = colorScheme, forceDark = true)
+    val appTypography = rememberAppTypography()
     MaterialExpressiveTheme(
         colorScheme = animatedColorScheme,
         content = {
             CompositionLocalProvider(
                 LocalRippleConfiguration provides SoftRippleConfiguration,
-                LocalContentColor provides animatedColorScheme.onSurfaceVariant,
+                LocalContentColor provides animatedColorScheme.onBackground,
                 LocalAppColors provides if (isDark) DarkAppColors else LightAppColors,
                 LocalIsDarkTheme provides isDark,
                 LocalReduceMotion provides reduceMotion,
                 LocalForcedDarkColorScheme provides animatedForcedDarkScheme,
-                LocalAppTypography provides baseTypography,
-                LocalForceDarkAppTypography provides forcedDarkTypography,
                 LocalLiquidGlassEnabled provides liquidGlassEnabled,
                 LocalSovereignGraphicsBeta provides sovereignGraphicsBeta,
                 content = content,
             )
         },
-        typography = baseTypography,
+        typography = appTypography,
     )
 }
 
@@ -365,14 +362,13 @@ fun ForceDarkContent(content: @Composable () -> Unit) {
         colorScheme = darkScheme,
         content = {
             CompositionLocalProvider(
-                LocalForceDarkText provides true,
                 LocalIsDarkTheme provides true,
-                LocalContentColor provides darkScheme.onSurfaceVariant,
+                LocalContentColor provides darkScheme.onSurface,
                 LocalAppColors provides DarkAppColors,
                 content = content,
             )
         },
-        typography = typo(darkScheme, forceDark = true),
+        typography = MaterialTheme.typography,
     )
 }
 
