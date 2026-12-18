@@ -37,10 +37,9 @@
 #     thermal-constant weld + bridge smoke suites natively on the
 #     Apple Silicon runner.
 #
-# Mirrors the _ci-android.yml jvm-unit lane's proven setup: recursive
-# submodule checkout (settings.gradle.kts maps :common/:data/:domain/...
-# into core/), patches/core/*.patch application, JDK 21, cached NDK+CMake for AGP
-# sync, and -PskipExternalNativeBuild so no Rust/C++ lane ever runs here.
+# Mirrors the _ci-android.yml jvm-unit lane's proven setup: settings.gradle.kts
+# maps :common/:data/:domain/... into in-tree core/, JDK 21, cached NDK+CMake
+# for AGP sync, and -PskipExternalNativeBuild so no Rust/C++ lane ever runs here.
 # ============================================================================
 name: Graphics Engine Verification
 
@@ -57,17 +56,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: 'recursive'
-
-      - name: Apply core submodule patch if present
-        run: |
-          if [ -d patches/core ]; then
-            for p in patches/core/*.patch; do
-              git -C core apply --ignore-space-change --ignore-whitespace "../$p"
-            done
-            echo "Successfully applied patches/core/*.patch to core submodule"
-          fi
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6
@@ -77,7 +65,7 @@ jobs:
 
       # Not needed to compile the graphics module itself, but Gradle
       # configures the whole tree (settings.gradle.kts includes the core/
-      # submodule projects) and AGP sync wants the NDK present — the same
+      # projects) and AGP sync wants the NDK present — the same
       # tradeoff the _ci-android.yml jvm-unit lane makes.
       - name: Cache Android NDK & CMake
         id: ndk-cache
@@ -191,17 +179,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: 'recursive'
-
-      - name: Apply core submodule patch if present
-        run: |
-          if [ -d patches/core ]; then
-            for p in patches/core/*.patch; do
-              git -C core apply --ignore-space-change --ignore-whitespace "../$p"
-            done
-            echo "Successfully applied patches/core/*.patch to core submodule"
-          fi
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6

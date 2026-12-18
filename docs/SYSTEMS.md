@@ -20,7 +20,7 @@ Read order:
   A removed subsystem keeps its page with the removal commit and successor.
 - `tier`: `shell` (deployable app), `client` (library inside the apps),
   `feature` (product domain), `backend` (server/data), `engineering` (tooling).
-<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->
+<!-- doc-verified-against: 8727189d9d9bd660b30fe96f76fdaef50a8d59a9 -->
   Changing a subsystem's behaviour requires updating its page and pin
   **in the same PR**.
 - "Current truth" describes the checked-out tree. Historical claims are
@@ -36,7 +36,7 @@ Read order:
 | S03 | Desktop shell | shell | active | Compose Desktop entry point, installers, Conveyor | `desktopApp/` | [MULTIPLATFORM_PLAN](architecture/MULTIPLATFORM_PLAN_27_10.MD) | — |
 | S04 | Web/wasm shell | shell | active | Browser target, content-addressed bundle delivery | `composeApp/src/wasmJsMain`, `room-wasm-stub/` | — | — |
 | S05 | iOS framework target | shell | active | iOS framework build, Apple platform bindings | `composeApp/src/iosMain` | [MULTIPLATFORM_PLAN](architecture/MULTIPLATFORM_PLAN_27_10.MD) | — |
-| S06 | Playback engine | client | active | Media3 players, crossfade automaton, playback state | `core/media/media3/`, `core/data/.../mediaservice/` | [13](architecture/engines/13_playback_dataplane.md), [11](architecture/engines/11_playback_ui.md) | — |
+| S06 | Playback engine | client | active | Media3 players, crossfade automaton, playback state | `core/media/media3/`, `core/data/.../mediaservice/` | [13](architecture/engines/13_playback_dataplane.md), [11](architecture/engines/11_playback_ui.md) | [ADR-039](adr/ADR-039-absorb-core-first-party.md) |
 | S07 | Desktop playback | client | active | libmpv via JNA, single-thread adapter, `af` graph | `core/media/media-jvm/` | [11](architecture/engines/11_playback_ui.md) | — |
 | S08 | DSP & acoustics | client | active | EQ, delay, reverb, 8D imaging, AutoEq curves | `core/media/media3/.../audio/`, `core/domain/.../data/player/`, `core/service/autoEqService/` | [02](architecture/engines/02_dsp_acoustic.md) *(historical)* | [ADR-009](adr/ADR-009-kotlin-only-audio-pipeline.md) |
 | S09 | Audio output & HAL | client | active | Device routing, cast, spatial capability, latency | `streamify-modules/media-hal/`, `cast/`, `core/media/media3/.../AudioOutputRouter.kt` | — | — |
@@ -71,4 +71,4 @@ Read order:
 4. On removal, set `status: removed`, record the removal commit and successor,
    and keep the page. Never delete the page or renumber the ID.
 
-<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->
+<!-- doc-verified-against: 8727189d9d9bd660b30fe96f76fdaef50a8d59a9 -->

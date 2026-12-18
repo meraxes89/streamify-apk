@@ -27,7 +27,15 @@ plugin-specific persistent mode switching. The upstream benchmark figures in
 See [docs/playbooks/PONYTAIL.md](docs/playbooks/PONYTAIL.md) for the contract
 and update procedure.
 
-### MIT License
+## maxrave-dev/core
+
+- **Project:** [maxrave-dev/core](https://github.com/maxrave-dev/core)
+- **Pinned upstream commit:** `8413a257cbe45d102a9f101f2760e35b549e4d9e`
+- **Local lineage:** Absorbed in-tree with Streamify patch series `0001`–`0044` applied ([ADR-039](docs/adr/ADR-039-absorb-core-first-party.md))
+- **License:** GNU General Public License v3.0 (GPL-3.0); see [`core/LICENSE`](core/LICENSE)
+- **Location:** `core/` (`common`, `data`, `domain`, `media/*`, `service/*`)
+
+### MIT License (Ponytail)
 
 ```
 MIT License

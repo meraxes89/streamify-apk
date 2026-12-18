@@ -89,7 +89,6 @@ jobs:
               - 'settings.gradle.kts'
             core:
               - 'core/**'
-              - 'patches/core/**'
             android:
               - 'androidApp/**'
               - 'vivoAndroidApp/**'
@@ -119,7 +118,6 @@ jobs:
               - 'room-wasm-stub/**'
               - 'lastfm/**'
               - 'lastfm-empty/**'
-              - 'patches/core/**'
               - '.github/workflows/_ci-wasm.yml'
             supabase:
               - 'supabase/**'

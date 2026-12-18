@@ -119,4 +119,8 @@ paths = [
     '''front-end/feishin/src/i18n/locales/.*\.json''',
     '''streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/SupabaseConfig\.kt''',
     '''scripts/sign_manifest\.js''',
+    # Absorbed from maxrave-dev/core @ 8413a25 (ADR-039): public InnerTube/WAA client constants and commented Spotify JSON example
+    '''core/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/models/YouTubeClient\.kt''',
+    '''core/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/Ytmusic\.kt''',
+    '''core/service/spotify/src/commonMain/kotlin/com/maxrave/spotify/model/response/spotify/TokenResponse\.kt''',
 ]

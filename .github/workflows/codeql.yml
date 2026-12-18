@@ -67,17 +67,6 @@ jobs:
             codeql-build-mode: ""
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: 'recursive'
-
-      - name: Apply core submodule patch if present
-        run: |
-          if [ -d patches/core ]; then
-            for p in patches/core/*.patch; do
-              git -C core apply --ignore-space-change --ignore-whitespace "../$p"
-            done
-            echo "Successfully applied patches/core/*.patch to core submodule"
-          fi
 
       - name: Set up JDK 21
         if: matrix.language == 'java-kotlin'

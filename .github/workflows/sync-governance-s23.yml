@@ -65,17 +65,10 @@ jobs:
           print("All v5+ migration filenames match YYYYMMDDHHMMSS_*.sql")
           PY
 
-      - name: Check core/ submodule boundary and reflection-free sync/ guardrails
+      - name: Check reflection-free sync/ guardrails
         run: |
           python3 - <<'PY'
-          import pathlib, subprocess, sys
-          base_ref = "origin/main"
-          has_origin_main = subprocess.run(["git", "rev-parse", "--verify", base_ref], capture_output=True).returncode == 0
-          diff_cmd = ["git", "diff", "--name-only", f"{base_ref}...HEAD", "--", "core/"] if has_origin_main else ["git", "diff", "--name-only", "HEAD", "--", "core/"]
-          diff = subprocess.check_output(diff_cmd, text=True).strip()
-          if diff:
-              print("Forbidden changes inside core/ submodule:", diff)
-              sys.exit(1)
+          import pathlib, sys
           # Guard against new Class.forName usage in v5 sync packages
           v5_root = pathlib.Path("composeApp/src")
           offenders = []
@@ -86,7 +79,7 @@ jobs:
           if offenders:
               print("Class.forName forbidden in v5 sync packages:", offenders)
               sys.exit(1)
-          print("Guardrails passed: core/ untouched, zero Class.forName in v5 sync packages")
+          print("Guardrails passed: zero Class.forName in v5 sync packages")
           PY
 
       - name: Verify KMP client RPC parity with sync-contract-v5.json (Planes A-F)

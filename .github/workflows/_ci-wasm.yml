@@ -38,20 +38,10 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - name: Checkout repository (with submodules)
+      - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          submodules: recursive
           fetch-depth: 1
-
-      - name: Apply core submodule patches
-        run: |
-          if [ -d patches/core ]; then
-            for p in patches/core/*.patch; do
-              git -C core apply --ignore-space-change --ignore-whitespace "../$p"
-            done
-            echo "Successfully applied patches/core/*.patch"
-          fi
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
