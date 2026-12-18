@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 
@@ -40,6 +41,10 @@ class PlaybackPreferencesCache(
     collectionDispatcher: CoroutineDispatcher = Dispatchers.IO,
     initialKillServiceOnExit: Boolean = true,
     initialCrossfade: CrossfadePreferencesSnapshot = CrossfadePreferencesSnapshot(),
+    normalizeVolumeFlow: Flow<String> = emptyFlow(),
+    endlessQueueFlow: Flow<String> = emptyFlow(),
+    initialNormalizeVolume: Boolean = false,
+    initialEndlessQueue: Boolean = false,
 ) {
     @Volatile
     private var _killServiceOnExitVolatile: Boolean = initialKillServiceOnExit
@@ -49,6 +54,24 @@ class PlaybackPreferencesCache(
 
     val killServiceOnExit: Boolean
         get() = _killServiceOnExitVolatile
+
+    @Volatile
+    private var _normalizeVolumeVolatile: Boolean = initialNormalizeVolume
+
+    private val _normalizeVolumeState = MutableStateFlow(initialNormalizeVolume)
+    val normalizeVolumeState: StateFlow<Boolean> = _normalizeVolumeState.asStateFlow()
+
+    val normalizeVolume: Boolean
+        get() = _normalizeVolumeVolatile
+
+    @Volatile
+    private var _endlessQueueVolatile: Boolean = initialEndlessQueue
+
+    private val _endlessQueueState = MutableStateFlow(initialEndlessQueue)
+    val endlessQueueState: StateFlow<Boolean> = _endlessQueueState.asStateFlow()
+
+    val endlessQueue: Boolean
+        get() = _endlessQueueVolatile
 
     @Volatile
     private var _crossfadeVolatile: CrossfadePreferencesSnapshot = initialCrossfade
@@ -92,6 +115,26 @@ class PlaybackPreferencesCache(
                     _crossfadeState.value = snapshot
                 }
         }
+        scope.launch {
+            normalizeVolumeFlow
+                .distinctUntilChanged()
+                .flowOn(collectionDispatcher)
+                .collect { raw ->
+                    val enabled = raw == DataStoreManager.TRUE
+                    _normalizeVolumeVolatile = enabled
+                    _normalizeVolumeState.value = enabled
+                }
+        }
+        scope.launch {
+            endlessQueueFlow
+                .distinctUntilChanged()
+                .flowOn(collectionDispatcher)
+                .collect { raw ->
+                    val enabled = raw == DataStoreManager.TRUE
+                    _endlessQueueVolatile = enabled
+                    _endlessQueueState.value = enabled
+                }
+        }
     }
 
     companion object {
@@ -109,6 +152,8 @@ class PlaybackPreferencesCache(
                 crossfadeSkipAlbumFlow = dataStoreManager.crossfadeSkipAlbum,
                 scope = scope,
                 collectionDispatcher = collectionDispatcher,
+                normalizeVolumeFlow = dataStoreManager.normalizeVolume,
+                endlessQueueFlow = dataStoreManager.endlessQueue,
             )
     }
 }

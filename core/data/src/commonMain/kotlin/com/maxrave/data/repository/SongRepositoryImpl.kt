@@ -22,7 +22,7 @@ import com.maxrave.domain.extension.now
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
 import com.maxrave.domain.mediaservice.handler.DownloadHandler
-import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+import com.maxrave.domain.mediaservice.roles.PlaybackStateReader
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.MusicVideoType
 import com.maxrave.domain.utils.Resource
@@ -274,7 +274,7 @@ internal class SongRepositoryImpl(
      * adding it.
      */
     private suspend fun persistLiveQueueBeforeSweep() {
-        val liveQueue = mediaPlayerHandler.queueData.value?.data?.listTracks.orEmpty()
+        val liveQueue = playbackStateReader.queueState.value.queueData?.data?.listTracks.orEmpty()
         if (liveQueue.isEmpty()) return
         Logger.d(TAG, "Clear history: pinning ${liveQueue.size} queued tracks before the sweep")
         localDataSource.recoverQueue(QueueEntity(listTrack = liveQueue))
@@ -331,7 +331,7 @@ internal class SongRepositoryImpl(
      * Lazy for the same reason as [downloadHandler], and here it also breaks a cycle: the handler
      * already depends on this repository (it calls [recoverQueue] whenever it saves the queue).
      */
-    private val mediaPlayerHandler: MediaPlayerHandler by lazy { getKoin().get() }
+    private val playbackStateReader: PlaybackStateReader by lazy { getKoin().get() }
 
     /**
      * Note the side effect: liking a song can start a download, when the user has asked for that.
