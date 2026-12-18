@@ -997,19 +997,43 @@ fun QueueBottomSheet(
     val lazyListState = rememberLazyListState()
     val dragDropState =
         rememberDragDropState(lazyListState) { from, to ->
-            coroutineScope.launch {
-                musicServiceHandler.swap(from, to)
-            }
+            sharedViewModel.swapQueueItems(from, to)
         }
     var overscrollJob by remember { mutableStateOf<Job?>(null) }
     // The row whose ⋯ was tapped, as its queue position and the track that was there.
     var moreFor by remember { mutableStateOf<Pair<Int, Track>?>(null) }
     val screenDataState by sharedViewModel.nowPlayingScreenData.collectAsStateWithLifecycle()
+    val playbackSurface by sharedViewModel.playbackSurface.collectAsStateWithLifecycle()
     val songEntity by sharedViewModel.nowPlayingState.map { it?.songEntity }.collectAsStateWithLifecycle(null)
     val queueData by musicServiceHandler.queueData.collectAsStateWithLifecycle()
     val queue by remember {
         derivedStateOf {
-            queueData?.data?.listTracks ?: emptyList()
+            if (playbackSurface.isRemoteControlling) {
+                playbackSurface.windowTracks.map { item ->
+                    Track(
+                        album = null,
+                        artists = item.artist.takeIf { it.isNotBlank() }?.split(", ")?.map { name ->
+                            com.maxrave.domain.data.model.searchResult.songs.Artist(id = null, name = name)
+                        },
+                        duration = null,
+                        durationSeconds = (item.durationMs / 1000L).toInt().takeIf { it > 0 },
+                        isAvailable = true,
+                        isExplicit = false,
+                        likeStatus = null,
+                        thumbnails = item.artworkUrl?.let { url ->
+                            listOf(com.maxrave.domain.data.model.searchResult.songs.Thumbnail(height = 0, url = url, width = 0))
+                        },
+                        title = item.title,
+                        videoId = item.trackId,
+                        videoType = null,
+                        category = null,
+                        feedbackTokens = null,
+                        resultType = null,
+                    )
+                }
+            } else {
+                queueData?.data?.listTracks ?: emptyList()
+            }
         }
     }
     val loadMoreState by remember {
@@ -1262,13 +1286,17 @@ fun QueueBottomSheet(
                                 ) { _ ->
                                     SongFullWidthItems(
                                         track = track,
-                                        isPlaying = track.videoId == songEntity?.videoId,
+                                        isPlaying = if (playbackSurface.isRemoteControlling) {
+                                            track.videoId == playbackSurface.remoteTrack?.trackId
+                                        } else {
+                                            track.videoId == songEntity?.videoId
+                                        },
                                         modifier =
                                             Modifier
                                                 .fillMaxWidth(),
                                         onClickListener = { videoId ->
                                             if (videoId == track.videoId) {
-                                                musicServiceHandler.playMediaItemInMediaSource(index)
+                                                sharedViewModel.playMediaItemInMediaSource(index, debounced = false)
                                             }
                                         },
                                         onMoreClickListener = {
@@ -1332,43 +1360,60 @@ private fun QueueItemActions(
     position: QueuePosition,
     onDone: () -> Unit,
     musicServiceHandler: MediaPlayerHandler = koinInject<MediaPlayerHandler>(),
+    sharedViewModel: SharedViewModel = koinInject(),
 ) {
-    val coroutineScope = rememberCoroutineScope()
+    val playbackSurface by sharedViewModel.playbackSurface.collectAsStateWithLifecycle()
     val index = position.index
+    val isRemote = playbackSurface.isRemoteControlling
     val queueSize =
-        musicServiceHandler.queueData.value
-            ?.data
-            ?.listTracks
-            ?.size ?: 0
-    val current = musicServiceHandler.currentOrderIndex()
-    val act: (suspend () -> Unit) -> Unit = { action ->
-        val stillThere =
+        if (isRemote) {
+            playbackSurface.windowTracks.size
+        } else {
             musicServiceHandler.queueData.value
                 ?.data
                 ?.listTracks
-                ?.getOrNull(index)
-                ?.videoId == position.videoId
-        if (stillThere) coroutineScope.launch { action() }
+                ?.size ?: 0
+        }
+    val current =
+        if (isRemote) {
+            playbackSurface.windowTracks
+                .indexOfFirst { it.queueItemId == playbackSurface.currentQueueItemId }
+                .takeIf { it >= 0 } ?: 0
+        } else {
+            musicServiceHandler.currentOrderIndex()
+        }
+    val act: (() -> Unit) -> Unit = { action ->
+        val stillThere =
+            if (isRemote) {
+                playbackSurface.windowTracks.getOrNull(index)?.trackId == position.videoId
+            } else {
+                musicServiceHandler.queueData.value
+                    ?.data
+                    ?.listTracks
+                    ?.getOrNull(index)
+                    ?.videoId == position.videoId
+            }
+        if (stillThere) action()
         onDone()
     }
     if (index > 0) {
         ActionButton(icon = SimpIcons.KeyboardDoubleArrowUp, text = Res.string.move_up) {
-            act { musicServiceHandler.moveItemUp(index) }
+            act { sharedViewModel.moveQueueItemUp(index) }
         }
     }
     if (index < queueSize - 1) {
         ActionButton(icon = SimpIcons.KeyboardDoubleArrowDown, text = Res.string.move_down) {
-            act { musicServiceHandler.moveItemDown(index) }
+            act { sharedViewModel.moveQueueItemDown(index) }
         }
     }
     // Hidden on the playing track and on the one already next: there is nowhere to move them.
     if (current >= 0 && index != current && index != current + 1) {
         ActionButton(icon = SimpIcons.SkipNext, text = Res.string.move_to_play_next) {
-            act { musicServiceHandler.moveItemToPlayNext(index) }
+            act { sharedViewModel.moveQueueItemToPlayNext(index) }
         }
     }
     ActionButton(icon = SimpIcons.Delete, text = Res.string.delete_from_queue) {
-        act { musicServiceHandler.removeMediaItem(index) }
+        act { sharedViewModel.removeQueueItem(index) }
     }
 }
 

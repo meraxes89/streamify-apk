@@ -416,6 +416,7 @@ private fun MainAppContent(
     val nowPlayingData by viewModel.nowPlayingState.collectAsStateWithLifecycle()
     val playbackSurface by viewModel.playbackSurface.collectAsStateWithLifecycle()
     val isConnectSheetVisible by viewModel.isConnectSheetVisible.collectAsStateWithLifecycle()
+    val castState by viewModel.castState.collectAsStateWithLifecycle()
     val updateData by viewModel.updateResponse.collectAsStateWithLifecycle()
     val intent by viewModel.intent.collectAsStateWithLifecycle()
     val intentSeq by viewModel.intentSeq.collectAsStateWithLifecycle()
@@ -1022,6 +1023,9 @@ private fun MainAppContent(
             org.koin.mp.KoinPlatform.getKoin()
                 .getOrNull<com.streamify.continuity.bridge.ConnectPlaybackBridge>()
                 ?.onAppForegrounded()
+            if (streamifyAuthState is AuthState.Authenticated) {
+                collabViewModel.loadPendingInvites()
+            }
         }
         androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
             org.koin.mp.KoinPlatform.getKoin()
@@ -1038,6 +1042,7 @@ private fun MainAppContent(
                 is AuthState.Authenticated -> {
                     if (bootStage == BootStage.INTERACTIVE_READY) {
                         com.streamify.sync.StreamifySyncEngine.planeGPlaylistFenceEnabled = true
+                        collabViewModel.loadPendingInvites()
                         org.koin.mp.KoinPlatform.getKoin()
                             .getOrNull<com.streamify.sync.blend.BlendOverlayStore>()
                             ?.warmFromDisk()
@@ -1117,11 +1122,11 @@ private fun MainAppContent(
                     .sovereignFrameTiming(isSovereignGraphicsBeta)
                     .background(Color(0xFF060608)),
         ) {
-            if (isConnectSheetVisible) {
-                com.maxrave.simpmusic.ui.component.ConnectDeviceSheet(
-                    onDismiss = viewModel::dismissConnectSheet,
-                )
-            }
+            com.maxrave.simpmusic.ui.screen.player.content.applemusic.AudioOutputSheetHost(
+                showOutputSheet = isConnectSheetVisible,
+                castState = castState,
+                onDismiss = viewModel::dismissConnectSheet,
+            )
             if (bootStage.ordinal < BootStage.SPLASH_PREMOUNT_SHELL.ordinal) {
                 Box(
                     modifier =

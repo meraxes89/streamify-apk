@@ -226,6 +226,9 @@ class PlaylistCollaborationViewModel(
         }
     }
 
+    private var loadPendingInvitesJob: Job? = null
+    private var invitesVersion: Long = 0L
+
     private fun runGuardedAction(
         actionKey: String,
         block: suspend () -> Unit,
@@ -261,6 +264,41 @@ class PlaylistCollaborationViewModel(
             viewModelScope.launch {
                 syncEngine.observeCollabState(playlistSyncId).collectLatest { localState ->
                     if (localState != null) {
+                        latestMemberDirectory =
+                            buildMap {
+                                val oid = localState.ownerId
+                                if (!oid.isNullOrBlank()) {
+                                    put(
+                                        oid,
+                                        ContributorBadgeUi(
+                                            userId = oid,
+                                            displayName = localState.ownerDisplayName ?: "Owner",
+                                            avatarUrl = localState.ownerAvatarUrl,
+                                        ),
+                                    )
+                                }
+                                localState.members.forEach { m ->
+                                    put(
+                                        m.userId,
+                                        ContributorBadgeUi(
+                                            userId = m.userId,
+                                            displayName = m.displayName ?: "Member",
+                                            avatarUrl = m.avatarUrl,
+                                        ),
+                                    )
+                                }
+                            }
+                        if (localState.trackAdders.isNotEmpty()) {
+                            latestTrackAdders = localState.trackAdders
+                        }
+                        _blendState.update { it.copy(memberDirectory = latestMemberDirectory) }
+                        _addedByMap.value =
+                            buildAddedByMap(
+                                trackPrimaryAdders = latestTrackAdders,
+                                memberDirectory = latestMemberDirectory,
+                                isBlend = _blendState.value.isBlend,
+                                overlay = _blendState.value.overlay,
+                            )
                         _uiState.update {
                             it.copy(
                                 role = localState.role,
@@ -286,6 +324,10 @@ class PlaylistCollaborationViewModel(
                 try {
                     syncEngine.pushPendingForPlaylist(playlistSyncId)
                     syncEngine.syncPlaylist(playlistSyncId)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Best-effort refresh; keep UI responsive without crashing viewModelScope
                 } finally {
                     _uiState.update { it.copy(isSyncing = false) }
                 }
@@ -297,78 +339,14 @@ class PlaylistCollaborationViewModel(
         observeLocalCollabState(playlistSyncId)
         viewModelScope.launch {
             _uiState.update { it.copy(playlistSyncId = playlistSyncId, isSyncing = true) }
-            when (val res = client.pullPlaylistSnapshot(playlistSyncId)) {
-                is RpcResult.Ok -> {
-                    val data = res.data
-                    if (data.status == "ACCESS_REVOKED") {
-                        _uiState.update {
-                            it.copy(
-                                isSyncing = false,
-                                accessState = PlaylistSyncAccessState.REVOKED,
-                            )
-                        }
-                        return@launch
-                    }
-                    val pl = data.playlist
-                    val memberById =
-                        buildMap {
-                            if (pl != null) {
-                                put(
-                                    pl.ownerId,
-                                    AddedByUi(
-                                        userId = pl.ownerId,
-                                        displayName = pl.ownerDisplayName ?: "Owner",
-                                        avatarUrl = pl.ownerAvatarUrl,
-                                    ),
-                                )
-                            }
-                            data.members.forEach { m ->
-                                put(
-                                    m.userId,
-                                    AddedByUi(
-                                        userId = m.userId,
-                                        displayName = m.displayName ?: "Member",
-                                        avatarUrl = m.avatarUrl,
-                                    ),
-                                )
-                            }
-                        }
-                    latestMemberDirectory =
-                        memberById.mapValues { (_, ui) ->
-                            ContributorBadgeUi(
-                                userId = ui.userId,
-                                displayName = ui.displayName,
-                                avatarUrl = ui.avatarUrl,
-                            )
-                        }
-                    latestTrackAdders = data.tracks.associate { it.trackId to it.addedBy }
-                    _blendState.update { it.copy(memberDirectory = latestMemberDirectory) }
-                    val currentOverlay = _blendState.value.overlay
-                    val isBlend = _blendState.value.isBlend
-                    _addedByMap.value =
-                        buildAddedByMap(
-                            trackPrimaryAdders = latestTrackAdders,
-                            memberDirectory = latestMemberDirectory,
-                            isBlend = isBlend,
-                            overlay = currentOverlay,
-                        )
-                    _uiState.update {
-                        it.copy(
-                            isSyncing = false,
-                            role = data.role ?: it.role,
-                            isCollaborative = pl?.isCollaborative ?: false,
-                            memberCount = pl?.memberCount ?: 1,
-                            members = data.members,
-                            accessState =
-                                if (pl?.deleted == true) {
-                                    PlaylistSyncAccessState.TRASHED
-                                } else {
-                                    PlaylistSyncAccessState.ACTIVE
-                                },
-                        )
-                    }
-                }
-                else -> _uiState.update { it.copy(isSyncing = false) }
+            try {
+                syncEngine.syncPlaylist(playlistSyncId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Best-effort load; local observer continues to surface cached state
+            } finally {
+                _uiState.update { it.copy(isSyncing = false) }
             }
         }
     }
@@ -617,12 +595,15 @@ class PlaylistCollaborationViewModel(
 
     fun loadPendingInvites() {
         if (!isCollabAvailable()) return
-        viewModelScope.launch {
-            val res = client.getMyPlaylistInvites()
-            if (res is RpcResult.Ok && res.data.status == "OK") {
-                _uiState.update { it.copy(pendingInvites = res.data.invites) }
+        if (loadPendingInvitesJob?.isActive == true) return
+        val reqVersion = invitesVersion
+        loadPendingInvitesJob =
+            viewModelScope.launch {
+                val res = client.getMyPlaylistInvites()
+                if (res is RpcResult.Ok && res.data.status == "OK" && invitesVersion == reqVersion) {
+                    _uiState.update { it.copy(pendingInvites = res.data.invites) }
+                }
             }
-        }
     }
 
     fun acceptTargetedInvite(
@@ -634,6 +615,7 @@ class PlaylistCollaborationViewModel(
             val res = client.acceptTargetedPlaylistInvite(inviteId)
             if (res is RpcResult.Ok && res.data.status == "OK") {
                 val plId = res.data.playlistId ?: return@runGuardedAction
+                invitesVersion++
                 syncEngine.syncPlaylist(plId)
                 _uiState.update { state ->
                     state.copy(pendingInvites = state.pendingInvites.filterNot { it.inviteId == inviteId })
@@ -650,6 +632,7 @@ class PlaylistCollaborationViewModel(
         runGuardedAction("decline_targeted:$inviteId") {
             val res = client.declinePlaylistInvite(inviteId)
             if (res is RpcResult.Ok && res.data.status == "OK") {
+                invitesVersion++
                 _uiState.update { state ->
                     state.copy(pendingInvites = state.pendingInvites.filterNot { it.inviteId == inviteId })
                 }

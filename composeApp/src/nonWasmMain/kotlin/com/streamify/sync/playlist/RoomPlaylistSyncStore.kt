@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -35,7 +36,7 @@ class RoomPlaylistSyncStore(
     private val changeVersion = MutableStateFlow(0L)
 
     private fun notifyChanged() {
-        changeVersion.value++
+        changeVersion.update { it + 1L }
     }
     override suspend fun getCursor(playlistSyncId: String): Long =
         dao.getCursor(playlistSyncId)?.lastSeenSeq ?: 0L
@@ -72,17 +73,22 @@ class RoomPlaylistSyncStore(
         changeVersion
             .map {
                 val local = dao.getPlaylistBySyncId(playlistSyncId) ?: return@map null
+                val cachedMembers = dao.getMemberCache(playlistSyncId)
+                val ownerEntry = cachedMembers.firstOrNull { it.role == "owner" }
                 val members =
-                    dao.getMemberCache(playlistSyncId).map { m ->
-                        PlaneGMemberDto(
-                            userId = m.userId,
-                            role = m.role,
-                            displayName = m.displayName,
-                            avatarUrl = m.avatarUrl,
-                            addedBy = m.addedByUserId,
-                        )
-                    }
+                    cachedMembers
+                        .filter { it.role != "owner" }
+                        .map { m ->
+                            PlaneGMemberDto(
+                                userId = m.userId,
+                                role = m.role,
+                                displayName = m.displayName,
+                                avatarUrl = m.avatarUrl,
+                                addedBy = m.addedByUserId,
+                            )
+                        }
                 val deadCount = dao.getDeadLetterOps(playlistSyncId).size
+                val trackAdders = dao.getOrderedPairs(local.id).associate { it.songId to it.addedByUserId }
                 val accessState =
                     when (local.collabRole) {
                         "revoked" -> PlaylistSyncAccessState.REVOKED
@@ -97,6 +103,10 @@ class RoomPlaylistSyncStore(
                     members = members,
                     accessState = accessState,
                     deadLetterCount = deadCount,
+                    trackAdders = trackAdders,
+                    ownerId = local.ownerId ?: ownerEntry?.userId,
+                    ownerDisplayName = ownerEntry?.displayName,
+                    ownerAvatarUrl = ownerEntry?.avatarUrl,
                 )
             }
             .distinctUntilChanged()
@@ -159,9 +169,13 @@ class RoomPlaylistSyncStore(
     override suspend fun applySnapshot(snapshot: PlaneGSnapshotResponse) {
         val pl = snapshot.playlist ?: return
         val validTracks = snapshot.tracks.filter { it.trackId.isNotBlank() }
+        val serverTrackIds = validTracks.mapTo(HashSet(validTracks.size)) { it.trackId }
+        val pendingAdds =
+            dao.getPendingOutboxOps(pl.id)
+                .filter { it.opKind == "track_added" && it.targetKey.isNotBlank() && it.targetKey !in serverTrackIds }
         // pair_song_local_playlist.songId has a FOREIGN KEY to song(videoId).
         // On a second device (e.g. tablet on first login), tracks in a synced playlist may not exist in `song` yet.
-        ensureSongsPresent(validTracks.map { it.trackId })
+        ensureSongsPresent(validTracks.map { it.trackId } + pendingAdds.map { it.targetKey })
         runInTransaction {
             val existing = dao.getPlaylistBySyncId(pl.id)
             val localId =
@@ -180,17 +194,29 @@ class RoomPlaylistSyncStore(
                     ),
                 )
             dao.deleteMemberCacheForPlaylist(pl.id)
-            dao.upsertMembers(
-                snapshot.members.map { m ->
+            val ownerCache =
+                pl.ownerId.takeIf { it.isNotBlank() }?.let { oid ->
                     PlaylistMemberCacheEntity(
                         playlistSyncId = pl.id,
-                        userId = m.userId,
-                        role = m.role,
-                        displayName = m.displayName,
-                        avatarUrl = m.avatarUrl,
-                        addedByUserId = m.addedBy,
+                        userId = oid,
+                        role = "owner",
+                        displayName = pl.ownerDisplayName,
+                        avatarUrl = pl.ownerAvatarUrl,
+                        addedByUserId = null,
                     )
-                },
+                }
+            dao.upsertMembers(
+                listOfNotNull(ownerCache) +
+                    snapshot.members.map { m ->
+                        PlaylistMemberCacheEntity(
+                            playlistSyncId = pl.id,
+                            userId = m.userId,
+                            role = m.role,
+                            displayName = m.displayName,
+                            avatarUrl = m.avatarUrl,
+                            addedByUserId = m.addedBy,
+                        )
+                    },
             )
             dao.deleteAllPairsForPlaylist(localId)
             validTracks.forEachIndexed { idx, t ->
@@ -204,6 +230,22 @@ class RoomPlaylistSyncStore(
                         entryEpoch = t.entryEpoch,
                         modifiedHlc = t.modifiedHlc,
                         modifiedBy = t.modifiedBy,
+                    ),
+                )
+            }
+            pendingAdds.forEachIndexed { offset, op ->
+                val payloadObj = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(op.payloadJson).jsonObject }.getOrNull()
+                val sortKey = payloadObj?.get("sort_key")?.jsonPrimitive?.contentOrNull ?: "V"
+                dao.insertPair(
+                    PairSongLocalPlaylist(
+                        playlistId = localId,
+                        songId = op.targetKey,
+                        position = validTracks.size + offset,
+                        sortKey = sortKey,
+                        addedByUserId = null,
+                        entryEpoch = op.expectedEntryEpoch,
+                        modifiedHlc = op.hlc,
+                        modifiedBy = op.deviceId,
                     ),
                 )
             }
@@ -241,10 +283,12 @@ class RoomPlaylistSyncStore(
                         modifiedBy = op.actorId,
                     ),
                 )
+                notifyChanged()
                 true
             }
             "track_removed" -> {
                 dao.deletePairBySong(local.id, op.targetKey)
+                notifyChanged()
                 true
             }
             "order_rebalanced" -> {
@@ -258,6 +302,7 @@ class RoomPlaylistSyncStore(
                 runInTransaction {
                     updatedPairs.forEach { dao.insertPair(it) }
                 }
+                notifyChanged()
                 true
             }
             "playlist_deleted" -> {

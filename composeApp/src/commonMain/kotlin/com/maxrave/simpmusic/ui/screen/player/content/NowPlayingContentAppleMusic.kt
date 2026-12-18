@@ -250,7 +250,7 @@ fun NowPlayingContentAppleMusic(
     val audioOutputs by player.audioOutputs.collectAsStateWithLifecycle()
     val audioPipeline by player.audioPipeline.collectAsStateWithLifecycle()
     val activeOutputName = audioOutputs.firstOrNull { it.isActive }?.displayName()
-    val outputName = if (state.castState.isRemote) state.castState.deviceName else activeOutputName
+    val outputName = state.activeOutput.label ?: activeOutputName
     var showOutputSheet by rememberSaveable { mutableStateOf(false) }
     val openOutput = { showOutputSheet = true }
 

@@ -19,19 +19,29 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,6 +51,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,8 +76,14 @@ import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.Smartphone
 import com.maxrave.simpmusic.ui.icon.Speaker
 import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.continuity.ConnectRole
+import com.streamify.continuity.ConnectSessionState
+import com.streamify.continuity.bridge.ConnectOnlineDevice
+import com.streamify.continuity.bridge.ConnectPlaybackBridge
+import com.streamify.continuity.protocol.ConnectCommandType
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.audio_output
@@ -103,6 +121,10 @@ internal fun AudioOutputSheetHost(
     val collectedPipeline by player.audioPipeline.collectAsStateWithLifecycle()
     val audioOutputs = outputsOverride ?: collectedOutputs
     val audioPipeline = audioPipelineOverride ?: collectedPipeline
+    val koin = getKoin()
+    val connectBridge = remember(koin) { koin.getOrNull<ConnectPlaybackBridge>() }
+    val connectState = connectBridge?.coordinator?.state?.collectAsStateWithLifecycle()?.value
+    val connectDevices = connectBridge?.onlineDevices?.collectAsStateWithLifecycle()?.value.orEmpty()
     var showAudioPipeline by rememberSaveable { mutableStateOf(false) }
     if (showOutputSheet) {
         AppleMusicOutputSheet(
@@ -114,6 +136,16 @@ internal fun AudioOutputSheetHost(
             onRefresh = onRefreshOverride ?: { player.refreshAudioOutputs() },
             onDismiss = onDismiss,
             onAudioPipelineClick = { showAudioPipeline = true },
+            connectState = connectState,
+            connectDevices = connectDevices,
+            onConnectHandoffToSelf = { connectBridge?.coordinator?.requestHandoffToSelf() },
+            onConnectTransferToDevice = { targetId -> connectBridge?.coordinator?.requestTransferToDevice(targetId) },
+            onConnectSetVolume = { pct ->
+                connectBridge?.coordinator?.sendCommand(
+                    ConnectCommandType.SET_VOLUME,
+                    volumePct = pct.coerceIn(0, 100),
+                )
+            },
         )
     }
     if (showAudioPipeline) {
@@ -144,6 +176,11 @@ internal fun AppleMusicOutputSheet(
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
     onAudioPipelineClick: () -> Unit = {},
+    connectState: ConnectSessionState? = null,
+    connectDevices: List<ConnectOnlineDevice> = emptyList(),
+    onConnectHandoffToSelf: () -> Unit = {},
+    onConnectTransferToDevice: (String) -> Unit = {},
+    onConnectSetVolume: (Int) -> Unit = {},
 ) {
     val colors = rememberSurfaceDarkColors()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -157,6 +194,34 @@ internal fun AppleMusicOutputSheet(
     val cast = rememberCastReceivers(discover = true)
     // Devices coming and going update the list on their own; the system's own route changing does not.
     LaunchedEffect(Unit) { onRefresh() }
+
+    val isConnectRemote = connectState?.role == ConnectRole.CONTROLLER
+    val activeConnectDevice =
+        connectState?.activeDeviceId?.let { id -> connectDevices.firstOrNull { it.deviceId == id } }
+    val activeLocalOutput = outputs.firstOrNull { it.isActive }
+    val activeHeroTitle =
+        when {
+            isConnectRemote -> activeConnectDevice?.deviceName ?: "Remote device"
+            castState.isRemote -> castState.deviceName ?: stringResource(Res.string.audio_output_cast)
+            else -> activeLocalOutput?.displayName() ?: stringResource(Res.string.audio_output_system_default)
+        }
+    val activeHeroSubtitle =
+        when {
+            isConnectRemote -> "Streamify Connect"
+            castState.isRemote -> stringResource(Res.string.audio_output_cast)
+            else -> "This Device"
+        }
+    val activeHeroIcon =
+        when {
+            isConnectRemote ->
+                if (activeConnectDevice?.platform?.lowercase() in setOf("android", "ios")) {
+                    SimpIcons.Smartphone
+                } else {
+                    SimpIcons.Speaker
+                }
+            castState.isRemote -> SimpIcons.MusicCast
+            else -> activeLocalOutput?.icon() ?: SimpIcons.Headphones
+        }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -172,7 +237,10 @@ internal fun AppleMusicOutputSheet(
             shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
             colors = CardDefaults.cardColors().copy(containerColor = colors.container),
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Spacer(modifier = Modifier.height(5.dp))
                 Box(
                     modifier =
@@ -187,10 +255,152 @@ internal fun AppleMusicOutputSheet(
                     text = stringResource(Res.string.audio_output),
                     style = typo().labelMedium,
                     color = colors.content,
-                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 6.dp),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 6.dp)
+                            .semantics { heading() },
+                )
+
+                // Active Output Hero Card + Volume Control
+                Surface(
+                    color = Color.White.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = activeHeroIcon,
+                                    contentDescription = null,
+                                    tint =
+                                        if (isConnectRemote || castState.isRemote) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            colors.content
+                                        },
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text(
+                                    text = activeHeroTitle,
+                                    style = typo().labelSmall,
+                                    color = colors.content,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = activeHeroSubtitle,
+                                    style = typo().bodySmall,
+                                    color = colors.subtitle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (isConnectRemote && connectState != null) {
+                            var isDraggingVolume by remember { mutableStateOf(false) }
+                            var dragVolume by remember { mutableFloatStateOf(connectState.volumePct.toFloat()) }
+                            LaunchedEffect(connectState.volumePct) {
+                                if (!isDraggingVolume) {
+                                    dragVolume = connectState.volumePct.toFloat()
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Slider(
+                                value = dragVolume,
+                                onValueChange = {
+                                    isDraggingVolume = true
+                                    dragVolume = it
+                                    onConnectSetVolume(it.toInt())
+                                },
+                                onValueChangeFinished = { isDraggingVolume = false },
+                                valueRange = 0f..100f,
+                                colors =
+                                    SliderDefaults.colors(
+                                        thumbColor = colors.content,
+                                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+                                    ),
+                            )
+                        } else if (deviceVolumeController != null) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            AppleMusicVolumeRow(controller = deviceVolumeController)
+                        }
+                    }
+                }
+
+                if (connectState?.role == ConnectRole.QUARANTINED) {
+                    Surface(
+                        color = Color.White.copy(alpha = 0.06f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "Connect paused (${connectState.quarantineReason ?: "private session"}).",
+                            style = typo().bodySmall,
+                            color = colors.subtitle,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                } else if (connectState?.role == ConnectRole.DORMANT) {
+                    val dormantTrack =
+                        connectState.windowTracks.firstOrNull { it.queueItemId == connectState.currentQueueItemId }
+                            ?: connectState.windowTracks.firstOrNull()
+                    Surface(
+                        color = Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = dormantTrack?.title?.ifBlank { "Saved Session" } ?: "Saved Session",
+                                style = typo().labelSmall,
+                                color = colors.content,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Last played on ${activeConnectDevice?.deviceName ?: "another device"}",
+                                style = typo().bodySmall,
+                                color = colors.subtitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    onConnectHandoffToSelf()
+                                    closeSheet()
+                                },
+                                colors =
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Resume on this device")
+                            }
+                        }
+                    }
+                }
+
+                // Section 1: This Device (Local routes + smart handoff back to self if remote)
+                Text(
+                    text = "This Device",
+                    style = typo().bodySmall,
+                    color = colors.subtitle,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 2.dp)
+                            .semantics { heading() },
                 )
                 outputs.forEach { output ->
-                    val playingHere = output.isActive && !castState.isRemote
+                    val playingHere = output.isActive && !castState.isRemote && !isConnectRemote
                     OutputRow(
                         icon = output.icon(),
                         name = output.displayName(),
@@ -198,14 +408,65 @@ internal fun AppleMusicOutputSheet(
                         selected = playingHere,
                         colors = colors,
                         onClick = {
-                            // Coming back from a receiver: end the Cast session first, or the pick
-                            // would route a local player that is not the one playing.
                             if (castState.isRemote) cast.disconnect()
+                            if (isConnectRemote) onConnectHandoffToSelf()
                             onSelectOutput(output)
                             closeSheet()
                         },
                     )
                 }
+
+                // Section 2: Streamify Connect peers
+                if (connectState != null && connectState.role != ConnectRole.QUARANTINED) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                        thickness = 1.dp,
+                        color = Color.White.copy(alpha = 0.10f),
+                    )
+                    Text(
+                        text = "Streamify Connect (${connectDevices.size})",
+                        style = typo().bodySmall,
+                        color = colors.subtitle,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 2.dp)
+                                .semantics { heading() },
+                    )
+                    if (connectDevices.isEmpty()) {
+                        Text(
+                            text = "No other online devices on this account.",
+                            style = typo().bodySmall,
+                            color = colors.subtitle,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                        )
+                    } else {
+                        connectDevices.forEach { dev ->
+                            val isSelf = dev.deviceId == connectState.selfDeviceId
+                            val isActive = dev.isActiveSpeaker || dev.deviceId == connectState.activeDeviceId
+                            val devIcon =
+                                when (dev.platform.lowercase()) {
+                                    "android", "ios" -> SimpIcons.Smartphone
+                                    else -> SimpIcons.Speaker
+                                }
+                            OutputRow(
+                                icon = devIcon,
+                                name = if (isSelf) "${dev.deviceName} (This device)" else dev.deviceName,
+                                status = if (isActive) "${dev.platform} · Active" else "${dev.platform} · Tap to transfer",
+                                selected = isActive,
+                                colors = colors,
+                                onClick = {
+                                    if (!isActive) {
+                                        if (isSelf) onConnectHandoffToSelf() else onConnectTransferToDevice(dev.deviceId)
+                                        closeSheet()
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // Section 3: Cast & Other Speakers
                 if (cast.receivers.isNotEmpty()) {
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -216,7 +477,11 @@ internal fun AppleMusicOutputSheet(
                         text = stringResource(Res.string.audio_output_cast),
                         style = typo().bodySmall,
                         color = colors.subtitle,
-                        modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 20.dp, top = 4.dp),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 2.dp)
+                                .semantics { heading() },
                     )
                     cast.receivers.forEach { receiver ->
                         OutputRow(
@@ -225,21 +490,17 @@ internal fun AppleMusicOutputSheet(
                             status = if (receiver.isConnected) stringResource(Res.string.audio_output_playing_here) else null,
                             selected = receiver.isConnected,
                             colors = colors,
-                            onClick = { if (!receiver.isConnected) cast.connect(receiver.id) },
+                            onClick = {
+                                if (!receiver.isConnected) {
+                                    cast.connect(receiver.id)
+                                    closeSheet()
+                                }
+                            },
                         )
                     }
                 }
-                deviceVolumeController?.let { controller ->
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                        thickness = 1.dp,
-                        color = Color.White.copy(alpha = 0.10f),
-                    )
-                    AppleMusicVolumeRow(controller = controller, modifier = Modifier.padding(horizontal = 32.dp, vertical = 16.dp))
-                }
-                // The live signal-chain drill-down sits at the bottom of the sheet, under the
-                // volume. Hidden while the backend publishes no chain and nothing is casting:
-                // a row that can only ever say "unknown" is noise on those backends.
+
+                // Audio Pipeline drill-down
                 if (audioPipeline != null || castState.isRemote) {
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),

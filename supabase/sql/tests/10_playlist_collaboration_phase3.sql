@@ -180,6 +180,30 @@ BEGIN
     IF jsonb_array_length(v_res->'playlists') <> 0 THEN
         RAISE EXCEPTION 'Expected 0 deleted playlists after restore, got %', v_res;
     END IF;
+
+    -- 7. Removed member can be searched, re-invited via targeted invite, and re-accepted
+    v_res := public.remove_member(v_playlist_id, v_editor_id, FALSE);
+    IF v_res->>'status' <> 'OK' THEN
+        RAISE EXCEPTION 'Expected OK on remove_member, got %', v_res;
+    END IF;
+
+    v_res := public.search_collaborator_candidates(v_playlist_id, 'Phase3 Candidate', 15);
+    IF jsonb_array_length(v_res->'candidates') < 1 THEN
+        RAISE EXCEPTION 'Expected removed member to reappear in search_collaborator_candidates, got %', v_res;
+    END IF;
+
+    v_res := public.create_targeted_playlist_invite(v_playlist_id, v_editor_id, 'editor', 7);
+    IF v_res->>'status' <> 'OK' THEN
+        RAISE EXCEPTION 'Expected OK re-inviting removed member, got %', v_res;
+    END IF;
+    v_invite_id := (v_res->>'invite_id')::UUID;
+
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_editor_id, 'role', 'authenticated')::TEXT, TRUE);
+    PERFORM set_config('request.jwt.claim.sub', v_editor_id::TEXT, TRUE);
+    v_res := public.accept_targeted_playlist_invite(v_invite_id);
+    IF v_res->>'status' <> 'OK' THEN
+        RAISE EXCEPTION 'Expected OK re-accepting targeted invite after removal, got %', v_res;
+    END IF;
 END;
 $$;
 

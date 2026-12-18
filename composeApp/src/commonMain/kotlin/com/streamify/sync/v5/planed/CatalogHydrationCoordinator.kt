@@ -8,6 +8,8 @@ import com.streamify.supabase.v5.PlaneDCatalogClient
 import com.streamify.supabase.v5.RpcResult
 import com.streamify.supabase.v5.TrackHintInputDto
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.max
 
@@ -31,21 +33,25 @@ interface SongCatalogStore {
 }
 
 class InMemorySongCatalogStore : SongCatalogStore {
+    private val mutex = Mutex()
     private val map = linkedMapOf<String, LocalSongCatalogRecord>()
 
-    override suspend fun getById(id: String): LocalSongCatalogRecord? = map[id]
+    override suspend fun getById(id: String): LocalSongCatalogRecord? =
+        mutex.withLock { map[id] }
 
     override suspend fun upsertMonotonic(record: LocalSongCatalogRecord) {
-        map[record.id] = record
+        mutex.withLock { map[record.id] = record }
     }
 
     override suspend fun findIncompleteTracks(limit: Int): List<LocalSongCatalogRecord> =
-        map.values
-            .filter {
-                (it.durationSec <= 0 || it.catalogAuthority < 50) &&
-                    it.enrichmentStatus !in setOf("unavailable", "dead_letter")
-            }
-            .take(limit)
+        mutex.withLock {
+            map.values
+                .filter {
+                    (it.durationSec <= 0 || it.catalogAuthority < 50) &&
+                        it.enrichmentStatus !in setOf("unavailable", "dead_letter")
+                }
+                .take(limit)
+        }
 }
 
 /**
@@ -58,6 +64,7 @@ class CatalogHydrationCoordinator(
     private val fallbackResolver: ClientMetadataFallbackResolver? = null,
     private val nowMs: () -> Long,
 ) {
+    private val hydrationMutex = Mutex()
     private val hintBuffer = linkedMapOf<String, TrackHintInputDto>()
     private val missingTrackIds = linkedSetOf<String>()
     private var lastRepairAtMs: Long = Long.MIN_VALUE
@@ -78,10 +85,10 @@ class CatalogHydrationCoordinator(
     suspend fun repairPendingAndSweep(
         songRepository: SongRepository? = null,
         force: Boolean = false,
-    ): Int {
+    ): Int = hydrationMutex.withLock {
         val now = nowMs()
         if (!force && lastRepairAtMs != Long.MIN_VALUE && (now - lastRepairAtMs) < REPAIR_THROTTLE_MS && missingTrackIds.isEmpty()) {
-            return 0
+            return@withLock 0
         }
         val targetIds = linkedSetOf<String>()
         targetIds.addAll(missingTrackIds)
@@ -101,7 +108,7 @@ class CatalogHydrationCoordinator(
             }
         }
         if (targetIds.isEmpty()) {
-            return repairMissingTracks(force = force)
+            return@withLock repairMissingTracksLocked(force = force)
         }
 
         var totalApplied = 0
@@ -109,7 +116,7 @@ class CatalogHydrationCoordinator(
         for (chunk in targetIds.chunked(MAX_BATCH_IDS)) {
             when (val res = client.getTracksBatch(chunk, enqueueMissing = true)) {
                 is RpcResult.Ok -> {
-                    totalApplied += applyServerCatalog(res.data.tracks)
+                    totalApplied += applyServerCatalogLocked(res.data.tracks)
                     residualMissing.addAll(res.data.missingIds)
                     missingTrackIds.removeAll(chunk.toSet())
                 }
@@ -124,7 +131,72 @@ class CatalogHydrationCoordinator(
             }
         }
         lastRepairAtMs = now
-        return totalApplied
+        totalApplied
+    }
+
+    /**
+     * Immediately hydrates [trackIds] that are missing or stuck at `"Synced Track"` in Room,
+     * first checking Plane D `getTracksBatch`, then draining any residual IDs directly via
+     * [ClientMetadataFallbackResolver] (YTM oEmbed / JioSaavn) in paced batches.
+     */
+    suspend fun hydratePlaylistTracks(
+        trackIds: List<String>,
+        songRepository: SongRepository? = null,
+    ): Int = hydrationMutex.withLock {
+        val candidates = trackIds.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !it.startsWith("trk_") }
+            .distinct()
+            .toList()
+        if (candidates.isEmpty()) return@withLock 0
+
+        val needsHydration = if (songRepository != null) {
+            val missingOrPlaceholder = linkedSetOf<String>()
+            for (chunk in candidates.chunked(500)) {
+                val existingById = songRepository.getSongsByListVideoId(chunk)
+                    .firstOrNull()
+                    .orEmpty()
+                    .associateBy { it.videoId }
+                for (id in chunk) {
+                    val song = existingById[id]
+                    if (song == null ||
+                        isPlaceholder(song.title) ||
+                        MetadataSanitizer.isPlaceholderArtist(song.artistName?.firstOrNull()) ||
+                        song.thumbnails.isNullOrBlank()
+                    ) {
+                        missingOrPlaceholder.add(id)
+                    }
+                }
+            }
+            missingOrPlaceholder.toList()
+        } else {
+            candidates
+        }
+        if (needsHydration.isEmpty()) return@withLock 0
+
+        var totalApplied = 0
+        val residualMissing = linkedSetOf<String>()
+        for (chunk in needsHydration.chunked(MAX_BATCH_IDS)) {
+            when (val res = client.getTracksBatch(chunk, enqueueMissing = false)) {
+                is RpcResult.Ok -> {
+                    totalApplied += applyServerCatalogLocked(res.data.tracks)
+                    residualMissing.addAll(res.data.missingIds)
+                    missingTrackIds.removeAll(chunk.toSet())
+                }
+                else -> residualMissing.addAll(chunk)
+            }
+        }
+
+        val resolver = fallbackResolver ?: return@withLock totalApplied
+        for (batch in residualMissing.chunked(ClientMetadataFallbackResolver.DEFAULT_MAX_BURST)) {
+            val burst = resolver.resolveMissingTracks(batch, maxBurst = batch.size)
+            totalApplied += burst.succeeded
+            if (burst.contributions.isNotEmpty()) {
+                contributeResolvedTracks(burst.contributions)
+            }
+            if (burst.rateLimited) break
+        }
+        totalApplied
     }
 
     suspend fun contributeResolvedTracks(tracks: List<CatalogContributeTrackDto>): Int {
@@ -139,7 +211,10 @@ class CatalogHydrationCoordinator(
         return accepted
     }
 
-    suspend fun applyServerCatalog(tracks: Map<String, CatalogTrackDto>): Int {
+    suspend fun applyServerCatalog(tracks: Map<String, CatalogTrackDto>): Int =
+        hydrationMutex.withLock { applyServerCatalogLocked(tracks) }
+
+    private suspend fun applyServerCatalogLocked(tracks: Map<String, CatalogTrackDto>): Int {
         var applied = 0
         val now = nowMs()
         for ((_, incoming) in tracks) {
@@ -247,7 +322,10 @@ class CatalogHydrationCoordinator(
         return applied
     }
 
-    suspend fun repairMissingTracks(force: Boolean = false): Int {
+    suspend fun repairMissingTracks(force: Boolean = false): Int =
+        hydrationMutex.withLock { repairMissingTracksLocked(force) }
+
+    private suspend fun repairMissingTracksLocked(force: Boolean = false): Int {
         val now = nowMs()
         if (!force && lastRepairAtMs != Long.MIN_VALUE && (now - lastRepairAtMs) < REPAIR_THROTTLE_MS) {
             return 0
@@ -263,24 +341,24 @@ class CatalogHydrationCoordinator(
         return when (val res = client.getTracksBatch(ids, knownVersions, enqueueMissing = true)) {
             is RpcResult.Ok -> {
                 lastRepairAtMs = now
-                applyServerCatalog(res.data.tracks)
+                applyServerCatalogLocked(res.data.tracks)
             }
             else -> 0
         }
     }
 
-    suspend fun enqueueHintIfNeeded(hint: TrackHintInputDto) {
+    suspend fun enqueueHintIfNeeded(hint: TrackHintInputDto) = hydrationMutex.withLock {
         val existing = store.getById(hint.trackId)
         if (existing != null && existing.catalogAuthority >= 50) {
-            return
+            return@withLock
         }
         hintBuffer[hint.trackId] = hint
     }
 
-    suspend fun flushHints(): Int {
-        if (hintBuffer.isEmpty()) return 0
+    suspend fun flushHints(): Int = hydrationMutex.withLock {
+        if (hintBuffer.isEmpty()) return@withLock 0
         val batch = hintBuffer.values.take(MAX_HINT_BATCH)
-        return when (val res = client.ingestTrackHints(batch)) {
+        when (val res = client.ingestTrackHints(batch)) {
             is RpcResult.Ok -> {
                 for (h in batch) hintBuffer.remove(h.trackId)
                 res.data.accepted

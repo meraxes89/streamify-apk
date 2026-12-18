@@ -530,6 +530,12 @@ class LocalPlaylistViewModel(
                                 val engine = playlistSyncEngine
                                 if (com.streamify.sync.StreamifySyncEngine.planeGPlaylistFenceEnabled && engine != null) {
                                     val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                                    val deviceId =
+                                        runCatching {
+                                            org.koin.mp.KoinPlatform.getKoin()
+                                                .getOrNull<com.streamify.sync.StreamifySyncEngine>()
+                                                ?.getOrCreateDeviceId()
+                                        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "local"
                                     engine.enqueueAndPushOp(
                                         com.streamify.sync.playlist.QueuedPlaylistOp(
                                             mutationId = kotlin.uuid.Uuid.random().toString(),
@@ -537,8 +543,8 @@ class LocalPlaylistViewModel(
                                             opKind = "playlist_deleted",
                                             targetKey = syncId,
                                             payloadJson = "{}",
-                                            hlc = now,
-                                            deviceId = "local",
+                                            hlc = now shl 22,
+                                            deviceId = deviceId,
                                             createdAtEpochMs = now,
                                         ),
                                     )
@@ -986,19 +992,25 @@ class LocalPlaylistViewModel(
                 val title = uiState.value.title
                 playJob =
                     viewModelScope.launch {
-                        val listVideoId = localPlaylistRepository.getListTrackVideoId(id)
-                        log("ShuffleClick: uiState id $id")
-                        log("ShuffleClick: $listVideoId")
-                        if (listVideoId.isEmpty()) {
+                        val fullTracks =
+                            try {
+                                localPlaylistRepository.getFullPlaylistTracks(id)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Throwable) {
+                                Logger.e(tag, "Failed to load full tracks for local playlist $id", e)
+                                emptyList()
+                            }
+                        if (fullTracks.isEmpty()) {
                             makeToast(resolveString(Res.string.playlist_is_empty))
                             return@launch
                         }
-                        val random = listVideoId.random()
-                        val randomIndex = listVideoId.indexOf(random)
-                        val firstPlayedTrack = songRepository.getSongById(random).singleOrNull()?.toTrack() ?: return@launch
+                        val tracksList = fullTracks.toArrayListTrack()
+                        val randomIndex = tracksList.indices.random()
+                        val firstPlayedTrack = tracksList[randomIndex]
                         setQueueData(
                             QueueData.Data(
-                                listTracks = arrayListOf(firstPlayedTrack),
+                                listTracks = tracksList,
                                 firstPlayedTrack = firstPlayedTrack,
                                 playlistId = LOCAL_PLAYLIST_ID + id,
                                 playlistName = "${resolveString(Res.string.playlist)} \"$title\"",

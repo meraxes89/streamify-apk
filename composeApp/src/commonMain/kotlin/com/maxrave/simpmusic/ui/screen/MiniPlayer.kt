@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -197,6 +198,16 @@ fun MiniPlayer(
     val isLiquidGlassEnabled by sharedViewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.TRUE)
     val controllerState by sharedViewModel.surfaceControllerState.collectAsStateWithLifecycle()
     val playbackSurface by sharedViewModel.playbackSurface.collectAsStateWithLifecycle()
+    val castState by sharedViewModel.castState.collectAsStateWithLifecycle()
+    val miniActiveOutput =
+        remember(playbackSurface, castState) {
+            com.maxrave.simpmusic.ui.screen.player.content.resolveActiveOutputUiState(
+                playbackSurface = playbackSurface,
+                castState = castState,
+                activeAudioOutput = null,
+                activeOutputDisplayName = null,
+            )
+        }
     val queueData by sharedViewModel.getQueueDataState().collectAsStateWithLifecycle()
     // The Desktop capsule's quality line between its timestamps — see toAudioQualityLabel.
     val formatState by sharedViewModel.format.collectAsStateWithLifecycle(initialValue = null)
@@ -552,34 +563,23 @@ fun MiniPlayer(
                         }
                     }
                     Spacer(modifier = Modifier.width(if (isFlat) 8.dp else 15.dp))
-                    Box(
-                        modifier = Modifier.size(36.dp),
-                        contentAlignment = Alignment.Center,
+                    IconButton(
+                        onClick = { sharedViewModel.openConnectSheet() },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
-                        IconButton(
-                            onClick = { sharedViewModel.openConnectSheet() },
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(
-                                imageVector = SimpIcons.MusicCast,
-                                contentDescription = "Streamify Connect",
-                                tint = if (playbackSurface.isRemoteControlling) {
+                        com.maxrave.simpmusic.ui.screen.player.content.OutputGlyphWithPresenceDot(
+                            icon = miniActiveOutput.icon(),
+                            tint =
+                                if (miniActiveOutput.isExternalOrRemote) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     textColor.copy(alpha = 0.85f)
                                 },
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        if (!playbackSurface.isRemoteControlling && playbackSurface.hasOtherOnlineDevices) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(7.dp)
-                                    .background(MaterialTheme.colorScheme.primary, CircleShape),
-                            )
-                        }
+                            showPresenceDot = miniActiveOutput.hasAvailableConnectPeers,
+                            dotColor = MaterialTheme.colorScheme.primary,
+                            dotCutoutColor = Color.Black.copy(alpha = 0.45f),
+                            iconSize = 20.dp,
+                        )
                     }
                     Spacer(modifier = Modifier.width(if (isFlat) 6.dp else 10.dp))
                     Box(
@@ -952,14 +952,18 @@ fun MiniPlayer(
                     IconButton(
                         onClick = { sharedViewModel.openConnectSheet() },
                     ) {
-                        Icon(
-                            imageVector = SimpIcons.MusicCast,
-                            tint = if (playbackSurface.isRemoteControlling) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                textColor
-                            },
-                            contentDescription = "Streamify Connect",
+                        com.maxrave.simpmusic.ui.screen.player.content.OutputGlyphWithPresenceDot(
+                            icon = miniActiveOutput.icon(),
+                            tint =
+                                if (miniActiveOutput.isExternalOrRemote) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    textColor
+                                },
+                            showPresenceDot = miniActiveOutput.hasAvailableConnectPeers,
+                            dotColor = MaterialTheme.colorScheme.primary,
+                            dotCutoutColor = Color.Black.copy(alpha = 0.45f),
+                            iconSize = 22.dp,
                         )
                     }
                     IconButton(

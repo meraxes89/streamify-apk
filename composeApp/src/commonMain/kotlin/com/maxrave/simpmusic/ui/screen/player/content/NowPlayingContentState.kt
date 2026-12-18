@@ -200,6 +200,8 @@ data class NowPlayingContentState(
     val showBestPartPill: Boolean = true,
     /** Display label for the "Lyrics by …" caption, or null while there are no lyrics to caption. */
     val lyricsCaptionLabel: String? = null,
+    /** Unified active output state (Streamify Connect > Cast > BT/Wired/USB > Local Speaker). */
+    val activeOutput: ActiveOutputUiState = ActiveOutputUiState(),
 )
 
 /**
@@ -242,4 +244,6 @@ class NowPlayingContentActions(
     val onBestPartClick: () -> Unit = {},
     /** Opens the lyrics provider sheet (the shell hosts it, once, for every style). */
     val onShowLyricsProviders: () -> Unit = {},
+    /** Opens the unified Output + Cast + Streamify Connect sheet. */
+    val onOpenOutputSheet: () -> Unit = {},
 )

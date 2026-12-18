@@ -41,6 +41,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
@@ -1017,6 +1021,8 @@ internal fun AppleMusicActionRow(
     onOpenOutput: () -> Unit,
     onOpenListenTogether: () -> Unit,
     onOpenComments: () -> Unit,
+    activeOutput: com.maxrave.simpmusic.ui.screen.player.content.ActiveOutputUiState =
+        com.maxrave.simpmusic.ui.screen.player.content.ActiveOutputUiState(),
     modifier: Modifier = Modifier,
 ) = LeftToRight {
     // Straight off the repository, like ListenTogetherIconButton: one boolean off a StateFlow is all
@@ -1060,9 +1066,11 @@ internal fun AppleMusicActionRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AppleMusicCapsuleSegment(
-                    icon = SimpIcons.Headphones,
+                    icon = activeOutput.icon(),
                     width = segmentWidth,
-                    highlighted = false,
+                    highlighted = activeOutput.isExternalOrRemote,
+                    showPresenceDot = activeOutput.hasAvailableConnectPeers,
+                    accessibilityLabel = activeOutput.accessibilityStateLabel(),
                     onClick = onOpenOutput,
                 )
                 Box(
@@ -1116,6 +1124,8 @@ private fun AppleMusicCapsuleSegment(
     icon: ImageVector,
     width: Dp,
     highlighted: Boolean,
+    showPresenceDot: Boolean = false,
+    accessibilityLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -1126,8 +1136,8 @@ private fun AppleMusicCapsuleSegment(
         label = "appleMusicCapsuleGlyph",
     )
     val background by animateColorAsState(
-        targetValue = if (highlighted) Color.White.copy(alpha = 0.14f) else Color.Transparent,
-        animationSpec = tween(220),
+        targetValue = if (highlighted) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+        animationSpec = tween(180),
         label = "appleMusicCapsuleHighlight",
     )
     val chrome = LocalPlayerChrome.current
@@ -1138,30 +1148,38 @@ private fun AppleMusicCapsuleSegment(
                 .fillMaxHeight()
                 .brightRowChrome(chrome)
                 .background(background)
-                .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick),
+                .then(
+                    if (accessibilityLabel != null) {
+                        Modifier.semantics {
+                            contentDescription = accessibilityLabel
+                            role = androidx.compose.ui.semantics.Role.Button
+                        }
+                    } else {
+                        Modifier
+                    },
+                ).clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            // Highlighted keeps its plain white glyph over the fill; otherwise dodged like
-            // the dock glyphs either side of the capsule (#558).
-            tint =
-                if (chrome) {
-                    brightRowInk()
-                } else if (highlighted) {
-                    Color.White
-                } else {
-                    Color.White.copy(alpha = 0.85f)
-                },
-            // 22dp like the dock buttons either side: Material Symbols are drawn to balance at one
-            // size, so every glyph in this row takes the same one.
+        val glyphTint =
+            if (chrome) {
+                brightRowInk()
+            } else if (highlighted) {
+                Color.White
+            } else {
+                Color.White.copy(alpha = 0.72f)
+            }
+        com.maxrave.simpmusic.ui.screen.player.content.OutputGlyphWithPresenceDot(
+            icon = icon,
+            tint = glyphTint,
+            showPresenceDot = showPresenceDot,
+            dotColor = MaterialTheme.colorScheme.primary,
+            dotCutoutColor = Color.Black.copy(alpha = 0.45f),
+            iconSize = 22.dp,
             modifier =
-                Modifier
-                    .graphicsLayer {
-                        scaleX = glyphScale
-                        scaleY = glyphScale
-                    }.size(22.dp),
+                Modifier.graphicsLayer {
+                    scaleX = glyphScale
+                    scaleY = glyphScale
+                },
         )
     }
 }
@@ -1271,6 +1289,7 @@ internal fun AppleMusicBottomCluster(
             onOpenOutput = onOpenOutput,
             onOpenListenTogether = actions.onOpenListenTogether,
             onOpenComments = actions.onShowComments,
+            activeOutput = state.activeOutput,
         )
         Spacer(modifier = Modifier.height(14.dp))
         // Crossfaded, since it changes on its own — a headset connecting renames the line under the

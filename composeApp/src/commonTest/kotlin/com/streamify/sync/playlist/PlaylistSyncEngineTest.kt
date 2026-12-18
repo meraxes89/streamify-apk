@@ -230,4 +230,160 @@ class PlaylistSyncEngineTest {
             assertFalse(sync.syncPlaylist("pl-1"))
             assertTrue(sync.isCircuitOpen())
         }
+
+    @Test
+    fun pushOverridesLocalDeviceIdAndPullsDeltaWhenDuplicateMasksGap() =
+        runTest {
+            val capturedRpcBodies = mutableListOf<Pair<String, String>>()
+            var deltaPulled = false
+            val engine =
+                MockEngine { request ->
+                    val rpcName = request.url.encodedPath.substringAfterLast("/")
+                    val bodyText = (request.body as? io.ktor.http.content.TextContent)?.text ?: ""
+                    capturedRpcBodies.add(rpcName to bodyText)
+                    when (rpcName) {
+                        "push_playlist_ops" ->
+                            respond(
+                                content =
+                                    """
+                                    {
+                                      "status": "OK",
+                                      "head_seq": "4",
+                                      "rebalanced": false,
+                                      "results": [
+                                        { "mutation_id": "m-dup", "status": "duplicate" },
+                                        { "mutation_id": "m-new", "status": "applied" }
+                                      ]
+                                    }
+                                    """.trimIndent(),
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                        "pull_playlist_delta" -> {
+                            deltaPulled = true
+                            respond(
+                                content =
+                                    """
+                                    {
+                                      "status": "OK",
+                                      "head_seq": "4",
+                                      "entries": [],
+                                      "has_more": false
+                                    }
+                                    """.trimIndent(),
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                        }
+                        else ->
+                            respond(
+                                content = """{"status":"OK","heads":[]}""",
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                    }
+                }
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val store = InMemoryPlaylistSyncStore()
+            store.setCursor("pl-1", 2L, 100L)
+            store.enqueueOp(
+                QueuedPlaylistOp(
+                    mutationId = "m-dup",
+                    playlistSyncId = "pl-1",
+                    opKind = "track_added",
+                    targetKey = "trk-1",
+                    payloadJson = """{"sort_key":"U"}""",
+                    hlc = 1000L shl 22,
+                    deviceId = "local",
+                ),
+            )
+            store.enqueueOp(
+                QueuedPlaylistOp(
+                    mutationId = "m-new",
+                    playlistSyncId = "pl-1",
+                    opKind = "track_added",
+                    targetKey = "trk-2",
+                    payloadJson = """{"sort_key":"V"}""",
+                    hlc = 1001L shl 22,
+                    deviceId = "local",
+                ),
+            )
+
+            val sync =
+                PlaylistSyncEngine(
+                    client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine))),
+                    store = store,
+                    deviceIdProvider = { "android-real-device-1" },
+                )
+
+            assertTrue(sync.pushPendingForPlaylist("pl-1"))
+            val pushBody = capturedRpcBodies.first { it.first == "push_playlist_ops" }.second
+            assertTrue(pushBody.contains("android-real-device-1"), "Expected resolved deviceId in $pushBody")
+            assertTrue(deltaPulled, "Expected pull_playlist_delta when duplicate masked seq=3 gap")
+            assertEquals(4L, store.getCursor("pl-1"))
+        }
+
+    @Test
+    fun collaborativeSnapshotAndTrackAddedDeltaInvokeOnHydrateMissingTracks() =
+        runTest {
+            val hydratedBatches = mutableListOf<List<String>>()
+            val engine =
+                MockEngine { request ->
+                    when (request.url.encodedPath.substringAfterLast("/")) {
+                        "pull_playlist_snapshot" ->
+                            respond(
+                                content =
+                                    """
+                                    {
+                                      "status": "OK",
+                                      "role": "editor",
+                                      "snapshot_seq": "5",
+                                      "playlist": { "id": "pl-collab", "owner_id": "u1", "name": "Og PL", "playlist_kind": "standard", "is_collaborative": true },
+                                      "members": [],
+                                      "tracks": [
+                                        { "track_id": "yt-vid-1", "sort_key": "U", "entry_epoch": "1" },
+                                        { "track_id": "saavn:12345", "sort_key": "V", "entry_epoch": "2" }
+                                      ]
+                                    }
+                                    """.trimIndent(),
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                        "pull_playlist_delta" ->
+                            respond(
+                                content =
+                                    """
+                                    {
+                                      "status": "OK",
+                                      "head_seq": "6",
+                                      "has_more": false,
+                                      "ops": [
+                                        { "seq": "6", "op_kind": "track_added", "target_key": "yt-vid-2", "payload": { "sort_key": "W", "entry_epoch": "3" } }
+                                      ]
+                                    }
+                                    """.trimIndent(),
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                        else ->
+                            respond(
+                                content = """{"status":"OK","heads":[]}""",
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                    }
+                }
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u2", email = "u2@test.local", displayName = "Collab"))
+            val store = InMemoryPlaylistSyncStore()
+            val sync =
+                PlaylistSyncEngine(
+                    client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine))),
+                    store = store,
+                    onHydrateMissingTracks = { ids -> hydratedBatches.add(ids) },
+                )
+
+            assertTrue(sync.syncPlaylist("pl-collab"))
+            assertTrue(sync.syncPlaylist("pl-collab"))
+            assertEquals(listOf(listOf("yt-vid-1", "saavn:12345"), listOf("yt-vid-2")), hydratedBatches)
+        }
 }

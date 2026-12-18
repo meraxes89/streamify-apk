@@ -3,6 +3,8 @@ package com.streamify.sync.v5
 import com.streamify.supabase.v5.CatalogTrackDto
 import com.streamify.supabase.v5.PlaneDCatalogClient
 import com.streamify.sync.v5.planed.CatalogHydrationCoordinator
+import com.streamify.sync.v5.planed.ClientMetadataFallbackResolver
+import com.streamify.sync.v5.planed.FallbackResolveResult
 import com.streamify.sync.v5.planed.InMemorySongCatalogStore
 import com.streamify.sync.v5.planed.LocalSongCatalogRecord
 import kotlinx.coroutines.runBlocking
@@ -107,5 +109,65 @@ class PlaceholderRepairTest {
         assertEquals(2, chunkCalls)
         assertEquals(1, repaired)
         assertEquals("Recovered Track", store.getById("vid_201")?.title)
+    }
+
+    @Test
+    fun hydratePlaylistTracksRoutesYtmAndSaavnAndDrainsBeyond25Tracks() = runBlocking {
+        val store = InMemorySongCatalogStore()
+        val client = PlaneDCatalogClient(
+            executor = FakeRpcExecutor { rpcName, body ->
+                when (rpcName) {
+                    "get_tracks_batch" -> {
+                        val ids = body.substringAfter("\"p_track_ids\":[").substringBefore("]")
+                        FakeRpcResponse(
+                            httpStatus = 200,
+                            body = """{"status":"OK","tracks":{},"missing_ids":[$ids]}""",
+                        )
+                    }
+                    else -> FakeRpcResponse(200, """{"status":"OK","accepted":0}""")
+                }
+            },
+        )
+        val ytmFetched = mutableListOf<String>()
+        val saavnFetched = mutableListOf<String>()
+        val resolver = ClientMetadataFallbackResolver(
+            store = store,
+            nowMs = { 10_000L },
+            pacingDelayMs = 0L,
+            maxConcurrency = 4,
+            saavnFetcher = { saavnId ->
+                saavnFetched.add(saavnId)
+                FallbackResolveResult.Resolved(
+                    trackId = saavnId,
+                    title = "Saavn Song $saavnId",
+                    artistName = "Saavn Artist",
+                    thumbUrl = "https://img.saavn/$saavnId.jpg",
+                )
+            },
+            fetcher = { videoId ->
+                ytmFetched.add(videoId)
+                FallbackResolveResult.Resolved(
+                    trackId = videoId,
+                    title = "YTM Song $videoId",
+                    artistName = "YTM Artist",
+                    thumbUrl = "https://img.yt/$videoId.jpg",
+                )
+            },
+        )
+        val coordinator = CatalogHydrationCoordinator(
+            store = store,
+            client = client,
+            fallbackResolver = resolver,
+            nowMs = { 10_000L },
+        )
+
+        val ids = (1..30).map { "vid_$it" } + listOf("saavn:9988")
+        val hydrated = coordinator.hydratePlaylistTracks(ids, songRepository = null)
+
+        assertEquals(31, hydrated)
+        assertEquals(30, ytmFetched.size)
+        assertEquals(listOf("9988"), saavnFetched)
+        assertEquals("YTM Song vid_30", store.getById("yt:vid_30")?.title)
+        assertEquals("Saavn Song 9988", store.getById("saavn:9988")?.title)
     }
 }

@@ -804,4 +804,90 @@ class ConnectSessionSimulationTest {
         // QUEUE_FULL_REQUEST was emitted because local queueHash != "deadbeef"
         assertTrue(broadcasts.any { it.first == ConnectEventNames.QUEUE_FULL_REQUEST })
     }
+
+    @Test
+    fun quarantineExitRestoresConfirmedRemoteStateAndResolvesQueueDeleteTrackId() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val broadcasts = mutableListOf<Pair<String, JsonObject>>()
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcasts.add(eventName to payload)
+                return true
+            }
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+
+        // Controller quarantine enter + exit must not snap back to QUARANTINED on next sendCommand
+        val ctrl = ConnectSessionCoordinator(transport, { 1_000L }, dispatcher = dispatcher)
+        ctrl.initialize("dev-ctrl")
+        ctrl.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-spk",
+                        handoffEpoch = 4L,
+                        stateSeq = 1L,
+                        isPlaying = false,
+                        anchorPosMs = 0L,
+                        anchorServerMs = 1_000L,
+                    ),
+                ),
+            ).jsonObject,
+        )
+        assertEquals(ConnectRole.CONTROLLER, ctrl.state.value.role)
+        ctrl.setQuarantined(true, "VAULT_PRIVATE")
+        assertEquals(ConnectRole.QUARANTINED, ctrl.state.value.role)
+        ctrl.setQuarantined(false)
+        assertEquals(ConnectRole.CONTROLLER, ctrl.state.value.role)
+        assertEquals(null, ctrl.state.value.quarantineReason)
+
+        ctrl.sendCommand(ConnectCommandType.PLAY)
+        runCurrent()
+        assertEquals(ConnectRole.CONTROLLER, ctrl.state.value.role)
+        assertEquals(true, ctrl.state.value.isPlaying)
+
+        // Active speaker resolves trackId for QUEUE_DELETE when controller omits trackId
+        val spk = ConnectSessionCoordinator(transport, { 1_000L }, dispatcher = dispatcher)
+        spk.initialize("dev-spk")
+        val item = ConnectQueueWindowItem("q-del", "V", "vid-del", title = "Delete Me")
+        spk.becomeActiveSpeaker(epoch = 2L, track = item, isPlaying = true, positionMs = 0L)
+        val emittedEffects = mutableListOf<ContinuityEffect>()
+        val collectJob = backgroundScope.launch {
+            spk.effects.collect { emittedEffects.add(it) }
+        }
+        runCurrent()
+
+        spk.onBroadcastReceived(
+            ConnectEventNames.CMD,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectCommand(
+                        cmdId = "c-del",
+                        controllerDeviceId = "dev-ctrl",
+                        targetDeviceId = "dev-spk",
+                        expectedEpoch = 2L,
+                        cmdSeq = 1L,
+                        type = ConnectCommandType.QUEUE_DELETE,
+                        queueItemId = "q-del",
+                    ),
+                ),
+            ).jsonObject,
+        )
+        runCurrent()
+        val applied = emittedEffects.filterIsInstance<ContinuityEffect.ApplyInboundCommand>().single()
+        assertEquals("vid-del", applied.command.trackId)
+        collectJob.cancel()
+    }
 }

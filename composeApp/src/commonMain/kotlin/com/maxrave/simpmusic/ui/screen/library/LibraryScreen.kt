@@ -669,6 +669,14 @@ private fun YourLibraryTabContent(
     onShareTaste: (TasteProfile) -> Unit,
 ) {
     val nowPlaying by viewModel.nowPlayingVideoId.collectAsStateWithLifecycle()
+    val collabViewModel: com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel = koinViewModel()
+    val collabUiState by collabViewModel.uiState.collectAsStateWithLifecycle()
+    var showPendingInvitesSheet by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (collabViewModel.isCollabAvailable()) {
+            collabViewModel.loadPendingInvites()
+        }
+    }
     val listCanvasSong by viewModel.listCanvasSong.collectAsStateWithLifecycle()
     val yourLocalPlaylist by viewModel.yourLocalPlaylist.collectAsStateWithLifecycle()
     val recentlyAdded by viewModel.recentlyAdded.collectAsStateWithLifecycle()
@@ -735,6 +743,21 @@ private fun YourLibraryTabContent(
                     ),
                 state = state,
             ) {
+                if (collabViewModel.isCollabAvailable() && collabUiState.pendingInvites.isNotEmpty()) {
+                    item(key = "pending_collab_invites_banner", contentType = "pending_collab_invites_banner") {
+                        com.maxrave.simpmusic.ui.component.PendingInvitesBanner(
+                            invites = collabUiState.pendingInvites,
+                            inFlightActions = collabUiState.inFlightActions,
+                            onAccept = { inviteId -> collabViewModel.acceptTargetedInvite(inviteId) },
+                            onDecline = { inviteId -> collabViewModel.declineTargetedInvite(inviteId) },
+                            onReviewAll = {
+                                collabViewModel.loadPendingInvites()
+                                showPendingInvitesSheet = true
+                            },
+                        )
+                    }
+                }
+
                 item(key = "library_tiling_box", contentType = "library_tiling_box") {
                     Box(modifier = Modifier.staggeredEnter(index = 0)) {
                         LibraryTilingBox(navController, libraryOverview, cachedPreview)
@@ -917,6 +940,21 @@ private fun YourLibraryTabContent(
                 renderList(0.dp)
             }
         }
+    }
+    if (showPendingInvitesSheet) {
+        com.maxrave.simpmusic.ui.component.PendingInvitesModalSheet(
+            invites = collabUiState.pendingInvites,
+            inFlightActions = collabUiState.inFlightActions,
+            onAccept = { inviteId ->
+                collabViewModel.acceptTargetedInvite(inviteId) {
+                    if (collabUiState.pendingInvites.size <= 1) {
+                        showPendingInvitesSheet = false
+                    }
+                }
+            },
+            onDecline = { inviteId -> collabViewModel.declineTargetedInvite(inviteId) },
+            onDismiss = { showPendingInvitesSheet = false },
+        )
     }
 }
 

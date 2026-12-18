@@ -46,6 +46,7 @@ class PlaylistSyncEngine(
     private val doorbell: PlaylistRealtimeDoorbell = NoOpPlaylistRealtimeDoorbell(),
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val deviceIdProvider: suspend () -> String = { "local" },
     private val isReadOnlyBlend: (String) -> Boolean = { false },
     private val onHydrateMissingTracks: (suspend (List<String>) -> Unit)? = null,
     private val onBlendSnapshotApplied: (suspend (PlaneGSnapshotResponse) -> Unit)? = null,
@@ -115,6 +116,11 @@ class PlaylistSyncEngine(
     suspend fun syncHeadsAndCatchUp(): Boolean {
         if (isCircuitOpen()) return false
 
+        // Drain local outbox before pulling heads so snapshots/rebalances do not race ahead of unpushed edits.
+        for (pendingPlaylistId in store.getAllPendingPlaylistIds()) {
+            pushPendingForPlaylist(pendingPlaylistId)
+        }
+
         when (val res = client.syncPlaylistHeads()) {
             is RpcResult.Ok -> {
                 resetCircuit()
@@ -172,6 +178,9 @@ class PlaylistSyncEngine(
             val result = withPlaylistLock(playlistSyncId) { syncPlaylistLocked(playlistSyncId) }
             deferred.complete(result)
             result
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            deferred.complete(false)
+            throw e
         } catch (t: Throwable) {
             deferred.completeExceptionally(t)
             throw t
@@ -209,6 +218,7 @@ class PlaylistSyncEngine(
                                 return pullSnapshot(playlistSyncId)
                             }
                             var needsSnapshot = false
+                            val addedTrackIds = mutableListOf<String>()
                             withContext(PlaylistSyncWriteGuard("plane_g_delta")) {
                                 for (op in body.ops) {
                                     val applied = store.applyDeltaOp(playlistSyncId, op)
@@ -216,11 +226,17 @@ class PlaylistSyncEngine(
                                         needsSnapshot = true
                                         break
                                     }
+                                    if (op.opKind == "track_added" && op.targetKey.isNotBlank()) {
+                                        addedTrackIds.add(op.targetKey)
+                                    }
                                     cursor = op.seq
                                 }
                             }
                             if (needsSnapshot) {
                                 return pullSnapshot(playlistSyncId)
+                            }
+                            if (addedTrackIds.isNotEmpty()) {
+                                onHydrateMissingTracks?.invoke(addedTrackIds)
                             }
                             val nextCursor = maxOf(cursor, body.headSeq)
                             store.setCursor(playlistSyncId, nextCursor, nowMs())
@@ -261,7 +277,8 @@ class PlaylistSyncEngine(
 
         val localBefore = store.getCursor(playlistSyncId)
         val batch = pending.take(200)
-        val deviceId = batch.first().deviceId
+        val rawDeviceId = batch.first().deviceId
+        val deviceId = if (rawDeviceId == "local" || rawDeviceId.isBlank()) deviceIdProvider() else rawDeviceId
         val dtos =
             batch.map { op ->
                 PlaneGPushOpDto(
@@ -288,12 +305,15 @@ class PlaylistSyncEngine(
                 }
 
                 var needsDelta = body.rebalanced
-                var appliedCount = 0
+                var newlyAppliedCount = 0
                 for (item in body.results) {
                     when (item.status) {
-                        "applied", "duplicate" -> {
+                        "applied" -> {
                             store.markAcked(item.mutationId)
-                            appliedCount++
+                            newlyAppliedCount++
+                        }
+                        "duplicate" -> {
+                            store.markAcked(item.mutationId)
                         }
                         "stale", "stale_move" -> {
                             store.markAcked(item.mutationId)
@@ -326,7 +346,7 @@ class PlaylistSyncEngine(
                     }
                 }
 
-                if (needsDelta || body.headSeq > localBefore + appliedCount) {
+                if (needsDelta || body.headSeq > localBefore + newlyAppliedCount) {
                     syncPlaylistLocked(playlistSyncId)
                 } else if (body.headSeq > localBefore) {
                     store.setCursor(playlistSyncId, body.headSeq, nowMs())
@@ -375,11 +395,11 @@ class PlaylistSyncEngine(
                     withContext(PlaylistSyncWriteGuard("plane_g_snapshot")) {
                         store.applySnapshot(body)
                     }
+                    val trackIds = body.tracks.map { it.trackId }.filter { it.isNotBlank() }
+                    if (trackIds.isNotEmpty()) {
+                        onHydrateMissingTracks?.invoke(trackIds)
+                    }
                     if (body.playlist?.playlistKind == "blend") {
-                        val trackIds = body.tracks.map { it.trackId }
-                        if (trackIds.isNotEmpty()) {
-                            onHydrateMissingTracks?.invoke(trackIds)
-                        }
                         onBlendSnapshotApplied?.invoke(body)
                     }
                     recordDiagnostic(playlistSyncId, "pull_playlist_snapshot", body.status, 0L, body.snapshotSeq, body.snapshotSeq)

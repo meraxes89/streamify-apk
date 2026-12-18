@@ -33,6 +33,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.displayName
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.maxrave.simpmusic.ui.icon.MusicCast
 import androidx.compose.material3.Icon
@@ -269,6 +270,18 @@ fun NowPlayingScreenContent(
     val likeStatus by sharedViewModel.likeStatus.collectAsStateWithLifecycle()
     val isDislikePending by sharedViewModel.isDislikePending.collectAsStateWithLifecycle()
     val castState by sharedViewModel.castState.collectAsStateWithLifecycle()
+    val audioOutputs by mediaPlayerHandler.player.audioOutputs.collectAsStateWithLifecycle()
+    val activeAudioOutput = audioOutputs.firstOrNull { it.isActive }
+    val activeAudioOutputDisplayName = activeAudioOutput?.displayName()
+    val activeOutput =
+        remember(playbackSurface, castState, activeAudioOutput, activeAudioOutputDisplayName) {
+            com.maxrave.simpmusic.ui.screen.player.content.resolveActiveOutputUiState(
+                playbackSurface = playbackSurface,
+                castState = castState,
+                activeAudioOutput = activeAudioOutput,
+                activeOutputDisplayName = activeAudioOutputDisplayName,
+            )
+        }
     // Apple Music style's quality line under the progress bar — see NowPlayingContentState.toAudioQualityLabel.
     val formatState by sharedViewModel.format.collectAsStateWithLifecycle(initialValue = null)
     val activePlaybackQuality by sharedViewModel.activePlaybackQuality.collectAsStateWithLifecycle(initialValue = null)
@@ -443,7 +456,7 @@ fun NowPlayingScreenContent(
                             sharedViewModel.onUIEvent(UIEvent.SkipToPrevious)
                         }
                         is ArtworkSeekAction.Skip -> {
-                            mediaPlayerHandler.playMediaItemInMediaSource(action.index)
+                            sharedViewModel.playMediaItemInMediaSource(action.index, debounced = true)
                         }
                         ArtworkSeekAction.NoOp -> {
                             Unit
@@ -710,6 +723,7 @@ fun NowPlayingScreenContent(
             bestPartStartMs = bestPartStartMs,
             showBestPartPill = showBestPartPill,
             lyricsCaptionLabel = captionLabel,
+            activeOutput = activeOutput,
         )
     val currentScreenDataState by rememberUpdatedState(screenDataState)
     val currentBestPartStartMs by rememberUpdatedState(bestPartStartMs)
@@ -718,7 +732,7 @@ fun NowPlayingScreenContent(
             NowPlayingContentActions(
                 onUIEvent = { sharedViewModel.onUIEvent(it) },
                 onSeekToQueueIndex = { index ->
-                    mediaPlayerHandler.playMediaItemInMediaSource(index)
+                    sharedViewModel.playMediaItemInMediaSource(index, debounced = false)
                 },
                 onArtworkBitmap = { sharedViewModel.setBitmap(it) },
                 onSliderChange = {},
@@ -761,6 +775,7 @@ fun NowPlayingScreenContent(
                 onShowFullscreenLyrics = { showFullscreenLyrics = true },
                 onShowVoteDialog = { showVoteDialog = true },
                 onLyricsOffsetChange = { sharedViewModel.setLyricsOffsetMs(it) },
+                onOpenOutputSheet = { sharedViewModel.openConnectSheet() },
                 onEnterFullscreenVideo = {
                     onDismiss()
                     navController.navigate(FullscreenDestination)
@@ -1063,51 +1078,6 @@ fun NowPlayingScreenContent(
                     state = state,
                     actions = actions,
                 )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(top = 12.dp, end = 12.dp),
-        ) {
-            playbackSurface.activeTargetBanner?.let { banner ->
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    onClick = { sharedViewModel.openConnectSheet() },
-                ) {
-                    Text(
-                        text = banner,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
-            Surface(
-                color = Color.Black.copy(alpha = 0.45f),
-                shape = androidx.compose.foundation.shape.CircleShape,
-            ) {
-                IconButton(
-                    onClick = { sharedViewModel.openConnectSheet() },
-                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = SimpIcons.MusicCast,
-                        contentDescription = "Streamify Connect",
-                        tint = if (playbackSurface.isRemoteControlling) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            Color.White
-                        },
-                    )
-                }
-            }
         }
     }
 

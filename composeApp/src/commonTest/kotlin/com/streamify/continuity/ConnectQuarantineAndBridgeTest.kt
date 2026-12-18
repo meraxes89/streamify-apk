@@ -946,4 +946,101 @@ class ConnectQuarantineAndBridgeTest {
         assertEquals("clearLocalSession", events.last())
         bridge.stop()
     }
+
+    @Test
+    fun bridgeHandlesQueueMoveWithResolvedPredecessorAndUsesSharedClockOrigin() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = null
+                    override suspend fun close(reason: String) = Unit
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { 1_000L }, dispatcher = dispatcher)
+        val movedCalls = mutableListOf<Pair<String, String?>>()
+        val port = object : ConnectPlayerPort {
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+            override suspend fun moveQueueItemAfter(trackId: String, afterTrackId: String?) {
+                movedCalls.add(trackId to afterTrackId)
+            }
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = port,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+
+        // Default monotonic clock shares NtpClockFilter's origin (no multi-second startup skew)
+        val t0 = rtClient.clockFilter.nowMonotonicMs()
+        rtClient.clockFilter.recordRpcSample(t0, serverTimeMs = 50_000L, t1MonotonicMs = t0)
+        val estimated = rtClient.clockFilter.currentServerTimeMs(0L)
+        assertEquals(true, estimated in 50_000L..50_500L)
+
+        bridge.start("dev-spk")
+        coord.becomeActiveSpeaker(
+            epoch = 1L,
+            track = ConnectQueueWindowItem("q1", "A", "t1", title = "One"),
+            isPlaying = true,
+            positionMs = 0L,
+        )
+        coord.syncLocalQueue(
+            listOf(
+                ConnectQueueWindowItem("q1", "A", "t1", title = "One"),
+                ConnectQueueWindowItem("q2", "M", "t2", title = "Two"),
+                ConnectQueueWindowItem("q3", "Z", "t3", title = "Three"),
+            ),
+        )
+        runCurrent()
+
+        // Move q3 before q2 (sortKey "G" between "A" and "M") -> afterTrackId should be "t1"
+        coord.onBroadcastReceived(
+            ConnectEventNames.CMD,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectCommand(
+                        cmdId = "c-move",
+                        controllerDeviceId = "dev-ctrl",
+                        targetDeviceId = "dev-spk",
+                        expectedEpoch = 1L,
+                        cmdSeq = 1L,
+                        type = ConnectCommandType.QUEUE_MOVE,
+                        queueItemId = "q3",
+                        sortKey = "G",
+                    ),
+                ),
+            ).jsonObject,
+        )
+        runCurrent()
+        assertEquals<List<Pair<String, String?>>>(listOf("t3" to "t1"), movedCalls)
+        bridge.stop()
+    }
 }

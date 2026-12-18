@@ -24,7 +24,8 @@ interface PlaylistRealtimeDoorbell {
 class NoOpPlaylistRealtimeDoorbell : PlaylistRealtimeDoorbell {
     override fun observePings(playlistIds: Set<String>): Flow<PlaylistDoorbellPing> = emptyFlow()
 
-    override suspend fun unsubscribe() = Unit
+    override suspend fun unsubscribe() {
+    }
 }
 
 class KtorPlaylistRealtimeDoorbell(
@@ -38,5 +39,7 @@ class KtorPlaylistRealtimeDoorbell(
             )
         }
 
-    override suspend fun unsubscribe() = Unit
+    override suspend fun unsubscribe() {
+        client.disconnect()
+    }
 }

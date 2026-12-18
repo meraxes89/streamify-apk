@@ -135,7 +135,7 @@ import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.theme.ArtworkPaletteCache
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
-import com.maxrave.simpmusic.ui.theme.LocalForceDarkText
+import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.typo
 import com.streamify.navigation.DestinationSeed
@@ -719,7 +719,7 @@ fun HomeItemContentPlaylist(
     onClick: () -> Unit,
     data: HomeContentType,
     thumbSize: Dp = 160.dp,
-    forceDark: Boolean = LocalForceDarkText.current,
+    forceDark: Boolean = LocalIsDarkTheme.current,
     // Fill a grid cell instead of the fixed thumbSize, as Metrolist's browse grid does.
     fillMaxWidth: Boolean = false,
     // Home's hover play button; null leaves the card exactly as it was.
@@ -1259,7 +1259,7 @@ fun HomeItemVideo(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     data: Content,
-    forceDark: Boolean = LocalForceDarkText.current,
+    forceDark: Boolean = LocalIsDarkTheme.current,
     // Fill a grid cell instead of the fixed 284.5dp, as Metrolist's browse grid does.
     fillMaxWidth: Boolean = false,
     // Home's hover play button; null leaves the card exactly as it was.
@@ -1382,7 +1382,7 @@ private val LiveBadgeRed = Color(0xFFCC0000)
 fun HomeItemArtist(
     onClick: () -> Unit,
     data: Content,
-    forceDark: Boolean = LocalForceDarkText.current,
+    forceDark: Boolean = LocalIsDarkTheme.current,
     // Fill a grid cell instead of the fixed 160dp, as Metrolist's browse grid does.
     fillMaxWidth: Boolean = false,
 ) {

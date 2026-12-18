@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Clock
 
 /**
@@ -35,6 +37,7 @@ data class PlaybackSurfaceState(
     val hasOtherOnlineDevices: Boolean = false,
     val activeDeviceId: String? = null,
     val activeDeviceName: String? = null,
+    val activeDevicePlatform: String? = null,
     val remoteTrack: ConnectQueueWindowItem? = null,
     val isPlaying: Boolean = false,
     val playheadMs: Long = 0L,
@@ -43,6 +46,7 @@ data class PlaybackSurfaceState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: ConnectRepeatMode = ConnectRepeatMode.OFF,
     val windowTracks: List<ConnectQueueWindowItem> = emptyList(),
+    val currentQueueItemId: String? = null,
 ) {
     val activeTargetBanner: String?
         get() = when {
@@ -77,12 +81,19 @@ class PlaybackSurfaceRouter(
     val state: StateFlow<PlaybackSurfaceState> = _state.asStateFlow()
 
     private var tickerJob: Job? = null
+    private var swipeDebounceJob: Job? = null
 
-    @Volatile
-    private var pendingSeek: PendingSeek? = null
+    @OptIn(ExperimentalAtomicApi::class)
+    private val pendingSeek = AtomicReference<PendingSeek?>(null)
 
     @Volatile
     private var isUserScrubbing: Boolean = false
+
+    val isControllingNow: Boolean
+        get() = coordinator.state.value.role == ConnectRole.CONTROLLER
+
+    val currentActiveDeviceId: String?
+        get() = coordinator.state.value.activeDeviceId
 
     init {
         scope.launch {
@@ -113,6 +124,7 @@ class PlaybackSurfaceRouter(
                 shuffleEnabled = session.shuffleEnabled,
                 repeatMode = session.repeatMode,
                 windowTracks = session.windowTracks,
+                currentQueueItemId = session.currentQueueItemId,
             )
         }
         val activeDev = devices.firstOrNull { it.deviceId == session.activeDeviceId }
@@ -133,6 +145,7 @@ class PlaybackSurfaceRouter(
             hasOtherOnlineDevices = hasOthers,
             activeDeviceId = session.activeDeviceId,
             activeDeviceName = activeDev?.deviceName ?: if (isDormant) "Another device" else "Remote device",
+            activeDevicePlatform = activeDev?.platform,
             remoteTrack = track,
             isPlaying = if (isDormant) false else session.isPlaying,
             playheadMs = effectivePlayhead,
@@ -141,18 +154,20 @@ class PlaybackSurfaceRouter(
             shuffleEnabled = session.shuffleEnabled,
             repeatMode = session.repeatMode,
             windowTracks = session.windowTracks,
+            currentQueueItemId = session.currentQueueItemId,
         )
     }
 
+    @OptIn(ExperimentalAtomicApi::class)
     private fun resolvePlayheadWithPendingSeek(
         session: ConnectSessionState,
         nowLocal: Long,
         serverNow: Long,
     ): Long {
-        val pending = pendingSeek
+        val pending = pendingSeek.load()
         if (pending != null) {
             if (session.stateSeq > pending.issuedAtSeq || nowLocal >= pending.expiresAtLocalMs) {
-                pendingSeek = null
+                pendingSeek.compareAndSet(pending, null)
             } else {
                 val elapsed = if (session.isPlaying) (nowLocal - pending.anchorLocalMs).coerceAtLeast(0L) else 0L
                 val maxDur = session.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
@@ -217,6 +232,7 @@ class PlaybackSurfaceRouter(
         return true
     }
 
+    @OptIn(ExperimentalAtomicApi::class)
     fun onSeekTo(positionMs: Long): Boolean {
         val clamped = positionMs.coerceAtLeast(0L)
         val cur = coordinator.state.value
@@ -225,11 +241,13 @@ class PlaybackSurfaceRouter(
             return false
         }
         val nowLocal = nowLocalMs()
-        pendingSeek = PendingSeek(
-            targetMs = clamped,
-            anchorLocalMs = nowLocal,
-            issuedAtSeq = cur.stateSeq,
-            expiresAtLocalMs = nowLocal + PENDING_SEEK_TIMEOUT_MS,
+        pendingSeek.store(
+            PendingSeek(
+                targetMs = clamped,
+                anchorLocalMs = nowLocal,
+                issuedAtSeq = cur.stateSeq,
+                expiresAtLocalMs = nowLocal + PENDING_SEEK_TIMEOUT_MS,
+            ),
         )
         _state.value = _state.value.copy(playheadMs = clamped)
         coordinator.sendCommand(ConnectCommandType.SEEK, positionMs = clamped)
@@ -279,11 +297,150 @@ class PlaybackSurfaceRouter(
         return true
     }
 
+    /**
+     * Dispatches an atomic `SET_QUEUE` command with an asymmetric 50-track window
+     * (`-10` behind / `+39` ahead of [startTrackId]) and lightweight context metadata
+     * so large playlists never exceed Supabase Realtime broadcast limits.
+     */
+    fun onSetQueueAndPlayRequested(
+        queueTracks: List<ConnectQueueWindowItem>,
+        startTrackId: String,
+        sourceContext: String? = null,
+        sourceId: String? = null,
+        startIndex: Int? = null,
+    ): Boolean {
+        if (coordinator.state.value.role != ConnectRole.CONTROLLER) return false
+        if (queueTracks.isEmpty()) {
+            return onPlayTrackRequested(startTrackId)
+        }
+        val window = sliceAsymmetricWindow(queueTracks, startTrackId, startIndex)
+        val summary = if (startIndex != null && startIndex in queueTracks.indices) {
+            val targetItem = queueTracks[startIndex]
+            window.firstOrNull { it.queueItemId == targetItem.queueItemId }
+                ?: window.firstOrNull { it.trackId == startTrackId }
+                ?: window.first()
+        } else {
+            window.firstOrNull { it.trackId == startTrackId } ?: window.first()
+        }
+        coordinator.sendCommand(
+            type = ConnectCommandType.SET_QUEUE,
+            trackId = summary.trackId,
+            positionMs = 0L,
+            sourceContext = sourceContext,
+            sourceId = sourceId,
+            items = window,
+            trackSummary = summary,
+        )
+        return true
+    }
+
+    /**
+     * Routes `playNext` (`insertNext = true`) or `addToQueue` (`insertNext = false`)
+     * to the active remote speaker when controlling.
+     */
+    fun onQueueInsertRequested(
+        items: List<ConnectQueueWindowItem>,
+        insertNext: Boolean,
+    ): Boolean {
+        if (coordinator.state.value.role != ConnectRole.CONTROLLER) return false
+        if (items.isEmpty()) return true
+        coordinator.sendCommand(
+            type = ConnectCommandType.QUEUE_INSERT,
+            sortKey = if (insertNext) QUEUE_INSERT_NEXT_MARKER else null,
+            items = items,
+        )
+        return true
+    }
+
+    fun onQueueMoveRequested(fromIndex: Int, toIndex: Int): Boolean {
+        val cur = coordinator.state.value
+        if (cur.role != ConnectRole.CONTROLLER) return false
+        val win = cur.windowTracks
+        val moved = win.getOrNull(fromIndex) ?: return true
+        if (fromIndex == toIndex || toIndex !in win.indices) return true
+        val without = win.toMutableList().apply { removeAt(fromIndex) }
+        val insertIdx = toIndex.coerceIn(0, without.size)
+        val before = if (insertIdx > 0) without[insertIdx - 1].sortKey else null
+        val after = if (insertIdx < without.size) without[insertIdx].sortKey else null
+        val newSortKey = if (before != null && after != null && before >= after) {
+            before
+        } else {
+            com.streamify.continuity.queue.FractionalQueueEngine.keyBetween(before, after)
+        }
+        coordinator.sendCommand(
+            type = ConnectCommandType.QUEUE_MOVE,
+            queueItemId = moved.queueItemId,
+            trackId = moved.trackId,
+            sortKey = newSortKey,
+        )
+        return true
+    }
+
+    fun onQueueMoveToPlayNextRequested(index: Int): Boolean {
+        val cur = coordinator.state.value
+        if (cur.role != ConnectRole.CONTROLLER) return false
+        val win = cur.windowTracks
+        if (index !in win.indices) return true
+        val currentIdx = win.indexOfFirst { it.queueItemId == cur.currentQueueItemId }
+            .takeIf { it >= 0 } ?: 0
+        val targetIndex = if (index < currentIdx) currentIdx else (currentIdx + 1).coerceAtMost(win.lastIndex)
+        return onQueueMoveRequested(fromIndex = index, toIndex = targetIndex)
+    }
+
+    fun onQueueDeleteRequested(index: Int): Boolean {
+        val cur = coordinator.state.value
+        if (cur.role != ConnectRole.CONTROLLER) return false
+        val target = cur.windowTracks.getOrNull(index) ?: return true
+        coordinator.sendCommand(
+            type = ConnectCommandType.QUEUE_DELETE,
+            queueItemId = target.queueItemId,
+            trackId = target.trackId,
+        )
+        return true
+    }
+
+    /**
+     * Routes a queue index tap (or debounced artwork pager swipe) to `PLAY_TRACK` on the speaker.
+     */
+    fun onPlayQueueIndexRequested(
+        index: Int,
+        debounced: Boolean = false,
+    ): Boolean {
+        val cur = coordinator.state.value
+        if (cur.role != ConnectRole.CONTROLLER) return false
+        val target = cur.windowTracks.getOrNull(index) ?: return true
+        if (!debounced) {
+            swipeDebounceJob?.cancel()
+            coordinator.sendCommand(
+                type = ConnectCommandType.PLAY_TRACK,
+                trackId = target.trackId,
+                positionMs = 0L,
+                trackSummary = target,
+            )
+            return true
+        }
+        swipeDebounceJob?.cancel()
+        swipeDebounceJob = scope.launch {
+            delay(SWIPE_DEBOUNCE_MS)
+            if (coordinator.state.value.role == ConnectRole.CONTROLLER) {
+                coordinator.sendCommand(
+                    type = ConnectCommandType.PLAY_TRACK,
+                    trackId = target.trackId,
+                    positionMs = 0L,
+                    trackSummary = target,
+                )
+            }
+        }
+        return true
+    }
+
     fun transferPlaybackToSelf() {
         coordinator.requestHandoffToSelf()
     }
 
     fun close() {
+        swipeDebounceJob?.cancel()
+        swipeDebounceJob = null
         tickerJob?.cancel()
         tickerJob = null
         scope.cancel()
@@ -292,5 +449,28 @@ class PlaybackSurfaceRouter(
     companion object {
         const val TICKER_INTERVAL_MS = 250L
         const val PENDING_SEEK_TIMEOUT_MS = 1_500L
+        const val SWIPE_DEBOUNCE_MS = 150L
+        const val QUEUE_WINDOW_MAX = 50
+        const val QUEUE_WINDOW_BEHIND = 10
+        const val QUEUE_INSERT_NEXT_MARKER = "NEXT"
+
+        fun sliceAsymmetricWindow(
+            tracks: List<ConnectQueueWindowItem>,
+            startTrackId: String,
+            startIndex: Int? = null,
+        ): List<ConnectQueueWindowItem> {
+            if (tracks.size <= QUEUE_WINDOW_MAX) return tracks
+            val idx = if (startIndex != null && startIndex in tracks.indices) {
+                startIndex
+            } else {
+                tracks.indexOfFirst { it.trackId == startTrackId }.coerceAtLeast(0)
+            }
+            var start = (idx - QUEUE_WINDOW_BEHIND).coerceAtLeast(0)
+            val endExclusive = (start + QUEUE_WINDOW_MAX).coerceAtMost(tracks.size)
+            if (endExclusive - start < QUEUE_WINDOW_MAX) {
+                start = (endExclusive - QUEUE_WINDOW_MAX).coerceAtLeast(0)
+            }
+            return tracks.subList(start, endExclusive)
+        }
     }
 }
