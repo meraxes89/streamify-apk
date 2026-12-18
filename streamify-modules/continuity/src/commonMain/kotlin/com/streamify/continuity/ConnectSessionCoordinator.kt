@@ -361,6 +361,8 @@ class ConnectSessionCoordinator(
         trackId: String? = null,
         queueItemId: String? = null,
         sortKey: String? = null,
+        sourceContext: String? = null,
+        sourceId: String? = null,
         items: List<ConnectQueueWindowItem> = emptyList(),
         trackSummary: ConnectQueueWindowItem? = null,
     ) = lock.withLock {
@@ -383,6 +385,8 @@ class ConnectSessionCoordinator(
             trackId = trackId,
             queueItemId = queueItemId,
             sortKey = sortKey,
+            sourceContext = sourceContext,
+            sourceId = sourceId,
             items = items,
             trackSummary = trackSummary,
         )
@@ -481,25 +485,27 @@ class ConnectSessionCoordinator(
      * Transfers playback to [targetDeviceId] (either self via [requestHandoffToSelf],
      * or a remote online device via `TRANSFER_TO_DEVICE` command).
      */
-    fun requestTransferToDevice(targetDeviceId: String) = lock.withLock {
-        val cur = _state.value
-        if (cur.role == ConnectRole.QUARANTINED) return
-        if (targetDeviceId == cur.selfDeviceId) {
-            requestHandoffToSelf()
-            return
+    fun requestTransferToDevice(targetDeviceId: String) {
+        lock.withLock {
+            val cur = _state.value
+            if (cur.role == ConnectRole.QUARANTINED) return@withLock
+            if (targetDeviceId == cur.selfDeviceId) {
+                requestHandoffToSelf()
+                return@withLock
+            }
+            val cmd = ConnectCommand(
+                cmdId = idGenerator(),
+                controllerDeviceId = cur.selfDeviceId,
+                targetDeviceId = targetDeviceId,
+                expectedEpoch = cur.handoffEpoch,
+                cmdSeq = arbitrator.nextCmdSeq(),
+                type = ConnectCommandType.TRANSFER_TO_DEVICE,
+            )
+            transport.broadcast(
+                ConnectEventNames.CMD,
+                json.parseToJsonElement(json.encodeToString(cmd)).jsonObject,
+            )
         }
-        val cmd = ConnectCommand(
-            cmdId = idGenerator(),
-            controllerDeviceId = cur.selfDeviceId,
-            targetDeviceId = targetDeviceId,
-            expectedEpoch = cur.handoffEpoch,
-            cmdSeq = arbitrator.nextCmdSeq(),
-            type = ConnectCommandType.TRANSFER_TO_DEVICE,
-        )
-        transport.broadcast(
-            ConnectEventNames.CMD,
-            json.parseToJsonElement(json.encodeToString(cmd)).jsonObject,
-        )
     }
 
     /**
