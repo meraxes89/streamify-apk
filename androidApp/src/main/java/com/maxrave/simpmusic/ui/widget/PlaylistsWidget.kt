@@ -70,14 +70,11 @@ import com.maxrave.simpmusic.R
 import com.maxrave.simpmusic.extension.getColorFromPalette
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.UIEvent
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import org.koin.core.qualifier.named
 
 /** How many covers fit across a 4-cell widget before they turn into stamps. */
 private const val RECENT_TILE_COUNT = 5
@@ -117,25 +114,14 @@ class PlaylistsWidget :
 
     private val sharedViewModel by inject<SharedViewModel>()
     private val commonRepository by inject<CommonRepository>()
-    private val serviceScope by inject<CoroutineScope>(named(Config.SERVICE_SCOPE))
+    private val widgetStateBridge by inject<WidgetStateBridge>()
 
     @SuppressLint("RestrictedApi")
     override suspend fun provideGlance(
         context: Context,
         id: GlanceId,
     ) {
-        serviceScope.launch {
-            val controllerJob =
-                launch {
-                    sharedViewModel.controllerState.collectLatest { updateWidget(context) }
-                }
-            val nowPlayingJob =
-                launch {
-                    sharedViewModel.nowPlayingScreenData.collectLatest { updateWidget(context) }
-                }
-            controllerJob.join()
-            nowPlayingJob.join()
-        }
+        widgetStateBridge.ensureStarted()
 
         provideContent {
             GlanceTheme {
@@ -343,7 +329,7 @@ class PlaylistsWidget :
         }
     }
 
-    private suspend fun updateWidget(context: Context) {
+    internal suspend fun updateWidget(context: Context) {
         val manager = GlanceAppWidgetManager(context)
         manager.getGlanceIds(this@PlaylistsWidget.javaClass).forEach { glanceId ->
             this@PlaylistsWidget.update(context, glanceId)

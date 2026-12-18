@@ -50,7 +50,6 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.kmpalette.rememberPaletteState
-import com.maxrave.common.Config
 import com.maxrave.domain.repository.AnalyticsRepository
 import com.maxrave.domain.repository.ArtistRepository
 import com.maxrave.domain.repository.SongRepository
@@ -58,14 +57,11 @@ import com.maxrave.simpmusic.MainActivity
 import com.maxrave.simpmusic.R
 import com.maxrave.simpmusic.extension.getColorFromPalette
 import com.maxrave.simpmusic.viewModel.SharedViewModel
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import org.koin.core.qualifier.named
 
 /** How many days of history the two top charts cover. */
 private const val INSIGHTS_WINDOW_DAYS = 30
@@ -143,16 +139,14 @@ class ListeningInsightsWidget :
     private val songRepository by inject<SongRepository>()
     private val artistRepository by inject<ArtistRepository>()
     private val sharedViewModel by inject<SharedViewModel>()
-    private val serviceScope by inject<CoroutineScope>(named(Config.SERVICE_SCOPE))
+    private val widgetStateBridge by inject<WidgetStateBridge>()
 
     @SuppressLint("RestrictedApi")
     override suspend fun provideGlance(
         context: Context,
         id: GlanceId,
     ) {
-        serviceScope.launch {
-            sharedViewModel.nowPlayingScreenData.collectLatest { refresh(context) }
-        }
+        widgetStateBridge.ensureStarted()
 
         provideContent {
             GlanceTheme {
