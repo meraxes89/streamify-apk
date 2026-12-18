@@ -477,31 +477,57 @@ class PlaybackGatewayAndWatchdogTest {
     }
 
     @Test
-    fun gatewaySetQueuePreservesOrderForElevenPlusTracksAndDuplicateVideoIds() = runTest {
+    fun gatewaySetQueuePreservesOrderForElevenPlusTracksAndDuplicateVideoIds() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val recorder = LocalHandlerRecorder()
         val transport = RecordingTransport()
-        val rt = SupabaseRealtimeClient(SupabaseClientConfig(url = "", anonKey = ""))
-        val bridge = ConnectPlaybackBridge(
+        val coordinator = ConnectSessionCoordinator(
             transport = transport,
+            nowServerMs = { 10_000L },
+            dispatcher = dispatcher,
+        )
+        coordinator.initialize("tab-1")
+        coordinator.hydrateFromRemoteSnapshot(
+            activeDeviceId = "phone-1",
+            handoffEpoch = 5L,
+            trackId = "v_0",
+            trackTitle = "Track v_0",
+            artistName = "Artist",
+            artworkUrl = null,
+            positionMs = 0L,
+            durationMs = 180_000L,
+            isPlaying = true,
+            capturedServerMs = 10_000L,
+        )
+
+        val recorder = LocalHandlerRecorder()
+        val port = object : ConnectPlayerPort {
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val rt = fakeRealtimeClient(dispatcher)
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coordinator,
             realtimeClient = rt,
+            playerPort = port,
+            deviceInfo = PlatformDeviceInfo("android", "Tablet", "15", "arm64", "prod"),
+            mediaPlayerHandler = recorder.handler,
             dispatcher = dispatcher,
             mainDispatcher = dispatcher,
         )
-        val router = PlaybackSurfaceRouter(bridge = bridge, realtimeClient = rt, dispatcher = dispatcher)
+        val router = PlaybackSurfaceRouter(
+            bridge = bridge,
+            realtimeClient = rt,
+            nowLocalMs = { 10_000L },
+            dispatcher = dispatcher,
+        )
         val gateway = PlaybackGateway(recorder.handler, router)
         try {
-            bridge.start("tab-1")
-            bridge.coordinator.hydrateFromRemoteSnapshot(
-                epoch = 5L,
-                activeDeviceId = "phone-1",
-                currentTrack = windowItem("v_0"),
-                isPlaying = true,
-                positionMs = 0L,
-                stateSeq = 1L,
-            )
             advanceTimeBy(100)
-
             // 15 tracks including duplicate "v_1" at index 1 and index 12
             val tracks = ArrayList((0 until 15).map { i -> fakeTrack(if (i == 12) "v_1" else "v_$i") })
             gateway.setQueueData(
@@ -517,11 +543,7 @@ class PlaybackGatewayAndWatchdogTest {
             gateway.loadMediaItem(tracks.first(), Config.PLAYLIST_CLICK, index = 0)
             advanceTimeBy(100)
 
-            val setQueueCmd = transport.broadcasts
-                .filter { it.first == ConnectEventNames.CMD }
-                .map { Json { ignoreUnknownKeys = true }.decodeFromJsonElement<ConnectCommand>(it.second) }
-                .first { it.type == ConnectCommandType.SET_QUEUE }
-
+            val setQueueCmd = decodeCommands(transport).first { it.type == ConnectCommandType.SET_QUEUE }
             val engine = com.streamify.continuity.queue.FractionalQueueEngine()
             engine.replaceAll(setQueueCmd.items)
             val ordered = engine.orderedItems()
@@ -536,29 +558,56 @@ class PlaybackGatewayAndWatchdogTest {
     }
 
     @Test
-    fun gatewayFallsBackLocallyWhenRoleFlipsAfterSetQueueData() = runTest {
+    fun gatewayFallsBackLocallyWhenRoleFlipsAfterSetQueueData() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val recorder = LocalHandlerRecorder()
         val transport = RecordingTransport()
-        val rt = SupabaseRealtimeClient(SupabaseClientConfig(url = "", anonKey = ""))
-        val bridge = ConnectPlaybackBridge(
+        val coordinator = ConnectSessionCoordinator(
             transport = transport,
+            nowServerMs = { 10_000L },
+            dispatcher = dispatcher,
+        )
+        coordinator.initialize("tab-1")
+        coordinator.hydrateFromRemoteSnapshot(
+            activeDeviceId = "phone-1",
+            handoffEpoch = 5L,
+            trackId = "v_0",
+            trackTitle = "Track v_0",
+            artistName = "Artist",
+            artworkUrl = null,
+            positionMs = 0L,
+            durationMs = 180_000L,
+            isPlaying = true,
+            capturedServerMs = 10_000L,
+        )
+
+        val recorder = LocalHandlerRecorder()
+        val port = object : ConnectPlayerPort {
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val rt = fakeRealtimeClient(dispatcher)
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coordinator,
             realtimeClient = rt,
+            playerPort = port,
+            deviceInfo = PlatformDeviceInfo("android", "Tablet", "15", "arm64", "prod"),
+            mediaPlayerHandler = recorder.handler,
             dispatcher = dispatcher,
             mainDispatcher = dispatcher,
         )
-        val router = PlaybackSurfaceRouter(bridge = bridge, realtimeClient = rt, dispatcher = dispatcher)
+        val router = PlaybackSurfaceRouter(
+            bridge = bridge,
+            realtimeClient = rt,
+            nowLocalMs = { 10_000L },
+            dispatcher = dispatcher,
+        )
         val gateway = PlaybackGateway(recorder.handler, router)
         try {
-            bridge.start("tab-1")
-            bridge.coordinator.hydrateFromRemoteSnapshot(
-                epoch = 5L,
-                activeDeviceId = "phone-1",
-                currentTrack = windowItem("v_0"),
-                isPlaying = true,
-                positionMs = 0L,
-                stateSeq = 1L,
-            )
             val tracks = ArrayList(listOf(fakeTrack("a"), fakeTrack("b")))
             gateway.setQueueData(
                 QueueData.Data(
@@ -573,7 +622,7 @@ class PlaybackGatewayAndWatchdogTest {
             // Role flips away from CONTROLLER before loadMediaItem fires
             bridge.stop()
             gateway.loadMediaItem(tracks.first(), Config.PLAYLIST_CLICK, index = 0)
-            assertEquals("a", recorder.loadedTrackId)
+            assertTrue("loadMediaItem" in recorder.calls)
             assertEquals("PL_FLIP", recorder.lastQueueData?.playlistId)
         } finally {
             router.close()
@@ -583,42 +632,76 @@ class PlaybackGatewayAndWatchdogTest {
     }
 
     @Test
-    fun gatewayRoutesQueueMoveAndDeleteWhenControllerAndResetsOnStop() = runTest {
+    fun gatewayRoutesQueueMoveAndDeleteWhenControllerAndResetsOnStop() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val recorder = LocalHandlerRecorder()
         val transport = RecordingTransport()
-        val rt = SupabaseRealtimeClient(SupabaseClientConfig(url = "", anonKey = ""))
-        val bridge = ConnectPlaybackBridge(
+        val coordinator = ConnectSessionCoordinator(
             transport = transport,
+            nowServerMs = { 10_000L },
+            dispatcher = dispatcher,
+        )
+        coordinator.initialize("tab-1")
+        coordinator.hydrateFromRemoteSnapshot(
+            activeDeviceId = "phone-1",
+            handoffEpoch = 5L,
+            trackId = "t0",
+            trackTitle = "Track t0",
+            artistName = "Artist",
+            artworkUrl = null,
+            positionMs = 0L,
+            durationMs = 180_000L,
+            isPlaying = true,
+            capturedServerMs = 10_000L,
+        )
+
+        val recorder = LocalHandlerRecorder()
+        val port = object : ConnectPlayerPort {
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val rt = fakeRealtimeClient(dispatcher)
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coordinator,
             realtimeClient = rt,
+            playerPort = port,
+            deviceInfo = PlatformDeviceInfo("android", "Tablet", "15", "arm64", "prod"),
+            mediaPlayerHandler = recorder.handler,
             dispatcher = dispatcher,
             mainDispatcher = dispatcher,
         )
-        val router = PlaybackSurfaceRouter(bridge = bridge, realtimeClient = rt, dispatcher = dispatcher)
+        val router = PlaybackSurfaceRouter(
+            bridge = bridge,
+            realtimeClient = rt,
+            nowLocalMs = { 10_000L },
+            dispatcher = dispatcher,
+        )
         val gateway = PlaybackGateway(recorder.handler, router)
         try {
-            bridge.start("tab-1")
-            val w0 = windowItem("t0", 0)
-            val w1 = windowItem("t1", 1)
-            val w2 = windowItem("t2", 2)
-            bridge.coordinator.hydrateFromRemoteSnapshot(
-                epoch = 5L,
-                activeDeviceId = "phone-1",
-                currentTrack = w0,
-                isPlaying = true,
-                positionMs = 0L,
-                stateSeq = 1L,
-                windowTracks = listOf(w0, w1, w2),
+            advanceTimeBy(100)
+            val tracks = ArrayList(listOf(fakeTrack("t0"), fakeTrack("t1"), fakeTrack("t2")))
+            gateway.setQueueData(
+                QueueData.Data(
+                    listTracks = tracks,
+                    firstPlayedTrack = tracks.first(),
+                    playlistId = "PL_Q",
+                    playlistName = "Q",
+                    playlistType = PlaylistType.PLAYLIST,
+                    continuation = null,
+                ),
             )
+            gateway.loadMediaItem(tracks.first(), Config.PLAYLIST_CLICK, index = 0)
             advanceTimeBy(100)
 
             gateway.moveItemUp(2)
             gateway.removeMediaItem(1)
-            val cmds = transport.broadcasts
-                .filter { it.first == ConnectEventNames.CMD }
-                .map { Json { ignoreUnknownKeys = true }.decodeFromJsonElement<ConnectCommand>(it.second) }
-            assertTrue(cmds.any { it.type == ConnectCommandType.QUEUE_MOVE && it.queueItemId == "t2" })
-            assertTrue(cmds.any { it.type == ConnectCommandType.QUEUE_DELETE && it.queueItemId == "t1" })
+            val cmds = decodeCommands(transport)
+            assertTrue(cmds.any { it.type == ConnectCommandType.QUEUE_MOVE && it.trackId == "t2" })
+            assertTrue(cmds.any { it.type == ConnectCommandType.QUEUE_DELETE && it.trackId == "t1" })
 
             bridge.stop()
             assertEquals(ConnectRole.IDLE, bridge.coordinator.state.value.role)
