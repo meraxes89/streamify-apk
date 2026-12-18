@@ -105,6 +105,8 @@ interface PlaylistSyncStore {
     suspend fun discardRevoked(revokedSyncId: String)
 
     suspend fun resetForAccountSwitch(newUserId: String?)
+
+    suspend fun getPlaylistTrackIds(playlistSyncId: String): List<String> = emptyList()
 }
 
 class InMemoryPlaylistSyncStore : PlaylistSyncStore {
@@ -269,4 +271,7 @@ class InMemoryPlaylistSyncStore : PlaylistSyncStore {
         collabStates.clear()
         notifyChanged()
     }
+
+    override suspend fun getPlaylistTrackIds(playlistSyncId: String): List<String> =
+        snapshots[playlistSyncId]?.tracks?.map { it.trackId }?.filter { it.isNotBlank() }.orEmpty()
 }

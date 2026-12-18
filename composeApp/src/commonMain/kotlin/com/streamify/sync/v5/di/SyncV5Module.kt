@@ -205,7 +205,22 @@ val syncV5Module = module {
             onHydrateMissingTracks = { trackIds ->
                 if (hydrator != null && trackIds.isNotEmpty()) {
                     hydrationScope.launch {
-                        runCatching { hydrator.hydratePlaylistTracks(trackIds, songRepository = songRepo) }
+                        val backoffsMs = longArrayOf(1_000L, 2_000L, 4_000L)
+                        for (attempt in 0..backoffsMs.size) {
+                            try {
+                                hydrator.hydratePlaylistTracks(trackIds, songRepository = songRepo)
+                                break
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (t: Throwable) {
+                                co.touchlab.kermit.Logger.w("SyncV5Module", t) {
+                                    "Playlist track hydration failed (attempt ${attempt + 1}) for ${trackIds.size} tracks"
+                                }
+                                if (attempt < backoffsMs.size) {
+                                    kotlinx.coroutines.delay(backoffsMs[attempt])
+                                }
+                            }
+                        }
                     }
                 }
             },

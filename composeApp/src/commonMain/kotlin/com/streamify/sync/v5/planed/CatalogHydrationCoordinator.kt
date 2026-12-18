@@ -29,6 +29,9 @@ data class LocalSongCatalogRecord(
 interface SongCatalogStore {
     suspend fun getById(id: String): LocalSongCatalogRecord?
     suspend fun upsertMonotonic(record: LocalSongCatalogRecord)
+    suspend fun upsertBatchMonotonic(records: List<LocalSongCatalogRecord>) {
+        records.forEach { upsertMonotonic(it) }
+    }
     suspend fun findIncompleteTracks(limit: Int): List<LocalSongCatalogRecord>
 }
 
@@ -217,12 +220,13 @@ class CatalogHydrationCoordinator(
     private suspend fun applyServerCatalogLocked(tracks: Map<String, CatalogTrackDto>): Int {
         var applied = 0
         val now = nowMs()
+        val batchRecords = mutableListOf<LocalSongCatalogRecord>()
         for ((_, incoming) in tracks) {
             val cleanTitle = MetadataSanitizer.cleanTitleOrNull(incoming.title) ?: continue
             val cleanArtist = MetadataSanitizer.cleanArtistOrNull(incoming.artistName) ?: "Unknown Artist"
             val existing = store.getById(incoming.id)
             if (existing == null) {
-                store.upsertMonotonic(
+                batchRecords.add(
                     LocalSongCatalogRecord(
                         id = incoming.id,
                         title = cleanTitle,
@@ -269,7 +273,7 @@ class CatalogHydrationCoordinator(
                 existing.thumbUrl
             }
 
-            store.upsertMonotonic(
+            batchRecords.add(
                 existing.copy(
                     title = mergedTitle,
                     artistName = mergedArtist,
@@ -283,6 +287,9 @@ class CatalogHydrationCoordinator(
                 )
             )
             applied++
+        }
+        if (batchRecords.isNotEmpty()) {
+            store.upsertBatchMonotonic(batchRecords)
         }
         if (applied > 0) {
             val frozenStore = runCatching {

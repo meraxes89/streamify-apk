@@ -170,4 +170,48 @@ class PlaceholderRepairTest {
         assertEquals("YTM Song vid_30", store.getById("yt:vid_30")?.title)
         assertEquals("Saavn Song 9988", store.getById("saavn:9988")?.title)
     }
+
+    @Test
+    fun applyServerCatalogBatchesWritesViaUpsertBatchMonotonic() = runBlocking {
+        val batchCalls = mutableListOf<List<String>>()
+        val delegate = InMemorySongCatalogStore()
+        val recordingStore = object : SongCatalogStore by delegate {
+            override suspend fun upsertBatchMonotonic(records: List<LocalSongCatalogRecord>) {
+                batchCalls.add(records.map { it.id })
+                records.forEach { delegate.upsertMonotonic(it) }
+            }
+        }
+        val client = PlaneDCatalogClient(
+            SupabaseRpcExecutor(
+                httpClient = HttpClient(MockEngine { respondOk("{}") }),
+                rpcTransport = { _, _ ->
+                    FakeRpcResponse(
+                        httpStatus = 200,
+                        body = """
+                        {
+                          "status": "OK",
+                          "tracks": {
+                            "yt:vidA": {"id":"yt:vidA","title":"Real A","artist_name":"Artist A","metadata_authority":80,"catalog_version":2},
+                            "yt:vidB": {"id":"yt:vidB","title":"Real B","artist_name":"Artist B","metadata_authority":80,"catalog_version":2}
+                          },
+                          "missing_ids": []
+                        }
+                        """.trimIndent(),
+                    )
+                },
+            ),
+        )
+        val coordinator = CatalogHydrationCoordinator(
+            store = recordingStore,
+            client = client,
+            nowMs = { 20_000L },
+        )
+
+        val hydrated = coordinator.hydratePlaylistTracks(listOf("vidA", "vidB"), songRepository = null)
+
+        assertEquals(2, hydrated)
+        assertEquals(listOf(listOf("yt:vidA", "yt:vidB")), batchCalls)
+        assertEquals("Artist A", recordingStore.getById("yt:vidA")?.artistName)
+        assertEquals("Real B", recordingStore.getById("yt:vidB")?.title)
+    }
 }
