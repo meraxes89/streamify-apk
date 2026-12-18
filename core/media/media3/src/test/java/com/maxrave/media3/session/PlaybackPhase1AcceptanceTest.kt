@@ -4,12 +4,11 @@ import org.junit.Ignore
 import org.junit.Test
 
 /**
- * Red acceptance specifications (T1–T9) for S06 Part 1.
+ * Remaining red acceptance specifications for S06 Part 1 Phases 3–4.
  *
- * These remain `@Ignore`d during Phase 1 (zero production behavior change) so CI stays green
- * while locking the exact verification targets for Phases 2–4:
- * - Note: partial lifecycle/focus fixes already landed via absorbed patch `0044`
- *   (see `PlaybackLifecycleTest`). These specs cover the remaining gaps on `main`.
+ * T4–T7 moved to green JVM tests in `PlaybackPhase2SyncTransportTest` after Phase 2 wired
+ * synchronous `play()`/`seekTo()`, `commandEpoch` fencing, and `GainMixer`.
+ * Partial lifecycle/focus fixes already landed via absorbed patch `0044` (`PlaybackLifecycleTest`).
  */
 class PlaybackPhase1AcceptanceTest {
     @Ignore("Enable in Phase 3: PlaybackSession gen=1 -> release -> gen=2 isolation (P0-1)")
@@ -24,34 +23,10 @@ class PlaybackPhase1AcceptanceTest {
         // Start crossfade + precache (3 players) -> release(TASK_REMOVED) -> release(SERVICE_DESTROYED).
     }
 
-    @Ignore("Enable in Phase 3: fault-isolated runCatching teardown in releaseInternal (P0-2)")
+    @Ignore("Enable in Phase 3: PlaybackSession fault-isolated teardown across MediaSession + scope (P0-2)")
     @Test
     fun t3_releaseContinuesAcrossPlayerReleaseFailure() {
         // Active player #1 throws IllegalStateException; #2, #3, focus, MediaSession, scope still tear down.
-    }
-
-    @Ignore("Enable in Phase 2: CrossfadeExoPlayerAdapter.play() still launches async coroutine (P0-3)")
-    @Test
-    fun t4_playUpdatesPlayWhenReadyAndInternalStateSynchronously() {
-        // Call play() and assert playWhenReady == true and internalState == PLAYING before any dispatch hop.
-    }
-
-    @Ignore("Enable in Phase 2: pause()/release() with commandEpoch cancels stale fade ticks (P0-3)")
-    @Test
-    fun t5_pauseThenReleaseInSameFramePreventsStaleFadeMutations() {
-        // Verify sleepFadeGain resets synchronously to 1.0f and zero fade ticks mutate players after pause/release.
-    }
-
-    @Ignore("Enable in Phase 2: CrossfadeExoPlayerAdapter.seekTo() still launches async coroutine (P0-3)")
-    @Test
-    fun t6_rapidTransportBurstExecutesInExactFifoOrder() {
-        // Burst play() -> seekTo(10_000) -> seekTo(25_000) -> pause() -> play() executes synchronously in FIFO order.
-    }
-
-    @Ignore("Enable in Phase 2: wire GainMixer and AudioFocusPort into CrossfadeExoPlayerAdapter (P1-1)")
-    @Test
-    fun t7_audioFocusDuckingComposesWithCrossfadeSleepFadeAndMasterVolume() {
-        // GainMixer math is already verified green in PlaybackPhase1SeamsTest; wire into adapter in Phase 2.
     }
 
     @Ignore("Enable in Phase 3: generation-fenced detachSession(expectedGeneration) + PlaybackPreferencesCache (P1-4)")

@@ -79,6 +79,8 @@ import com.maxrave.media3.di.isOnlineNow
 import com.maxrave.media3.service.mediasourcefactory.isLiveStreamDetected
 import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter.Companion.SPEED_PITCH_STEP
 import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
+import com.maxrave.media3.session.GainMixer
+import com.maxrave.media3.session.PlayerSlot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CompletableJob
@@ -104,6 +106,7 @@ import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -419,6 +422,21 @@ internal class CrossfadeExoPlayerAdapter(
     @Volatile
     private var internalVolume = 1.0f
 
+    // Single-writer multiplicative mixer for user volume, focus ducking, and crossfade/hot-swap
+    // transition gains. `sleepFade` stays at 1.0f here while SleepFadeAudioProcessor applies
+    // `internalSleepFadeFactor` per buffer inside the DSP chain (avoids double-attenuation).
+    private val gainMixer: GainMixer =
+        GainMixer { slot, volume ->
+            when (slot) {
+                PlayerSlot.PRIMARY -> currentPlayer?.volume = volume
+                PlayerSlot.SECONDARY -> (secondaryPlayer ?: hotSwapPlayer)?.volume = volume
+            }
+        }
+
+    // Monotonic fence bumped on every synchronous transport mutation (play/pause/stop/seek/release)
+    // so stale fade/ramp/load coroutines drop work immediately.
+    private val commandEpoch = AtomicLong(0L)
+
     @Volatile
     private var duckGain = 1.0f
 
@@ -546,12 +564,12 @@ internal class CrossfadeExoPlayerAdapter(
             when (action) {
                 AudioFocusAction.GAIN_NO_RESUME -> {
                     duckGain = 1.0f
-                    if (!isCrossfading) currentPlayer?.volume = internalVolume * duckGain
+                    gainMixer.setDuck(1.0f)
                 }
 
                 AudioFocusAction.GAIN_AND_RESUME -> {
                     duckGain = 1.0f
-                    if (!isCrossfading) currentPlayer?.volume = internalVolume * duckGain
+                    gainMixer.setDuck(1.0f)
                     play()
                 }
 
@@ -565,7 +583,7 @@ internal class CrossfadeExoPlayerAdapter(
 
                 AudioFocusAction.DUCK -> {
                     duckGain = duckVolumeFactor
-                    if (!isCrossfading) currentPlayer?.volume = internalVolume * duckGain
+                    gainMixer.setDuck(duckVolumeFactor)
                 }
 
                 AudioFocusAction.NONE -> Unit
@@ -1339,74 +1357,82 @@ internal class CrossfadeExoPlayerAdapter(
     override fun play() {
         Logger.d(TAG, "play() called (state: $internalState, playWhenReady: $internalPlayWhenReady, released: $isReleased)")
         ensureInitialized()
+        runOnMainSync { playInternal() }
+    }
+
+    private fun playInternal() {
+        val capturedEpoch = commandEpoch.incrementAndGet()
         castRemotePlayer?.let { remote ->
             internalPlayWhenReady = true
             remote.play()
             return
         }
-        activeAdapterScope().launch {
-            internalPlayWhenReady = true
-            when (internalState) {
-                InternalState.IDLE -> {
-                    if (playlist.isNotEmpty() && localCurrentMediaItemIndex >= 0) {
-                        if (!requestAudioFocusInternal()) {
-                            Logger.w(TAG, "Play: Audio focus denied; keeping playWhenReady=false")
-                            internalPlayWhenReady = false
-                        } else if (currentLoadJob?.isActive != true) {
-                            loadAndPlayTrackInternal(localCurrentMediaItemIndex, 0L, true)
-                        }
-                    } else {
-                        Logger.w(TAG, "Play: Called in IDLE with empty playlist")
-                    }
-                }
-
-                InternalState.READY, InternalState.ENDED, InternalState.PAUSED -> {
-                    currentPlayer?.let { player ->
-                        if (!requestAudioFocusInternal()) {
-                            Logger.w(TAG, "Play: Audio focus denied; skipping player.play()")
-                            internalPlayWhenReady = false
-                            return@launch
-                        }
-                        // At the end of the queue `play()` only sets playWhenReady, which does
-                        // nothing while the player sits in STATE_ENDED — the press would look
-                        // ignored. Rewind first so the last track replays.
-                        if (internalState == InternalState.ENDED) {
-                            Logger.d(TAG, "Play: replaying from the start after end of queue")
-                            // ADR-027: replay-after-end is a new playback instance
-                            // of the same song — fresh pin epoch, parked wins
-                            // re-arm under the new epoch.
-                            currentMediaItem?.mediaId?.let {
-                                onNewPlaybackInstance(it, "replay_after_end", evaluatePending = false)
-                            }
-                            player.seekTo(0L)
-                        }
-                        player.play()
-                        transitionToState(InternalState.PLAYING)
-                    } ?: Logger.w(TAG, "Play called but currentPlayer is null")
-                }
-
-                InternalState.PREPARING -> {
+        internalPlayWhenReady = true
+        when (internalState) {
+            InternalState.IDLE -> {
+                if (playlist.isNotEmpty() && localCurrentMediaItemIndex >= 0) {
                     if (!requestAudioFocusInternal()) {
-                        Logger.w(TAG, "Play: Audio focus denied during PREPARING")
+                        Logger.w(TAG, "Play: Audio focus denied; keeping playWhenReady=false")
                         internalPlayWhenReady = false
-                    } else {
-                        Logger.d(TAG, "Play: During PREPARING - will auto-play when ready")
+                    } else if (currentLoadJob?.isActive != true) {
+                        val targetIndex = localCurrentMediaItemIndex
+                        activeAdapterScope().launch {
+                            if (commandEpoch.get() == capturedEpoch) {
+                                loadAndPlayTrackInternal(targetIndex, 0L, true)
+                            }
+                        }
                     }
-                }
-
-                InternalState.PLAYING -> {
-                    cachedIsLoading = false
-                }
-
-                else -> {
-                    Logger.w(TAG, "Play: Called in invalid state: $internalState")
+                } else {
+                    Logger.w(TAG, "Play: Called in IDLE with empty playlist")
                 }
             }
-            // ADR-027 level trigger: a swap held while paused executes now
-            // that play was requested (guard re-checks readiness inside).
-            if (internalPlayWhenReady) {
-                evaluatePendingSwap("play_when_ready")
+
+            InternalState.READY, InternalState.ENDED, InternalState.PAUSED -> {
+                currentPlayer?.let { player ->
+                    if (!requestAudioFocusInternal()) {
+                        Logger.w(TAG, "Play: Audio focus denied; skipping player.play()")
+                        internalPlayWhenReady = false
+                        return
+                    }
+                    // At the end of the queue `play()` only sets playWhenReady, which does
+                    // nothing while the player sits in STATE_ENDED — the press would look
+                    // ignored. Rewind first so the last track replays.
+                    if (internalState == InternalState.ENDED) {
+                        Logger.d(TAG, "Play: replaying from the start after end of queue")
+                        // ADR-027: replay-after-end is a new playback instance
+                        // of the same song — fresh pin epoch, parked wins
+                        // re-arm under the new epoch.
+                        currentMediaItem?.mediaId?.let {
+                            onNewPlaybackInstance(it, "replay_after_end", evaluatePending = false)
+                        }
+                        player.seekTo(0L)
+                    }
+                    player.play()
+                    transitionToState(InternalState.PLAYING)
+                } ?: Logger.w(TAG, "Play called but currentPlayer is null")
             }
+
+            InternalState.PREPARING -> {
+                if (!requestAudioFocusInternal()) {
+                    Logger.w(TAG, "Play: Audio focus denied during PREPARING")
+                    internalPlayWhenReady = false
+                } else {
+                    Logger.d(TAG, "Play: During PREPARING - will auto-play when ready")
+                }
+            }
+
+            InternalState.PLAYING -> {
+                cachedIsLoading = false
+            }
+
+            else -> {
+                Logger.w(TAG, "Play: Called in invalid state: $internalState")
+            }
+        }
+        // ADR-027 level trigger: a swap held while paused executes now
+        // that play was requested (guard re-checks readiness inside).
+        if (internalPlayWhenReady) {
+            evaluatePendingSwap("play_when_ready")
         }
     }
 
@@ -1416,6 +1442,7 @@ internal class CrossfadeExoPlayerAdapter(
     }
 
     private fun pauseInternal(abandonFocus: Boolean) {
+        commandEpoch.incrementAndGet()
         autoAdvance.clearAll()
         castRemotePlayer?.let { remote ->
             internalPlayWhenReady = false
@@ -1474,6 +1501,7 @@ internal class CrossfadeExoPlayerAdapter(
     }
 
     private fun stopInternal() {
+        commandEpoch.incrementAndGet()
         castRemotePlayer?.let { remote ->
             remote.stop()
             audioFocusCoordinator.onStopOrRelease()
@@ -1493,6 +1521,7 @@ internal class CrossfadeExoPlayerAdapter(
             player.playWhenReady = false
             player.stop()
         }
+        gainMixer.resetForStop()
         transitionToState(InternalState.IDLE)
         stopPositionUpdates()
         audioFocusCoordinator.onStopOrRelease()
@@ -1507,39 +1536,42 @@ internal class CrossfadeExoPlayerAdapter(
             cachedPosition = positionMs
             return
         }
-        // Reflected immediately so the progress bar does not snap back while the seek is queued.
+        // Reflected immediately so the progress bar does not snap back.
         cachedPosition = positionMs
+        runOnMainSync { seekToInternal(positionMs) }
+    }
+
+    private fun seekToInternal(positionMs: Long) {
+        commandEpoch.incrementAndGet()
         autoAdvance.clearAll()
-        activeAdapterScope().launch {
-            // ADR-030 review #7: seek-to-start is a new playback instance —
-            // roll the epoch (drops the stale YOUTUBE pin) before seeking.
-            if (positionMs == 0L) {
-                currentMediaItem?.mediaId?.let {
-                    onNewPlaybackInstance(it, "seek_to_start", evaluatePending = false)
-                }
+        // ADR-030 review #7: seek-to-start is a new playback instance —
+        // roll the epoch (drops the stale YOUTUBE pin) before seeking.
+        if (positionMs == 0L) {
+            currentMediaItem?.mediaId?.let {
+                onNewPlaybackInstance(it, "seek_to_start", evaluatePending = false)
             }
-            cancelSaavnHotSwap()
-            // Seeking mid-crossfade: commit the incoming track (A+1) as current first, the same way
-            // pause() does. The progress bar the user just dragged belongs to A+1 — that is the
-            // track the UI shows and the one position updates are read from during a crossfade.
-            // Without this the seek lands on the *outgoing* track while the crossfade carries on,
-            // so the old song keeps playing underneath and the seek appears to do nothing.
-            if (isCrossfading) {
-                Logger.d(TAG, "seekTo: committing incoming (A+1) before seeking")
-                commitIncomingAsCurrentInternal()
-            }
-            currentPlayer?.let { player ->
-                try {
-                    player.seekTo(positionMs)
-                } catch (e: Exception) {
-                    Logger.e(TAG, "Seek exception: ${e.message}", e)
-                }
-            }
-            // ADR-027: the seek cancelled any in-flight prepare (pending stays
-            // armed); re-evaluate once the seek settles, debounced so scrub
-            // drag ticks don't churn secondary players.
-            scheduleEvaluatePendingSwap(SAAVN_SEEK_EVAL_DEBOUNCE_MS, "seek_settled")
         }
+        cancelSaavnHotSwap()
+        // Seeking mid-crossfade: commit the incoming track (A+1) as current first, the same way
+        // pause() does. The progress bar the user just dragged belongs to A+1 — that is the
+        // track the UI shows and the one position updates are read from during a crossfade.
+        // Without this the seek lands on the *outgoing* track while the crossfade carries on,
+        // so the old song keeps playing underneath and the seek appears to do nothing.
+        if (isCrossfading) {
+            Logger.d(TAG, "seekTo: committing incoming (A+1) before seeking")
+            commitIncomingAsCurrentInternal()
+        }
+        currentPlayer?.let { player ->
+            try {
+                player.seekTo(positionMs)
+            } catch (e: Exception) {
+                Logger.e(TAG, "Seek exception: ${e.message}", e)
+            }
+        }
+        // ADR-027: the seek cancelled any in-flight prepare (pending stays
+        // armed); re-evaluate once the seek settles, debounced so scrub
+        // drag ticks don't churn secondary players.
+        scheduleEvaluatePendingSwap(SAAVN_SEEK_EVAL_DEBOUNCE_MS, "seek_settled")
     }
 
     override fun seekTo(
@@ -1547,40 +1579,50 @@ internal class CrossfadeExoPlayerAdapter(
         positionMs: Long,
     ) {
         if (mediaItemIndex !in playlist.indices) return
+        runOnMainSync { seekToIndexInternal(mediaItemIndex, positionMs) }
+    }
 
+    private fun seekToIndexInternal(
+        mediaItemIndex: Int,
+        positionMs: Long,
+    ) {
+        val capturedEpoch = commandEpoch.incrementAndGet()
+        // ADR-030 review #7: same-item restart at 0 is a new instance
+        // (the load path's funnel only fires for different items).
+        if (positionMs == 0L && mediaItemIndex == localCurrentMediaItemIndex) {
+            playlist.getOrNull(mediaItemIndex)?.mediaId?.let {
+                onNewPlaybackInstance(it, "seek_to_start", evaluatePending = false)
+            }
+        }
+        cancelSaavnHotSwap()
+        autoAdvance.clearAll()
+        cancelCrossfadeMessage()
+        val shouldPlay = internalPlayWhenReady
+
+        // Cancel any ongoing crossfade
+        if (isCrossfading) {
+            Logger.d(TAG, "seekTo: Cancelling crossfade")
+            crossfadeJob?.cancel()
+            crossfadeJob = null
+            currentPlayerFilter?.enabled = false
+            secondaryPlayerFilter?.enabled = false
+            secondaryPlayer?.release()
+            secondaryPlayer = null
+            secondaryPlayerFilter = null
+            setCrossfading(false)
+            gainMixer.resetForStop()
+        }
+
+        // Cancel any ongoing load
+        currentLoadJob?.cancel()
+
+        // Load the new track
+        localCurrentMediaItemIndex = mediaItemIndex
+        unpinCurrent()
         activeAdapterScope().launch {
-            // ADR-030 review #7: same-item restart at 0 is a new instance
-            // (the load path's funnel only fires for different items).
-            if (positionMs == 0L && mediaItemIndex == localCurrentMediaItemIndex) {
-                playlist.getOrNull(mediaItemIndex)?.mediaId?.let {
-                    onNewPlaybackInstance(it, "seek_to_start", evaluatePending = false)
-                }
+            if (commandEpoch.get() == capturedEpoch) {
+                loadAndPlayTrackInternal(mediaItemIndex, positionMs, shouldPlay)
             }
-            cancelSaavnHotSwap()
-            autoAdvance.clearAll()
-            cancelCrossfadeMessage()
-            val shouldPlay = internalPlayWhenReady
-
-            // Cancel any ongoing crossfade
-            if (isCrossfading) {
-                Logger.d(TAG, "seekTo: Cancelling crossfade")
-                crossfadeJob?.cancel()
-                crossfadeJob = null
-                currentPlayerFilter?.enabled = false
-                secondaryPlayerFilter?.enabled = false
-                secondaryPlayer?.release()
-                secondaryPlayer = null
-                secondaryPlayerFilter = null
-                setCrossfading(false)
-            }
-
-            // Cancel any ongoing load
-            currentLoadJob?.cancel()
-
-            // Load the new track
-            localCurrentMediaItemIndex = mediaItemIndex
-            unpinCurrent()
-            loadAndPlayTrackInternal(mediaItemIndex, positionMs, shouldPlay)
         }
     }
 
@@ -2242,12 +2284,7 @@ internal class CrossfadeExoPlayerAdapter(
             Logger.w(TAG, "Setting volume to $value")
             internalVolume = value.coerceIn(0f, 1f)
             castRemotePlayer?.volume = internalVolume
-            // During a hot-swap ramp the ramp owns both volumes and reads
-            // internalVolume live each step; writing currentPlayer here would
-            // be stomped (or stomp the ramp) nondeterministically.
-            if (!isHotSwapping || hotSwapPromoted) {
-                currentPlayer?.volume = internalVolume * duckGain
-            }
+            gainMixer.setMaster(internalVolume)
             listeners.forEach { it.onVolumeChanged(internalVolume) }
         }
 
@@ -2366,6 +2403,8 @@ internal class CrossfadeExoPlayerAdapter(
         synchronized(lifecycleLock) {
             if (isReleased) return
             isReleased = true
+            commandEpoch.incrementAndGet()
+            internalSleepFadeFactor = 1f
             Logger.w(TAG, "releaseInternal: tearing down players, session jobs, and audio focus")
             eightDOrbit.setPlaying(false)
             // Cancel all ongoing session jobs (never cancel process-level coroutineScope)
@@ -2378,9 +2417,11 @@ internal class CrossfadeExoPlayerAdapter(
             // Cancel crossfade
             crossfadeJob?.cancel()
             secondaryPlayer?.let {
-                it.playWhenReady = false
-                it.stop()
-                it.release()
+                runCatching {
+                    it.playWhenReady = false
+                    it.stop()
+                    it.release()
+                }
             }
             secondaryPlayer = null
             secondaryPlayerFilter = null
@@ -2390,15 +2431,18 @@ internal class CrossfadeExoPlayerAdapter(
             // Cancel JioSaavn hot-swap (#575): collector, in-flight prepare, watch
             // job and both retained players — nothing may outlive release().
             hotSwapJob?.cancel()
-            hotSwapPlayer?.let { cleanupPlayerInternal(it) }
+            hotSwapPlayer?.let { runCatching { cleanupPlayerInternal(it) } }
             hotSwapPlayer = null
             hotSwapFilter = null
-            releaseRetainedHotSwapOldPlayer()
+            runCatching { releaseRetainedHotSwapOldPlayer() }
 
-            audioFocusCoordinator.onStopOrRelease()
+            duckGain = 1.0f
+            gainMixer.setDuck(1.0f)
+            gainMixer.resetForStop()
+            runCatching { audioFocusCoordinator.onStopOrRelease() }
             sessionJob.cancel()
-            cleanupCurrentPlayerInternal(resetStateToIdle = true)
-            clearAllPrecacheInternal()
+            runCatching { cleanupCurrentPlayerInternal(resetStateToIdle = true) }
+            runCatching { clearAllPrecacheInternal() }
         }
     }
 
@@ -3109,7 +3153,7 @@ internal class CrossfadeExoPlayerAdapter(
         // The incoming player was fading in: reduced volume + DJ filter on (and the
         // outgoing one carried any tempo/pitch match). Restore normal playback on A+1.
         currentPlayerFilter?.enabled = false
-        currentPlayer?.volume = internalVolume
+        gainMixer.resetForStop()
         currentPlayer?.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
         currentPlayer?.skipSilenceEnabled = internalSkipSilence
 
@@ -3458,7 +3502,7 @@ internal class CrossfadeExoPlayerAdapter(
                 setupPlayerListenerInternal(nextPlayer)
                 // Playback parameters applied below after AutoMix ratios are calculated
                 nextPlayer.skipSilenceEnabled = internalSkipSilence
-                nextPlayer.volume = 0f
+                gainMixer.setTransition(PlayerSlot.SECONDARY, 0f)
 
                 // === CRITICAL ORDER for MediaSession notification ===
                 // 1. Swap ForwardingPlayer BEFORE play()
@@ -3605,7 +3649,6 @@ internal class CrossfadeExoPlayerAdapter(
     ) {
         val steps = 50 // 50 steps for smooth transition
         val delayPerStep = (effectiveDurationMs / steps).coerceAtLeast(20) // min 20ms per step
-        val targetVolume = internalVolume
         val useDjFilter = djCrossfadeEnabled
         val useAutoMixRamp = targetSpeedRatio != 1.0f || targetPitchRatio != 1.0f
         Logger.d(
@@ -3638,12 +3681,13 @@ internal class CrossfadeExoPlayerAdapter(
         // throughout the audible overlap.
         val bpmRampPortion = BPM_RAMP_PORTION
 
+        val capturedEpoch = commandEpoch.get()
         crossfadeJob?.cancel()
         crossfadeJob =
             adapterScope.launch {
                 try {
                     for (step in 0..steps) {
-                        if (!isActive) break
+                        if (!isActive || commandEpoch.get() != capturedEpoch) break
 
                         val progress = step.toFloat() / steps
 
@@ -3657,13 +3701,11 @@ internal class CrossfadeExoPlayerAdapter(
                         // to register.
                         val fadeAngle = (progress * PI / 2).toFloat()
 
-                        // Fade out current player (old track): cos curve, slow at start, fast at end
-                        val fadeOutVolume = targetVolume * cos(fadeAngle) * duckGain
-                        currentPlayer?.volume = fadeOutVolume
-
-                        // Fade in next player (new track): sin curve, fast at start, slow at end
-                        val fadeInVolume = targetVolume * sin(fadeAngle) * duckGain
-                        nextPlayer.volume = fadeInVolume
+                        // Compose equal-power transition ratios with master & duck channels atomically.
+                        gainMixer.setTransitions(
+                            primary = cos(fadeAngle),
+                            secondary = sin(fadeAngle),
+                        )
 
                         // DJ-style filter sweep (alongside volume)
                         // S-curve (sigmoid) on time axis: holds flat at start/end,
@@ -4296,8 +4338,8 @@ internal class CrossfadeExoPlayerAdapter(
         // Audio focus is held at the adapter level (see Audio Focus section),
         // not per-player, so it survives this crossfade swap (#2155).
 
-        // Ensure correct volume and playback parameters
-        currentPlayer?.volume = internalVolume
+        // Ensure correct volume and playback parameters (preserves active ducking).
+        gainMixer.resetForStop()
         currentPlayer?.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
         currentPlayer?.skipSilenceEnabled = internalSkipSilence
 
@@ -4883,7 +4925,7 @@ internal class CrossfadeExoPlayerAdapter(
             newPlayerRef = newPlayer
             hotSwapPlayer = newPlayer
             hotSwapFilter = pwf.filter
-            newPlayer.volume = 0f
+            gainMixer.setTransition(PlayerSlot.SECONDARY, 0f)
             newPlayer.skipSilenceEnabled = internalSkipSilence
             newPlayer.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
             newPlayer.setMediaItem(item.toMedia3MediaItem())
@@ -4947,20 +4989,26 @@ internal class CrossfadeExoPlayerAdapter(
                     awaitPlayerReadyForCrossfade(newPlayer, SAAVN_HOT_SWAP_READY_TIMEOUT_MS)
                 if (!reReady) throw SaavnHotSwapAbortedException(prepareFailed = true)
             }
-            val fromVolume = oldPlayer.volume
+            val fromTransition = gainMixer.transition(PlayerSlot.PRIMARY)
+            val rampEpoch = commandEpoch.get()
             rampStarted = true
             for (step in 1..SAAVN_HOT_SWAP_RAMP_STEPS) {
                 currentCoroutineContext().ensureActive()
+                if (commandEpoch.get() != rampEpoch) {
+                    throw CancellationException("commandEpoch superseded during hot-swap ramp")
+                }
                 val fraction = step.toFloat() / SAAVN_HOT_SWAP_RAMP_STEPS.toFloat()
-                oldPlayer.volume = fromVolume * (1f - fraction)
-                newPlayer.volume = fraction * internalVolume * duckGain
+                gainMixer.setTransitions(
+                    primary = fromTransition * (1f - fraction),
+                    secondary = fraction,
+                )
                 delay(SAAVN_HOT_SWAP_RAMP_STEP_MS)
             }
 
             // Promotion (mirrors the load/finalize order). The outgoing player
             // is retained paused — never playing muted, so its next chunk can
             // never resolve under the flipped pin — for instant revert.
-            oldPlayer.volume = 0f
+            gainMixer.setTransition(PlayerSlot.PRIMARY, 0f)
             oldPlayer.pause()
             hotSwapOldPlayer = oldPlayer
             hotSwapOldFilter = currentPlayerFilter
@@ -4980,14 +5028,15 @@ internal class CrossfadeExoPlayerAdapter(
             pipelineCollector.promote(newPlayer)
             setupPlayerListenerInternal(newPlayer)
             forwardingPlayer.swapDelegate(newPlayer)
-            newPlayer.volume = internalVolume * duckGain
+            newPlayerRef = null
+            hotSwapPlayer = null
+            hotSwapFilter = null
+            // Reset mixer AFTER clearing hotSwapPlayer so SECONDARY=0f never targets newPlayer.
+            gainMixer.resetForStop()
             newPlayer.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
             newPlayer.skipSilenceEnabled = internalSkipSilence
             if (!internalPlayWhenReady) newPlayer.pause()
             lastTransitionMs = SystemClock.elapsedRealtime()
-            newPlayerRef = null
-            hotSwapPlayer = null
-            hotSwapFilter = null
 
             // Session metadata + loudness rebind: the HOT_SWAP reason tells the
             // handler to recreate its LoudnessEnhancer on the new audio session
@@ -5023,17 +5072,16 @@ internal class CrossfadeExoPlayerAdapter(
             Logger.w(TAG, "Saavn hot-swap aborted for ${pending.videoId}: ${e.message}")
         } finally {
             if (!promoted) {
-                // ADR-029/030 review: a ramp aborted mid-fade left the outgoing
-                // player's volume at a partial fraction — restore it, but only
-                // if the ramp actually started (never stomp a just-started
-                // crossfade's fade-in with a full-volume reset).
-                if (rampStarted) {
-                    runCatching { oldPlayer.volume = internalVolume * duckGain }
-                }
                 newPlayerRef?.let { cleanupPlayerInternal(it) }
                 if (hotSwapPlayer === newPlayerRef) {
                     hotSwapPlayer = null
                     hotSwapFilter = null
+                }
+                // ADR-029/030 review: a ramp aborted mid-fade left the outgoing
+                // player's volume at a partial fraction — restore it after
+                // detaching hotSwapPlayer so SECONDARY=0f never targets a live player.
+                if (rampStarted && currentPlayer === oldPlayer) {
+                    runCatching { gainMixer.resetForStop() }
                 }
                 // Restore the served provider's pin before the next chunk can
                 // resolve under the flipped one (#564 class) — only for a flip
@@ -5117,7 +5165,7 @@ internal class CrossfadeExoPlayerAdapter(
         cleanupPlayerInternal(failedPlayer)
         old.seekTo(resumePos)
         cachedPosition = resumePos
-        old.volume = internalVolume * duckGain
+        gainMixer.resetForStop()
         old.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
         old.skipSilenceEnabled = internalSkipSilence
         if (internalPlayWhenReady) old.play()

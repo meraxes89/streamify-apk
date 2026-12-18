@@ -55,6 +55,16 @@ internal class GainMixer(
         flush()
     }
 
+    /** Atomically updates both transition slots in a single volume flush. */
+    fun setTransitions(
+        primary: Float,
+        secondary: Float,
+    ) {
+        transitionGain[PlayerSlot.PRIMARY.ordinal] = sanitizeGain(primary)
+        transitionGain[PlayerSlot.SECONDARY.ordinal] = sanitizeGain(secondary)
+        flush()
+    }
+
     /**
      * Resets transient transition and sleep-fade channels for stop/teardown while preserving
      * the user's [master] volume and current [duck] state.
