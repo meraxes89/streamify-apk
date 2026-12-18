@@ -2,6 +2,7 @@ package com.streamify.brain.adapter
 
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.Signal
 import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TasteSnapshot
 import com.streamify.brain.api.TrackKey
@@ -36,6 +37,12 @@ class CapsuleExportAndAcousticCacheTest {
             genres: List<GenreId>,
             hourOfDay: Int,
         ): Double = 1.0
+
+        override suspend fun ingest(signal: Signal) = Unit
+
+        override suspend fun syncFromLog() = Unit
+
+        override suspend fun rebuild() = Unit
     }
 
     @Test
@@ -49,16 +56,24 @@ class CapsuleExportAndAcousticCacheTest {
                     trackScores = mapOf(TrackKey("dQw4w9WgXcQ") to 1.0),
                 )
             val metadataPort =
-                CapsuleMetadataPort { keys ->
-                    keys.associateWith {
-                        TrackSeedMeta(title = "Track", artistName = "Artist")
-                    }
+                object : CapsuleMetadataPort {
+                    override suspend fun resolveTrackSeeds(keys: Set<TrackKey>): Map<TrackKey, TrackSeedMeta> =
+                        keys.associateWith {
+                            TrackSeedMeta(title = "Track", artistName = "Artist", durationSec = 200)
+                        }
                 }
             val coordinator =
                 CapsuleExportCoordinator(
                     tasteCore = FakeTasteCore(snapshot),
                     metadataPort = metadataPort,
-                    clock = BrainClock { 1_700_000_000_000L },
+                    clock =
+                        object : BrainClock {
+                            override fun nowEpochMs(): Long = 1_700_000_000_000L
+
+                            override fun localHourOfDay(): Int = 12
+
+                            override fun regionCode(): String = "IN"
+                        },
                     uploadPort =
                         TasteCapsuleUploadPort { _, _, _ ->
                             uploadCalls += 1

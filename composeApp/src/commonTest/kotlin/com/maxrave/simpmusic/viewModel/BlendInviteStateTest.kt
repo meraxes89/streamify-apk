@@ -4,6 +4,7 @@ import com.streamify.brain.adapter.CapsuleExportCoordinator
 import com.streamify.brain.adapter.TasteCapsuleUploadPort
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.Signal
 import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TasteSnapshot
 import com.streamify.brain.api.TrackKey
@@ -66,6 +67,12 @@ class BlendInviteStateTest {
             genres: List<GenreId>,
             hourOfDay: Int,
         ): Double = 1.0
+
+        override suspend fun ingest(signal: Signal) = Unit
+
+        override suspend fun syncFromLog() = Unit
+
+        override suspend fun rebuild() = Unit
     }
 
     @BeforeTest
@@ -132,8 +139,19 @@ class BlendInviteStateTest {
             val coordinator =
                 CapsuleExportCoordinator(
                     tasteCore = FakeTasteCore(TasteSnapshot(cursor = 5L, trackScores = mapOf(TrackKey("dQw4w9WgXcQ") to 1.0))),
-                    metadataPort = CapsuleMetadataPort { keys -> keys.associateWith { TrackSeedMeta("T", "A") } },
-                    clock = BrainClock { 1_700_000_000_000L },
+                    metadataPort =
+                        object : CapsuleMetadataPort {
+                            override suspend fun resolveTrackSeeds(keys: Set<TrackKey>): Map<TrackKey, TrackSeedMeta> =
+                                keys.associateWith { TrackSeedMeta("T", "A", durationSec = 200) }
+                        },
+                    clock =
+                        object : BrainClock {
+                            override fun nowEpochMs(): Long = 1_700_000_000_000L
+
+                            override fun localHourOfDay(): Int = 12
+
+                            override fun regionCode(): String = "IN"
+                        },
                     uploadPort =
                         TasteCapsuleUploadPort { _, _, _ ->
                             uploadGate.await()
