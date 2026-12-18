@@ -34,6 +34,7 @@ import com.maxrave.media3.extension.toCommandButton
 import com.maxrave.media3.session.ArtworkPlayerReleaser
 import com.maxrave.media3.session.DefaultPlaybackSession
 import com.maxrave.media3.session.MediaSessionReleaser
+import com.maxrave.media3.session.NotificationInvalidator
 import com.maxrave.media3.session.PlaybackPreferencesCache
 import com.maxrave.media3.session.PlaybackSessionHost
 import com.maxrave.media3.session.ReleaseReason
@@ -153,6 +154,11 @@ internal class SimpleMediaService :
                 host = sessionHost,
                 mediaSessionReleaser = MediaSessionReleaser { librarySession.release() },
                 artworkPlayerReleaser = ArtworkPlayerReleaser { sessionArtworkPlayer.releaseArtworkLoader() },
+                notificationInvalidator =
+                    NotificationInvalidator { list ->
+                        val commandButtonList = list.map { it.toCommandButton(this) }
+                        mediaSession?.setMediaButtonPreferences(commandButtonList)
+                    },
                 mainThreadCheck = {
                     check(Looper.myLooper() == Looper.getMainLooper()) {
                         "PlaybackSession lifecycle methods must run on Main Looper"
@@ -164,13 +170,6 @@ internal class SimpleMediaService :
             )
         activeSession = playbackSession
         playbackSession.start()
-
-        simpleMediaServiceHandler.onUpdateNotification = { list ->
-            val commandButtonList = list.map { it.toCommandButton(this) }
-            mediaSession?.setMediaButtonPreferences(
-                commandButtonList,
-            )
-        }
     }
 
     @UnstableApi

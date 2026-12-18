@@ -48,6 +48,7 @@ internal class DefaultPlaybackSession(
     private val host: PlaybackSessionHost,
     private val mediaSessionReleaser: MediaSessionReleaser,
     private val artworkPlayerReleaser: ArtworkPlayerReleaser,
+    override val notificationInvalidator: NotificationInvalidator? = null,
     private val mainThreadCheck: () -> Unit = {},
     private val onError: (step: String, error: Throwable) -> Unit = { _, _ -> },
 ) : PlaybackSession {

@@ -48,6 +48,7 @@ val vaultIntegrationModule: Module =
                 listenTogetherRepository = getOrNull(),
                 dataStoreManager = getOrNull(),
                 songRepository = getOrNull(),
+                commandArbiter = getOrNull(),
             )
         }
     }

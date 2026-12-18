@@ -26,5 +26,6 @@ actual fun createMediaServiceHandler(
         player = koin.get(),
         preferencesCache = koin.get(),
         serviceStarter = koin.getOrNull(),
+        eventBus = koin.getOrNull() ?: com.maxrave.domain.mediaservice.roles.MutablePlaybackEventBus(),
     )
 }

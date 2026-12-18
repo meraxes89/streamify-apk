@@ -53,6 +53,7 @@ val listenTogetherModule =
                 session = get(),
                 handler = get(),
                 scope = get<CoroutineScope>(named(Config.PROCESS_SCOPE)),
+                commandArbiter = getOrNull(),
             ).also { it.start() }
         }
     }

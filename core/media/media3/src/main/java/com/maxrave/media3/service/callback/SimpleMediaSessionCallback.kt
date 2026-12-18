@@ -30,6 +30,11 @@ import com.maxrave.common.MEDIA_CUSTOM_COMMAND
 import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.home.HomeItem
+import com.maxrave.domain.mediaservice.arbiter.CommandEnvelope
+import com.maxrave.domain.mediaservice.arbiter.CommandResult
+import com.maxrave.domain.mediaservice.arbiter.CommandSource
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommand
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
 import com.maxrave.domain.mediaservice.handler.PlaylistType
@@ -72,6 +77,7 @@ internal class SimpleMediaSessionCallback(
     private val playlistRepository: PlaylistRepository,
     private val homeRepository: HomeRepository,
     private val streamRepository: StreamRepository,
+    private val commandArbiter: PlaybackCommandArbiter = PlaybackCommandArbiter(),
 ) : MediaLibrarySession.Callback {
     var toggleLike: () -> Unit = {
         mediaPlayerHandler.toggleLike()
@@ -115,16 +121,24 @@ internal class SimpleMediaSessionCallback(
         playerCommand: Int,
     ): Int {
         Logger.w(TAG, "Player Command $playerCommand")
-        scope.launch {
-            when (playerCommand) {
-                COMMAND_SEEK_TO_NEXT -> {
-                    mediaPlayerHandler.onPlayerEvent(PlayerEvent.Next)
+        when (playerCommand) {
+            COMMAND_SEEK_TO_NEXT -> {
+                val res = commandArbiter.dispatch(CommandEnvelope(CommandSource.MEDIA_SESSION, PlaybackCommand.SkipNext))
+                if (res is CommandResult.Accepted) {
+                    scope.launch { mediaPlayerHandler.onPlayerEvent(PlayerEvent.Next) }
+                } else {
+                    return SessionResult.RESULT_ERROR_PERMISSION_DENIED
                 }
-                COMMAND_SEEK_TO_PREVIOUS -> {
-                    mediaPlayerHandler.onPlayerEvent(PlayerEvent.Previous)
+            }
+            COMMAND_SEEK_TO_PREVIOUS -> {
+                val res = commandArbiter.dispatch(CommandEnvelope(CommandSource.MEDIA_SESSION, PlaybackCommand.SkipPrevious))
+                if (res is CommandResult.Accepted) {
+                    scope.launch { mediaPlayerHandler.onPlayerEvent(PlayerEvent.Previous) }
+                } else {
+                    return SessionResult.RESULT_ERROR_PERMISSION_DENIED
                 }
-                COMMAND_GET_TIMELINE -> {
-                }
+            }
+            COMMAND_GET_TIMELINE -> {
             }
         }
         return super.onPlayerCommandRequest(session, controller, playerCommand)
@@ -143,13 +157,16 @@ internal class SimpleMediaSessionCallback(
             }
 
             MEDIA_CUSTOM_COMMAND.REPEAT -> {
-                session.player.repeatMode =
+                val nextMode =
                     when (session.player.repeatMode) {
                         ExoPlayer.REPEAT_MODE_OFF -> ExoPlayer.REPEAT_MODE_ONE
                         ExoPlayer.REPEAT_MODE_ONE -> ExoPlayer.REPEAT_MODE_ALL
                         ExoPlayer.REPEAT_MODE_ALL -> ExoPlayer.REPEAT_MODE_OFF
                         else -> ExoPlayer.REPEAT_MODE_OFF
                     }
+                commandArbiter.dispatch(CommandEnvelope(CommandSource.MEDIA_SESSION, PlaybackCommand.SetRepeatMode(nextMode))) {
+                    session.player.repeatMode = nextMode
+                }
             }
 
             MEDIA_CUSTOM_COMMAND.RADIO -> {
@@ -157,8 +174,12 @@ internal class SimpleMediaSessionCallback(
             }
 
             MEDIA_CUSTOM_COMMAND.SHUFFLE -> {
-                scope.launch {
-                    mediaPlayerHandler.onPlayerEvent(PlayerEvent.Shuffle)
+                val nextShuffle = !mediaPlayerHandler.controlState.value.isShuffle
+                val res = commandArbiter.dispatch(CommandEnvelope(CommandSource.MEDIA_SESSION, PlaybackCommand.SetShuffleMode(nextShuffle)))
+                if (res is CommandResult.Accepted) {
+                    scope.launch {
+                        mediaPlayerHandler.onPlayerEvent(PlayerEvent.Shuffle)
+                    }
                 }
             }
 
@@ -558,6 +579,12 @@ internal class SimpleMediaSessionCallback(
             val path =
                 mediaItems.firstOrNull()?.mediaId?.split("/")
                     ?: return@future defaultResult
+            val queueDecision =
+                commandArbiter.dispatch(CommandEnvelope(CommandSource.MEDIA_SESSION, PlaybackCommand.ReplaceQueue(emptyList())))
+            if (queueDecision is CommandResult.Rejected) {
+                Logger.w(TAG, "onSetMediaItems rejected by arbiter: ${queueDecision.reason}")
+                return@future defaultResult
+            }
             when (path.firstOrNull()) {
                 SONG -> {
                     val songId = path.getOrNull(1) ?: return@future defaultResult

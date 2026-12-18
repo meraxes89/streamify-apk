@@ -316,26 +316,37 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         }
     }
 
-    val mediaPlayerHandler by inject<MediaPlayerHandler>(MediaPlayerHandler::class.java)
-    mediaPlayerHandler.showToast = { type ->
-        startupScope.launch(Dispatchers.Main) {
-            val message = when (type) {
-                ToastType.ExplicitContent -> getString(Res.string.explicit_content_blocked)
-                is ToastType.PlayerError -> getString(
-                    Res.string.time_out_check_internet_connection_or_change_piped_instance_in_settings,
-                    type.error,
-                )
-                is ToastType.SponsorBlockSkip -> ComposeResUtils.getResString(
-                    ComposeResUtils.StringType.SPONSOR_BLOCK_SKIP,
-                    type.category,
-                )
+    val playbackEventBus by inject<com.maxrave.domain.mediaservice.roles.PlaybackEventBus>(
+        com.maxrave.domain.mediaservice.roles.PlaybackEventBus::class.java,
+    )
+    startupScope.launch(Dispatchers.Main) {
+        playbackEventBus.uiEvents.collect { event ->
+            when (event) {
+                is com.maxrave.domain.mediaservice.roles.PlaybackUiEvent.Toast -> {
+                    val type = event.type
+                    val message =
+                        when (type) {
+                            ToastType.ExplicitContent -> getString(Res.string.explicit_content_blocked)
+                            is ToastType.PlayerError ->
+                                getString(
+                                    Res.string.time_out_check_internet_connection_or_change_piped_instance_in_settings,
+                                    type.error,
+                                )
+                            is ToastType.SponsorBlockSkip ->
+                                ComposeResUtils.getResString(
+                                    ComposeResUtils.StringType.SPONSOR_BLOCK_SKIP,
+                                    type.category,
+                                )
+                        }
+                    showToast(message)
+                }
+                is com.maxrave.domain.mediaservice.roles.PlaybackUiEvent.Error -> {
+                    val error = event.error
+                    Sentry.withScope { scope ->
+                        Sentry.captureMessage("Player Error: ${error.message}, code: ${error.errorCode}, code name: ${error.errorCodeName}")
+                    }
+                }
             }
-            showToast(message)
-        }
-    }
-    mediaPlayerHandler.pushPlayerError = { error ->
-        Sentry.withScope { scope ->
-            Sentry.captureMessage("Player Error: ${error.message}, code: ${error.errorCode}, code name: ${error.errorCodeName}")
         }
     }
 

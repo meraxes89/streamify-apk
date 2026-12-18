@@ -1,5 +1,6 @@
 package com.maxrave.media3.session
 
+import com.maxrave.domain.data.player.GenericCommandButton
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -21,11 +22,18 @@ enum class ReleaseReason {
     SESSION_REPLACED,
 }
 
+/** Session-bound callback for updating notification command buttons without overwriting handler vars. */
+fun interface NotificationInvalidator {
+    fun invalidate(buttons: List<GenericCommandButton>)
+}
+
 /** Public handle exposing the active generation's identity, lifecycle, and scope. */
 interface PlaybackSessionHandle {
     val generation: Long
     val lifecycle: SessionLifecycle
     val sessionScope: CoroutineScope
+    val notificationInvalidator: NotificationInvalidator?
+        get() = null
 }
 
 /**

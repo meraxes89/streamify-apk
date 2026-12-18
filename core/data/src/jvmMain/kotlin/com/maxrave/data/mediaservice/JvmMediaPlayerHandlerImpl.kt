@@ -64,6 +64,9 @@ import com.maxrave.domain.mediaservice.handler.SleepTimerState
 import com.maxrave.domain.mediaservice.handler.ToastType
 import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
 import com.maxrave.domain.mediaservice.player.MediaPlayerListener
+import com.maxrave.domain.mediaservice.roles.MutablePlaybackEventBus
+import com.maxrave.domain.mediaservice.roles.PlaybackEventBus
+import com.maxrave.domain.mediaservice.roles.PlaybackUiEvent
 import com.maxrave.domain.repository.AnalyticsRepository
 import com.maxrave.domain.repository.DiscordRepository
 import com.maxrave.domain.repository.LocalPlaylistRepository
@@ -240,6 +243,7 @@ class JvmMediaPlayerHandlerImpl(
     }
 
     override val player: MediaPlayerInterface = getKoin().get()
+    private val eventBus: PlaybackEventBus = getKoin().getOrNull() ?: MutablePlaybackEventBus()
 
     @Volatile
     private var discordRPC: RichPresenceClient? = null
@@ -626,6 +630,7 @@ class JvmMediaPlayerHandlerImpl(
                                             skipSegment(
                                                 (secondPart * player.duration).toLong() / 100 + SPONSOR_BLOCK_SKIP_MARGIN_MS,
                                             )
+                                            eventBus.emit(PlaybackUiEvent.Toast(ToastType.SponsorBlockSkip(skip.category)))
                                             showToast(ToastType.SponsorBlockSkip(skip.category))
                                         }
                                     }
@@ -854,6 +859,7 @@ class JvmMediaPlayerHandlerImpl(
                     coroutineScope.launch {
                         songRepository.getSongAsFlow(videoId).cancellable().filterNotNull().collectLatest { songEntity ->
                             if (dataStoreManager.explicitContentEnabled.first() == FALSE && songEntity.isExplicit) {
+                                eventBus.emit(PlaybackUiEvent.Toast(ToastType.ExplicitContent))
                                 showToast(ToastType.ExplicitContent)
                                 if (player.hasNextMediaItem()) {
                                     player.seekToNext()
@@ -2475,6 +2481,7 @@ class JvmMediaPlayerHandlerImpl(
                 else -> return
             }
         if (track.isExplicit && runBlocking { dataStoreManager.explicitContentEnabled.first() } == FALSE) {
+            eventBus.emit(PlaybackUiEvent.Toast(ToastType.ExplicitContent))
             showToast(ToastType.ExplicitContent)
             return
         }
@@ -2982,6 +2989,7 @@ class JvmMediaPlayerHandlerImpl(
             PlayerConstants.ERROR_CODE_TIMEOUT -> {
                 Logger.e("Player Error", "onPlayerError (${error.errorCode}): ${error.message}")
 //                if (isAppInForeground()) {
+                eventBus.emit(PlaybackUiEvent.Toast(ToastType.PlayerError(error.errorCodeName)))
                 showToast(ToastType.PlayerError(error.errorCodeName))
 //                } else {
 //                    Logger.w("Player Error", "App is not in foreground, skipping toast")
@@ -2991,8 +2999,10 @@ class JvmMediaPlayerHandlerImpl(
 
             else -> {
                 Logger.e("Player Error", "onPlayerError (${error.errorCode}): ${error.message}")
+                eventBus.emit(PlaybackUiEvent.Error(error))
                 pushPlayerError(error)
 //                if (isAppInForeground()) {
+                eventBus.emit(PlaybackUiEvent.Toast(ToastType.PlayerError(error.errorCodeName)))
                 showToast(ToastType.PlayerError(error.errorCodeName))
 //                } else {
 //                    Logger.w("Player Error", "App is not in foreground, skipping toast")

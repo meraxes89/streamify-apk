@@ -58,6 +58,7 @@ import com.maxrave.domain.data.player.LiveStreamRegistry
 import com.maxrave.domain.extension.now
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
 import com.maxrave.domain.mediaservice.handler.DownloadHandler
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlaybackServiceStarter
@@ -249,6 +250,7 @@ private val mediaServiceModule =
                 waveformReader = get(),
                 sessionPins = get(),
                 cacheRepository = get(),
+                commandArbiter = get<PlaybackCommandArbiter>(),
             )
         }
 
@@ -284,6 +286,7 @@ private val mediaServiceModule =
                     get<PlaylistRepository>(),
                     get<HomeRepository>(),
                     get<StreamRepository>(),
+                    get<PlaybackCommandArbiter>(),
                 )
             }
         }

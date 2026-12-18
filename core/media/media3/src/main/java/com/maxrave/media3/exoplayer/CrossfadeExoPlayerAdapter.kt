@@ -47,6 +47,10 @@ import com.maxrave.domain.data.player.PlayerConstants
 import com.maxrave.domain.data.player.PlayerError
 import com.maxrave.domain.extension.isVideo
 import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.mediaservice.arbiter.CommandEnvelope
+import com.maxrave.domain.mediaservice.arbiter.CommandSource
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommand
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
 import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
 import com.maxrave.domain.mediaservice.player.MediaPlayerListener
 import com.maxrave.domain.repository.ActiveAudioSource
@@ -350,6 +354,7 @@ internal class CrossfadeExoPlayerAdapter(
     private val waveformReader: WaveformReader,
     private val sessionPins: SaavnSessionPins? = null,
     private val cacheRepository: CacheRepository,
+    private val commandArbiter: PlaybackCommandArbiter? = null,
 ) : MediaPlayerInterface,
     SessionAdapterLifecycle {
     // ========== Internal State Enum (same as GstreamerPlayerAdapter) ==========
@@ -980,23 +985,55 @@ internal class CrossfadeExoPlayerAdapter(
         // which must stay consistent with ExoPlayer's internal Timeline to avoid crashes.
         forwardingPlayer.playlistNavigationProvider =
             object : DelegatingForwardingPlayer.PlaylistNavigationProvider {
+                private fun dispatchMediaSession(
+                    command: PlaybackCommand,
+                    block: () -> Unit,
+                ) {
+                    val arbiter = commandArbiter
+                    if (arbiter == null) {
+                        block()
+                    } else {
+                        arbiter.dispatch(CommandEnvelope(CommandSource.MEDIA_SESSION, command), block)
+                    }
+                }
+
                 override fun hasNextMediaItem(): Boolean = this@CrossfadeExoPlayerAdapter.hasNextMediaItem()
 
                 override fun hasPreviousMediaItem(): Boolean = this@CrossfadeExoPlayerAdapter.hasPreviousMediaItem()
 
-                override fun seekToNext(): Unit = this@CrossfadeExoPlayerAdapter.seekToNext()
+                override fun seekToNext(): Unit = dispatchMediaSession(PlaybackCommand.SkipNext) { this@CrossfadeExoPlayerAdapter.seekToNext() }
 
-                override fun seekToPrevious(): Unit = this@CrossfadeExoPlayerAdapter.seekToPrevious()
+                override fun seekToPrevious(): Unit = dispatchMediaSession(PlaybackCommand.SkipPrevious) { this@CrossfadeExoPlayerAdapter.seekToPrevious() }
 
-                override fun seekToPreviousMediaItem(): Unit = this@CrossfadeExoPlayerAdapter.seekToPreviousMediaItem()
+                override fun seekToPreviousMediaItem(): Unit = dispatchMediaSession(PlaybackCommand.SkipPrevious) { this@CrossfadeExoPlayerAdapter.seekToPreviousMediaItem() }
 
-                override fun play(): Unit = this@CrossfadeExoPlayerAdapter.play()
+                override fun play(): Unit = dispatchMediaSession(PlaybackCommand.Play) { this@CrossfadeExoPlayerAdapter.play() }
 
-                override fun pause(): Unit = this@CrossfadeExoPlayerAdapter.pause()
+                override fun pause(): Unit = dispatchMediaSession(PlaybackCommand.Pause) { this@CrossfadeExoPlayerAdapter.pause() }
 
                 override fun setPlayWhenReady(playWhenReady: Boolean) {
-                    this@CrossfadeExoPlayerAdapter.playWhenReady = playWhenReady
+                    val cmd = if (playWhenReady) PlaybackCommand.Play else PlaybackCommand.Pause
+                    dispatchMediaSession(cmd) {
+                        this@CrossfadeExoPlayerAdapter.playWhenReady = playWhenReady
+                    }
                 }
+
+                override fun stop(): Unit = dispatchMediaSession(PlaybackCommand.Stop) { this@CrossfadeExoPlayerAdapter.stop() }
+
+                override fun seekTo(positionMs: Long): Unit =
+                    dispatchMediaSession(PlaybackCommand.SeekTo(positionMs)) {
+                        this@CrossfadeExoPlayerAdapter.seekTo(positionMs)
+                    }
+
+                override fun setRepeatMode(repeatMode: Int): Unit =
+                    dispatchMediaSession(PlaybackCommand.SetRepeatMode(repeatMode)) {
+                        this@CrossfadeExoPlayerAdapter.repeatMode = repeatMode
+                    }
+
+                override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean): Unit =
+                    dispatchMediaSession(PlaybackCommand.SetShuffleMode(shuffleModeEnabled)) {
+                        this@CrossfadeExoPlayerAdapter.shuffleModeEnabled = shuffleModeEnabled
+                    }
             }
     }
 

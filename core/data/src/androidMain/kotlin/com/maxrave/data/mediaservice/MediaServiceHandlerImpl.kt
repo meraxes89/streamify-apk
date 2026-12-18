@@ -68,6 +68,9 @@ import com.maxrave.domain.mediaservice.handler.SleepTimerState
 import com.maxrave.domain.mediaservice.handler.ToastType
 import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
 import com.maxrave.domain.mediaservice.player.MediaPlayerListener
+import com.maxrave.domain.mediaservice.roles.MutablePlaybackEventBus
+import com.maxrave.domain.mediaservice.roles.PlaybackEventBus
+import com.maxrave.domain.mediaservice.roles.PlaybackUiEvent
 import com.maxrave.domain.repository.AnalyticsRepository
 import com.maxrave.domain.repository.DiscordRepository
 import com.maxrave.domain.repository.LocalPlaylistRepository
@@ -143,6 +146,7 @@ internal class MediaServiceHandlerImpl(
     override val player: MediaPlayerInterface,
     private val preferencesCache: PlaybackPreferencesCache,
     private val serviceStarter: PlaybackServiceStarter? = null,
+    private val eventBus: PlaybackEventBus = MutablePlaybackEventBus(),
 ) : MediaPlayerHandler,
     MediaPlayerListener,
     PlaybackSessionHost {
@@ -559,6 +563,7 @@ internal class MediaServiceHandlerImpl(
                                             skipSegment(
                                                 (secondPart * player.duration).toLong() / 100 + SPONSOR_BLOCK_SKIP_MARGIN_MS,
                                             )
+                                            eventBus.emit(PlaybackUiEvent.Toast(ToastType.SponsorBlockSkip(skip.category)))
                                             showToast(ToastType.SponsorBlockSkip(skip.category))
                                         }
                                     }
@@ -777,6 +782,7 @@ internal class MediaServiceHandlerImpl(
                     activeSessionScope().launch {
                         songRepository.getSongAsFlow(videoId).cancellable().filterNotNull().collectLatest { songEntity ->
                             if (dataStoreManager.explicitContentEnabled.first() == FALSE && songEntity.isExplicit) {
+                                eventBus.emit(PlaybackUiEvent.Toast(ToastType.ExplicitContent))
                                 showToast(ToastType.ExplicitContent)
                                 if (player.hasNextMediaItem()) {
                                     player.seekToNext()
@@ -2443,6 +2449,7 @@ internal class MediaServiceHandlerImpl(
                 else -> return
             }
         if (track.isExplicit && dataStoreManager.explicitContentEnabled.first() == FALSE) {
+            eventBus.emit(PlaybackUiEvent.Toast(ToastType.ExplicitContent))
             showToast(ToastType.ExplicitContent)
             return
         }
@@ -2794,6 +2801,9 @@ internal class MediaServiceHandlerImpl(
         }
         activeGeneration.set(session.generation)
         isServiceRunning.set(true)
+        session.notificationInvalidator?.let { invalidator ->
+            onUpdateNotification = { buttons -> invalidator.invalidate(buttons) }
+        }
         ensureActiveSession()
         hydratePlayerSnapshot()
     }
@@ -2835,7 +2845,9 @@ internal class MediaServiceHandlerImpl(
                 "ServiceHandler",
                 "Ignoring stale detachSession(expected=$expectedGeneration, active=${activeGeneration.get()})",
             )
+            return
         }
+        onUpdateNotification = {}
     }
 
     override fun onServiceCreated() {
@@ -3182,6 +3194,7 @@ internal class MediaServiceHandlerImpl(
         when (error.errorCode) {
             PlayerConstants.ERROR_CODE_TIMEOUT -> {
                 Logger.e("Player Error", "onPlayerError (${error.errorCode}): ${error.message}")
+                eventBus.emit(PlaybackUiEvent.Toast(ToastType.PlayerError(error.errorCodeName)))
                 if (isAppInForeground()) {
                     showToast(ToastType.PlayerError(error.errorCodeName))
                 } else {
@@ -3192,7 +3205,9 @@ internal class MediaServiceHandlerImpl(
 
             else -> {
                 Logger.e("Player Error", "onPlayerError (${error.errorCode}): ${error.message}")
+                eventBus.emit(PlaybackUiEvent.Error(error))
                 pushPlayerError(error)
+                eventBus.emit(PlaybackUiEvent.Toast(ToastType.PlayerError(error.errorCodeName)))
                 if (isAppInForeground()) {
                     showToast(ToastType.PlayerError(error.errorCodeName))
                 } else {
