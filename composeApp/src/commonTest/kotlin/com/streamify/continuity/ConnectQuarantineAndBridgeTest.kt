@@ -1040,7 +1040,7 @@ class ConnectQuarantineAndBridgeTest {
             ).jsonObject,
         )
         runCurrent()
-        assertEquals(listOf("t3" to "t1"), movedCalls)
+        assertEquals<List<Pair<String, String?>>>(listOf("t3" to "t1"), movedCalls)
         bridge.stop()
     }
 }

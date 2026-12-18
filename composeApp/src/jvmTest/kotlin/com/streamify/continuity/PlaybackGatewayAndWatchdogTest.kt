@@ -83,26 +83,18 @@ class PlaybackGatewayAndWatchdogTest {
             trackTitle: String?,
             artistName: String?,
             artworkUrl: String?,
-        ): HandoffClaimOutcome = HandoffClaimOutcome.Success(expectedEpoch + 1, 1_000L)
-
-        override suspend fun ackEpoch(
-            epoch: Long,
-            deviceId: String,
-            trackId: String?,
-            positionMs: Long,
-        ): Boolean = true
+        ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
     }
 
     private fun fakeRealtimeClient(): SupabaseRealtimeClient {
-        val noOpSocket = RealtimeSocketFactory { _, _ ->
-            object : RealtimeSocketSession {
+        val noOpSocket = object : RealtimeSocketFactory {
+            override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
                 override suspend fun sendText(text: String) = Unit
-                override suspend fun close(code: Int, reason: String) = Unit
+                override suspend fun receiveTextOrNull(): String? = null
+                override suspend fun close(reason: String) = Unit
             }
         }
         return SupabaseRealtimeClient(
-            supabaseUrl = "https://example.supabase.co",
-            anonKey = "anon",
             socketFactory = noOpSocket,
             networkMonitor = InMemoryNetworkMonitor(),
         )
@@ -397,13 +389,13 @@ class PlaybackGatewayAndWatchdogTest {
             coordinator = coordinator,
             realtimeClient = fakeRealtimeClient(),
             playerPort = port,
-            deviceInfo = PlatformDeviceInfo("tab-1", "Tablet", "android"),
+            deviceInfo = PlatformDeviceInfo("android", "Tablet", "15", "arm64", "prod"),
             mediaPlayerHandler = recorder.handler,
+            dispatcher = dispatcher,
             mainDispatcher = dispatcher,
-            bridgeDispatcher = dispatcher,
             hardwareDebounceMs = 0L,
         )
-        bridge.start(this)
+        bridge.start("tab-1")
         runCurrent()
 
         // Simulate spurious local Bluetooth MEDIA_PLAY while role == CONTROLLER.
@@ -422,7 +414,7 @@ class PlaybackGatewayAndWatchdogTest {
     fun speaker_port_honors_set_queue_track_id_and_queue_insert_next_marker() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val recorder = LocalHandlerRecorder()
-        val port = MediaPlayerHandlerConnectPort(recorder.handler, portContext = dispatcher)
+        val port = MediaPlayerHandlerConnectPort(recorder.handler, portScope = kotlinx.coroutines.CoroutineScope(dispatcher))
 
         port.applyQueueCommand(
             ConnectCommand(

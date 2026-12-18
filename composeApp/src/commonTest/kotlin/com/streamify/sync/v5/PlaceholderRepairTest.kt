@@ -3,6 +3,8 @@ package com.streamify.sync.v5
 import com.streamify.supabase.v5.CatalogTrackDto
 import com.streamify.supabase.v5.PlaneDCatalogClient
 import com.streamify.sync.v5.planed.CatalogHydrationCoordinator
+import com.streamify.sync.v5.planed.ClientMetadataFallbackResolver
+import com.streamify.sync.v5.planed.FallbackResolveResult
 import com.streamify.sync.v5.planed.InMemorySongCatalogStore
 import com.streamify.sync.v5.planed.LocalSongCatalogRecord
 import kotlinx.coroutines.runBlocking
@@ -113,12 +115,12 @@ class PlaceholderRepairTest {
     fun hydratePlaylistTracksRoutesYtmAndSaavnAndDrainsBeyond25Tracks() = runBlocking {
         val store = InMemorySongCatalogStore()
         val client = PlaneDCatalogClient(
-            executor = FakeCatalogExecutor { rpcName, body ->
+            executor = FakeRpcExecutor { rpcName, body ->
                 when (rpcName) {
                     "get_tracks_batch" -> {
                         val ids = body.substringAfter("\"p_track_ids\":[").substringBefore("]")
                         FakeRpcResponse(
-                            code = 200,
+                            httpStatus = 200,
                             body = """{"status":"OK","tracks":{},"missing_ids":[$ids]}""",
                         )
                     }

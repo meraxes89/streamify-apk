@@ -4,6 +4,7 @@ import com.maxrave.data.db.PlaylistCollabDao
 import com.maxrave.domain.data.entities.LocalPlaylistEntity
 import com.maxrave.domain.data.entities.PairSongLocalPlaylist
 import com.maxrave.domain.data.entities.SongEntity
+import com.maxrave.domain.data.entities.sync.PlaylistMemberCacheEntity
 import com.maxrave.domain.data.entities.sync.PlaylistOutboxOpEntity
 import com.maxrave.domain.data.entities.sync.PlaylistSyncCursorEntity
 import com.maxrave.domain.repository.SongRepository
@@ -366,7 +367,23 @@ class RoomPlaylistSyncStoreTest {
                     arrayOf(SongRepository::class.java),
                 ) { _, method, args ->
                     when (method.name) {
-                        "getSongsByListVideoId" -> flowOf(ensuredSongs.map { SongEntity(videoId = it, title = it) })
+                        "getSongsByListVideoId" ->
+                            flowOf(
+                                ensuredSongs.map {
+                                    SongEntity(
+                                        videoId = it,
+                                        title = it,
+                                        duration = "",
+                                        durationSeconds = 0,
+                                        isAvailable = true,
+                                        isExplicit = false,
+                                        likeStatus = "INDIFFERENT",
+                                        videoType = "MUSIC_VIDEO_TYPE_ATV",
+                                        category = null,
+                                        resultType = null,
+                                    )
+                                },
+                            )
                         "insertSong" -> {
                             val song = args?.get(0) as SongEntity
                             ensuredSongs.add(song.videoId)
@@ -393,6 +410,7 @@ class RoomPlaylistSyncStoreTest {
                                     payloadJson = """{"sort_key":"Z"}""",
                                     hlc = 99L,
                                     deviceId = "dev-1",
+                                    createdAtEpochMs = 1L,
                                 ),
                             )
                         "insertPair" -> {
