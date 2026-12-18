@@ -403,7 +403,8 @@ class PlaybackGatewayAndWatchdogTest {
         // Simulate spurious local Bluetooth MEDIA_PLAY while role == CONTROLLER.
         recorder.controlState.value = recorder.controlState.value.copy(isPlaying = true)
         runCurrent()
-        advanceUntilIdle()
+        testScheduler.advanceTimeBy(100L)
+        runCurrent()
 
         assertEquals(1, pauseCalls)
         val cmds = decodeCommands(transport)
