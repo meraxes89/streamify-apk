@@ -1,5 +1,5 @@
 diff --git a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
-index 70f71ca..0828624 100644
+index 70f71ca..bc79664 100644
 --- a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
 +++ b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
 @@ -57,6 +57,7 @@ import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
@@ -34,11 +34,13 @@ index 70f71ca..0828624 100644
  import kotlinx.coroutines.flow.update
  import kotlinx.coroutines.isActive
  import kotlinx.coroutines.launch
-@@ -134,7 +138,27 @@ internal class MediaServiceHandlerImpl(
+@@ -134,7 +138,39 @@ internal class MediaServiceHandlerImpl(
      private val coroutineScope: CoroutineScope,
  ) : MediaPlayerHandler,
      MediaPlayerListener {
 -    private val backgroundScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
++    private val scopeLock = Any()
++
 +    @Volatile
 +    private var sessionJob: CompletableJob = SupervisorJob(coroutineScope.coroutineContext[Job])
 +
@@ -50,6 +52,16 @@ index 70f71ca..0828624 100644
 +
 +    @Volatile
 +    private var backgroundScope: CoroutineScope = CoroutineScope(Dispatchers.IO + backgroundJob)
++
++    private fun activeSessionScope(): CoroutineScope {
++        ensureActiveSession()
++        return synchronized(scopeLock) { sessionScope }
++    }
++
++    private fun activeBackgroundScope(): CoroutineScope {
++        ensureActiveSession()
++        return synchronized(scopeLock) { backgroundScope }
++    }
 +
 +    private val isServiceRunning = AtomicBoolean(false)
 +    private val listenerAttached = AtomicBoolean(false)
@@ -63,7 +75,7 @@ index 70f71ca..0828624 100644
      private val context: Context = getKoin().get()
      override val player: MediaPlayerInterface = getKoin().get()
  
-@@ -336,7 +360,9 @@ internal class MediaServiceHandlerImpl(
+@@ -336,7 +372,9 @@ internal class MediaServiceHandlerImpl(
  
      //
      init {
@@ -74,112 +86,166 @@ index 70f71ca..0828624 100644
          progressJob = Job()
          bufferedJob = Job()
          sleepTimerJob = Job()
-@@ -605,7 +631,7 @@ internal class MediaServiceHandlerImpl(
+@@ -352,7 +390,7 @@ internal class MediaServiceHandlerImpl(
+         // Collected rather than read once like the settings around it: the equalizer is adjusted
+         // while music is playing, and a curve that only takes effect after a restart is useless
+         // for judging what you just changed.
+-        backgroundScope.launch {
++        coroutineScope.launch(Dispatchers.IO) {
+             // While the system equalizer is selected the built-in curve goes flat, the same as its own switch being off.
+             combine(
+                 dataStoreManager.equalizerType,
+@@ -374,7 +412,7 @@ internal class MediaServiceHandlerImpl(
+         }
+         // Switching while music plays must hand over at once, or both equalizers run together: the
+         // adapter only asks to open or close when the player's own state changes, not the setting.
+-        backgroundScope.launch {
++        coroutineScope.launch(Dispatchers.IO) {
+             dataStoreManager.equalizerType
+                 .map { it == DataStoreManager.EQUALIZER_TYPE_SYSTEM }
+                 .distinctUntilChanged()
+@@ -393,7 +431,7 @@ internal class MediaServiceHandlerImpl(
+         }
+         // A collector of its own rather than more legs on the equalizer's: `combine` takes at most
+         // five flows with a lambda, and these seven fold into two halves that each stand alone.
+-        backgroundScope.launch {
++        coroutineScope.launch(Dispatchers.IO) {
+             val delayEffects =
+                 combine(
+                     dataStoreManager.delayEnabled,
+@@ -427,7 +465,7 @@ internal class MediaServiceHandlerImpl(
+                 .distinctUntilChanged()
+                 .collect { effects -> player.setAudioEffects(effects) }
+         }
+-        backgroundScope.launch {
++        coroutineScope.launch(Dispatchers.IO) {
+             combine(
+                 dataStoreManager.eightDEnabled,
+                 dataStoreManager.eightDDirection,
+@@ -440,7 +478,7 @@ internal class MediaServiceHandlerImpl(
+                 }
+             }.distinctUntilChanged().collect { player.setEightD(it) }
+         }
+-        backgroundScope.launch {
++        coroutineScope.launch(Dispatchers.IO) {
+             combine(
+                 dataStoreManager.volumeBoostEnabled,
+                 dataStoreManager.volumeBoostPercent,
+@@ -605,7 +643,7 @@ internal class MediaServiceHandlerImpl(
                                  // in-flight send (socket spin-wait or artwork HTTP) the moment a newer
                                  // snapshot arrives, giving both ordering and latest-wins.
                                  rpcSenderJob =
 -                                    coroutineScope.launch(Dispatchers.IO) {
-+                                    sessionScope.launch(Dispatchers.IO) {
++                                    activeSessionScope().launch(Dispatchers.IO) {
                                          var lastHandledSeq = 0L
                                          rpcSnapshotFlow.filterNotNull().collectLatest { snap ->
                                              if (snap.seq < lastHandledSeq) return@collectLatest
-@@ -676,7 +702,7 @@ internal class MediaServiceHandlerImpl(
+@@ -622,7 +660,7 @@ internal class MediaServiceHandlerImpl(
+                                         }
+                                     }
+                                 nowPlayingState.value.songEntity?.let { song ->
+-                                    backgroundScope.launch {
++                                    activeBackgroundScope().launch {
+                                         updateDiscordRpc(song)
+                                     }
+                                 }
+@@ -676,7 +714,7 @@ internal class MediaServiceHandlerImpl(
          _skipSegments.value = null
          getDataOfNowPlayingTrackStateJob?.cancel()
          getDataOfNowPlayingTrackStateJob =
 -            coroutineScope.launch {
-+            sessionScope.launch {
++            activeSessionScope().launch {
                  Logger.w(TAG, "getDataOfNowPlayingState: $videoId")
                  songRepository.getSongById(videoId).cancellable().singleOrNull().let { songEntity ->
                      if (songEntity != null) {
-@@ -719,7 +745,7 @@ internal class MediaServiceHandlerImpl(
+@@ -719,7 +757,7 @@ internal class MediaServiceHandlerImpl(
                          updateDiscordRpc(songEntity)
                          // Launched separately: "now playing" is a network round trip, and this job
                          // still has the rest of the track state to publish.
 -                        coroutineScope.launch { lastfmScrobbler.onTrackStarted(songEntity) }
-+                        sessionScope.launch { lastfmScrobbler.onTrackStarted(songEntity) }
++                        activeSessionScope().launch { lastfmScrobbler.onTrackStarted(songEntity) }
                      } else {
                          _controlState.update { it.copy(isLiked = false) }
                          var thumbUrl =
-@@ -746,12 +772,12 @@ internal class MediaServiceHandlerImpl(
+@@ -746,12 +784,12 @@ internal class MediaServiceHandlerImpl(
                          updateDiscordRpc(songEntity)
                          // Launched separately: "now playing" is a network round trip, and this job
                          // still has the rest of the track state to publish.
 -                        coroutineScope.launch { lastfmScrobbler.onTrackStarted(songEntity) }
-+                        sessionScope.launch { lastfmScrobbler.onTrackStarted(songEntity) }
++                        activeSessionScope().launch { lastfmScrobbler.onTrackStarted(songEntity) }
                      }
                  }
                  songEntityJob?.cancel()
                  songEntityJob =
 -                    coroutineScope.launch {
-+                    sessionScope.launch {
++                    activeSessionScope().launch {
                          songRepository.getSongAsFlow(videoId).cancellable().filterNotNull().collectLatest { songEntity ->
                              if (dataStoreManager.explicitContentEnabled.first() == FALSE && songEntity.isExplicit) {
                                  showToast(ToastType.ExplicitContent)
-@@ -787,7 +813,7 @@ internal class MediaServiceHandlerImpl(
+@@ -787,7 +825,7 @@ internal class MediaServiceHandlerImpl(
  
      private fun getSkipSegments(videoId: String) {
          _skipSegments.value = null
 -        coroutineScope.launch {
-+        sessionScope.launch {
++        activeSessionScope().launch {
              streamRepository.getSkipSegments(videoId).collect { response ->
                  when (response) {
                      is Resource.Success -> {
-@@ -806,7 +832,7 @@ internal class MediaServiceHandlerImpl(
+@@ -806,7 +844,7 @@ internal class MediaServiceHandlerImpl(
      private fun getFormat(mediaId: String?) {
          getFormatJob?.cancel()
          getFormatJob =
 -            coroutineScope.launch {
-+            sessionScope.launch {
++            activeSessionScope().launch {
                  if (mediaId != null) {
                      streamRepository.getFormatFlow(mediaId).cancellable().collectLatest { f ->
                          Logger.d(TAG, "Get format for $mediaId: itag ${f?.itag}, expires ${f?.expiredTime}")
-@@ -827,7 +853,7 @@ internal class MediaServiceHandlerImpl(
+@@ -827,7 +865,7 @@ internal class MediaServiceHandlerImpl(
          cpn: String?,
      ) {
          jobWatchtime?.cancel()
 -        coroutineScope.launch {
-+        sessionScope.launch {
++        activeSessionScope().launch {
              if (playback != null && atr != null && watchTime != null && cpn != null) {
                  watchTimeList = arrayListOf()
                  streamRepository
-@@ -846,7 +872,7 @@ internal class MediaServiceHandlerImpl(
+@@ -846,7 +884,7 @@ internal class MediaServiceHandlerImpl(
      }
  
      private fun updateWatchTime() {
 -        coroutineScope.launch {
-+        sessionScope.launch {
++        activeSessionScope().launch {
              jobWatchtime =
                  launch {
                      simpleMediaState.collect { state ->
-@@ -975,7 +1001,7 @@ internal class MediaServiceHandlerImpl(
+@@ -975,7 +1013,7 @@ internal class MediaServiceHandlerImpl(
      private fun updateNotification() {
          updateNotificationJob?.cancel()
          updateNotificationJob =
 -            coroutineScope.launch {
-+            sessionScope.launch {
++            activeSessionScope().launch {
                  var id = (player.currentMediaItem?.mediaId ?: "")
                  if (id.contains("Video")) {
                      id = id.removePrefix("Video")
-@@ -1005,7 +1031,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1005,7 +1043,7 @@ internal class MediaServiceHandlerImpl(
          // otherwise multiply both the UI updates and the periodic position writes (#2152).
          progressJob?.cancel()
          progressJob =
 -            coroutineScope.launch {
-+            sessionScope.launch {
++            activeSessionScope().launch {
                  // Persist the playback position to DataStore on this interval so a sudden
                  // service/process kill while playing in the background (aggressive OEMs)
                  // still restores the correct position instead of restarting the track from
-@@ -1054,7 +1080,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1054,7 +1092,7 @@ internal class MediaServiceHandlerImpl(
          // survives and keeps pushing Loading every 500 ms for the rest of the session.
          bufferedJob?.cancel()
          bufferedJob =
 -            coroutineScope.launch {
-+            sessionScope.launch {
++            activeSessionScope().launch {
                  while (true) {
                      delay(500)
                      _simpleMediaState.value =
-@@ -1104,12 +1130,14 @@ internal class MediaServiceHandlerImpl(
+@@ -1104,12 +1142,14 @@ internal class MediaServiceHandlerImpl(
                      player.pause()
                      stopProgressUpdate()
                  } else {
@@ -194,7 +260,7 @@ index 70f71ca..0828624 100644
                  Logger.w(
                      TAG,
                      "AutoAdvance[MANUAL_NEXT] idx=${player.currentMediaItemIndex}/${player.mediaItemCount} " +
-@@ -1120,11 +1148,13 @@ internal class MediaServiceHandlerImpl(
+@@ -1120,11 +1160,13 @@ internal class MediaServiceHandlerImpl(
              }
  
              PlayerEvent.Previous -> {
@@ -208,34 +274,34 @@ index 70f71ca..0828624 100644
                  resetCrossfade()
                  player.seekToPreviousMediaItem()
              }
-@@ -1200,7 +1230,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1200,7 +1242,7 @@ internal class MediaServiceHandlerImpl(
      }
  
      override fun toggleRadio() {
 -        coroutineScope.launch {
-+        sessionScope.launch {
++        activeSessionScope().launch {
              val currentSong = nowPlayingState.value.songEntity ?: return@launch
              Logger.d(TAG, "toggleRadio: ${currentSong.title}")
              songRepository
-@@ -1243,7 +1273,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1243,7 +1285,7 @@ internal class MediaServiceHandlerImpl(
          Logger.w(TAG, "toggleLike: ${nowPlayingState.value.mediaItem.mediaId}")
          toggleLikeJob?.cancel()
          toggleLikeJob =
 -            coroutineScope.launch {
-+            sessionScope.launch {
++            activeSessionScope().launch {
                  var id = (player.currentMediaItem?.mediaId ?: "")
                  if (id.contains("Video")) {
                      id = id.removePrefix("Video")
-@@ -1268,7 +1298,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1268,7 +1310,7 @@ internal class MediaServiceHandlerImpl(
      override fun sleepStart(minutes: Int) {
          sleepTimerJob?.cancel()
          sleepTimerJob =
 -            coroutineScope.launch(Dispatchers.Main) {
-+            sessionScope.launch(Dispatchers.Main) {
++            activeSessionScope().launch(Dispatchers.Main) {
                  var stoppedPlayback = false
                  try {
                      if (minutes == Int.MAX_VALUE) {
-@@ -1387,6 +1417,11 @@ internal class MediaServiceHandlerImpl(
+@@ -1387,6 +1429,11 @@ internal class MediaServiceHandlerImpl(
          mediaItem: GenericMediaItem,
          playWhenReady: Boolean,
      ) {
@@ -247,7 +313,7 @@ index 70f71ca..0828624 100644
          player.playWhenReady = playWhenReady
          player.setMediaItem(mediaItem)
      }
-@@ -1402,6 +1437,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1402,6 +1449,7 @@ internal class MediaServiceHandlerImpl(
      }
  
      override fun playMediaItemInMediaSource(index: Int) {
@@ -255,115 +321,115 @@ index 70f71ca..0828624 100644
          val i = if (player.shuffleModeEnabled) player.getUnshuffledIndex(index) else index
          player.playWhenReady = true
          player.seekTo(i, 0)
-@@ -1438,7 +1474,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1438,7 +1486,7 @@ internal class MediaServiceHandlerImpl(
      override fun shufflePlaylist(randomTrackIndex: Int) {
          val playlistId = _queueData.value.data.playlistId ?: return
          val firstPlayedTrack = _queueData.value.data.firstPlayedTrack ?: return
 -        coroutineScope.launch {
-+        sessionScope.launch {
++        activeSessionScope().launch {
              if (playlistId.startsWith(LOCAL_PLAYLIST_ID)) {
                  songRepository.insertSong(firstPlayedTrack.toSongEntity()).collect {
                      Logger.w(TAG, "Inserted song: ${firstPlayedTrack.title}")
-@@ -1485,7 +1521,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1485,7 +1533,7 @@ internal class MediaServiceHandlerImpl(
          Logger.w("Check loadMore", continuation.toString())
          if (continuation != null) {
              if (playlistId.startsWith(LOCAL_PLAYLIST_ID)) {
 -                coroutineScope.launch {
-+                sessionScope.launch {
++                activeSessionScope().launch {
                      _queueData.update {
                          it.copy(
                              queueState = QueueData.StateSource.STATE_INITIALIZING,
-@@ -1661,7 +1697,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1661,7 +1709,7 @@ internal class MediaServiceHandlerImpl(
                      }
                  }
              } else {
 -                coroutineScope.launch {
-+                sessionScope.launch {
++                activeSessionScope().launch {
                      _queueData.update {
                          it.copy(
                              queueState = QueueData.StateSource.STATE_INITIALIZING,
-@@ -1724,7 +1760,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1724,7 +1772,7 @@ internal class MediaServiceHandlerImpl(
                  }
              }
          } else {
 -            coroutineScope.launch {
-+            sessionScope.launch {
++            activeSessionScope().launch {
                  if (dataStoreManager.endlessQueue.first() == TRUE) {
                      Logger.w(TAG, "loadMore: Endless Queue")
                      val lastTrack =
-@@ -1750,7 +1786,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1750,7 +1798,7 @@ internal class MediaServiceHandlerImpl(
  
      override fun getRelated(videoId: String) {
          if (queueData.value.queueState == QueueData.StateSource.STATE_INITIALIZING) return
 -        coroutineScope.launch {
-+        sessionScope.launch {
++        activeSessionScope().launch {
              songRepository.getRelatedData(videoId).collect { response ->
                  when (response) {
                      is Resource.Success -> {
-@@ -2223,7 +2259,7 @@ internal class MediaServiceHandlerImpl(
+@@ -2223,7 +2271,7 @@ internal class MediaServiceHandlerImpl(
      override fun addQueueToPlayer() {
          loadJob?.cancel()
          loadJob =
 -            coroutineScope.launch {
-+            sessionScope.launch {
++            activeSessionScope().launch {
                  load()
              }
      }
-@@ -2231,7 +2267,7 @@ internal class MediaServiceHandlerImpl(
+@@ -2231,7 +2279,7 @@ internal class MediaServiceHandlerImpl(
      override fun loadPlaylistOrAlbum(index: Int?) {
          loadJob?.cancel()
          loadJob =
 -            coroutineScope.launch {
-+            sessionScope.launch {
++            activeSessionScope().launch {
                  load(index = index)
              }
      }
-@@ -2439,7 +2475,7 @@ internal class MediaServiceHandlerImpl(
+@@ -2439,7 +2487,7 @@ internal class MediaServiceHandlerImpl(
          if (runBlocking) {
              runBlocking { unit() }
          } else {
 -            coroutineScope.launch { unit() }
-+            sessionScope.launch { unit() }
++            activeSessionScope().launch { unit() }
          }
      }
  
-@@ -2450,7 +2486,7 @@ internal class MediaServiceHandlerImpl(
+@@ -2450,7 +2498,7 @@ internal class MediaServiceHandlerImpl(
       * media id + position are what [mayBeRestoreQueue] reads to resume after a process kill.
       */
      private fun mayBeSaveRecentPosition() {
 -        coroutineScope.launch {
-+        sessionScope.launch {
++        activeSessionScope().launch {
              val videoId = nowPlayingState.value.songEntity?.videoId ?: return@launch
              dataStoreManager.saveRecentSong(videoId, player.contentPosition)
          }
-@@ -2496,7 +2532,7 @@ internal class MediaServiceHandlerImpl(
+@@ -2496,7 +2544,7 @@ internal class MediaServiceHandlerImpl(
                  }
              volumeNormalizationJob?.cancel()
              volumeNormalizationJob =
 -                coroutineScope.launch(Dispatchers.Main) {
-+                sessionScope.launch(Dispatchers.Main) {
++                activeSessionScope().launch(Dispatchers.Main) {
                      fun Float?.toMb() = ((this ?: 0f) * 100).toInt()
                      streamRepository
                          .getFormatFlow(videoId)
-@@ -2542,7 +2578,7 @@ internal class MediaServiceHandlerImpl(
+@@ -2542,7 +2590,7 @@ internal class MediaServiceHandlerImpl(
      }
  
      override fun mayBeSavePlaybackState() {
 -        coroutineScope.launch {
-+        sessionScope.launch {
++        activeSessionScope().launch {
              if (dataStoreManager.saveStateOfPlayback.first() == TRUE) {
                  dataStoreManager.recoverShuffleAndRepeatKey(
                      player.shuffleModeEnabled,
-@@ -2553,7 +2589,7 @@ internal class MediaServiceHandlerImpl(
+@@ -2553,7 +2601,7 @@ internal class MediaServiceHandlerImpl(
      }
  
      override fun mayBeRestoreQueue() {
 -        coroutineScope.launch { restoreSavedQueue(playWhenReady = false) }
-+        sessionScope.launch { restoreSavedQueue(playWhenReady = false) }
++        activeSessionScope().launch { restoreSavedQueue(playWhenReady = false) }
      }
  
      override suspend fun restoreQueueAndPlay(): Boolean {
-@@ -2584,6 +2620,7 @@ internal class MediaServiceHandlerImpl(
+@@ -2584,6 +2632,7 @@ internal class MediaServiceHandlerImpl(
       * the request routinely lands on a track the restore only just handed to the player.
       */
      private fun requestPlayWhenReady() {
@@ -371,7 +437,7 @@ index 70f71ca..0828624 100644
          player.playWhenReady = true
      }
  
-@@ -2697,17 +2734,51 @@ internal class MediaServiceHandlerImpl(
+@@ -2697,17 +2746,54 @@ internal class MediaServiceHandlerImpl(
              true
          }
  
@@ -381,17 +447,18 @@ index 70f71ca..0828624 100644
 -                withTimeoutOrNull(500) {
 -                    dataStoreManager.killServiceOnExit.first() == TRUE
 -                }
--            }
--        }.getOrNull() ?: false
 +    private fun ensureActiveSession() {
 +        player.ensureInitialized()
-+        if (!sessionJob.isActive) {
-+            sessionJob = SupervisorJob(coroutineScope.coroutineContext[Job])
-+            sessionScope = CoroutineScope(coroutineScope.coroutineContext + sessionJob)
-+        }
-+        if (!backgroundJob.isActive) {
-+            backgroundJob = SupervisorJob()
-+            backgroundScope = CoroutineScope(Dispatchers.IO + backgroundJob)
++        synchronized(scopeLock) {
++            if (!sessionJob.isActive) {
++                sessionJob = SupervisorJob(coroutineScope.coroutineContext[Job])
++                sessionScope = CoroutineScope(coroutineScope.coroutineContext + sessionJob)
+             }
+-        }.getOrNull() ?: false
++            if (!backgroundJob.isActive) {
++                backgroundJob = SupervisorJob()
++                backgroundScope = CoroutineScope(Dispatchers.IO + backgroundJob)
++            }
 +        }
 +        if (listenerAttached.compareAndSet(false, true)) {
 +            player.addListener(this)
@@ -416,6 +483,7 @@ index 70f71ca..0828624 100644
 +
 +    override fun onServiceStopping(releasePlayers: Boolean) {
 +        if (releasePlayers) {
++            isServiceRunning.set(false)
 +            player.stop()
 +            player.release()
 +        }
@@ -431,7 +499,7 @@ index 70f71ca..0828624 100644
          try {
              if (discordRPC?.isRpcRunning() == true) {
                  discordRPC?.closeRPC()
-@@ -2717,8 +2788,11 @@ internal class MediaServiceHandlerImpl(
+@@ -2717,8 +2803,11 @@ internal class MediaServiceHandlerImpl(
              mayBeSaveRecentSong(true)
              mayBeSavePlaybackState()
  
@@ -445,7 +513,7 @@ index 70f71ca..0828624 100644
  
              // Release audio effects
              try {
-@@ -2736,7 +2810,7 @@ internal class MediaServiceHandlerImpl(
+@@ -2736,7 +2825,7 @@ internal class MediaServiceHandlerImpl(
              // Send close equalizer intent
              sendCloseEqualizerIntent()
  
@@ -454,45 +522,47 @@ index 70f71ca..0828624 100644
              progressJob?.cancel()
              progressJob = null
              bufferedJob?.cancel()
-@@ -2764,11 +2838,10 @@ internal class MediaServiceHandlerImpl(
+@@ -2764,11 +2853,12 @@ internal class MediaServiceHandlerImpl(
              rpcSenderJob?.cancel()
              rpcSenderJob = null
  
 -            // Cancel coroutine scope
 -            coroutineScope.cancel()
 -            backgroundScope.cancel()
-+            sessionJob.cancel()
-+            backgroundJob.cancel()
++            synchronized(scopeLock) {
++                sessionJob.cancel()
++                backgroundJob.cancel()
++            }
  
 -            Logger.w("ServiceHandler", "Handler released successfully. Scope active: ${coroutineScope.isActive}")
 +            Logger.w("ServiceHandler", "Handler session released. Process scope active: ${coroutineScope.isActive}")
          } catch (e: Exception) {
              Logger.e("ServiceHandler", "Error during release ${e.message}")
          }
-@@ -2914,7 +2987,7 @@ internal class MediaServiceHandlerImpl(
+@@ -2914,7 +3004,7 @@ internal class MediaServiceHandlerImpl(
          currentPositionMillis: Long,
      ) {
          if (PlaybackTelemetryBridge.externalAnalyticsActive) return
 -        coroutineScope.launch {
-+        sessionScope.launch {
++        activeSessionScope().launch {
              val trackingEnabled = dataStoreManager.localTrackingEnabled.first() == TRUE
              if (!trackingEnabled) {
                  return@launch
-@@ -2945,7 +3018,7 @@ internal class MediaServiceHandlerImpl(
+@@ -2945,7 +3035,7 @@ internal class MediaServiceHandlerImpl(
      }
  
      private fun updateDiscordRpc(song: SongEntity) {
 -        coroutineScope.launch {
-+        sessionScope.launch {
++        activeSessionScope().launch {
              // Grab the sequence number as the FIRST statement — before any suspension point — so it
              // reflects true event order. A monotonic counter (not wall-clock time) so an NTP/manual
              // clock step backward can't freeze the ordering guard in the sender (Fix A).
-@@ -3075,7 +3148,7 @@ internal class MediaServiceHandlerImpl(
+@@ -3075,7 +3165,7 @@ internal class MediaServiceHandlerImpl(
          // the incoming track mid-fade and then posts a seek to an index it has just computed. Asking
          // for the removal right here would queue it AHEAD of that seek, shift the playlist under it,
          // and the seek would land ~47 tracks later.
 -        if (!isCrossfading) coroutineScope.launch { trimRadioHistoryIfNeeded() }
-+        if (!isCrossfading) sessionScope.launch { trimRadioHistoryIfNeeded() }
++        if (!isCrossfading) activeSessionScope().launch { trimRadioHistoryIfNeeded() }
      }
  
      override fun onTimelineChanged(
@@ -559,7 +629,7 @@ index b23ba6d..83eb4b0 100644
  }
  
 diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
-index df584f7..d2b5f96 100644
+index df584f7..a2c537e 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
 @@ -61,6 +61,7 @@ import com.maxrave.domain.manager.DataStoreManager
@@ -570,7 +640,7 @@ index df584f7..d2b5f96 100644
  import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
  import com.maxrave.domain.repository.ActiveAudioSource
  import com.maxrave.domain.repository.CacheRepository
-@@ -281,6 +282,18 @@ private val mediaServiceModule =
+@@ -281,6 +282,22 @@ private val mediaServiceModule =
                  canvasCache = get(named(CANVAS_CACHE)),
              )
          }
@@ -582,7 +652,11 @@ index df584f7..d2b5f96 100644
 +                try {
 +                    ctx.startService(intent)
 +                } catch (_: IllegalStateException) {
-+                    ContextCompat.startForegroundService(ctx, intent)
++                    try {
++                        ContextCompat.startForegroundService(ctx, intent)
++                    } catch (e: IllegalStateException) {
++                        Logger.w("Service", "Cannot start SimpleMediaService from background: ${e.message}")
++                    }
 +                }
 +            }
 +        }
@@ -741,7 +815,7 @@ index 0000000..8296a90
 +    }
 +}
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-index d2901d9..c36f4fd 100644
+index d2901d9..e9aadca 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 @@ -3,8 +3,8 @@ package com.maxrave.media3.exoplayer
@@ -766,13 +840,23 @@ index d2901d9..c36f4fd 100644
  import kotlinx.coroutines.cancel
  import kotlinx.coroutines.currentCoroutineContext
  import kotlinx.coroutines.delay
-@@ -491,84 +493,74 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -100,6 +102,8 @@ import kotlinx.coroutines.withTimeoutOrNull
+ import java.util.Collections
+ import java.util.IdentityHashMap
+ import java.util.concurrent.ConcurrentHashMap
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
+ import kotlin.math.PI
+ import kotlin.math.abs
+ import kotlin.math.cos
+@@ -491,84 +495,95 @@ internal class CrossfadeExoPlayerAdapter(
      // of "music stops between tracks" (see androidx/media#2100). Instead we hold one
      // app-level AudioFocusRequest at the adapter level so focus survives every swap.
  
 -    private val duckVolumeFactor = 0.2f
 +    private val mainLooper = Looper.getMainLooper()
 +    private val mainHandler = Handler(mainLooper)
++    private val lifecycleLock = Any()
  
 -    private val audioManager: AudioManager? by lazy {
 -        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -780,21 +864,41 @@ index d2901d9..c36f4fd 100644
 +        if (Looper.myLooper() === mainLooper) {
 +            block()
 +        } else {
-+            mainHandler.post(block)
++            val latch = CountDownLatch(1)
++            var error: Throwable? = null
++            val posted =
++                mainHandler.post {
++                    try {
++                        block()
++                    } catch (t: Throwable) {
++                        error = t
++                    } finally {
++                        latch.countDown()
++                    }
++                }
++            if (posted) {
++                latch.await(2, TimeUnit.SECONDS)
++                error?.let { throw it }
++            }
 +        }
      }
  
      @Volatile
 -    private var hasAudioFocus = false
 +    private var isReleased = false
++
++    @Volatile
++    private var sessionJob: CompletableJob = SupervisorJob(coroutineScope.coroutineContext[Job])
  
 -    /** True when focus was lost transiently so playback should auto-resume on regain. */
      @Volatile
 -    private var resumeOnFocusGain = false
-+    private var sessionJob: CompletableJob = SupervisorJob(coroutineScope.coroutineContext[Job])
-+
-+    @Volatile
 +    private var adapterScope: CoroutineScope = CoroutineScope(coroutineScope.coroutineContext + sessionJob)
++
++    private fun activeAdapterScope(): CoroutineScope {
++        ensureInitialized()
++        return synchronized(lifecycleLock) { adapterScope }
++    }
 +
 +    private val duckVolumeFactor = 0.2f
 +
@@ -891,7 +995,7 @@ index d2901d9..c36f4fd 100644
      }
  
      // ========== Precaching System ==========
-@@ -884,17 +876,16 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -884,17 +899,16 @@ internal class CrossfadeExoPlayerAdapter(
       */
      val forwardingPlayer: DelegatingForwardingPlayer = DelegatingForwardingPlayer(initialPlayerWithFilter.player)
  
@@ -914,7 +1018,7 @@ index d2901d9..c36f4fd 100644
                  streamRepository.saavnUpgradeEvents.collect { event ->
                      handleSaavnUpgradeEvent(event)
                  }
-@@ -905,11 +896,20 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -905,11 +919,20 @@ internal class CrossfadeExoPlayerAdapter(
          // settlement signal: when it no longer holds the current track and
          // no pending ticket exists (a win would have parked one), publish
          // the honest IDLE provenance instead of spinning for the whole track.
@@ -939,7 +1043,7 @@ index d2901d9..c36f4fd 100644
  
          // Wire up playlist navigation so ForwardingPlayer (and thus MediaSession)
          // can see the full playlist state instead of the single-item ExoPlayer state.
-@@ -963,7 +963,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -963,7 +986,7 @@ internal class CrossfadeExoPlayerAdapter(
              if (castRemotePlayer === remotePlayer) return
              castRemotePlayer = remotePlayer
              Logger.w(TAG, "Cast session active on ${deviceName ?: "unknown device"} — local playback suspended")
@@ -948,7 +1052,7 @@ index d2901d9..c36f4fd 100644
                  cancelSaavnHotSwap()
                  // Kill anything that makes local noise or wastes battery while remote.
                  crossfadeJob?.cancel()
-@@ -1310,13 +1310,14 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1310,18 +1333,36 @@ internal class CrossfadeExoPlayerAdapter(
      // ========== Playback Control ==========
  
      override fun play() {
@@ -961,11 +1065,48 @@ index d2901d9..c36f4fd 100644
              return
          }
 -        coroutineScope.launch {
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              internalPlayWhenReady = true
              when (internalState) {
++                InternalState.IDLE -> {
++                    if (playlist.isNotEmpty() && localCurrentMediaItemIndex >= 0) {
++                        if (!requestAudioFocusInternal()) {
++                            Logger.w(TAG, "Play: Audio focus denied; keeping playWhenReady=false")
++                            internalPlayWhenReady = false
++                        } else if (currentLoadJob?.isActive != true) {
++                            loadAndPlayTrackInternal(localCurrentMediaItemIndex, 0L, true)
++                        }
++                    } else {
++                        Logger.w(TAG, "Play: Called in IDLE with empty playlist")
++                    }
++                }
++
                  InternalState.READY, InternalState.ENDED, InternalState.PAUSED -> {
-@@ -1362,88 +1363,91 @@ internal class CrossfadeExoPlayerAdapter(
+                     currentPlayer?.let { player ->
+-                        requestAudioFocusInternal()
++                        if (!requestAudioFocusInternal()) {
++                            Logger.w(TAG, "Play: Audio focus denied; skipping player.play()")
++                            internalPlayWhenReady = false
++                            return@launch
++                        }
+                         // At the end of the queue `play()` only sets playWhenReady, which does
+                         // nothing while the player sits in STATE_ENDED — the press would look
+                         // ignored. Rewind first so the last track replays.
+@@ -1341,7 +1382,12 @@ internal class CrossfadeExoPlayerAdapter(
+                 }
+ 
+                 InternalState.PREPARING -> {
+-                    Logger.d(TAG, "Play: During PREPARING - will auto-play when ready")
++                    if (!requestAudioFocusInternal()) {
++                        Logger.w(TAG, "Play: Audio focus denied during PREPARING")
++                        internalPlayWhenReady = false
++                    } else {
++                        Logger.d(TAG, "Play: During PREPARING - will auto-play when ready")
++                    }
+                 }
+ 
+                 InternalState.PLAYING -> {
+@@ -1362,88 +1408,91 @@ internal class CrossfadeExoPlayerAdapter(
  
      override fun pause() {
          Logger.d(TAG, "pause() called (state: $internalState, playWhenReady: $internalPlayWhenReady)")
@@ -1035,15 +1176,11 @@ index d2901d9..c36f4fd 100644
 +                    currentPlayer?.let { player ->
 +                        player.playWhenReady = false
 +                        player.pause()
-                     }
++                    }
 +                    secondaryPlayer?.let { player ->
 +                        player.playWhenReady = false
 +                        player.pause()
-+                    }
-+                }
-+
-+                else -> {
-+                    Logger.w(TAG, "Pause: Called in invalid state: $internalState")
+                     }
                  }
 -                // ADR-029 review: a swap cancelled by this pause must not leave
 -                // the badge spinning in PREPARING_SWAP — evaluate once paused
@@ -1059,10 +1196,14 @@ index d2901d9..c36f4fd 100644
 -                // factor near zero, and since the processor multiplies every sample by it, that is
 -                // permanent silence with a full volume slider — no code path recovers from it.
 -                internalSleepFadeFactor = 1f
-             }
++
++                else -> {
++                    Logger.w(TAG, "Pause: Called in invalid state: $internalState")
++                }
++            }
 +            if (abandonFocus) {
 +                audioFocusCoordinator.onUserPause()
-+            }
+             }
 +            evaluatePendingSwap("pause")
 +        } finally {
 +            internalSleepFadeFactor = 1f
@@ -1116,216 +1257,241 @@ index d2901d9..c36f4fd 100644
      }
  
      override fun seekTo(positionMs: Long) {
-@@ -1457,7 +1461,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1457,7 +1506,7 @@ internal class CrossfadeExoPlayerAdapter(
          // Reflected immediately so the progress bar does not snap back while the seek is queued.
          cachedPosition = positionMs
          autoAdvance.clearAll()
 -        coroutineScope.launch {
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              // ADR-030 review #7: seek-to-start is a new playback instance —
              // roll the epoch (drops the stale YOUTUBE pin) before seeking.
              if (positionMs == 0L) {
-@@ -1495,7 +1499,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1495,7 +1544,7 @@ internal class CrossfadeExoPlayerAdapter(
      ) {
          if (mediaItemIndex !in playlist.indices) return
  
 -        coroutineScope.launch {
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              // ADR-030 review #7: same-item restart at 0 is a new instance
              // (the load path's funnel only fires for different items).
              if (positionMs == 0L && mediaItemIndex == localCurrentMediaItemIndex) {
-@@ -1543,7 +1547,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1543,7 +1592,7 @@ internal class CrossfadeExoPlayerAdapter(
      }
  
      override fun seekToNext() {
 -        coroutineScope.launch {
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              // During crossfade A→A+1, "next" commits A+1 as current (Direction 1: the UI already
              // shows A+1) and then advances to A+2. Outside crossfade it advances normally.
              val wasCrossfading = isCrossfading
-@@ -1561,7 +1565,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1561,7 +1610,7 @@ internal class CrossfadeExoPlayerAdapter(
      }
  
      override fun seekToPrevious() {
 -        coroutineScope.launch {
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              // During a crossfade, commit the incoming track (A+1) as current FIRST, so the
              // 3-second rule below evaluates against A+1's position/index (Direction 1).
              if (isCrossfading) {
-@@ -1590,7 +1594,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1590,7 +1639,7 @@ internal class CrossfadeExoPlayerAdapter(
      }
  
      override fun seekToPreviousMediaItem() {
 -        coroutineScope.launch {
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              // Mirror seekToPrevious(): commit the incoming track (A+1) as current first.
              if (isCrossfading) {
                  Logger.d(TAG, "seekToPreviousMediaItem: committing incoming (A+1) first")
-@@ -1619,7 +1623,8 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1619,7 +1668,8 @@ internal class CrossfadeExoPlayerAdapter(
      }
  
      override fun prepare() {
 -        coroutineScope.launch {
 +        ensureInitialized()
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              if (playlist.isNotEmpty() && localCurrentMediaItemIndex >= 0 && currentLoadJob?.isActive != true) {
                  loadAndPlayTrackInternal(localCurrentMediaItemIndex, 0, internalPlayWhenReady)
              }
-@@ -1629,7 +1634,8 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1629,7 +1679,8 @@ internal class CrossfadeExoPlayerAdapter(
      // ========== Media Item Management ==========
  
      override fun setMediaItem(mediaItem: GenericMediaItem) {
 -        coroutineScope.launch {
 +        ensureInitialized()
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              cancelSaavnHotSwap()
              autoAdvance.clearAll()
              cancelCrossfadeMessage()
-@@ -1677,7 +1683,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1677,7 +1728,7 @@ internal class CrossfadeExoPlayerAdapter(
                  playlist.size - 1 - currentMediaItemIndex <= maxPrecacheCount
              }
          if (landsInPrecache) {
 -            coroutineScope.launch { triggerPrecachingInternal() }
-+            adapterScope.launch { triggerPrecachingInternal() }
++            activeAdapterScope().launch { triggerPrecachingInternal() }
          }
      }
  
-@@ -1713,13 +1719,13 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1713,13 +1764,13 @@ internal class CrossfadeExoPlayerAdapter(
  
              // Same as the append above: under shuffle the insert may reorder what Next plays.
              if (internalShuffleModeEnabled || index - 1 - currentMediaItemIndex <= maxPrecacheCount) {
 -                coroutineScope.launch { triggerPrecachingInternal() }
-+                adapterScope.launch { triggerPrecachingInternal() }
++                activeAdapterScope().launch { triggerPrecachingInternal() }
              }
          }
      }
  
      override fun removeMediaItem(index: Int) {
 -        coroutineScope.launch {
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              // Bounds checked INSIDE the launch, on the same queue as removeAt: a removal queued
              // earlier (a radio trimming its history) can shrink the playlist between an outside check
              // and this body — issue #2156's crash shape, fixed the same way in MpvPlayerAdapter.
-@@ -1786,7 +1792,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1786,7 +1837,7 @@ internal class CrossfadeExoPlayerAdapter(
          toIndex: Int,
          onRemoved: (removedIds: List<String>) -> Unit,
      ) {
 -        coroutineScope.launch {
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              // Everything is re-checked INSIDE the launch, on the same queue as the mutation: another
              // queued op (clearMediaItems / setMediaItem) can change the playlist between a
              // caller-thread check and this body, which is issue #2156's crash shape.
-@@ -1834,7 +1840,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1834,7 +1885,7 @@ internal class CrossfadeExoPlayerAdapter(
          fromIndex: Int,
          toIndex: Int,
      ) {
 -        coroutineScope.launch {
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              // Same reason as removeMediaItem (issue #2156).
              if (fromIndex !in playlist.indices || toIndex !in playlist.indices) return@launch
              cancelSaavnHotSwap()
-@@ -1873,7 +1879,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1873,7 +1924,7 @@ internal class CrossfadeExoPlayerAdapter(
          fromShuffledIndex: Int,
          toShuffledIndex: Int,
      ) {
 -        coroutineScope.launch {
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              // Same reason as removeMediaItem (issue #2156): checked against the order as it is now.
              if (!internalShuffleModeEnabled) return@launch
              if (fromShuffledIndex !in shuffleOrder.indices || toShuffledIndex !in shuffleOrder.indices) return@launch
-@@ -1900,7 +1906,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1900,7 +1951,7 @@ internal class CrossfadeExoPlayerAdapter(
      }
  
      override fun clearMediaItems() {
 -        coroutineScope.launch {
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              cancelSaavnHotSwap()
              autoAdvance.clearAll()
              cancelCrossfadeMessage()
-@@ -1917,7 +1923,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1917,7 +1968,7 @@ internal class CrossfadeExoPlayerAdapter(
          index: Int,
          mediaItem: GenericMediaItem,
      ) {
 -        coroutineScope.launch {
-+        adapterScope.launch {
++        activeAdapterScope().launch {
              // Same reason as removeMediaItem (issue #2156).
              if (index !in playlist.indices) return@launch
              cancelSaavnHotSwap()
-@@ -2281,16 +2287,47 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2281,37 +2332,70 @@ internal class CrossfadeExoPlayerAdapter(
  
      // ========== Release Resources ==========
  
 +    override fun ensureInitialized() {
++        if (!isReleased) return
 +        runOnMainSync { ensureInitializedInternal() }
 +    }
 +
 +    private fun ensureInitializedInternal() {
-+        if (!isReleased) return
-+        Logger.w(TAG, "ensureInitialized: recreating session epoch and primary ExoPlayer")
-+        sessionJob = SupervisorJob(coroutineScope.coroutineContext[Job])
-+        adapterScope = CoroutineScope(coroutineScope.coroutineContext + sessionJob)
-+        val fresh = createExoPlayerInstance(ownsSession = true)
-+        currentPlayer = fresh.player
-+        currentPlayerFilter = fresh.filter
-+        forwardingPlayer.swapDelegate(fresh.player)
-+        pipelineCollector.promote(fresh.player)
-+        startSessionCollectors()
-+        isReleased = false
++        synchronized(lifecycleLock) {
++            if (!isReleased) return
++            Logger.w(TAG, "ensureInitialized: recreating session epoch and primary ExoPlayer")
++            sessionJob = SupervisorJob(coroutineScope.coroutineContext[Job])
++            adapterScope = CoroutineScope(coroutineScope.coroutineContext + sessionJob)
++            val fresh = createExoPlayerInstance(ownsSession = true)
++            currentPlayer = fresh.player
++            currentPlayerFilter = fresh.filter
++            forwardingPlayer.swapDelegate(fresh.player)
++            pipelineCollector.promote(fresh.player)
++            startSessionCollectors()
++            isReleased = false
++        }
 +    }
 +
      override fun release() {
+-        eightDOrbit.setPlaying(false)
+-        // Cancel all ongoing jobs
+-        currentLoadJob?.cancel()
+-        precacheJob?.cancel()
+-        positionUpdateJob?.cancel()
++        if (isReleased) return
 +        runOnMainSync { releaseInternal() }
 +    }
-+
-+    private fun releaseInternal() {
-+        if (isReleased) return
-+        isReleased = true
-+        Logger.w(TAG, "releaseInternal: tearing down players, session jobs, and audio focus")
-         eightDOrbit.setPlaying(false)
--        // Cancel all ongoing jobs
-+        // Cancel all ongoing session jobs (never cancel process-level coroutineScope)
-         currentLoadJob?.cancel()
-         precacheJob?.cancel()
-         positionUpdateJob?.cancel()
-+        saavnHotSwapCollectJob?.cancel()
-+        saavnRaceCollectJob?.cancel()
  
-         // Cancel crossfade
-         crossfadeJob?.cancel()
+-        // Cancel crossfade
+-        crossfadeJob?.cancel()
 -        secondaryPlayer?.release()
-+        secondaryPlayer?.let {
-+            it.playWhenReady = false
-+            it.stop()
-+            it.release()
-+        }
-         secondaryPlayer = null
-         secondaryPlayerFilter = null
-         currentPlayerFilter = null
-@@ -2298,20 +2335,16 @@ internal class CrossfadeExoPlayerAdapter(
+-        secondaryPlayer = null
+-        secondaryPlayerFilter = null
+-        currentPlayerFilter = null
+-        isCrossfading = false
++    private fun releaseInternal() {
++        synchronized(lifecycleLock) {
++            if (isReleased) return
++            isReleased = true
++            Logger.w(TAG, "releaseInternal: tearing down players, session jobs, and audio focus")
++            eightDOrbit.setPlaying(false)
++            // Cancel all ongoing session jobs (never cancel process-level coroutineScope)
++            currentLoadJob?.cancel()
++            precacheJob?.cancel()
++            positionUpdateJob?.cancel()
++            saavnHotSwapCollectJob?.cancel()
++            saavnRaceCollectJob?.cancel()
++
++            // Cancel crossfade
++            crossfadeJob?.cancel()
++            secondaryPlayer?.let {
++                it.playWhenReady = false
++                it.stop()
++                it.release()
++            }
++            secondaryPlayer = null
++            secondaryPlayerFilter = null
++            currentPlayerFilter = null
++            isCrossfading = false
++
++            // Cancel JioSaavn hot-swap (#575): collector, in-flight prepare, watch
++            // job and both retained players — nothing may outlive release().
++            hotSwapJob?.cancel()
++            hotSwapPlayer?.let { cleanupPlayerInternal(it) }
++            hotSwapPlayer = null
++            hotSwapFilter = null
++            releaseRetainedHotSwapOldPlayer()
  
-         // Cancel JioSaavn hot-swap (#575): collector, in-flight prepare, watch
-         // job and both retained players — nothing may outlive release().
+-        // Cancel JioSaavn hot-swap (#575): collector, in-flight prepare, watch
+-        // job and both retained players — nothing may outlive release().
 -        saavnHotSwapCollectJob?.cancel()
-         hotSwapJob?.cancel()
-         hotSwapPlayer?.let { cleanupPlayerInternal(it) }
-         hotSwapPlayer = null
-         hotSwapFilter = null
-         releaseRetainedHotSwapOldPlayer()
- 
+-        hotSwapJob?.cancel()
+-        hotSwapPlayer?.let { cleanupPlayerInternal(it) }
+-        hotSwapPlayer = null
+-        hotSwapFilter = null
+-        releaseRetainedHotSwapOldPlayer()
+-
 -        abandonAudioFocusInternal()
 -        coroutineScope.cancel()
 -        cleanupCurrentPlayerInternal(resetStateToIdle = false)
-+        audioFocusCoordinator.onStopOrRelease()
-+        sessionJob.cancel()
-+        cleanupCurrentPlayerInternal(resetStateToIdle = true)
-         clearAllPrecacheInternal()
+-        clearAllPrecacheInternal()
 -        outputRouter.release()
 -        bluetoothTracker.stop()
 -        listeners.clear()
++            audioFocusCoordinator.onStopOrRelease()
++            sessionJob.cancel()
++            cleanupCurrentPlayerInternal(resetStateToIdle = true)
++            clearAllPrecacheInternal()
++        }
      }
  
      // ========== Internal: State Transition ==========
-@@ -2462,7 +2495,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2462,7 +2546,7 @@ internal class CrossfadeExoPlayerAdapter(
          currentLoadJob?.cancel()
  
          currentLoadJob =
@@ -1334,7 +1500,7 @@ index d2901d9..c36f4fd 100644
                  try {
                      transitionToState(InternalState.PREPARING)
  
-@@ -2752,7 +2785,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2752,7 +2836,7 @@ internal class CrossfadeExoPlayerAdapter(
                          if (isCrossfading && player === secondaryPlayer) {
                              Logger.w(TAG, "Secondary player errored during crossfade: ${error.errorCodeName}")
                              logAutoAdvanceSnapshot("CROSSFADE_FAIL", player)
@@ -1343,7 +1509,7 @@ index d2901d9..c36f4fd 100644
                                  resetCrossfadeStateInternal()
                                  val cur = currentPlayer
                                  if (cur != null && cur.playbackState != Player.STATE_ENDED) {
-@@ -2776,7 +2809,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2776,7 +2860,7 @@ internal class CrossfadeExoPlayerAdapter(
                          SystemClock.elapsedRealtime() < hotSwapWatchUntilMs
                      ) {
                          Logger.w(TAG, "Saavn hot-swapped player errored inside watch window: ${error.errorCodeName}")
@@ -1352,7 +1518,7 @@ index d2901d9..c36f4fd 100644
                          return
                      }
  
-@@ -2798,7 +2831,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2798,7 +2882,7 @@ internal class CrossfadeExoPlayerAdapter(
                      // retry, and not counted as one: it is a different source, not the same one again.
                      if (error.isLiveStreamDetected() && currentVideoId != null) {
                          Logger.w(TAG, "$currentVideoId is a live stream; loading it again as HLS")
@@ -1361,7 +1527,7 @@ index d2901d9..c36f4fd 100644
                              precachedPlayers.remove(currentVideoId)?.player?.release()
                              loadAndPlayTrackInternal(localCurrentMediaItemIndex, 0L, shouldPlay = true)
                          }
-@@ -2839,7 +2872,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2839,7 +2923,7 @@ internal class CrossfadeExoPlayerAdapter(
                              // Snapshot the current position so the retry resumes where playback
                              // failed instead of restarting the track from the beginning.
                              val resumePositionMs = cachedPosition.coerceAtLeast(0L)
@@ -1370,7 +1536,7 @@ index d2901d9..c36f4fd 100644
                                  try {
                                      // Invalidate cached format so ResolvingDataSource fetches a fresh URL
                                      streamRepository.invalidateFormat(currentVideoId)
-@@ -3300,7 +3333,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -3300,7 +3384,7 @@ internal class CrossfadeExoPlayerAdapter(
          // before the fade makes it current must not take its slot.
          if (internalShuffleModeEnabled) pinnedNextItems.add(playlist[nextIndex])
  
@@ -1379,7 +1545,7 @@ index d2901d9..c36f4fd 100644
              try {
                  setCrossfading(true)
                  val nextMediaItem = playlist[nextIndex]
-@@ -3552,7 +3585,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -3552,7 +3636,7 @@ internal class CrossfadeExoPlayerAdapter(
  
          crossfadeJob?.cancel()
          crossfadeJob =
@@ -1388,7 +1554,7 @@ index d2901d9..c36f4fd 100644
                  try {
                      for (step in 0..steps) {
                          if (!isActive) break
-@@ -3679,7 +3712,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -3679,7 +3763,7 @@ internal class CrossfadeExoPlayerAdapter(
              }
          if (wanted.isEmpty()) return
          structureJob =
@@ -1397,7 +1563,7 @@ index d2901d9..c36f4fd 100644
                  for (id in wanted) {
                      loadAudioMetaIfNeeded(id)
                      structureAttempts[id] = (structureAttempts[id] ?: 0) + 1
-@@ -4437,7 +4470,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -4437,7 +4521,7 @@ internal class CrossfadeExoPlayerAdapter(
      ) {
          pendingSwapEvalJob?.cancel()
          pendingSwapEvalJob =
@@ -1406,7 +1572,7 @@ index d2901d9..c36f4fd 100644
                  delay(delayMs.coerceAtLeast(0L))
                  evaluatePendingSwap(trigger)
              }
-@@ -4490,7 +4523,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -4490,7 +4574,7 @@ internal class CrossfadeExoPlayerAdapter(
                      "guard=ABORT:PENDING_EXPIRED ageMs=${nowMs - pending.resolvedAtElapsedMs}",
              )
              publishIdleForCurrent()
@@ -1415,7 +1581,7 @@ index d2901d9..c36f4fd 100644
                  settleSaavnUpgradeEvent(bareId, SaavnUpgradeSettleResult.ABORTED)
                  refreshExpiredPendingById(pending)
              }
-@@ -4578,7 +4611,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -4578,7 +4662,7 @@ internal class CrossfadeExoPlayerAdapter(
                              pinnedAudioSource()
                          },
                  )
@@ -1424,7 +1590,7 @@ index d2901d9..c36f4fd 100644
                      settleSaavnUpgradeEvent(bareId, SaavnUpgradeSettleResult.ABORTED)
                  }
              }
-@@ -4601,7 +4634,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -4601,7 +4685,7 @@ internal class CrossfadeExoPlayerAdapter(
          player: ExoPlayer,
          capturedEpoch: Long,
      ) {
@@ -1433,7 +1599,7 @@ index d2901d9..c36f4fd 100644
              val hasDownloadBytes =
                  runCatching {
                      val keys = cacheRepository.getAllCacheKeys(Config.DOWNLOAD_CACHE)
-@@ -4702,7 +4735,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -4702,7 +4786,7 @@ internal class CrossfadeExoPlayerAdapter(
          hotSwapPromoted = false
          hotSwapPinFlipped = false
          hotSwapJob =
@@ -1442,7 +1608,7 @@ index d2901d9..c36f4fd 100644
                  val outcome = performSaavnHotSwap(pending, rawMediaId, item, indexAtStart, player)
                  when (outcome) {
                      // ADR-030 review #3: handle BEFORE the isActive gate —
-@@ -4970,7 +5003,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -4970,7 +5054,7 @@ internal class CrossfadeExoPlayerAdapter(
          hotSwapWatchUntilMs = SystemClock.elapsedRealtime() + SAAVN_HOT_SWAP_WATCH_MS
          hotSwapWatchJob?.cancel()
          hotSwapWatchJob =
@@ -1451,7 +1617,7 @@ index d2901d9..c36f4fd 100644
                  delay(SAAVN_HOT_SWAP_WATCH_MS)
                  if (
                      hotSwapOldPlayer === old &&
-@@ -5041,7 +5074,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -5041,7 +5125,7 @@ internal class CrossfadeExoPlayerAdapter(
              }
          }
          publishIdleForCurrent(source = ActiveAudioSource.YOUTUBE, bitrateBps = verifiedBitrateOf(old))
@@ -1460,7 +1626,7 @@ index d2901d9..c36f4fd 100644
              settleSaavnUpgradeEvent(bareId, SaavnUpgradeSettleResult.REVERTED)
          }
      }
-@@ -5087,7 +5120,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -5087,7 +5171,7 @@ internal class CrossfadeExoPlayerAdapter(
          stopPositionUpdates()
  
          positionUpdateJob =
@@ -1469,7 +1635,7 @@ index d2901d9..c36f4fd 100644
                  while (isActive && currentPlayer != null) {
                      try {
                          currentPlayer?.let { player ->
-@@ -5214,7 +5247,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -5214,7 +5298,7 @@ internal class CrossfadeExoPlayerAdapter(
          saavnPrefetchJob?.cancel()
          saavnPrefetchRetriggerJob?.cancel()
          saavnPrefetchJob =
@@ -1478,7 +1644,7 @@ index d2901d9..c36f4fd 100644
                  delay(SAAVN_PREFETCH_DEBOUNCE_MS)
                  if (isCastActive || playlist.isEmpty()) return@launch
                  val nextIndex = getNextMediaItemIndex()
-@@ -5230,7 +5263,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -5230,7 +5314,7 @@ internal class CrossfadeExoPlayerAdapter(
                          (durationMs - (currentPlayer?.currentPosition ?: 0L) - SAAVN_RETRIGGER_LEAD_MS)
                              .coerceAtLeast(0L)
                      saavnPrefetchRetriggerJob =
@@ -1487,7 +1653,7 @@ index d2901d9..c36f4fd 100644
                              delay(remainingMs)
                              streamRepository.prefetchNextUpgrade(dataStoreManager, nextVideoId, isOnlineNow(context))
                          }
-@@ -5251,7 +5284,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -5251,7 +5335,7 @@ internal class CrossfadeExoPlayerAdapter(
          val nowMs = SystemClock.elapsedRealtime()
          if (lastSaavnScanMs >= 0 && nowMs - lastSaavnScanMs < SAAVN_SCAN_MIN_INTERVAL_MS) return
          saavnScanJob =
@@ -1496,7 +1662,7 @@ index d2901d9..c36f4fd 100644
                  delay(SAAVN_SCAN_DEBOUNCE_MS)
                  if (isCastActive || playlist.isEmpty()) return@launch
                  // Offline sweeps are not stamped: the next precache trigger retries
-@@ -5275,7 +5308,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -5275,7 +5359,7 @@ internal class CrossfadeExoPlayerAdapter(
          cancelPrecaching()
          Logger.d(TAG, "Trigger precache")
          precacheJob =
@@ -1505,7 +1671,7 @@ index d2901d9..c36f4fd 100644
                  try {
                      // The tracks Next will actually play, in Next's own order: shuffle-aware, wrapping
                      // under Repeat All. Picking `index + i` in playlist order precached tracks a shuffled
-@@ -5365,7 +5398,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -5365,7 +5449,7 @@ internal class CrossfadeExoPlayerAdapter(
                  if (precachedPlayers[videoId]?.player !== player) return
                  attempts++
                  Logger.w(TAG, "Precache source error (attempt $attempts/$maxRetryCount) for $videoId: ${error.errorCodeName}")
@@ -1555,7 +1721,7 @@ index 0000000..a642f08
 +    }
 +}
 diff --git a/media/media3/src/main/java/com/maxrave/media3/service/SimpleMediaService.kt b/media/media3/src/main/java/com/maxrave/media3/service/SimpleMediaService.kt
-index 2c37e65..7cd17de 100644
+index 2c37e65..b2d45ca 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/service/SimpleMediaService.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/service/SimpleMediaService.kt
 @@ -25,8 +25,10 @@ import androidx.media3.session.MediaController
@@ -1593,14 +1759,16 @@ index 2c37e65..7cd17de 100644
 -        controllerFuture.addListener({ controllerFuture.get() }, MoreExecutors.directExecutor())
 +        controllerFuture =
 +            MediaController.Builder(this, sessionToken).buildAsync().also { future ->
-+                future.addListener({ future.get() }, MoreExecutors.directExecutor())
++                future.addListener({ runCatching { future.get() } }, MoreExecutors.directExecutor())
 +            }
  
          simpleMediaServiceHandler.onUpdateNotification = { list ->
              val commandButtonList = list.map { it.toCommandButton(this) }
-@@ -148,34 +154,29 @@ internal class SimpleMediaService :
+@@ -147,35 +153,31 @@ internal class SimpleMediaService :
+ 
      @UnstableApi
      fun release() {
++        if (mediaSession == null && artworkEnrichingPlayer == null) return
          Logger.w("Service", "Starting release process")
 -        runBlocking {
 -            try {
@@ -1625,10 +1793,10 @@ index 2c37e65..7cd17de 100644
 +                this.player.pause()
 +                this.release()
              }
++            mediaSession = null
 +            simpleMediaServiceHandler.onServiceDestroyed()
 +            artworkEnrichingPlayer?.releaseArtworkLoader()
 +            artworkEnrichingPlayer = null
-+            mediaSession = null
 +            Logger.w("Service", "Simple Media Service Released")
 +        } catch (e: Exception) {
 +            Logger.e("Service", "Error during release", e)
@@ -1649,13 +1817,12 @@ index 2c37e65..7cd17de 100644
      }
  
      override fun onTrimMemory(level: Int) {
-@@ -186,10 +187,17 @@ internal class SimpleMediaService :
+@@ -186,10 +188,17 @@ internal class SimpleMediaService :
      @UnstableApi
      override fun onTaskRemoved(rootIntent: Intent?) {
          Logger.w("Service", "Simple Media Service Task Removed")
 -        if (simpleMediaServiceHandler.shouldReleaseOnTaskRemoved()) {
 -            super.onTaskRemoved(rootIntent)
--            release()
 +        val decision =
 +            PlaybackLifecyclePolicy.decideOnTaskRemoved(
 +                killServiceOnExit = simpleMediaServiceHandler.shouldKillServiceOnExit(),
@@ -1663,7 +1830,7 @@ index 2c37e65..7cd17de 100644
 +                playbackState = mediaSession?.player?.playbackState ?: PlayerConstants.STATE_IDLE,
 +            )
 +        if (decision == TaskRemovedDecision.STOP_AND_RELEASE) {
-+            simpleMediaServiceHandler.onServiceStopping(releasePlayers = true)
+             release()
              stopSelf()
 +        } else {
 +            super.onTaskRemoved(rootIntent)
@@ -1672,7 +1839,7 @@ index 2c37e65..7cd17de 100644
  
 diff --git a/media/media3/src/test/java/com/maxrave/media3/service/PlaybackLifecycleTest.kt b/media/media3/src/test/java/com/maxrave/media3/service/PlaybackLifecycleTest.kt
 new file mode 100644
-index 0000000..0e3e430
+index 0000000..d40a8ee
 --- /dev/null
 +++ b/media/media3/src/test/java/com/maxrave/media3/service/PlaybackLifecycleTest.kt
 @@ -0,0 +1,163 @@
@@ -1683,10 +1850,10 @@ index 0000000..0e3e430
 +import com.maxrave.media3.exoplayer.AudioFocusAction
 +import com.maxrave.media3.exoplayer.AudioFocusCoordinator
 +import com.maxrave.media3.exoplayer.AudioFocusGate
-+import kotlin.test.Test
-+import kotlin.test.assertEquals
-+import kotlin.test.assertFalse
-+import kotlin.test.assertTrue
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
 +
 +private class FakeAudioFocusGate : AudioFocusGate {
 +    override var hasAudioFocus: Boolean = false
