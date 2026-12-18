@@ -91,6 +91,73 @@ BEGIN
     IF COALESCE((public.get_server_time_ms()->>'server_time_ms')::BIGINT, 0) <= 0 THEN
         RAISE EXCEPTION 'get_server_time_ms returned invalid timestamp';
     END IF;
+
+    -- 7. Verify all child partitions of sync_changelog_v5 & sync_mutations_applied have RLS forced & no anon grants
+    IF EXISTS (
+        SELECT 1
+        FROM pg_inherits inh
+        JOIN pg_class c ON c.oid = inh.inhrelid
+        JOIN pg_class p ON p.oid = inh.inhparent
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND p.relname IN ('sync_changelog_v5', 'sync_mutations_applied')
+          AND (
+              NOT c.relrowsecurity
+              OR NOT c.relforcerowsecurity
+              OR has_table_privilege('anon', c.oid, 'SELECT')
+              OR has_table_privilege('anon', c.oid, 'INSERT')
+              OR has_table_privilege('anon', c.oid, 'UPDATE')
+              OR has_table_privilege('anon', c.oid, 'DELETE')
+          )
+    ) THEN
+        RAISE EXCEPTION 'Partition security regression: child partition missing FORCE RLS or exposes anon grants';
+    END IF;
+
+    -- 8. Verify maintain_sync_v5_partitions does not drop current-month partitions
+    v_res := public.maintain_sync_v5_partitions(INTERVAL '60 days');
+    IF (v_res->>'partitions_dropped')::INT <> 0 THEN
+        RAISE EXCEPTION 'Expected 0 partitions_dropped for current month, got %', v_res;
+    END IF;
+
+    -- 9. Verify public.tracks is security_invoker=true and anon has no SELECT
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = 'tracks'
+          AND 'security_invoker=true' = ANY(c.reloptions)
+          AND NOT has_table_privilege('anon', c.oid, 'SELECT')
+    ) THEN
+        RAISE EXCEPTION 'public.tracks security_invoker or anon revoke regression';
+    END IF;
+
+    -- 10. Verify anon cannot execute hardened SECURITY DEFINER functions & private helpers pin search_path
+    IF EXISTS (
+        SELECT 1 FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND p.proname IN (
+              'checkpoint_active_playback',
+              'claim_active_playback_epoch',
+              'telemetry_pull_v5',
+              'get_server_time_ms',
+              'maintain_sync_v5_partitions',
+              '_plane_g_broadcast_head_seq',
+              '_tg_bump_activity_head_rev'
+          )
+          AND has_function_privilege('anon', p.oid, 'EXECUTE')
+    ) THEN
+        RAISE EXCEPTION 'anon EXECUTE regression on hardened SECURITY DEFINER functions';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'private'
+          AND p.proname IN ('_compute_blend_member_hash', '_plane_g_base62_4')
+          AND p.proconfig IS NULL
+    ) THEN
+        RAISE EXCEPTION 'Mutable search_path regression on private helper functions';
+    END IF;
 END;
 $$;
 

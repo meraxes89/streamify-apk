@@ -36,6 +36,8 @@ tests: [supabase/sql/tests/]
 
 - **Phase 2 Realtime Publication (`20261216000400_s29_realtime_publication.sql`):** Deployed on `dbgtvzgwixerhnwvhtil`: published `public.user_sync_state` and `public.user_playback_handoff` to `supabase_realtime` (`REPLICA IDENTITY DEFAULT`, `user_id = auth.uid()` RLS).
 
+- **Security, Partition & Advisor Hardening (`20261218010000_security_partition_and_advisor_hardening.sql`):** Deployed on `dbgtvzgwixerhnwvhtil`: fixed `maintain_sync_v5_partitions()` partition-month regex (`y([0-9]{4}m[0-9]{2})$`), backfilled `y2026m12` partitions, enforced `FORCE ROW LEVEL SECURITY` + `anon` revokes across all `sync_changelog_v5_*` and `sync_mutations_applied_*` child partitions (and future partitions created by `maintain_sync_v5_partitions`), set `security_invoker = true` on `public.tracks` (revoking `anon`), revoked `anon` `EXECUTE` on 7 `SECURITY DEFINER` functions (`checkpoint_active_playback`, `claim_active_playback_epoch`, `telemetry_pull_v5`, `get_server_time_ms`, `maintain_sync_v5_partitions`, `_plane_g_broadcast_head_seq`, `_tg_bump_activity_head_rev`), pinned `search_path` on `private._compute_blend_member_hash` and `private._plane_g_base62_4`, moved `vector` extension to `extensions`, wrapped `auth.uid()` in `(SELECT auth.uid())` across 6 vault/quota RLS policies, added 10 covering FK indexes, and unscheduled 2 duplicate `pg_cron` jobs; covered by `supabase/sql/tests/11_sync_v5_watermarks_and_handoff.sql`.
+
 ## Interfaces
 
 - RPC/realtime → RLS-scoped rows → client sync cursor.
@@ -62,4 +64,4 @@ tests: [supabase/sql/tests/]
 - Keep migration numbering and RLS tests in the same PR as RPC changes.
 - Verify and record live Supabase PITR RPO and Supavisor pooler mode before `Plane G` schema rollout.
 
-<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->
+<!-- doc-verified-against: 1793857acda798f5ffcbad15f1d3a7810aefc9db -->
