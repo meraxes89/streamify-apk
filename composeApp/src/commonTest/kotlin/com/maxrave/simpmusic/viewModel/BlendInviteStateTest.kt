@@ -35,6 +35,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
@@ -169,7 +170,7 @@ class BlendInviteStateTest {
                 )
 
             vm.createBlendInvite()
-            advanceUntilIdle()
+            runCurrent()
             awaitCondition { vm.blendInviteState.value is BlendInviteUiState.Ready }
 
             val ready = assertIs<BlendInviteUiState.Ready>(vm.blendInviteState.value)
@@ -205,7 +206,7 @@ class BlendInviteStateTest {
             val vm = PlaylistCollaborationViewModel(pgClient, sync, blendClient = bClient)
 
             vm.createBlendInvite()
-            advanceUntilIdle()
+            runCurrent()
             awaitCondition { vm.blendInviteState.value is BlendInviteUiState.Error }
 
             val err = assertIs<BlendInviteUiState.Error>(vm.blendInviteState.value)
