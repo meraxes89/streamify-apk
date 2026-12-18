@@ -294,7 +294,9 @@ fun LocalPlaylistScreen(
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     try {
-                        syncEngine?.observeForegroundPlaylist(syncId)?.collect {}
+                        syncEngine?.observeForegroundPlaylist(syncId)?.collect {
+                            trackPagingItems.refresh()
+                        }
                     } catch (ce: kotlinx.coroutines.CancellationException) {
                         throw ce
                     } catch (_: Throwable) {

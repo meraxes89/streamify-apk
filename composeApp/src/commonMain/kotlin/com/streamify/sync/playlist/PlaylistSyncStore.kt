@@ -43,6 +43,9 @@ data class PlaylistCollabStoreState(
     val accessState: PlaylistSyncAccessState = PlaylistSyncAccessState.ACTIVE,
     val deadLetterCount: Int = 0,
     val trackAdders: Map<String, String?> = emptyMap(),
+    val ownerId: String? = null,
+    val ownerDisplayName: String? = null,
+    val ownerAvatarUrl: String? = null,
 )
 
 /**

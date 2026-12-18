@@ -421,4 +421,81 @@ class RoomPlaylistSyncStoreTest {
             val collabState = store.observeCollabState("pl-3").first()
             assertEquals("u1", collabState?.trackAdders?.get("trk-server"))
         }
+
+    @Test
+    fun applyDeltaOpNotifiesCollabStateAndApplySnapshotCachesOwnerSeparatelyFromMembers() =
+        runTest {
+            val cachedMembers = mutableListOf<PlaylistMemberCacheEntity>()
+            val pairs = mutableListOf<PairSongLocalPlaylist>()
+            val dao =
+                Proxy.newProxyInstance(
+                    PlaylistCollabDao::class.java.classLoader,
+                    arrayOf(PlaylistCollabDao::class.java),
+                ) { _, method, args ->
+                    when (method.name) {
+                        "getPlaylistBySyncId" -> LocalPlaylistEntity(id = 5L, title = "Og PL", syncId = "pl-5", ownerId = "owner-1", isCollaborative = true, memberCount = 2)
+                        "insertPlaylist" -> 5L
+                        "deleteMemberCacheForPlaylist" -> {
+                            cachedMembers.clear()
+                            Unit
+                        }
+                        "upsertMembers" -> {
+                            @Suppress("UNCHECKED_CAST")
+                            cachedMembers.addAll(args?.get(0) as List<PlaylistMemberCacheEntity>)
+                            Unit
+                        }
+                        "getMemberCache" -> cachedMembers.toList()
+                        "insertPair" -> {
+                            (args?.get(0) as? PairSongLocalPlaylist)?.let { pairs.add(it) }
+                            Unit
+                        }
+                        "getOrderedPairs" -> pairs.toList()
+                        "getDeadLetterOps" -> emptyList<PlaylistOutboxOpEntity>()
+                        "getPendingOutboxOps" -> emptyList<PlaylistOutboxOpEntity>()
+                        else -> Unit
+                    }
+                } as PlaylistCollabDao
+
+            val store = RoomPlaylistSyncStore(dao)
+            store.applySnapshot(
+                PlaneGSnapshotResponse(
+                    status = "OK",
+                    role = "owner",
+                    snapshotSeq = 1L,
+                    playlist = PlaneGPlaylistMetaDto(
+                        id = "pl-5",
+                        ownerId = "owner-1",
+                        ownerDisplayName = "Owner Name",
+                        ownerAvatarUrl = "https://img/owner.png",
+                        name = "Og PL",
+                        isCollaborative = true,
+                        memberCount = 2,
+                    ),
+                    members = listOf(PlaneGMemberDto(userId = "ed-1", role = "editor", displayName = "Editor", avatarUrl = "https://img/ed.png")),
+                    tracks = emptyList(),
+                ),
+            )
+
+            val initial = store.observeCollabState("pl-5").first()!!
+            assertEquals("owner-1", initial.ownerId)
+            assertEquals("Owner Name", initial.ownerDisplayName)
+            assertEquals("https://img/owner.png", initial.ownerAvatarUrl)
+            assertEquals(listOf("ed-1"), initial.members.map { it.userId })
+
+            val applied =
+                store.applyDeltaOp(
+                    "pl-5",
+                    PlaneGOplogEntryDto(
+                        seq = 2L,
+                        actorId = "ed-1",
+                        opKind = "track_added",
+                        targetKey = "trk-new",
+                        payload = buildJsonObject { put("sort_key", "V") },
+                    ),
+                )
+            assertTrue(applied)
+
+            val updated = store.observeCollabState("pl-5").first()!!
+            assertEquals("ed-1", updated.trackAdders["trk-new"])
+        }
 }

@@ -245,12 +245,28 @@ class PlaylistCollaborationViewModel(
                 syncEngine.observeCollabState(playlistSyncId).collectLatest { localState ->
                     if (localState != null) {
                         latestMemberDirectory =
-                            localState.members.associate { m ->
-                                m.userId to ContributorBadgeUi(
-                                    userId = m.userId,
-                                    displayName = m.displayName ?: "Member",
-                                    avatarUrl = m.avatarUrl,
-                                )
+                            buildMap {
+                                val oid = localState.ownerId
+                                if (!oid.isNullOrBlank()) {
+                                    put(
+                                        oid,
+                                        ContributorBadgeUi(
+                                            userId = oid,
+                                            displayName = localState.ownerDisplayName ?: "Owner",
+                                            avatarUrl = localState.ownerAvatarUrl,
+                                        ),
+                                    )
+                                }
+                                localState.members.forEach { m ->
+                                    put(
+                                        m.userId,
+                                        ContributorBadgeUi(
+                                            userId = m.userId,
+                                            displayName = m.displayName ?: "Member",
+                                            avatarUrl = m.avatarUrl,
+                                        ),
+                                    )
+                                }
                             }
                         if (localState.trackAdders.isNotEmpty()) {
                             latestTrackAdders = localState.trackAdders

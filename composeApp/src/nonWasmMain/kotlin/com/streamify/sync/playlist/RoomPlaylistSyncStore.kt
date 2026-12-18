@@ -72,16 +72,20 @@ class RoomPlaylistSyncStore(
         changeVersion
             .map {
                 val local = dao.getPlaylistBySyncId(playlistSyncId) ?: return@map null
+                val cachedMembers = dao.getMemberCache(playlistSyncId)
+                val ownerEntry = cachedMembers.firstOrNull { it.role == "owner" }
                 val members =
-                    dao.getMemberCache(playlistSyncId).map { m ->
-                        PlaneGMemberDto(
-                            userId = m.userId,
-                            role = m.role,
-                            displayName = m.displayName,
-                            avatarUrl = m.avatarUrl,
-                            addedBy = m.addedByUserId,
-                        )
-                    }
+                    cachedMembers
+                        .filter { it.role != "owner" }
+                        .map { m ->
+                            PlaneGMemberDto(
+                                userId = m.userId,
+                                role = m.role,
+                                displayName = m.displayName,
+                                avatarUrl = m.avatarUrl,
+                                addedBy = m.addedByUserId,
+                            )
+                        }
                 val deadCount = dao.getDeadLetterOps(playlistSyncId).size
                 val trackAdders = dao.getOrderedPairs(local.id).associate { it.songId to it.addedByUserId }
                 val accessState =
@@ -99,6 +103,9 @@ class RoomPlaylistSyncStore(
                     accessState = accessState,
                     deadLetterCount = deadCount,
                     trackAdders = trackAdders,
+                    ownerId = local.ownerId ?: ownerEntry?.userId,
+                    ownerDisplayName = ownerEntry?.displayName,
+                    ownerAvatarUrl = ownerEntry?.avatarUrl,
                 )
             }
             .distinctUntilChanged()
@@ -186,17 +193,29 @@ class RoomPlaylistSyncStore(
                     ),
                 )
             dao.deleteMemberCacheForPlaylist(pl.id)
-            dao.upsertMembers(
-                snapshot.members.map { m ->
+            val ownerCache =
+                pl.ownerId.takeIf { it.isNotBlank() }?.let { oid ->
                     PlaylistMemberCacheEntity(
                         playlistSyncId = pl.id,
-                        userId = m.userId,
-                        role = m.role,
-                        displayName = m.displayName,
-                        avatarUrl = m.avatarUrl,
-                        addedByUserId = m.addedBy,
+                        userId = oid,
+                        role = "owner",
+                        displayName = pl.ownerDisplayName,
+                        avatarUrl = pl.ownerAvatarUrl,
+                        addedByUserId = null,
                     )
-                },
+                }
+            dao.upsertMembers(
+                listOfNotNull(ownerCache) +
+                    snapshot.members.map { m ->
+                        PlaylistMemberCacheEntity(
+                            playlistSyncId = pl.id,
+                            userId = m.userId,
+                            role = m.role,
+                            displayName = m.displayName,
+                            avatarUrl = m.avatarUrl,
+                            addedByUserId = m.addedBy,
+                        )
+                    },
             )
             dao.deleteAllPairsForPlaylist(localId)
             validTracks.forEachIndexed { idx, t ->
@@ -263,10 +282,12 @@ class RoomPlaylistSyncStore(
                         modifiedBy = op.actorId,
                     ),
                 )
+                notifyChanged()
                 true
             }
             "track_removed" -> {
                 dao.deletePairBySong(local.id, op.targetKey)
+                notifyChanged()
                 true
             }
             "order_rebalanced" -> {
@@ -280,6 +301,7 @@ class RoomPlaylistSyncStore(
                 runInTransaction {
                     updatedPairs.forEach { dao.insertPair(it) }
                 }
+                notifyChanged()
                 true
             }
             "playlist_deleted" -> {

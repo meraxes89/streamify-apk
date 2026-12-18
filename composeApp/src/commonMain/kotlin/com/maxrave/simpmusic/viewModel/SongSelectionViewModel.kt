@@ -164,6 +164,15 @@ class SongSelectionViewModel(
                         onError = { },
                     )
             }
+            if (added > 0 && com.streamify.sync.StreamifySyncEngine.planeGPlaylistFenceEnabled) {
+                val syncId = playlist?.syncId
+                if (!syncId.isNullOrBlank()) {
+                    runCatching {
+                        getKoin().getOrNull<com.streamify.sync.playlist.PlaylistSyncEngine>()
+                            ?.pushPendingForPlaylist(syncId)
+                    }
+                }
+            }
             // One toast for the batch: 25 songs would otherwise stack 25 toasts.
             makeToast(
                 if (added > 0) getString(Res.string.added_to_playlist) else getString(Res.string.error),
