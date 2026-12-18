@@ -217,16 +217,17 @@ class PlaybackGatewayAndWatchdogTest {
             nowServerMs = { 10_000L },
         )
         coordinator.initialize("tab-1")
-        coordinator.attachToRemoteSession(
+        coordinator.hydrateFromRemoteSnapshot(
             activeDeviceId = "phone-1",
             handoffEpoch = 5L,
-            stateSeq = 10L,
-            isPlaying = true,
-            anchorPosMs = 1_000L,
-            anchorServerMs = 10_000L,
+            trackId = "t0",
+            trackTitle = "Track t0",
+            artistName = "Artist",
+            artworkUrl = null,
+            positionMs = 1_000L,
             durationMs = 180_000L,
-            currentQueueItemId = "t0",
-            windowTracks = listOf(windowItem("t0"), windowItem("t1")),
+            isPlaying = true,
+            capturedServerMs = 10_000L,
         )
         assertEquals(ConnectRole.CONTROLLER, coordinator.state.value.role)
 
@@ -245,10 +246,10 @@ class PlaybackGatewayAndWatchdogTest {
             coordinator = coordinator,
             realtimeClient = rt,
             playerPort = port,
-            deviceInfo = PlatformDeviceInfo("tab-1", "Tablet", "android"),
+            deviceInfo = PlatformDeviceInfo("android", "Tablet", "15", "arm64", "prod"),
             mediaPlayerHandler = recorder.handler,
+            dispatcher = dispatcher,
             mainDispatcher = dispatcher,
-            bridgeDispatcher = dispatcher,
         )
         val router = PlaybackSurfaceRouter(
             bridge = bridge,
@@ -326,10 +327,10 @@ class PlaybackGatewayAndWatchdogTest {
                 override suspend fun setVolumePercent(volumePct: Int) = Unit
                 override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
             },
-            deviceInfo = PlatformDeviceInfo("tab-1", "Tablet", "android"),
+            deviceInfo = PlatformDeviceInfo("android", "Tablet", "15", "arm64", "prod"),
             mediaPlayerHandler = recorder.handler,
+            dispatcher = dispatcher,
             mainDispatcher = dispatcher,
-            bridgeDispatcher = dispatcher,
         )
         val router = PlaybackSurfaceRouter(
             bridge = bridge,
@@ -359,16 +360,17 @@ class PlaybackGatewayAndWatchdogTest {
             nowServerMs = { 10_000L },
         )
         coordinator.initialize("tab-1")
-        coordinator.attachToRemoteSession(
+        coordinator.hydrateFromRemoteSnapshot(
             activeDeviceId = "phone-1",
             handoffEpoch = 5L,
-            stateSeq = 10L,
-            isPlaying = false,
-            anchorPosMs = 1_000L,
-            anchorServerMs = 10_000L,
+            trackId = "t0",
+            trackTitle = "Track t0",
+            artistName = "Artist",
+            artworkUrl = null,
+            positionMs = 1_000L,
             durationMs = 180_000L,
-            currentQueueItemId = "t0",
-            windowTracks = listOf(windowItem("t0")),
+            isPlaying = false,
+            capturedServerMs = 10_000L,
         )
 
         val recorder = LocalHandlerRecorder()

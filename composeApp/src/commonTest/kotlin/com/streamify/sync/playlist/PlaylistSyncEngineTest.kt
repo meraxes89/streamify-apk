@@ -357,7 +357,7 @@ class PlaylistSyncEngineTest {
                                       "status": "OK",
                                       "head_seq": "6",
                                       "has_more": false,
-                                      "entries": [
+                                      "ops": [
                                         { "seq": "6", "op_kind": "track_added", "target_key": "yt-vid-2", "payload": { "sort_key": "W", "entry_epoch": "3" } }
                                       ]
                                     }
