@@ -62,7 +62,6 @@ def check_system_pages(errors):
         errors.append("docs/systems/: no Sxx system pages found")
         return 0
 
-    submodule_live = (REPO / "core" / "common" / "build.gradle.kts").exists()
     page_ids = set()
     for page in pages:
         rel = page.relative_to(REPO)
@@ -87,8 +86,6 @@ def check_system_pages(errors):
         if not PIN_RE.search(text):
             errors.append(f"{rel}: missing doc-verified-against pin")
         for source in parse_list(fields.get("sources", "")):
-            if source.startswith("core/") and not submodule_live:
-                continue  # submodule not materialized in this checkout
             if not (REPO / source).exists():
                 errors.append(f"{rel}: source path does not exist -> {source}")
 

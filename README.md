@@ -30,9 +30,9 @@
 Streamify is a free music streaming client built with Kotlin Compose
 Multiplatform. It plays YouTube Music catalogs, renders synchronized lyrics,
 and keeps a local-first library that syncs to Supabase. The project descends
-from SimpMusic; the shared data/domain modules arrive through the `core` git
-submodule (`maxrave-dev/core`) with the ordered local patch series in
-`patches/core/` applied on top (see [`patches/core/README.md`](patches/core/README.md)).
+from SimpMusic; the shared data/domain/media modules in `core/` (originating
+from `maxrave-dev/core` with Streamify's local changes) are maintained
+directly in-tree as first-party source ([ADR-039](docs/adr/ADR-039-absorb-core-first-party.md)).
 
 Audio processing is Kotlin on Android (the Media3 `AudioProcessor` chain)
 and ffmpeg filters through libmpv on Desktop; there is no native DSP core in
@@ -91,9 +91,8 @@ Prerequisites: JDK 21, Android SDK with compileSdk 37, git. The Gradle wrapper
 (9.8.1) fetches itself.
 
 ```bash
-git clone --recursive https://github.com/meraxes89/streamify-apk.git
+git clone https://github.com/meraxes89/streamify-apk.git
 cd streamify-apk
-for p in patches/core/*.patch; do git -C core apply --ignore-space-change --ignore-whitespace "../$p"; done  # same series CI applies
 ./gradlew :androidApp:assembleDebug
 # androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
@@ -196,7 +195,7 @@ Side planes: Room SQLite (WAL) <-> Supabase Postgres (LWW, RLS, RPC)
 | [supabase/](supabase/README.md) | Postgres schema, RLS policies, realtime publications, LWW upserts |
 | [scripts/](scripts/README.md) | CI harnesses, ABI parity gates, golden-vector generators, doc verification |
 | [docs/](docs/README.md) | Architecture map, ADRs, playbooks, archive |
-| core/ (submodule) | Upstream `maxrave-dev/core`: Room database, repositories, media3 service |
+| core/ | First-party `core/` modules (originating from `maxrave-dev/core`): Room database, repositories, media3 service |
 
 ## Documentation index
 

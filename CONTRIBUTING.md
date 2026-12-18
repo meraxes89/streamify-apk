@@ -25,8 +25,8 @@ desktopApp/                          Compose Desktop entry (main(), Conveyor ins
 streamify-modules/                   KMP extension suite: media-hal, lyrics-slyr, supabase,
                                      home-brain, navigation, motion, notifications, sdui-*,
                                      search-core, amazon-catalog, streamify-graphics
-core/                                Git submodule (maxrave-dev/core): data/domain/media +
-                                     service modules incl. listenTogether, kotlinYtmusicScraper
+core/                                First-party data/domain/media + service modules
+                                     (absorbed from maxrave-dev/core; ADR-039)
 tools/sdui-studio/                   SDUI Studio CLI
 server-rs/                           Rust (tokio + axum) relay server — replaced Node `server/`
 supabase/                            Schema, migrations, RLS, SQL test suite
@@ -38,23 +38,21 @@ docs/                                System pages S01–S27, ADRs, RFCs, playboo
 
 One product, mostly Kotlin. The audio pipeline is Kotlin-only
 ([ADR-009](docs/adr/ADR-009-kotlin-only-audio-pipeline.md)); the Rust/C++ native
-core was retired (commit `50b937f7`) — only `server-rs/` and the `core/`
-submodule remain cross-boundary surfaces. **The boundaries that remain matter
-more than the interiors**: `composeApp` never calls `core/` internals except
-through its published modules; `streamify-modules/*` never redefine upstream
-Koin beans (ADR-004); `core/` is upstream and is patched via append-only
-`patches/core/`, never edited in place. If you change an interface, change both
-sides and their tests in the same PR.
+core was retired (commit `50b937f7`) — `server-rs/` is the only non-JVM
+boundary surface, and `core/` is first-party source ([ADR-039](docs/adr/ADR-039-absorb-core-first-party.md)).
+**The boundaries that remain matter more than the interiors**: `composeApp`
+never calls `core/` internals except through its published modules;
+`streamify-modules/*` never redefine upstream Koin beans (ADR-004); `core/` is
+edited directly under normal PR review and unit test rules. If you change an
+interface, change both sides and their tests in the same PR.
 
 ## Development environment
 
 Requirements: JDK 21 (what CI uses), Android SDK, Gradle wrapper
-(`./gradlew`). The `core/` submodule is checked out with
-`git clone --recurse-submodules` (or `git submodule update --init`) — the
-build does not work without it. Rust is only needed for `server-rs/` work.
+(`./gradlew`). Rust is only needed for `server-rs/` work.
 
 ```bash
-git clone --recurse-submodules https://github.com/meraxes89/streamify-apk.git && cd streamify-apk
+git clone https://github.com/meraxes89/streamify-apk.git && cd streamify-apk
 
 # Default Supabase credentials ship in SupabaseConfig.kt (anon key, RLS-scoped).
 # For your own backend, see docs/playbooks/BACKEND_DB_SYNC.md — never commit secrets.

@@ -46,10 +46,8 @@ Keep backwards compatibility with prior releases in mind.
   prevents data loss, accessibility, platform parity, `commonMain`/platform
   boundaries, or audio calibration.**
 - **No new dependency without a documented rationale** in the PR description.
-
-- **Do not touch `core/`.** `core/` is an external/upstream submodule; never
-  edit, stage, or commit changes inside `core/` unless the user explicitly
-  instructs you to.
+- **`core/` is first-party source.** Changes inside `core/` follow normal PR
+  review, unit test, and `Sxx` documentation rules.
 
 ## Ponytail
 
