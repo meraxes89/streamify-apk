@@ -529,7 +529,7 @@ class PlaybackGatewayAndWatchdogTest {
         try {
             runCurrent()
             // 15 tracks including duplicate "v_1" at index 1 and index 12
-            val tracks = ArrayList((0 until 15).map { i -> fakeTrack(if (i == 12) "v_1" else "v_$i") })
+            val tracks = ArrayList((0 until 15).map { i -> track(if (i == 12) "v_1" else "v_$i") })
             gateway.setQueueData(
                 QueueData.Data(
                     listTracks = tracks,
@@ -608,7 +608,7 @@ class PlaybackGatewayAndWatchdogTest {
         )
         val gateway = PlaybackGateway(recorder.handler, router)
         try {
-            val tracks = ArrayList(listOf(fakeTrack("a"), fakeTrack("b")))
+            val tracks = ArrayList(listOf(track("a"), track("b")))
             gateway.setQueueData(
                 QueueData.Data(
                     listTracks = tracks,
@@ -683,7 +683,7 @@ class PlaybackGatewayAndWatchdogTest {
         val gateway = PlaybackGateway(recorder.handler, router)
         try {
             runCurrent()
-            val tracks = ArrayList(listOf(fakeTrack("t0"), fakeTrack("t1"), fakeTrack("t2")))
+            val tracks = ArrayList(listOf(track("t0"), track("t1"), track("t2")))
             gateway.setQueueData(
                 QueueData.Data(
                     listTracks = tracks,
