@@ -189,7 +189,7 @@ internal class MediaServiceHandlerImpl(
     private val _simpleMediaState = MutableStateFlow<SimpleMediaState>(SimpleMediaState.Initial)
     override val simpleMediaState: StateFlow<SimpleMediaState> = _simpleMediaState.asStateFlow()
 
-    private val _nowPlaying = MutableStateFlow<GenericMediaItem?>(player.currentMediaItem)
+    private val _nowPlaying = MutableStateFlow<GenericMediaItem?>(null)
     override val nowPlaying: StateFlow<GenericMediaItem?> = _nowPlaying.asStateFlow()
 
     private val _queueData =
@@ -201,32 +201,17 @@ internal class MediaServiceHandlerImpl(
         )
     override val queueData = _queueData.asStateFlow()
 
+    // Seed with safe defaults rather than reading player on whichever thread constructs this singleton.
+    // Hydrated on Main Looper in hydratePlayerSnapshot() when a PlaybackSession attaches.
     private val _controlState =
         MutableStateFlow<ControlState>(
             ControlState(
-                isPlaying = player.isPlaying,
-                isShuffle = player.shuffleModeEnabled,
-                repeatState =
-                    when (player.repeatMode) {
-                        PlayerConstants.REPEAT_MODE_ONE -> {
-                            RepeatState.One
-                        }
-
-                        PlayerConstants.REPEAT_MODE_ALL -> {
-                            RepeatState.All
-                        }
-
-                        PlayerConstants.REPEAT_MODE_OFF -> {
-                            RepeatState.None
-                        }
-
-                        else -> {
-                            RepeatState.None
-                        }
-                    },
+                isPlaying = false,
+                isShuffle = false,
+                repeatState = RepeatState.None,
                 isLiked = false,
-                isNextAvailable = player.hasNextMediaItem(),
-                isPreviousAvailable = player.hasPreviousMediaItem(),
+                isNextAvailable = false,
+                isPreviousAvailable = false,
                 isCrossfading = false,
                 volume = 1f,
             ),
@@ -252,7 +237,7 @@ internal class MediaServiceHandlerImpl(
     private val _format: MutableStateFlow<NewFormatEntity?> = MutableStateFlow<NewFormatEntity?>(null)
     override val format: StateFlow<NewFormatEntity?> = _format.asStateFlow()
 
-    private val _currentSongIndex: MutableStateFlow<Int> = MutableStateFlow(player.currentMediaItemIndex)
+    private val _currentSongIndex: MutableStateFlow<Int> = MutableStateFlow(0)
     override val currentSongIndex: StateFlow<Int> = _currentSongIndex.asStateFlow()
 
     private val _castState = MutableStateFlow(GenericCastState.NOT_CASTING)
@@ -1086,6 +1071,30 @@ internal class MediaServiceHandlerImpl(
             }
     }
 
+    private enum class LoadingState {
+        IDLE,
+        RESOLVING,
+        BUFFERING,
+    }
+
+    @Volatile
+    private var loadingState: LoadingState = LoadingState.IDLE
+
+    private fun setLoadingState(
+        next: LoadingState,
+        bufferedPercentage: Int = 0,
+        durationMs: Long = 0L,
+        positionMs: Long = 0L,
+    ) {
+        loadingState = next
+        _simpleMediaState.value =
+            when (next) {
+                LoadingState.IDLE -> SimpleMediaState.Ready(durationMs)
+                LoadingState.RESOLVING -> SimpleMediaState.Loading(bufferedPercentage, durationMs)
+                LoadingState.BUFFERING -> SimpleMediaState.Buffering(positionMs)
+            }
+    }
+
     override fun startBufferedUpdate() {
         // Same reason as startProgressUpdate above: this is reached once per track load and once
         // per stall, and stopBufferedUpdate only cancels the newest job — so every earlier loop
@@ -1095,8 +1104,11 @@ internal class MediaServiceHandlerImpl(
             activeSessionScope().launch {
                 while (true) {
                     delay(500)
-                    _simpleMediaState.value =
-                        SimpleMediaState.Loading(player.bufferedPercentage, player.duration)
+                    setLoadingState(
+                        LoadingState.RESOLVING,
+                        bufferedPercentage = player.bufferedPercentage,
+                        durationMs = player.duration,
+                    )
                     val current = nowPlayingState.value.songEntity
                     if (current?.durationSeconds == 0 && player.duration > 0L) {
                         _nowPlayingState.update {
@@ -1119,6 +1131,7 @@ internal class MediaServiceHandlerImpl(
 
     override fun stopBufferedUpdate() {
         bufferedJob?.cancel()
+        loadingState = LoadingState.IDLE
         // Deliberately emits nothing: this runs when buffering *ends*, so publishing Loading here
         // said the opposite of what happened.
     }
@@ -2782,6 +2795,27 @@ internal class MediaServiceHandlerImpl(
         activeGeneration.set(session.generation)
         isServiceRunning.set(true)
         ensureActiveSession()
+        hydratePlayerSnapshot()
+    }
+
+    private fun hydratePlayerSnapshot() {
+        _nowPlaying.value = player.currentMediaItem
+        _currentSongIndex.value = player.currentMediaItemIndex
+        val repeat =
+            when (player.repeatMode) {
+                PlayerConstants.REPEAT_MODE_ONE -> RepeatState.One
+                PlayerConstants.REPEAT_MODE_ALL -> RepeatState.All
+                else -> RepeatState.None
+            }
+        _controlState.update {
+            it.copy(
+                isPlaying = player.isPlaying,
+                isShuffle = player.shuffleModeEnabled,
+                repeatState = repeat,
+                isNextAvailable = player.hasNextMediaItem(),
+                isPreviousAvailable = player.hasPreviousMediaItem(),
+            )
+        }
     }
 
     override fun onSessionReleasing(
@@ -2980,12 +3014,12 @@ internal class MediaServiceHandlerImpl(
 
             PlayerConstants.STATE_READY -> {
                 Logger.d(TAG, "onPlaybackStateChanged: Ready")
-                _simpleMediaState.value = SimpleMediaState.Ready(player.duration)
+                setLoadingState(LoadingState.IDLE, durationMs = player.duration)
             }
 
             else -> {
                 if (current >= loaded) {
-                    _simpleMediaState.value = SimpleMediaState.Buffering(player.currentPosition)
+                    setLoadingState(LoadingState.BUFFERING, positionMs = player.currentPosition)
                     Logger.d(TAG, "onPlaybackStateChanged: Buffering")
                 }
             }
@@ -3226,14 +3260,17 @@ internal class MediaServiceHandlerImpl(
             // Already holding more than the playhead needs: the stall is nominal, so do not put a
             // spinner over playback that is about to continue.
             if (player.bufferedPosition > player.currentPosition) {
-                _simpleMediaState.value = SimpleMediaState.Ready(player.duration)
+                setLoadingState(LoadingState.IDLE, durationMs = player.duration)
             } else {
-                _simpleMediaState.value =
-                    SimpleMediaState.Loading(player.bufferedPercentage, player.duration)
+                setLoadingState(
+                    LoadingState.RESOLVING,
+                    bufferedPercentage = player.bufferedPercentage,
+                    durationMs = player.duration,
+                )
             }
         } else {
             stopBufferedUpdate()
-            _simpleMediaState.value = SimpleMediaState.Ready(player.duration)
+            setLoadingState(LoadingState.IDLE, durationMs = player.duration)
         }
     }
 

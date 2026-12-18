@@ -111,9 +111,9 @@ internal fun AppleMusicQueueView(
     // Upcoming tracks live in the SAME index space as musicServiceHandler.swap(from, to) and
     // removeMediaItem(index): artworkQueue == queueData.data.listTracks, and both operations
     // read/write that list (and the player timeline) at the SAME position — confirmed by reading
-    // MediaServiceHandlerImpl.removeMediaItem/swap and ExoPlayerAdapter.moveMediaItem/
-    // removeMediaItem/getUnshuffledIndex, which all treat their index argument as "current
-    // shuffle/display order", i.e. exactly artworkQueue's own order. `offset` converts a position
+    // MediaServiceHandlerImpl.removeMediaItem/swap and CrossfadeExoPlayerAdapter's queue mutations,
+    // which all treat their index argument as "current shuffle/display order", i.e. exactly
+    // artworkQueue's own order. `offset` converts a position
     // within this UPCOMING-ONLY sublist back to that absolute space.
     val offset = state.currentOrderIndex + 1
     // withIndex() BEFORE drop(), so every row carries the index it had in the full queue.

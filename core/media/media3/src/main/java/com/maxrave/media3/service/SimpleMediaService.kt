@@ -12,6 +12,7 @@ import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Process
 import androidx.media3.common.FlagSet
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
@@ -82,6 +83,10 @@ internal class SimpleMediaService :
             context: Context,
             activity: Class<out Activity>,
         ) {
+            if (Binder.getCallingUid() != Process.myUid()) {
+                Logger.w("Service", "Rejected setActivitySession from foreign uid=${Binder.getCallingUid()}")
+                return
+            }
             mediaSession?.setSessionActivity(
                 PendingIntent.getActivity(
                     context,

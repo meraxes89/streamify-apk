@@ -53,8 +53,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
-import org.koin.core.context.loadKoinModules
-import org.koin.dsl.module
 import org.simpmusic.crashlytics.pushPlayerError
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -177,11 +175,6 @@ class MainActivity : AppCompatActivity() {
                 }.getOrDefault(defaultTheme)
             themeSnapshot.set(snapshot)
         }
-        loadKoinModules(
-            module {
-                single<AppCompatActivity> { this@MainActivity }
-            },
-        )
         VersionManager.initialize()
         val immediateMediaLaunch = intent.isImmediateMediaOrNotificationLaunch()
         if (immediateMediaLaunch) {
