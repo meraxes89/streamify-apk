@@ -363,19 +363,6 @@ class PlaybackGatewayAndWatchdogTest {
             nowServerMs = { 10_000L },
             dispatcher = dispatcher,
         )
-        coordinator.initialize("tab-1")
-        coordinator.hydrateFromRemoteSnapshot(
-            activeDeviceId = "phone-1",
-            handoffEpoch = 5L,
-            trackId = "t0",
-            trackTitle = "Track t0",
-            artistName = "Artist",
-            artworkUrl = null,
-            positionMs = 1_000L,
-            durationMs = 180_000L,
-            isPlaying = false,
-            capturedServerMs = 10_000L,
-        )
 
         val recorder = LocalHandlerRecorder()
         var pauseCalls = 0
@@ -404,6 +391,18 @@ class PlaybackGatewayAndWatchdogTest {
         )
         try {
             bridge.start("tab-1")
+            coordinator.hydrateFromRemoteSnapshot(
+                activeDeviceId = "phone-1",
+                handoffEpoch = 5L,
+                trackId = "t0",
+                trackTitle = "Track t0",
+                artistName = "Artist",
+                artworkUrl = null,
+                positionMs = 1_000L,
+                durationMs = 180_000L,
+                isPlaying = false,
+                capturedServerMs = 10_000L,
+            )
             runCurrent()
 
             // Simulate spurious local Bluetooth MEDIA_PLAY while role == CONTROLLER.

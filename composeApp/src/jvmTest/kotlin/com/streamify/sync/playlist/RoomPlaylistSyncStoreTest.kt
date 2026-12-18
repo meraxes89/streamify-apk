@@ -181,6 +181,8 @@ class RoomPlaylistSyncStoreTest {
                             events.add("insertPair:${pair.songId}")
                             Unit
                         }
+                        "getPendingOutboxOps", "getAllPendingOutboxOps", "getDeadLetterOps" -> emptyList<PlaylistOutboxOpEntity>()
+                        "getMemberCache" -> emptyList<PlaylistMemberCacheEntity>()
                         else -> {
                             Unit
                         }
@@ -264,7 +266,8 @@ class RoomPlaylistSyncStoreTest {
                     when (method.name) {
                         "getPlaylistBySyncId" -> null
                         "insertPlaylist" -> 11L
-                        "getDeadLetterOps" -> emptyList<PlaylistOutboxOpEntity>()
+                        "getPendingOutboxOps", "getAllPendingOutboxOps", "getDeadLetterOps" -> emptyList<PlaylistOutboxOpEntity>()
+                        "getMemberCache" -> emptyList<PlaylistMemberCacheEntity>()
                         else -> Unit
                     }
                 } as PlaylistCollabDao
