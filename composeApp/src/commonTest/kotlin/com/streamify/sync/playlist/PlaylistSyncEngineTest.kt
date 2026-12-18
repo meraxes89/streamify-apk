@@ -4,6 +4,9 @@ import com.maxrave.domain.sync.PlaylistSyncWriteGuard
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.PlaneGPlaylistClient
+import com.streamify.supabase.v5.PlaneGPlaylistMetaDto
+import com.streamify.supabase.v5.PlaneGSnapshotResponse
+import com.streamify.supabase.v5.PlaneGTrackDto
 import com.streamify.supabase.v5.SupabaseRpcExecutor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -14,6 +17,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.test.AfterTest
@@ -389,27 +394,33 @@ class PlaylistSyncEngineTest {
 
     @Test
     fun `observeForegroundPlaylist triggers hydration for already-synced tracks on open`() =
-        runBlocking {
+        runTest {
             val hydratedBatches = mutableListOf<List<String>>()
-            val engine = MockEngine { respondOk("{}") }
+            val engine =
+                MockEngine {
+                    respond(
+                        content = "{}",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
             val store = InMemoryPlaylistSyncStore()
             store.applySnapshot(
-                com.streamify.supabase.v5.PlaneGSnapshotResponse(
+                PlaneGSnapshotResponse(
                     status = "OK",
                     snapshotSeq = 10L,
                     role = "editor",
                     playlist =
-                        com.streamify.supabase.v5.PlaneGPlaylistDto(
+                        PlaneGPlaylistMetaDto(
                             id = "pl-existing",
                             ownerId = "u1",
                             name = "Og PL",
                             isCollaborative = true,
-                            headSeq = 10L,
                         ),
                     tracks =
                         listOf(
-                            com.streamify.supabase.v5.PlaneGTrackDto(trackId = "cvLavGNYtX8", sortKey = "a"),
-                            com.streamify.supabase.v5.PlaneGTrackDto(trackId = "d-41RXtIrho", sortKey = "b"),
+                            PlaneGTrackDto(trackId = "cvLavGNYtX8", sortKey = "a", entryEpoch = 1L),
+                            PlaneGTrackDto(trackId = "d-41RXtIrho", sortKey = "b", entryEpoch = 1L),
                         ),
                 ),
             )
@@ -421,10 +432,10 @@ class PlaylistSyncEngineTest {
                 )
 
             val job =
-                kotlinx.coroutines.launch {
+                launch {
                     sync.observeForegroundPlaylist("pl-existing").collect {}
                 }
-            kotlinx.coroutines.delay(50)
+            runCurrent()
             job.cancel()
 
             assertEquals(listOf(listOf("cvLavGNYtX8", "d-41RXtIrho")), hydratedBatches)
@@ -432,9 +443,16 @@ class PlaylistSyncEngineTest {
 
     @Test
     fun `observeForegroundPlaylist skips hydration when store reports no unresolved tracks`() =
-        runBlocking {
+        runTest {
             val hydratedBatches = mutableListOf<List<String>>()
-            val engine = MockEngine { respondOk("{}") }
+            val engine =
+                MockEngine {
+                    respond(
+                        content = "{}",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
             val store =
                 object : PlaylistSyncStore by InMemoryPlaylistSyncStore() {
                     override suspend fun getPlaylistTrackIds(playlistSyncId: String): List<String> = emptyList()
@@ -447,10 +465,10 @@ class PlaylistSyncEngineTest {
                 )
 
             val job =
-                kotlinx.coroutines.launch {
+                launch {
                     sync.observeForegroundPlaylist("pl-healthy").collect {}
                 }
-            kotlinx.coroutines.delay(50)
+            runCurrent()
             job.cancel()
 
             assertEquals(emptyList(), hydratedBatches)

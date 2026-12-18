@@ -7,6 +7,7 @@ import com.streamify.sync.v5.planed.ClientMetadataFallbackResolver
 import com.streamify.sync.v5.planed.FallbackResolveResult
 import com.streamify.sync.v5.planed.InMemorySongCatalogStore
 import com.streamify.sync.v5.planed.LocalSongCatalogRecord
+import com.streamify.sync.v5.planed.SongCatalogStore
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -182,24 +183,21 @@ class PlaceholderRepairTest {
             }
         }
         val client = PlaneDCatalogClient(
-            SupabaseRpcExecutor(
-                httpClient = HttpClient(MockEngine { respondOk("{}") }),
-                rpcTransport = { _, _ ->
-                    FakeRpcResponse(
-                        httpStatus = 200,
-                        body = """
-                        {
-                          "status": "OK",
-                          "tracks": {
-                            "yt:vidA": {"id":"yt:vidA","title":"Real A","artist_name":"Artist A","metadata_authority":80,"catalog_version":2},
-                            "yt:vidB": {"id":"yt:vidB","title":"Real B","artist_name":"Artist B","metadata_authority":80,"catalog_version":2}
-                          },
-                          "missing_ids": []
-                        }
-                        """.trimIndent(),
-                    )
-                },
-            ),
+            FakeRpcExecutor { _, _ ->
+                FakeRpcResponse(
+                    httpStatus = 200,
+                    body = """
+                    {
+                      "status": "OK",
+                      "tracks": {
+                        "yt:vidA": {"id":"yt:vidA","title":"Real A","artist_name":"Artist A","metadata_authority":80,"catalog_version":2},
+                        "yt:vidB": {"id":"yt:vidB","title":"Real B","artist_name":"Artist B","metadata_authority":80,"catalog_version":2}
+                      },
+                      "missing_ids": []
+                    }
+                    """.trimIndent(),
+                )
+            },
         )
         val coordinator = CatalogHydrationCoordinator(
             store = recordingStore,
