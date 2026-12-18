@@ -3526,8 +3526,22 @@ internal class CrossfadeExoPlayerAdapter(
         if (isCurrentTrackVideo() || isNextTrackVideo() || isCurrentTrackLive() || isNextTrackLive()) return
         if (isCurrentTrackTooShortForCrossfade() || isWithinAlbum()) return
 
-        val triggerPosMs = (durationMs - crossfadeDurationMs.toLong()).coerceAtLeast(1_000L)
-        if (player.currentPosition >= triggerPosMs) return
+        val decision =
+            CrossfadeTriggerPolicy.evaluate(
+                CrossfadeTimelineSnapshot(
+                    canonicalDurationMs = cachedDuration.takeIf { it > 0L } ?: durationMs,
+                    playerDurationMs = durationMs,
+                    positionMs = player.currentPosition,
+                    hotSwapState = if (isSaavnHotSwapActive) CrossfadeHotSwapState.PENDING_SWAP else CrossfadeHotSwapState.IDLE,
+                    configuredCrossfadeMs = crossfadeDurationMs.toLong(),
+                ),
+            )
+        val triggerPosMs =
+            when (decision) {
+                is CrossfadeTriggerDecision.Suspended -> return
+                is CrossfadeTriggerDecision.Trigger -> return
+                is CrossfadeTriggerDecision.Wait -> decision.triggerPositionMs
+            }
 
         val nextIndex = getNextMediaItemIndex()
         crossfadeMessage =
@@ -3537,6 +3551,7 @@ internal class CrossfadeExoPlayerAdapter(
                         crossfadeEnabled &&
                         !crossfadeSuppressed &&
                         !isCrossfading &&
+                        !isSaavnHotSwapActive &&
                         hasNextMediaItem() &&
                         internalRepeatMode != PlayerConstants.REPEAT_MODE_ONE
                     ) {
