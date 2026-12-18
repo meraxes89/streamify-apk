@@ -112,3 +112,4 @@ EOF
 gcc -o /tmp/smoke /tmp/smoke.c -ldl
 echo "=== smoke test ==="
 LC_NUMERIC=C /tmp/smoke
+# ci-status-refresh

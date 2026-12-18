@@ -85,3 +85,4 @@ tasks.withType<Test>().configureEach {
         events("started", "passed", "failed", "skipped")
     }
 }
+// ci-status-refresh

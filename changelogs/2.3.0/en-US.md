@@ -44,3 +44,4 @@
 - Back buttons staying white on a light theme, and squeezed artwork in the song options sheet. ([#2600](https://github.com/maxrave-dev/SimpMusic/issues/2600))
 - Apple Music player: a vertical video touching the title below it. ([#2600](https://github.com/maxrave-dev/SimpMusic/issues/2600))
 - The update dialog offering the version you already have, or an older one. With the F-Droid update channel it showed on every launch. ([#2600](https://github.com/maxrave-dev/SimpMusic/issues/2600))
+<!-- ci-status-refresh -->

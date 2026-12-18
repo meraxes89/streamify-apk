@@ -77,3 +77,4 @@ retired 512-d CLAP/ONNX embedding lane (superseded by the
 and the removed spatial-navigation beta (ADR-010 / RFC-003, superseded — shown
 only as lineage in diagram 14). Honesty over completeness: nothing in these
 images invents a component that the documentation does not describe.
+<!-- ci-status-refresh -->

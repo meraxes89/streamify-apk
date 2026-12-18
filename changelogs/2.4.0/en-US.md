@@ -37,3 +37,4 @@
 - Artist page buttons disappearing into the page when the artist's colour was too close to it. ([#2682](https://github.com/maxrave-dev/SimpMusic/issues/2682))
 - Wide banners staying zoomed in after they loaded. ([#2683](https://github.com/maxrave-dev/SimpMusic/issues/2683))
 - What's new banners not fitting their picture, and showing a square placeholder while loading. ([#2671](https://github.com/maxrave-dev/SimpMusic/issues/2671))
+<!-- ci-status-refresh -->

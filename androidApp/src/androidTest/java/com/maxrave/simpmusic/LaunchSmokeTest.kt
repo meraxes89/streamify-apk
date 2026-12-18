@@ -50,3 +50,4 @@ class LaunchSmokeTest {
         }
     }
 }
+// ci-status-refresh

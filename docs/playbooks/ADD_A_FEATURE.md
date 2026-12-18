@@ -131,3 +131,4 @@ rename is a mechanical find-and-replace. New tokens: add to `Color.kt`
 - [ ] Serialization-critical packages untouched:
       `data/models/`, `ui/models/`, `data/NativeBridge` (JNI pin).
 - [ ] CHANGELOG.md entry under **Unreleased**.
+<!-- ci-status-refresh -->

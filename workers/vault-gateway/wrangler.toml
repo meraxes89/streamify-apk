@@ -18,3 +18,4 @@ class_name = "ReleaseSlotCoordinator"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ReleaseSlotCoordinator"]
+# ci-status-refresh

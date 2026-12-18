@@ -90,3 +90,4 @@ fun currentCastDeviceName(): String? =
         Logger.e(TAG, "Failed to read current cast device name: ${e.message}", e)
         null
     }
+// ci-status-refresh

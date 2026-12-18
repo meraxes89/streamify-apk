@@ -173,3 +173,4 @@ test('API Contract: Multi-Room Synchronized Audio Relay (/api/room)', async (t) 
     assert.equal(res.status, 404);
   });
 });
+// ci-status-refresh

@@ -246,3 +246,4 @@ Passing FFT audio frequencies through Compose state forces recompositions on eve
   - `SemanticTokens`: `glassSurfaceActive`, `glassSurfaceDisabled`, `lensBorderSpecular`.
   - `ComponentTokens`: Specific paddings and radii for player bars and cards.
 - **Upstream Immunity**: All composables consume `Modifier.streamifyGlass(backdrop, shape, tint)`. Upstream `core/` submodule remains unmodified.
+<!-- ci-status-refresh -->
