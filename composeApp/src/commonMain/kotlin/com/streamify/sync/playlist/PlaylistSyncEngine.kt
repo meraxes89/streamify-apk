@@ -46,6 +46,7 @@ class PlaylistSyncEngine(
     private val doorbell: PlaylistRealtimeDoorbell = NoOpPlaylistRealtimeDoorbell(),
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val deviceIdProvider: () -> String = { "local" },
     private val isReadOnlyBlend: (String) -> Boolean = { false },
     private val onHydrateMissingTracks: (suspend (List<String>) -> Unit)? = null,
     private val onBlendSnapshotApplied: (suspend (PlaneGSnapshotResponse) -> Unit)? = null,
@@ -114,6 +115,11 @@ class PlaylistSyncEngine(
 
     suspend fun syncHeadsAndCatchUp(): Boolean {
         if (isCircuitOpen()) return false
+
+        // Drain local outbox before pulling heads so snapshots/rebalances do not race ahead of unpushed edits.
+        for (pendingPlaylistId in store.getAllPendingPlaylistIds()) {
+            pushPendingForPlaylist(pendingPlaylistId)
+        }
 
         when (val res = client.syncPlaylistHeads()) {
             is RpcResult.Ok -> {
@@ -261,7 +267,8 @@ class PlaylistSyncEngine(
 
         val localBefore = store.getCursor(playlistSyncId)
         val batch = pending.take(200)
-        val deviceId = batch.first().deviceId
+        val rawDeviceId = batch.first().deviceId
+        val deviceId = if (rawDeviceId == "local" || rawDeviceId.isBlank()) deviceIdProvider() else rawDeviceId
         val dtos =
             batch.map { op ->
                 PlaneGPushOpDto(
@@ -288,12 +295,15 @@ class PlaylistSyncEngine(
                 }
 
                 var needsDelta = body.rebalanced
-                var appliedCount = 0
+                var newlyAppliedCount = 0
                 for (item in body.results) {
                     when (item.status) {
-                        "applied", "duplicate" -> {
+                        "applied" -> {
                             store.markAcked(item.mutationId)
-                            appliedCount++
+                            newlyAppliedCount++
+                        }
+                        "duplicate" -> {
+                            store.markAcked(item.mutationId)
                         }
                         "stale", "stale_move" -> {
                             store.markAcked(item.mutationId)
@@ -326,7 +336,7 @@ class PlaylistSyncEngine(
                     }
                 }
 
-                if (needsDelta || body.headSeq > localBefore + appliedCount) {
+                if (needsDelta || body.headSeq > localBefore + newlyAppliedCount) {
                     syncPlaylistLocked(playlistSyncId)
                 } else if (body.headSeq > localBefore) {
                     store.setCursor(playlistSyncId, body.headSeq, nowMs())

@@ -354,4 +354,71 @@ class RoomPlaylistSyncStoreTest {
             store.markPlaylistDeadLetter("pl-9", "FORBIDDEN_TRACK")
             assertEquals(1, store.observeDeadLetterCount("pl-9").first())
         }
+
+    @Test
+    fun applySnapshotPreservesPendingLocalTrackAddsAndEmitsTrackAdders() =
+        runTest {
+            val insertedPairs = mutableListOf<PairSongLocalPlaylist>()
+            val ensuredSongs = mutableSetOf("trk-server")
+            val songRepo =
+                Proxy.newProxyInstance(
+                    SongRepository::class.java.classLoader,
+                    arrayOf(SongRepository::class.java),
+                ) { _, method, args ->
+                    when (method.name) {
+                        "getSongsByListVideoId" -> flowOf(ensuredSongs.map { SongEntity(videoId = it, title = it) })
+                        "insertSong" -> {
+                            val song = args?.get(0) as SongEntity
+                            ensuredSongs.add(song.videoId)
+                            flowOf(1L)
+                        }
+                        else -> Unit
+                    }
+                } as SongRepository
+            val dao =
+                Proxy.newProxyInstance(
+                    PlaylistCollabDao::class.java.classLoader,
+                    arrayOf(PlaylistCollabDao::class.java),
+                ) { _, method, args ->
+                    when (method.name) {
+                        "getPlaylistBySyncId" -> LocalPlaylistEntity(id = 3L, title = "Sync", syncId = "pl-3")
+                        "insertPlaylist" -> 3L
+                        "getPendingOutboxOps" ->
+                            listOf(
+                                PlaylistOutboxOpEntity(
+                                    mutationId = "m-local",
+                                    playlistSyncId = "pl-3",
+                                    opKind = "track_added",
+                                    targetKey = "trk-local-pending",
+                                    payloadJson = """{"sort_key":"Z"}""",
+                                    hlc = 99L,
+                                    deviceId = "dev-1",
+                                ),
+                            )
+                        "insertPair" -> {
+                            (args?.get(0) as? PairSongLocalPlaylist)?.let { insertedPairs.add(it) }
+                            Unit
+                        }
+                        "getOrderedPairs" -> insertedPairs.toList()
+                        "getMemberCache" -> emptyList<PlaylistMemberCacheEntity>()
+                        "getDeadLetterOps" -> emptyList<PlaylistOutboxOpEntity>()
+                        else -> Unit
+                    }
+                } as PlaylistCollabDao
+
+            val store = RoomPlaylistSyncStore(dao, songRepository = songRepo)
+            store.applySnapshot(
+                PlaneGSnapshotResponse(
+                    status = "OK",
+                    role = "editor",
+                    snapshotSeq = 5L,
+                    playlist = PlaneGPlaylistMetaDto(id = "pl-3", ownerId = "u1", name = "Sync"),
+                    tracks = listOf(PlaneGTrackDto(trackId = "trk-server", sortKey = "V", addedBy = "u1", entryEpoch = 1L)),
+                ),
+            )
+
+            assertEquals(listOf("trk-server", "trk-local-pending"), insertedPairs.map { it.songId })
+            val collabState = store.observeCollabState("pl-3").first()
+            assertEquals("u1", collabState?.trackAdders?.get("trk-server"))
+        }
 }

@@ -230,4 +230,96 @@ class PlaylistSyncEngineTest {
             assertFalse(sync.syncPlaylist("pl-1"))
             assertTrue(sync.isCircuitOpen())
         }
+
+    @Test
+    fun pushOverridesLocalDeviceIdAndPullsDeltaWhenDuplicateMasksGap() =
+        runTest {
+            val capturedRpcBodies = mutableListOf<Pair<String, String>>()
+            var deltaPulled = false
+            val engine =
+                MockEngine { request ->
+                    val rpcName = request.url.encodedPath.substringAfterLast("/")
+                    val bodyText = (request.body as? io.ktor.http.content.TextContent)?.text ?: ""
+                    capturedRpcBodies.add(rpcName to bodyText)
+                    when (rpcName) {
+                        "push_playlist_ops" ->
+                            respond(
+                                content =
+                                    """
+                                    {
+                                      "status": "OK",
+                                      "head_seq": "4",
+                                      "rebalanced": false,
+                                      "results": [
+                                        { "mutation_id": "m-dup", "status": "duplicate" },
+                                        { "mutation_id": "m-new", "status": "applied" }
+                                      ]
+                                    }
+                                    """.trimIndent(),
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                        "pull_playlist_delta" -> {
+                            deltaPulled = true
+                            respond(
+                                content =
+                                    """
+                                    {
+                                      "status": "OK",
+                                      "head_seq": "4",
+                                      "entries": [],
+                                      "has_more": false
+                                    }
+                                    """.trimIndent(),
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                        }
+                        else ->
+                            respond(
+                                content = """{"status":"OK","heads":[]}""",
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                    }
+                }
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val store = InMemoryPlaylistSyncStore()
+            store.setCursor("pl-1", 2L, 100L)
+            store.enqueueOp(
+                QueuedPlaylistOp(
+                    mutationId = "m-dup",
+                    playlistSyncId = "pl-1",
+                    opKind = "track_added",
+                    targetKey = "trk-1",
+                    payloadJson = """{"sort_key":"U"}""",
+                    hlc = 1000L shl 22,
+                    deviceId = "local",
+                ),
+            )
+            store.enqueueOp(
+                QueuedPlaylistOp(
+                    mutationId = "m-new",
+                    playlistSyncId = "pl-1",
+                    opKind = "track_added",
+                    targetKey = "trk-2",
+                    payloadJson = """{"sort_key":"V"}""",
+                    hlc = 1001L shl 22,
+                    deviceId = "local",
+                ),
+            )
+
+            val sync =
+                PlaylistSyncEngine(
+                    client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine))),
+                    store = store,
+                    deviceIdProvider = { "android-real-device-1" },
+                )
+
+            assertTrue(sync.pushPendingForPlaylist("pl-1"))
+            val pushBody = capturedRpcBodies.first { it.first == "push_playlist_ops" }.second
+            assertTrue(pushBody.contains("android-real-device-1"), "Expected resolved deviceId in $pushBody")
+            assertTrue(deltaPulled, "Expected pull_playlist_delta when duplicate masked seq=3 gap")
+            assertEquals(4L, store.getCursor("pl-1"))
+        }
 }

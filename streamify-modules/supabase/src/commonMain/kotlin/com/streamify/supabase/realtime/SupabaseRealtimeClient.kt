@@ -138,6 +138,8 @@ class NtpClockFilter(
         return bestMonotonicOffsetMs
     }
 
+    fun nowMonotonicMs(): Long = monotonicMs()
+
     fun currentServerTimeMs(nowLocalMs: Long): Long =
         if (hasMonotonicSample) {
             monotonicMs() + bestMonotonicOffsetMs

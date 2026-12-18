@@ -189,6 +189,7 @@ val syncV5Module = module {
             client = get(),
             store = get(),
             doorbell = get(),
+            deviceIdProvider = { com.streamify.supabase.resolvePlatformDeviceInfo().deviceId },
             isReadOnlyBlend = { syncId ->
                 val status = overlayStore.overlays.value[syncId]?.status
                 status == "pending" || status == "active"

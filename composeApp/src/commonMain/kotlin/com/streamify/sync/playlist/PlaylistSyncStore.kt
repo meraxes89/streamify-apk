@@ -42,6 +42,7 @@ data class PlaylistCollabStoreState(
     val members: List<PlaneGMemberDto> = emptyList(),
     val accessState: PlaylistSyncAccessState = PlaylistSyncAccessState.ACTIVE,
     val deadLetterCount: Int = 0,
+    val trackAdders: Map<String, String?> = emptyMap(),
 )
 
 /**

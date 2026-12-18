@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Clock
 
 /**
@@ -78,8 +80,8 @@ class PlaybackSurfaceRouter(
 
     private var tickerJob: Job? = null
 
-    @Volatile
-    private var pendingSeek: PendingSeek? = null
+    @OptIn(ExperimentalAtomicApi::class)
+    private val pendingSeek = AtomicReference<PendingSeek?>(null)
 
     @Volatile
     private var isUserScrubbing: Boolean = false
@@ -144,15 +146,16 @@ class PlaybackSurfaceRouter(
         )
     }
 
+    @OptIn(ExperimentalAtomicApi::class)
     private fun resolvePlayheadWithPendingSeek(
         session: ConnectSessionState,
         nowLocal: Long,
         serverNow: Long,
     ): Long {
-        val pending = pendingSeek
+        val pending = pendingSeek.load()
         if (pending != null) {
             if (session.stateSeq > pending.issuedAtSeq || nowLocal >= pending.expiresAtLocalMs) {
-                pendingSeek = null
+                pendingSeek.compareAndSet(pending, null)
             } else {
                 val elapsed = if (session.isPlaying) (nowLocal - pending.anchorLocalMs).coerceAtLeast(0L) else 0L
                 val maxDur = session.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
@@ -217,6 +220,7 @@ class PlaybackSurfaceRouter(
         return true
     }
 
+    @OptIn(ExperimentalAtomicApi::class)
     fun onSeekTo(positionMs: Long): Boolean {
         val clamped = positionMs.coerceAtLeast(0L)
         val cur = coordinator.state.value
@@ -225,11 +229,13 @@ class PlaybackSurfaceRouter(
             return false
         }
         val nowLocal = nowLocalMs()
-        pendingSeek = PendingSeek(
-            targetMs = clamped,
-            anchorLocalMs = nowLocal,
-            issuedAtSeq = cur.stateSeq,
-            expiresAtLocalMs = nowLocal + PENDING_SEEK_TIMEOUT_MS,
+        pendingSeek.store(
+            PendingSeek(
+                targetMs = clamped,
+                anchorLocalMs = nowLocal,
+                issuedAtSeq = cur.stateSeq,
+                expiresAtLocalMs = nowLocal + PENDING_SEEK_TIMEOUT_MS,
+            ),
         )
         _state.value = _state.value.copy(playheadMs = clamped)
         coordinator.sendCommand(ConnectCommandType.SEEK, positionMs = clamped)

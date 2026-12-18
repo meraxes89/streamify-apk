@@ -244,6 +244,25 @@ class PlaylistCollaborationViewModel(
             viewModelScope.launch {
                 syncEngine.observeCollabState(playlistSyncId).collectLatest { localState ->
                     if (localState != null) {
+                        latestMemberDirectory =
+                            localState.members.associate { m ->
+                                m.userId to ContributorBadgeUi(
+                                    userId = m.userId,
+                                    displayName = m.displayName ?: "Member",
+                                    avatarUrl = m.avatarUrl,
+                                )
+                            }
+                        if (localState.trackAdders.isNotEmpty()) {
+                            latestTrackAdders = localState.trackAdders
+                        }
+                        _blendState.update { it.copy(memberDirectory = latestMemberDirectory) }
+                        _addedByMap.value =
+                            buildAddedByMap(
+                                trackPrimaryAdders = latestTrackAdders,
+                                memberDirectory = latestMemberDirectory,
+                                isBlend = _blendState.value.isBlend,
+                                overlay = _blendState.value.overlay,
+                            )
                         _uiState.update {
                             it.copy(
                                 role = localState.role,
@@ -280,78 +299,10 @@ class PlaylistCollaborationViewModel(
         observeLocalCollabState(playlistSyncId)
         viewModelScope.launch {
             _uiState.update { it.copy(playlistSyncId = playlistSyncId, isSyncing = true) }
-            when (val res = client.pullPlaylistSnapshot(playlistSyncId)) {
-                is RpcResult.Ok -> {
-                    val data = res.data
-                    if (data.status == "ACCESS_REVOKED") {
-                        _uiState.update {
-                            it.copy(
-                                isSyncing = false,
-                                accessState = PlaylistSyncAccessState.REVOKED,
-                            )
-                        }
-                        return@launch
-                    }
-                    val pl = data.playlist
-                    val memberById =
-                        buildMap {
-                            if (pl != null) {
-                                put(
-                                    pl.ownerId,
-                                    AddedByUi(
-                                        userId = pl.ownerId,
-                                        displayName = pl.ownerDisplayName ?: "Owner",
-                                        avatarUrl = pl.ownerAvatarUrl,
-                                    ),
-                                )
-                            }
-                            data.members.forEach { m ->
-                                put(
-                                    m.userId,
-                                    AddedByUi(
-                                        userId = m.userId,
-                                        displayName = m.displayName ?: "Member",
-                                        avatarUrl = m.avatarUrl,
-                                    ),
-                                )
-                            }
-                        }
-                    latestMemberDirectory =
-                        memberById.mapValues { (_, ui) ->
-                            ContributorBadgeUi(
-                                userId = ui.userId,
-                                displayName = ui.displayName,
-                                avatarUrl = ui.avatarUrl,
-                            )
-                        }
-                    latestTrackAdders = data.tracks.associate { it.trackId to it.addedBy }
-                    _blendState.update { it.copy(memberDirectory = latestMemberDirectory) }
-                    val currentOverlay = _blendState.value.overlay
-                    val isBlend = _blendState.value.isBlend
-                    _addedByMap.value =
-                        buildAddedByMap(
-                            trackPrimaryAdders = latestTrackAdders,
-                            memberDirectory = latestMemberDirectory,
-                            isBlend = isBlend,
-                            overlay = currentOverlay,
-                        )
-                    _uiState.update {
-                        it.copy(
-                            isSyncing = false,
-                            role = data.role ?: it.role,
-                            isCollaborative = pl?.isCollaborative ?: false,
-                            memberCount = pl?.memberCount ?: 1,
-                            members = data.members,
-                            accessState =
-                                if (pl?.deleted == true) {
-                                    PlaylistSyncAccessState.TRASHED
-                                } else {
-                                    PlaylistSyncAccessState.ACTIVE
-                                },
-                        )
-                    }
-                }
-                else -> _uiState.update { it.copy(isSyncing = false) }
+            try {
+                syncEngine.syncPlaylist(playlistSyncId)
+            } finally {
+                _uiState.update { it.copy(isSyncing = false) }
             }
         }
     }

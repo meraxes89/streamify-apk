@@ -530,6 +530,10 @@ class LocalPlaylistViewModel(
                                 val engine = playlistSyncEngine
                                 if (com.streamify.sync.StreamifySyncEngine.planeGPlaylistFenceEnabled && engine != null) {
                                     val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                                    val deviceId =
+                                        runCatching {
+                                            com.streamify.supabase.resolvePlatformDeviceInfo().deviceId
+                                        }.getOrDefault("local")
                                     engine.enqueueAndPushOp(
                                         com.streamify.sync.playlist.QueuedPlaylistOp(
                                             mutationId = kotlin.uuid.Uuid.random().toString(),
@@ -537,8 +541,8 @@ class LocalPlaylistViewModel(
                                             opKind = "playlist_deleted",
                                             targetKey = syncId,
                                             payloadJson = "{}",
-                                            hlc = now,
-                                            deviceId = "local",
+                                            hlc = now shl 22,
+                                            deviceId = deviceId,
                                             createdAtEpochMs = now,
                                         ),
                                     )

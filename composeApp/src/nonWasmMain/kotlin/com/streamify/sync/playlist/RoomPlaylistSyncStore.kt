@@ -83,6 +83,7 @@ class RoomPlaylistSyncStore(
                         )
                     }
                 val deadCount = dao.getDeadLetterOps(playlistSyncId).size
+                val trackAdders = dao.getOrderedPairs(local.id).associate { it.songId to it.addedByUserId }
                 val accessState =
                     when (local.collabRole) {
                         "revoked" -> PlaylistSyncAccessState.REVOKED
@@ -97,6 +98,7 @@ class RoomPlaylistSyncStore(
                     members = members,
                     accessState = accessState,
                     deadLetterCount = deadCount,
+                    trackAdders = trackAdders,
                 )
             }
             .distinctUntilChanged()
@@ -159,9 +161,13 @@ class RoomPlaylistSyncStore(
     override suspend fun applySnapshot(snapshot: PlaneGSnapshotResponse) {
         val pl = snapshot.playlist ?: return
         val validTracks = snapshot.tracks.filter { it.trackId.isNotBlank() }
+        val serverTrackIds = validTracks.mapTo(HashSet(validTracks.size)) { it.trackId }
+        val pendingAdds =
+            dao.getPendingOutboxOps(pl.id)
+                .filter { it.opKind == "track_added" && it.targetKey.isNotBlank() && it.targetKey !in serverTrackIds }
         // pair_song_local_playlist.songId has a FOREIGN KEY to song(videoId).
         // On a second device (e.g. tablet on first login), tracks in a synced playlist may not exist in `song` yet.
-        ensureSongsPresent(validTracks.map { it.trackId })
+        ensureSongsPresent(validTracks.map { it.trackId } + pendingAdds.map { it.targetKey })
         runInTransaction {
             val existing = dao.getPlaylistBySyncId(pl.id)
             val localId =
@@ -204,6 +210,22 @@ class RoomPlaylistSyncStore(
                         entryEpoch = t.entryEpoch,
                         modifiedHlc = t.modifiedHlc,
                         modifiedBy = t.modifiedBy,
+                    ),
+                )
+            }
+            pendingAdds.forEachIndexed { offset, op ->
+                val payloadObj = runCatching { json.parseToJsonElement(op.payloadJson).jsonObject }.getOrNull()
+                val sortKey = payloadObj?.get("sort_key")?.jsonPrimitive?.contentOrNull ?: "V"
+                dao.insertPair(
+                    PairSongLocalPlaylist(
+                        playlistId = localId,
+                        songId = op.targetKey,
+                        position = validTracks.size + offset,
+                        sortKey = sortKey,
+                        addedByUserId = null,
+                        entryEpoch = op.expectedEntryEpoch,
+                        modifiedHlc = op.hlc,
+                        modifiedBy = op.deviceId,
                     ),
                 )
             }
