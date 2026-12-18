@@ -117,7 +117,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
-import org.koin.mp.KoinPlatform.getKoin
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
@@ -136,6 +135,9 @@ internal class MediaServiceHandlerImpl(
     private val analyticsRepository: AnalyticsRepository,
     private val discordRepository: DiscordRepository,
     private val coroutineScope: CoroutineScope,
+    private val context: Context,
+    override val player: MediaPlayerInterface,
+    private val serviceStarter: PlaybackServiceStarter? = null,
 ) : MediaPlayerHandler,
     MediaPlayerListener {
     private val scopeLock = Any()
@@ -164,15 +166,11 @@ internal class MediaServiceHandlerImpl(
 
     private val isServiceRunning = AtomicBoolean(false)
     private val listenerAttached = AtomicBoolean(false)
-    private val serviceStarter: PlaybackServiceStarter? by lazy { getKoin().getOrNull<PlaybackServiceStarter>() }
 
     private val killServiceOnExitHot: StateFlow<Boolean> =
         dataStoreManager.killServiceOnExit
             .map { it == TRUE }
             .stateIn(coroutineScope, SharingStarted.Eagerly, true)
-
-    private val context: Context = getKoin().get()
-    override val player: MediaPlayerInterface = getKoin().get()
 
     @Volatile
     private var discordRPC: RichPresenceClient? = null
