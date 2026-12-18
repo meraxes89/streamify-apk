@@ -184,14 +184,6 @@ fun LibraryScreen(
     val selectionState = rememberSongSelectionState()
     val selectionViewModel: SongSelectionViewModel = koinViewModel()
     val tasteViewModel: TasteViewModel = koinViewModel()
-    val collabViewModel: com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel = koinViewModel()
-    val collabUiState by collabViewModel.uiState.collectAsStateWithLifecycle()
-    var showPendingInvitesSheet by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (collabViewModel.isCollabAvailable()) {
-            collabViewModel.loadPendingInvites()
-        }
-    }
     // Held here rather than inside the list item, so the sheet does not close if its card scrolls
     // out of composition behind it.
     var sharingTaste by remember { mutableStateOf<TasteProfile?>(null) }
@@ -677,6 +669,14 @@ private fun YourLibraryTabContent(
     onShareTaste: (TasteProfile) -> Unit,
 ) {
     val nowPlaying by viewModel.nowPlayingVideoId.collectAsStateWithLifecycle()
+    val collabViewModel: com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel = koinViewModel()
+    val collabUiState by collabViewModel.uiState.collectAsStateWithLifecycle()
+    var showPendingInvitesSheet by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (collabViewModel.isCollabAvailable()) {
+            collabViewModel.loadPendingInvites()
+        }
+    }
     val listCanvasSong by viewModel.listCanvasSong.collectAsStateWithLifecycle()
     val yourLocalPlaylist by viewModel.yourLocalPlaylist.collectAsStateWithLifecycle()
     val recentlyAdded by viewModel.recentlyAdded.collectAsStateWithLifecycle()

@@ -41,6 +41,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
@@ -1147,8 +1151,8 @@ private fun AppleMusicCapsuleSegment(
                 .then(
                     if (accessibilityLabel != null) {
                         Modifier.semantics {
-                            this.contentDescription = accessibilityLabel
-                            this.role = androidx.compose.ui.semantics.Role.Button
+                            contentDescription = accessibilityLabel
+                            role = androidx.compose.ui.semantics.Role.Button
                         }
                     } else {
                         Modifier

@@ -532,7 +532,8 @@ class LocalPlaylistViewModel(
                                     val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
                                     val deviceId =
                                         runCatching {
-                                            com.streamify.supabase.resolvePlatformDeviceInfo().deviceId
+                                            val info = com.streamify.supabase.resolvePlatformDeviceInfo()
+                                            "${info.platform}:${info.deviceModel}".ifBlank { "local" }
                                         }.getOrDefault("local")
                                     engine.enqueueAndPushOp(
                                         com.streamify.sync.playlist.QueuedPlaylistOp(

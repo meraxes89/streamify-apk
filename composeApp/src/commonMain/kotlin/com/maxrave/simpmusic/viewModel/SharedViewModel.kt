@@ -199,9 +199,6 @@ class SharedViewModel(
     private val playbackSurfaceRouter: com.streamify.continuity.router.PlaybackSurfaceRouter? by lazy {
         getKoin().getOrNull()
     }
-    private val playbackGateway: com.streamify.continuity.router.PlaybackGateway? by lazy {
-        getKoin().getOrNull()
-    }
     val playbackSurface: StateFlow<com.streamify.continuity.router.PlaybackSurfaceState> by lazy {
         playbackSurfaceRouter?.state ?: MutableStateFlow(com.streamify.continuity.router.PlaybackSurfaceState()).asStateFlow()
     }

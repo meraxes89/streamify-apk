@@ -25,7 +25,6 @@ class NoOpPlaylistRealtimeDoorbell : PlaylistRealtimeDoorbell {
     override fun observePings(playlistIds: Set<String>): Flow<PlaylistDoorbellPing> = emptyFlow()
 
     override suspend fun unsubscribe() {
-        client.disconnect()
     }
 }
 
@@ -41,6 +40,5 @@ class KtorPlaylistRealtimeDoorbell(
         }
 
     override suspend fun unsubscribe() {
-        client.disconnect()
     }
 }

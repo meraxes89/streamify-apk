@@ -287,29 +287,6 @@ fun LocalPlaylistScreen(
         }
     }
     val isCollabOrBlend = collabUiState.isCollaborative || blendState.isBlend
-    LaunchedEffect(isCollabOrBlend, uiState.syncId, lifecycleOwner) {
-        val syncId = uiState.syncId
-        if (isCollabOrBlend && !syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
-            val syncEngine = org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.sync.playlist.PlaylistSyncEngine>()
-            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    try {
-                        syncEngine?.observeForegroundPlaylist(syncId)?.collect {
-                            trackPagingItems.refresh()
-                        }
-                    } catch (ce: kotlinx.coroutines.CancellationException) {
-                        throw ce
-                    } catch (_: Throwable) {
-                        // Keep 30s fallback refresh alive.
-                    }
-                }
-                while (true) {
-                    kotlinx.coroutines.delay(30_000L)
-                    collabViewModel.refreshPlaylist(syncId)
-                }
-            }
-        }
-    }
 
     val aiPainter = rememberVectorPainter(SimpIcons.TipsAndUpdates)
     val limit = 1.5f
@@ -414,6 +391,29 @@ fun LocalPlaylistScreen(
     }
 
     val trackPagingItems: LazyPagingItems<Pair<SongEntity, PairSongLocalPlaylist>> = viewModel.tracksPagingState.collectAsLazyPagingItems()
+    LaunchedEffect(isCollabOrBlend, uiState.syncId, lifecycleOwner) {
+        val syncId = uiState.syncId
+        if (isCollabOrBlend && !syncId.isNullOrBlank() && collabViewModel.isCollabAvailable()) {
+            val syncEngine = org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.sync.playlist.PlaylistSyncEngine>()
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    try {
+                        syncEngine?.observeForegroundPlaylist(syncId)?.collect {
+                            trackPagingItems.refresh()
+                        }
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        // Keep 30s fallback refresh alive.
+                    }
+                }
+                while (true) {
+                    kotlinx.coroutines.delay(30_000L)
+                    collabViewModel.refreshPlaylist(syncId)
+                }
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         snapshotFlow {
             trackPagingItems.loadState

@@ -233,7 +233,7 @@ class ClientMetadataFallbackResolver(
                     else -> if (resp.status.value in 200..299) {
                         val root = runCatching { json.parseToJsonElement(resp.bodyAsText()).jsonObject }.getOrNull()
                         val songsArr = root?.get("songs") as? kotlinx.serialization.json.JsonArray
-                        val songObj = (songsArr?.firstOrNull() as? JsonObject) ?: (root?.get(saavnId) as? JsonObject)
+                        val songObj = (songsArr?.firstOrNull() as? kotlinx.serialization.json.JsonObject) ?: (root?.get(saavnId) as? kotlinx.serialization.json.JsonObject)
                         val rawTitle = songObj?.get("title")?.jsonPrimitive?.contentOrNull
                             ?: songObj?.get("song")?.jsonPrimitive?.contentOrNull
                         val cleanTitle = MetadataSanitizer.cleanTitleOrNull(rawTitle)
