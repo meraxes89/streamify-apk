@@ -46,6 +46,7 @@ data class PlaybackSurfaceState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: ConnectRepeatMode = ConnectRepeatMode.OFF,
     val windowTracks: List<ConnectQueueWindowItem> = emptyList(),
+    val currentQueueItemId: String? = null,
 ) {
     val activeTargetBanner: String?
         get() = when {
@@ -88,6 +89,12 @@ class PlaybackSurfaceRouter(
     @Volatile
     private var isUserScrubbing: Boolean = false
 
+    val isControllingNow: Boolean
+        get() = coordinator.state.value.role == ConnectRole.CONTROLLER
+
+    val currentActiveDeviceId: String?
+        get() = coordinator.state.value.activeDeviceId
+
     init {
         scope.launch {
             combine(coordinator.state, bridge.onlineDevices) { session, devices ->
@@ -117,6 +124,7 @@ class PlaybackSurfaceRouter(
                 shuffleEnabled = session.shuffleEnabled,
                 repeatMode = session.repeatMode,
                 windowTracks = session.windowTracks,
+                currentQueueItemId = session.currentQueueItemId,
             )
         }
         val activeDev = devices.firstOrNull { it.deviceId == session.activeDeviceId }
@@ -146,6 +154,7 @@ class PlaybackSurfaceRouter(
             shuffleEnabled = session.shuffleEnabled,
             repeatMode = session.repeatMode,
             windowTracks = session.windowTracks,
+            currentQueueItemId = session.currentQueueItemId,
         )
     }
 
@@ -298,13 +307,21 @@ class PlaybackSurfaceRouter(
         startTrackId: String,
         sourceContext: String? = null,
         sourceId: String? = null,
+        startIndex: Int? = null,
     ): Boolean {
         if (coordinator.state.value.role != ConnectRole.CONTROLLER) return false
         if (queueTracks.isEmpty()) {
             return onPlayTrackRequested(startTrackId)
         }
-        val window = sliceAsymmetricWindow(queueTracks, startTrackId)
-        val summary = window.firstOrNull { it.trackId == startTrackId } ?: window.first()
+        val window = sliceAsymmetricWindow(queueTracks, startTrackId, startIndex)
+        val summary = if (startIndex != null && startIndex in queueTracks.indices) {
+            val targetItem = queueTracks[startIndex]
+            window.firstOrNull { it.queueItemId == targetItem.queueItemId }
+                ?: window.firstOrNull { it.trackId == startTrackId }
+                ?: window.first()
+        } else {
+            window.firstOrNull { it.trackId == startTrackId } ?: window.first()
+        }
         coordinator.sendCommand(
             type = ConnectCommandType.SET_QUEUE,
             trackId = summary.trackId,
@@ -331,6 +348,53 @@ class PlaybackSurfaceRouter(
             type = ConnectCommandType.QUEUE_INSERT,
             sortKey = if (insertNext) QUEUE_INSERT_NEXT_MARKER else null,
             items = items,
+        )
+        return true
+    }
+
+    fun onQueueMoveRequested(fromIndex: Int, toIndex: Int): Boolean {
+        val cur = coordinator.state.value
+        if (cur.role != ConnectRole.CONTROLLER) return false
+        val win = cur.windowTracks
+        val moved = win.getOrNull(fromIndex) ?: return true
+        if (fromIndex == toIndex || toIndex !in win.indices) return true
+        val without = win.toMutableList().apply { removeAt(fromIndex) }
+        val insertIdx = toIndex.coerceIn(0, without.size)
+        val before = if (insertIdx > 0) without[insertIdx - 1].sortKey else null
+        val after = if (insertIdx < without.size) without[insertIdx].sortKey else null
+        val newSortKey = if (before != null && after != null && before >= after) {
+            before
+        } else {
+            com.streamify.continuity.queue.FractionalQueueEngine.keyBetween(before, after)
+        }
+        coordinator.sendCommand(
+            type = ConnectCommandType.QUEUE_MOVE,
+            queueItemId = moved.queueItemId,
+            trackId = moved.trackId,
+            sortKey = newSortKey,
+        )
+        return true
+    }
+
+    fun onQueueMoveToPlayNextRequested(index: Int): Boolean {
+        val cur = coordinator.state.value
+        if (cur.role != ConnectRole.CONTROLLER) return false
+        val win = cur.windowTracks
+        if (index !in win.indices) return true
+        val currentIdx = win.indexOfFirst { it.queueItemId == cur.currentQueueItemId }
+            .takeIf { it >= 0 } ?: 0
+        val targetIndex = if (index < currentIdx) currentIdx else (currentIdx + 1).coerceAtMost(win.lastIndex)
+        return onQueueMoveRequested(fromIndex = index, toIndex = targetIndex)
+    }
+
+    fun onQueueDeleteRequested(index: Int): Boolean {
+        val cur = coordinator.state.value
+        if (cur.role != ConnectRole.CONTROLLER) return false
+        val target = cur.windowTracks.getOrNull(index) ?: return true
+        coordinator.sendCommand(
+            type = ConnectCommandType.QUEUE_DELETE,
+            queueItemId = target.queueItemId,
+            trackId = target.trackId,
         )
         return true
     }
@@ -393,9 +457,14 @@ class PlaybackSurfaceRouter(
         fun sliceAsymmetricWindow(
             tracks: List<ConnectQueueWindowItem>,
             startTrackId: String,
+            startIndex: Int? = null,
         ): List<ConnectQueueWindowItem> {
             if (tracks.size <= QUEUE_WINDOW_MAX) return tracks
-            val idx = tracks.indexOfFirst { it.trackId == startTrackId }.coerceAtLeast(0)
+            val idx = if (startIndex != null && startIndex in tracks.indices) {
+                startIndex
+            } else {
+                tracks.indexOfFirst { it.trackId == startTrackId }.coerceAtLeast(0)
+            }
             var start = (idx - QUEUE_WINDOW_BEHIND).coerceAtLeast(0)
             val endExclusive = (start + QUEUE_WINDOW_MAX).coerceAtMost(tracks.size)
             if (endExclusive - start < QUEUE_WINDOW_MAX) {

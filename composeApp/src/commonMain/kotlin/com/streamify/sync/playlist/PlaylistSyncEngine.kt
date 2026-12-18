@@ -178,6 +178,9 @@ class PlaylistSyncEngine(
             val result = withPlaylistLock(playlistSyncId) { syncPlaylistLocked(playlistSyncId) }
             deferred.complete(result)
             result
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            deferred.complete(false)
+            throw e
         } catch (t: Throwable) {
             deferred.completeExceptionally(t)
             throw t

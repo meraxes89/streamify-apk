@@ -549,16 +549,12 @@ private fun NowPlayingSoundCloudLayout(
                         onClick = actions.onDismiss,
                     )
                     // The output button Classic and M3 Expressive use, opening the same sheet.
-                    Box(
-                        modifier =
-                            Modifier.semantics {
-                                contentDescription = state.activeOutput.accessibilityStateLabel()
-                            },
-                    ) {
+                    Box {
                         CornerIconButton(
                             backdrop = backdrop,
                             icon = state.activeOutput.icon(),
                             tint = if (state.activeOutput.isExternalOrRemote) colors.primary else colors.onSurface,
+                            contentDescription = state.activeOutput.accessibilityStateLabel(),
                             onClick = { showOutputSheet = true },
                         )
                         if (state.activeOutput.hasAvailableConnectPeers) {
@@ -1094,6 +1090,7 @@ private fun RoundButton(
     iconSize: Dp,
     enabled: Boolean = true,
     tint: Color = MaterialTheme.colorScheme.onSurface,
+    contentDescription: String? = null,
     onClick: () -> Unit,
 ) {
     // A 1dp highlight, as on the other small round glass buttons: a circle this size catches only a
@@ -1102,7 +1099,7 @@ private fun RoundButton(
         IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxSize()) {
             Icon(
                 imageVector = icon,
-                contentDescription = null,
+                contentDescription = contentDescription,
                 tint = if (enabled) tint else tint.copy(alpha = 0.38f),
                 modifier = Modifier.size(iconSize),
             )
@@ -1118,9 +1115,18 @@ private fun CornerIconButton(
     backdrop: PlatformBackdrop,
     icon: ImageVector,
     tint: Color,
+    contentDescription: String? = null,
     onClick: () -> Unit,
 ) {
-    RoundButton(backdrop = backdrop, icon = icon, size = 40.dp, iconSize = 24.dp, tint = tint, onClick = onClick)
+    RoundButton(
+        backdrop = backdrop,
+        icon = icon,
+        size = 40.dp,
+        iconSize = 24.dp,
+        tint = tint,
+        contentDescription = contentDescription,
+        onClick = onClick,
+    )
 }
 
 /**

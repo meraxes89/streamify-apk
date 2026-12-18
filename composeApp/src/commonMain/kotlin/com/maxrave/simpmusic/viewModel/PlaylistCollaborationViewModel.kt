@@ -226,6 +226,9 @@ class PlaylistCollaborationViewModel(
         }
     }
 
+    private var loadPendingInvitesJob: Job? = null
+    private var invitesVersion: Long = 0L
+
     private fun runGuardedAction(
         actionKey: String,
         block: suspend () -> Unit,
@@ -321,6 +324,10 @@ class PlaylistCollaborationViewModel(
                 try {
                     syncEngine.pushPendingForPlaylist(playlistSyncId)
                     syncEngine.syncPlaylist(playlistSyncId)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Best-effort refresh; keep UI responsive without crashing viewModelScope
                 } finally {
                     _uiState.update { it.copy(isSyncing = false) }
                 }
@@ -334,6 +341,10 @@ class PlaylistCollaborationViewModel(
             _uiState.update { it.copy(playlistSyncId = playlistSyncId, isSyncing = true) }
             try {
                 syncEngine.syncPlaylist(playlistSyncId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Best-effort load; local observer continues to surface cached state
             } finally {
                 _uiState.update { it.copy(isSyncing = false) }
             }
@@ -584,12 +595,15 @@ class PlaylistCollaborationViewModel(
 
     fun loadPendingInvites() {
         if (!isCollabAvailable()) return
-        viewModelScope.launch {
-            val res = client.getMyPlaylistInvites()
-            if (res is RpcResult.Ok && res.data.status == "OK") {
-                _uiState.update { it.copy(pendingInvites = res.data.invites) }
+        if (loadPendingInvitesJob?.isActive == true) return
+        val reqVersion = invitesVersion
+        loadPendingInvitesJob =
+            viewModelScope.launch {
+                val res = client.getMyPlaylistInvites()
+                if (res is RpcResult.Ok && res.data.status == "OK" && invitesVersion == reqVersion) {
+                    _uiState.update { it.copy(pendingInvites = res.data.invites) }
+                }
             }
-        }
     }
 
     fun acceptTargetedInvite(
@@ -601,6 +615,7 @@ class PlaylistCollaborationViewModel(
             val res = client.acceptTargetedPlaylistInvite(inviteId)
             if (res is RpcResult.Ok && res.data.status == "OK") {
                 val plId = res.data.playlistId ?: return@runGuardedAction
+                invitesVersion++
                 syncEngine.syncPlaylist(plId)
                 _uiState.update { state ->
                     state.copy(pendingInvites = state.pendingInvites.filterNot { it.inviteId == inviteId })
@@ -617,6 +632,7 @@ class PlaylistCollaborationViewModel(
         runGuardedAction("decline_targeted:$inviteId") {
             val res = client.declinePlaylistInvite(inviteId)
             if (res is RpcResult.Ok && res.data.status == "OK") {
+                invitesVersion++
                 _uiState.update { state ->
                     state.copy(pendingInvites = state.pendingInvites.filterNot { it.inviteId == inviteId })
                 }

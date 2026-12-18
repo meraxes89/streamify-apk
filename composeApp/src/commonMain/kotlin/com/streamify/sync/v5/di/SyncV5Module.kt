@@ -196,8 +196,7 @@ val syncV5Module = module {
             store = get(),
             doorbell = get(),
             deviceIdProvider = {
-                val info = com.streamify.supabase.resolvePlatformDeviceInfo()
-                "${info.platform}:${info.deviceModel}".ifBlank { "local" }
+                getOrNull<StreamifySyncEngine>()?.getOrCreateDeviceId() ?: "kmp_device"
             },
             isReadOnlyBlend = { syncId ->
                 val status = overlayStore.overlays.value[syncId]?.status
@@ -240,7 +239,13 @@ val syncV5Module = module {
     single { DeviceSessionRegistrar(get()) { Clock.System.now().toEpochMilliseconds() } }
     single { LocalRepairBackoffStore() }
     single {
-        val httpClient = getOrNull<io.ktor.client.HttpClient>() ?: io.ktor.client.HttpClient()
+        val httpClient = getOrNull<io.ktor.client.HttpClient>() ?: io.ktor.client.HttpClient {
+            install(io.ktor.client.plugins.HttpTimeout) {
+                requestTimeoutMillis = 15_000L
+                connectTimeoutMillis = 10_000L
+                socketTimeoutMillis = 15_000L
+            }
+        }
         ClientMetadataFallbackResolver(
             store = get(),
             backoffStore = get(),

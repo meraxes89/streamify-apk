@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -35,7 +36,7 @@ class RoomPlaylistSyncStore(
     private val changeVersion = MutableStateFlow(0L)
 
     private fun notifyChanged() {
-        changeVersion.value++
+        changeVersion.update { it + 1L }
     }
     override suspend fun getCursor(playlistSyncId: String): Long =
         dao.getCursor(playlistSyncId)?.lastSeenSeq ?: 0L

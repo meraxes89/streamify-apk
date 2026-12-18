@@ -2627,6 +2627,61 @@ class SharedViewModel(
         }
     }
 
+    fun swapQueueItems(from: Int, to: Int) {
+        viewModelScope.launch {
+            val gateway = playbackGateway
+            if (gateway != null) {
+                gateway.swap(from, to)
+            } else {
+                mediaPlayerHandler.swap(from, to)
+            }
+        }
+    }
+
+    fun moveQueueItemUp(index: Int) {
+        viewModelScope.launch {
+            val gateway = playbackGateway
+            if (gateway != null) {
+                gateway.moveItemUp(index)
+            } else {
+                mediaPlayerHandler.moveItemUp(index)
+            }
+        }
+    }
+
+    fun moveQueueItemDown(index: Int) {
+        viewModelScope.launch {
+            val gateway = playbackGateway
+            if (gateway != null) {
+                gateway.moveItemDown(index)
+            } else {
+                mediaPlayerHandler.moveItemDown(index)
+            }
+        }
+    }
+
+    fun moveQueueItemToPlayNext(index: Int) {
+        viewModelScope.launch {
+            val gateway = playbackGateway
+            if (gateway != null) {
+                gateway.moveItemToPlayNext(index)
+            } else {
+                mediaPlayerHandler.moveItemToPlayNext(index)
+            }
+        }
+    }
+
+    fun removeQueueItem(index: Int) {
+        viewModelScope.launch {
+            val gateway = playbackGateway
+            if (gateway != null) {
+                gateway.removeMediaItem(index)
+            } else {
+                mediaPlayerHandler.removeMediaItem(index)
+            }
+        }
+    }
+
     fun addListToQueue(listTrack: ArrayList<Track>) {
         viewModelScope.launch {
             // A radio, a mix or an Endless queue has no end to append to, so a single song (the swipe

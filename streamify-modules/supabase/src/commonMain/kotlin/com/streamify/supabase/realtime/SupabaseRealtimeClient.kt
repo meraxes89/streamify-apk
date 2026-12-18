@@ -77,37 +77,44 @@ class NtpClockFilter(
 ) {
     data class Sample(val rttMs: Long, val offsetMs: Long, val isMonotonic: Boolean = false)
 
-    @Volatile
-    private var samples: List<Sample> = emptyList()
+    private data class FilterState(
+        val samples: List<Sample> = emptyList(),
+        val rpcSamples: List<Sample> = emptyList(),
+        val bestOffsetMs: Long = 0L,
+        val bestMonotonicOffsetMs: Long = 0L,
+        val hasMonotonicSample: Boolean = false,
+        val bestRttMs: Long = Long.MAX_VALUE,
+    )
 
-    @Volatile
-    private var rpcSamples: List<Sample> = emptyList()
+    private val state = MutableStateFlow(FilterState())
 
-    @Volatile
-    var bestOffsetMs: Long = 0L
-        private set
+    val bestOffsetMs: Long
+        get() = state.value.bestOffsetMs
 
-    @Volatile
-    var bestMonotonicOffsetMs: Long = 0L
-        private set
+    val bestMonotonicOffsetMs: Long
+        get() = state.value.bestMonotonicOffsetMs
 
-    @Volatile
-    var hasMonotonicSample: Boolean = false
-        private set
+    val hasMonotonicSample: Boolean
+        get() = state.value.hasMonotonicSample
 
-    @Volatile
-    var bestRttMs: Long = Long.MAX_VALUE
-        private set
+    val bestRttMs: Long
+        get() = state.value.bestRttMs
 
     fun recordSample(t1LocalSentMs: Long, t2ServerMs: Long, t3ServerMs: Long, t4LocalRecvMs: Long): Long {
         val rtt = ((t4LocalRecvMs - t1LocalSentMs) - (t3ServerMs - t2ServerMs)).coerceAtLeast(0L)
         val offset = ((t2ServerMs - t1LocalSentMs) + (t3ServerMs - t4LocalRecvMs)) / 2L
-        val next = (samples + Sample(rttMs = rtt, offsetMs = offset)).takeLast(maxSamples)
-        samples = next
-        val best = next.minByOrNull { it.rttMs }!!
-        bestRttMs = best.rttMs
-        bestOffsetMs = best.offsetMs
-        return bestOffsetMs
+        var updatedOffset = offset
+        state.update { cur ->
+            val next = (cur.samples + Sample(rttMs = rtt, offsetMs = offset)).takeLast(maxSamples)
+            val best = next.minByOrNull { it.rttMs }!!
+            updatedOffset = best.offsetMs
+            cur.copy(
+                samples = next,
+                bestRttMs = best.rttMs,
+                bestOffsetMs = best.offsetMs,
+            )
+        }
+        return updatedOffset
     }
 
     /**
@@ -122,20 +129,27 @@ class NtpClockFilter(
         maxRttMs: Long = MAX_ACCEPTABLE_RPC_RTT_MS,
     ): Long? {
         val rtt = (t1MonotonicMs - t0MonotonicMs).coerceAtLeast(0L)
-        if (rtt > maxRttMs && rpcSamples.isNotEmpty()) {
-            return null
+        var rejected = false
+        var updatedOffset = 0L
+        state.update { cur ->
+            if (rtt > maxRttMs && cur.rpcSamples.isNotEmpty()) {
+                rejected = true
+                return@update cur
+            }
+            rejected = false
+            val estimatedServerAtT1 = serverTimeMs + (rtt / 2L)
+            val monoOffset = estimatedServerAtT1 - t1MonotonicMs
+            val next = (cur.rpcSamples + Sample(rttMs = rtt, offsetMs = monoOffset, isMonotonic = true)).takeLast(maxSamples)
+            val best = next.minByOrNull { it.rttMs }!!
+            updatedOffset = best.offsetMs
+            cur.copy(
+                rpcSamples = next,
+                hasMonotonicSample = true,
+                bestMonotonicOffsetMs = best.offsetMs,
+                bestRttMs = if (best.rttMs < cur.bestRttMs || cur.samples.isEmpty()) best.rttMs else cur.bestRttMs,
+            )
         }
-        val estimatedServerAtT1 = serverTimeMs + (rtt / 2L)
-        val monoOffset = estimatedServerAtT1 - t1MonotonicMs
-        val next = (rpcSamples + Sample(rttMs = rtt, offsetMs = monoOffset, isMonotonic = true)).takeLast(maxSamples)
-        rpcSamples = next
-        val best = next.minByOrNull { it.rttMs }!!
-        hasMonotonicSample = true
-        bestMonotonicOffsetMs = best.offsetMs
-        if (best.rttMs < bestRttMs || samples.isEmpty()) {
-            bestRttMs = best.rttMs
-        }
-        return bestMonotonicOffsetMs
+        return if (rejected) null else updatedOffset
     }
 
     fun nowMonotonicMs(): Long = monotonicMs()

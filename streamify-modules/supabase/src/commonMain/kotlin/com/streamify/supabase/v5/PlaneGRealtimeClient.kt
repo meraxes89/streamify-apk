@@ -14,6 +14,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
@@ -122,7 +123,10 @@ class PlaneGRealtimeClient(
     @kotlin.concurrent.Volatile
     private var activeSession: DefaultClientWebSocketSession? = null
 
+    private val disconnectGeneration = MutableStateFlow(0L)
+
     suspend fun disconnect() {
+        disconnectGeneration.value += 1L
         val session = activeSession
         activeSession = null
         if (session != null) {
@@ -131,6 +135,7 @@ class PlaneGRealtimeClient(
     }
 
     fun close() {
+        disconnectGeneration.value += 1L
         activeSession = null
         if (wsClientInitialized) {
             runCatching { wsClient.close() }
@@ -141,9 +146,10 @@ class PlaneGRealtimeClient(
         if (playlistIds.isEmpty()) return emptyFlow()
         val wsUrl = PhoenixFrameCodec.buildWebSocketUrl(supabaseUrl, anonKey)
         return flow {
+            val startGen = disconnectGeneration.value
             var backoffMs = 2_000L
             var nextRef = 1L
-            while (currentCoroutineContext().isActive) {
+            while (currentCoroutineContext().isActive && disconnectGeneration.value == startGen) {
                 val token = tokenProvider()?.takeIf { it.isNotBlank() && it != anonKey }
                 if (token == null) {
                     delay(5_000L)

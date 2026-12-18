@@ -1135,13 +1135,13 @@ fun NowPlayingContentSpotify(
                                                             .weight(1f, fill = false)
                                                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                                             .clip(CircleShape)
+                                                            .semantics(mergeDescendants = true) {
+                                                                contentDescription = state.activeOutput.accessibilityStateLabel()
+                                                            }
                                                             .clickable(
                                                                 role = androidx.compose.ui.semantics.Role.Button,
                                                                 onClick = { showOutputSheet = true },
-                                                            )
-                                                            .semantics {
-                                                                contentDescription = state.activeOutput.accessibilityStateLabel()
-                                                            },
+                                                            ),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                 ) {

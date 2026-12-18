@@ -115,9 +115,9 @@ class ConnectSessionCoordinator(
     private val nowServerMs: () -> Long,
     private val idGenerator: () -> String = { FractionalQueueEngine.generateUuidV7(nowServerMs()) },
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
-    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private var scope = CoroutineScope(SupervisorJob() + dispatcher)
     val arbitrator = PlaybackCommandArbitrator()
     val queueEngine = FractionalQueueEngine()
 
@@ -147,6 +147,9 @@ class ConnectSessionCoordinator(
         rollbackJob = null
         preMuteRollbackJob?.cancel()
         preMuteRollbackJob = null
+        if (!scope.isActive) {
+            scope = CoroutineScope(SupervisorJob() + dispatcher)
+        }
         pendingMutations.clear()
         lastQueueFullRequestAtMs = 0L
         arbitrator.reset()
@@ -155,6 +158,22 @@ class ConnectSessionCoordinator(
         val init = ConnectSessionState(selfDeviceId = selfDeviceId)
         confirmedRemoteState = init
         _state.value = init
+    }
+
+    fun shutdown() = lock.withLock {
+        rollbackJob?.cancel()
+        rollbackJob = null
+        preMuteRollbackJob?.cancel()
+        preMuteRollbackJob = null
+        scope.cancel()
+        pendingMutations.clear()
+        lastQueueFullRequestAtMs = 0L
+        arbitrator.reset()
+        queueEngine.replaceAll(emptyList(), newVersion = 0L)
+        roleBeforeQuarantine = ConnectRole.IDLE
+        val reset = ConnectSessionState()
+        confirmedRemoteState = reset
+        _state.value = reset
     }
 
     fun setQuarantined(quarantined: Boolean, reason: String? = null) = lock.withLock {
@@ -171,7 +190,7 @@ class ConnectSessionCoordinator(
                     else -> cur.role
                 }
             }
-            if (cur.role == ConnectRole.HANDOFF_PENDING) {
+            if (cur.role == ConnectRole.HANDOFF_PENDING || preMuteRollbackJob?.isActive == true) {
                 _effects.tryEmit(ContinuityEffect.AbortMutedPreBuffer)
             }
             rollbackJob?.cancel()
