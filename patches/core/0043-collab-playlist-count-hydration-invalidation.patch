@@ -203,14 +203,22 @@ diff --git a/data/src/commonMain/kotlin/com/maxrave/data/paging/LocalPlaylistPag
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt
 --- a/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt
-@@ -106,8 +106,11 @@ internal class LocalPlaylistRepositoryImpl(
+@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.IO
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.flow.flow
+ import kotlinx.coroutines.flow.flowOn
+ import kotlinx.coroutines.flow.map
+@@ -106,8 +107,11 @@ internal class LocalPlaylistRepositoryImpl(
          }.flowOn(Dispatchers.IO)
  
      override fun listTrackFlow(id: Long): Flow<List<String>> =
          localDataSource.getListTracksFlowOfLocalPlaylist(id)
  
 +    override fun observeTrackCount(id: Long): Flow<Int> =
-+        kotlinx.coroutines.flow.distinctUntilChanged(localDataSource.observePlaylistTrackCount(id))
++        localDataSource.observePlaylistTrackCount(id).distinctUntilChanged()
 +
      override fun searchTracks(
          id: Long,
