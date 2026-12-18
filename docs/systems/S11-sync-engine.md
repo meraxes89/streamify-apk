@@ -78,4 +78,4 @@ tests: [streamify-modules/supabase/src/commonTest/, composeApp/src/commonTest/ko
 
 - Keep the S11 page in lockstep with any RPC contract change.
 
-<!-- doc-verified-against: 07d96bb5a8048736af04d31a97a2a0a67216ad52 -->
+<!-- doc-verified-against: e5ac305617e6e33de215ecb9bc41565dcec7fe1b -->
