@@ -281,17 +281,30 @@ CREATE INDEX IF NOT EXISTS idx_vault_folders_parent_id
     ON public.vault_folders (parent_id);
 
 -- ============================================================================
--- 5. Unschedule duplicate pg_cron jobs
+-- 5. Unschedule duplicate pg_cron jobs (guarded when pg_cron is absent in CI)
 -- ============================================================================
 DO $$
+DECLARE
+    v_has_dup_presence BOOLEAN := FALSE;
+    v_has_dup_plane_b  BOOLEAN := FALSE;
 BEGIN
-    IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'plane_c_sweep_expired_presence')
-       AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'plane_c_sweep_expired_presence_15m') THEN
-        PERFORM cron.unschedule('plane_c_sweep_expired_presence');
-    END IF;
+    IF to_regclass('cron.job') IS NOT NULL THEN
+        EXECUTE $q$
+            SELECT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'plane_c_sweep_expired_presence')
+               AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'plane_c_sweep_expired_presence_15m')
+        $q$ INTO v_has_dup_presence;
 
-    IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'plane-b-partition-maintenance')
-       AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'maintain_plane_b_partitions_daily') THEN
-        PERFORM cron.unschedule('plane-b-partition-maintenance');
+        IF v_has_dup_presence THEN
+            EXECUTE $q$SELECT cron.unschedule('plane_c_sweep_expired_presence')$q$;
+        END IF;
+
+        EXECUTE $q$
+            SELECT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'plane-b-partition-maintenance')
+               AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'maintain_plane_b_partitions_daily')
+        $q$ INTO v_has_dup_plane_b;
+
+        IF v_has_dup_plane_b THEN
+            EXECUTE $q$SELECT cron.unschedule('plane-b-partition-maintenance')$q$;
+        END IF;
     END IF;
 END $$;
