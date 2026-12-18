@@ -81,6 +81,7 @@ import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter.Companion.SPEED_PI
 import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
 import com.maxrave.media3.session.GainMixer
 import com.maxrave.media3.session.PlayerSlot
+import com.maxrave.media3.session.SessionAdapterLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CompletableJob
@@ -349,7 +350,8 @@ internal class CrossfadeExoPlayerAdapter(
     private val waveformReader: WaveformReader,
     private val sessionPins: SaavnSessionPins? = null,
     private val cacheRepository: CacheRepository,
-) : MediaPlayerInterface {
+) : MediaPlayerInterface,
+    SessionAdapterLifecycle {
     // ========== Internal State Enum (same as GstreamerPlayerAdapter) ==========
 
     private enum class InternalState {
@@ -544,13 +546,27 @@ internal class CrossfadeExoPlayerAdapter(
     private var isReleased = false
 
     @Volatile
+    private var isReleasing = false
+
+    @Volatile
+    private var boundGeneration: Long = 0L
+
+    @Volatile
+    private var boundSessionScope: CoroutineScope? = null
+
+    val isSessionActive: Boolean
+        get() = !isReleased && !isReleasing
+
+    @Volatile
     private var sessionJob: CompletableJob = SupervisorJob(coroutineScope.coroutineContext[Job])
 
     @Volatile
     private var adapterScope: CoroutineScope = CoroutineScope(coroutineScope.coroutineContext + sessionJob)
 
     private fun activeAdapterScope(): CoroutineScope {
-        ensureInitialized()
+        if (!isReleasing) {
+            ensureInitialized()
+        }
         return synchronized(lifecycleLock) { adapterScope }
     }
 
@@ -903,13 +919,17 @@ internal class CrossfadeExoPlayerAdapter(
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
 
-    // Single audio session shared across all players this adapter builds (#606): prevents
-    // per-track AudioFlinger/HAL session churn and keeps LoudnessEnhancer/OEM effects stable.
-    private val sharedAudioSessionId: Int =
+    private fun allocateAudioSessionId(): Int =
         audioManager
             ?.generateAudioSessionId()
             ?.takeIf { it != AudioManager.ERROR && it > 0 }
             ?: 0
+
+    // Single audio session shared across all players this adapter builds (#606): prevents
+    // per-track AudioFlinger/HAL session churn and keeps LoudnessEnhancer/OEM effects stable.
+    // Reallocated on a fresh session generation after teardown releases the previous id.
+    @Volatile
+    private var sharedAudioSessionId: Int = allocateAudioSessionId()
 
     // Create an initial idle ExoPlayer for MediaSession to hold
     private val initialPlayerWithFilter = createExoPlayerInstance()
@@ -1355,12 +1375,14 @@ internal class CrossfadeExoPlayerAdapter(
     // ========== Playback Control ==========
 
     override fun play() {
-        Logger.d(TAG, "play() called (state: $internalState, playWhenReady: $internalPlayWhenReady, released: $isReleased)")
+        Logger.d(TAG, "play() called (state: $internalState, playWhenReady: $internalPlayWhenReady, released: $isReleased, releasing: $isReleasing)")
+        if (isReleasing) return
         ensureInitialized()
         runOnMainSync { playInternal() }
     }
 
     private fun playInternal() {
+        if (isReleasing || isReleased) return
         val capturedEpoch = commandEpoch.incrementAndGet()
         castRemotePlayer?.let { remote ->
             internalPlayWhenReady = true
@@ -1438,10 +1460,12 @@ internal class CrossfadeExoPlayerAdapter(
 
     override fun pause() {
         Logger.d(TAG, "pause() called (state: $internalState, playWhenReady: $internalPlayWhenReady)")
+        if (isReleasing || isReleased) return
         runOnMainSync { pauseInternal(abandonFocus = true) }
     }
 
     private fun pauseInternal(abandonFocus: Boolean) {
+        if (isReleasing || isReleased) return
         commandEpoch.incrementAndGet()
         autoAdvance.clearAll()
         castRemotePlayer?.let { remote ->
@@ -1497,10 +1521,12 @@ internal class CrossfadeExoPlayerAdapter(
     }
 
     override fun stop() {
+        if (isReleasing || isReleased) return
         runOnMainSync { stopInternal() }
     }
 
     private fun stopInternal() {
+        if (isReleasing || isReleased) return
         commandEpoch.incrementAndGet()
         castRemotePlayer?.let { remote ->
             remote.stop()
@@ -1529,6 +1555,7 @@ internal class CrossfadeExoPlayerAdapter(
     }
 
     override fun seekTo(positionMs: Long) {
+        if (isReleasing || isReleased) return
         // A live broadcast is followed at its live edge: its seek bar shows LIVE, not a length.
         if (isCurrentTrackLive()) return
         castRemotePlayer?.let { remote ->
@@ -1542,6 +1569,7 @@ internal class CrossfadeExoPlayerAdapter(
     }
 
     private fun seekToInternal(positionMs: Long) {
+        if (isReleasing || isReleased) return
         commandEpoch.incrementAndGet()
         autoAdvance.clearAll()
         // ADR-030 review #7: seek-to-start is a new playback instance —
@@ -1578,6 +1606,7 @@ internal class CrossfadeExoPlayerAdapter(
         mediaItemIndex: Int,
         positionMs: Long,
     ) {
+        if (isReleasing || isReleased) return
         if (mediaItemIndex !in playlist.indices) return
         runOnMainSync { seekToIndexInternal(mediaItemIndex, positionMs) }
     }
@@ -1586,6 +1615,7 @@ internal class CrossfadeExoPlayerAdapter(
         mediaItemIndex: Int,
         positionMs: Long,
     ) {
+        if (isReleasing || isReleased) return
         val capturedEpoch = commandEpoch.incrementAndGet()
         // ADR-030 review #7: same-item restart at 0 is a new instance
         // (the load path's funnel only fires for different items).
@@ -2374,16 +2404,20 @@ internal class CrossfadeExoPlayerAdapter(
     // ========== Release Resources ==========
 
     override fun ensureInitialized() {
-        if (!isReleased) return
+        if (!isReleased || isReleasing) return
         runOnMainSync { ensureInitializedInternal() }
     }
 
     private fun ensureInitializedInternal() {
         synchronized(lifecycleLock) {
-            if (!isReleased) return
+            if (!isReleased || isReleasing) return
             Logger.w(TAG, "ensureInitialized: recreating session epoch and primary ExoPlayer")
-            sessionJob = SupervisorJob(coroutineScope.coroutineContext[Job])
-            adapterScope = CoroutineScope(coroutineScope.coroutineContext + sessionJob)
+            val parentScope = boundSessionScope ?: coroutineScope
+            sessionJob = SupervisorJob(parentScope.coroutineContext[Job])
+            adapterScope = CoroutineScope(parentScope.coroutineContext + sessionJob)
+            if (sharedAudioSessionId == 0) {
+                sharedAudioSessionId = allocateAudioSessionId()
+            }
             val fresh = createExoPlayerInstance(ownsSession = true)
             currentPlayer = fresh.player
             currentPlayerFilter = fresh.filter
@@ -2391,6 +2425,83 @@ internal class CrossfadeExoPlayerAdapter(
             pipelineCollector.promote(fresh.player)
             startSessionCollectors()
             isReleased = false
+        }
+    }
+
+    override fun bindSession(
+        generation: Long,
+        sessionScope: CoroutineScope,
+    ) {
+        runOnMainSync {
+            synchronized(lifecycleLock) {
+                boundGeneration = generation
+                boundSessionScope = sessionScope
+                isReleasing = false
+                if (isReleased || currentPlayer == null) {
+                    isReleased = true
+                    ensureInitializedInternal()
+                } else {
+                    // Preserve a live player primed right before onCreate(); re-parent only the
+                    // session collectors onto the new generation's scope without duplicating jobs.
+                    sessionJob.cancel()
+                    sessionJob = SupervisorJob(sessionScope.coroutineContext[Job])
+                    adapterScope = CoroutineScope(sessionScope.coroutineContext + sessionJob)
+                    startSessionCollectors()
+                }
+                Logger.w(TAG, "bindSession: gen=$generation active=$isSessionActive sharedSession=$sharedAudioSessionId")
+            }
+        }
+    }
+
+    override fun beginRelease(generation: Long) {
+        runOnMainSync {
+            synchronized(lifecycleLock) {
+                if (isReleased || isReleasing) return@synchronized
+                if (boundGeneration != 0L && boundGeneration != generation) return@synchronized
+                isReleasing = true
+                commandEpoch.incrementAndGet()
+                internalSleepFadeFactor = 1f
+                internalPlayWhenReady = false
+                eightDOrbit.setPlaying(false)
+                // Cancel active work synchronously and halt audio output immediately, while
+                // keeping ExoPlayers and sharedAudioSessionId alive for Step 3 snapshot reads.
+                currentLoadJob?.cancel()
+                precacheJob?.cancel()
+                positionUpdateJob?.cancel()
+                saavnHotSwapCollectJob?.cancel()
+                saavnRaceCollectJob?.cancel()
+                crossfadeJob?.cancel()
+                hotSwapJob?.cancel()
+                currentPlayer?.let {
+                    runCatching {
+                        it.playWhenReady = false
+                        it.pause()
+                    }
+                }
+                secondaryPlayer?.let {
+                    runCatching {
+                        it.playWhenReady = false
+                        it.pause()
+                    }
+                }
+                hotSwapPlayer?.let {
+                    runCatching {
+                        it.playWhenReady = false
+                        it.pause()
+                    }
+                }
+                Logger.w(TAG, "beginRelease: gen=$generation transport frozen")
+            }
+        }
+    }
+
+    override fun finishRelease(generation: Long) {
+        runOnMainSync {
+            synchronized(lifecycleLock) {
+                if (isReleased) return@synchronized
+                if (boundGeneration != 0L && boundGeneration != generation) return@synchronized
+                releaseInternalLocked()
+            }
         }
     }
 
@@ -2402,48 +2513,56 @@ internal class CrossfadeExoPlayerAdapter(
     private fun releaseInternal() {
         synchronized(lifecycleLock) {
             if (isReleased) return
-            isReleased = true
-            commandEpoch.incrementAndGet()
-            internalSleepFadeFactor = 1f
-            Logger.w(TAG, "releaseInternal: tearing down players, session jobs, and audio focus")
-            eightDOrbit.setPlaying(false)
-            // Cancel all ongoing session jobs (never cancel process-level coroutineScope)
-            currentLoadJob?.cancel()
-            precacheJob?.cancel()
-            positionUpdateJob?.cancel()
-            saavnHotSwapCollectJob?.cancel()
-            saavnRaceCollectJob?.cancel()
-
-            // Cancel crossfade
-            crossfadeJob?.cancel()
-            secondaryPlayer?.let {
-                runCatching {
-                    it.playWhenReady = false
-                    it.stop()
-                    it.release()
-                }
-            }
-            secondaryPlayer = null
-            secondaryPlayerFilter = null
-            currentPlayerFilter = null
-            isCrossfading = false
-
-            // Cancel JioSaavn hot-swap (#575): collector, in-flight prepare, watch
-            // job and both retained players — nothing may outlive release().
-            hotSwapJob?.cancel()
-            hotSwapPlayer?.let { runCatching { cleanupPlayerInternal(it) } }
-            hotSwapPlayer = null
-            hotSwapFilter = null
-            runCatching { releaseRetainedHotSwapOldPlayer() }
-
-            duckGain = 1.0f
-            gainMixer.setDuck(1.0f)
-            gainMixer.resetForStop()
-            runCatching { audioFocusCoordinator.onStopOrRelease() }
-            sessionJob.cancel()
-            runCatching { cleanupCurrentPlayerInternal(resetStateToIdle = true) }
-            runCatching { clearAllPrecacheInternal() }
+            releaseInternalLocked()
         }
+    }
+
+    private fun releaseInternalLocked() {
+        isReleased = true
+        isReleasing = false
+        boundGeneration = 0L
+        boundSessionScope = null
+        commandEpoch.incrementAndGet()
+        internalSleepFadeFactor = 1f
+        Logger.w(TAG, "releaseInternal: tearing down players, session jobs, and audio focus")
+        eightDOrbit.setPlaying(false)
+        // Cancel all ongoing session jobs (never cancel process-level coroutineScope)
+        currentLoadJob?.cancel()
+        precacheJob?.cancel()
+        positionUpdateJob?.cancel()
+        saavnHotSwapCollectJob?.cancel()
+        saavnRaceCollectJob?.cancel()
+
+        // Cancel crossfade
+        crossfadeJob?.cancel()
+        secondaryPlayer?.let {
+            runCatching {
+                it.playWhenReady = false
+                it.stop()
+                it.release()
+            }
+        }
+        secondaryPlayer = null
+        secondaryPlayerFilter = null
+        currentPlayerFilter = null
+        isCrossfading = false
+
+        // Cancel JioSaavn hot-swap (#575): collector, in-flight prepare, watch
+        // job and both retained players — nothing may outlive release().
+        hotSwapJob?.cancel()
+        hotSwapPlayer?.let { runCatching { cleanupPlayerInternal(it) } }
+        hotSwapPlayer = null
+        hotSwapFilter = null
+        runCatching { releaseRetainedHotSwapOldPlayer() }
+
+        duckGain = 1.0f
+        gainMixer.setDuck(1.0f)
+        gainMixer.resetForStop()
+        runCatching { audioFocusCoordinator.onStopOrRelease() }
+        sessionJob.cancel()
+        runCatching { cleanupCurrentPlayerInternal(resetStateToIdle = true) }
+        runCatching { clearAllPrecacheInternal() }
+        sharedAudioSessionId = 0
     }
 
     // ========== Internal: State Transition ==========

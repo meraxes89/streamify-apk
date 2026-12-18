@@ -24,6 +24,7 @@ actual fun createMediaServiceHandler(
         coroutineScope = coroutineScope,
         context = koin.get(),
         player = koin.get(),
+        preferencesCache = koin.get(),
         serviceStarter = koin.getOrNull(),
     )
 }

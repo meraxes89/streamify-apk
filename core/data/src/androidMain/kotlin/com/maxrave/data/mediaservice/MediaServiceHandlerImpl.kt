@@ -83,6 +83,10 @@ import com.maxrave.domain.utils.toListName
 import com.maxrave.domain.utils.toSongEntity
 import com.maxrave.domain.utils.toTrack
 import com.maxrave.logger.Logger
+import com.maxrave.media3.session.PlaybackPreferencesCache
+import com.maxrave.media3.session.PlaybackSessionHandle
+import com.maxrave.media3.session.PlaybackSessionHost
+import com.maxrave.media3.session.ReleaseReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
@@ -137,9 +141,11 @@ internal class MediaServiceHandlerImpl(
     private val coroutineScope: CoroutineScope,
     private val context: Context,
     override val player: MediaPlayerInterface,
+    private val preferencesCache: PlaybackPreferencesCache,
     private val serviceStarter: PlaybackServiceStarter? = null,
 ) : MediaPlayerHandler,
-    MediaPlayerListener {
+    MediaPlayerListener,
+    PlaybackSessionHost {
     private val scopeLock = Any()
 
     @Volatile
@@ -166,11 +172,7 @@ internal class MediaServiceHandlerImpl(
 
     private val isServiceRunning = AtomicBoolean(false)
     private val listenerAttached = AtomicBoolean(false)
-
-    private val killServiceOnExitHot: StateFlow<Boolean> =
-        dataStoreManager.killServiceOnExit
-            .map { it == TRUE }
-            .stateIn(coroutineScope, SharingStarted.Eagerly, true)
+    private val activeGeneration = AtomicLong(0L)
 
     @Volatile
     private var discordRPC: RichPresenceClient? = null
@@ -2768,9 +2770,39 @@ internal class MediaServiceHandlerImpl(
         }
     }
 
-    override fun shouldKillServiceOnExit(): Boolean = killServiceOnExitHot.value
+    override fun shouldKillServiceOnExit(): Boolean = preferencesCache.killServiceOnExit
 
-    override fun shouldReleaseOnTaskRemoved(): Boolean = killServiceOnExitHot.value
+    override fun shouldReleaseOnTaskRemoved(): Boolean = preferencesCache.killServiceOnExit
+
+    override fun attachSession(session: PlaybackSessionHandle) {
+        val previous = activeGeneration.get()
+        if (previous != 0L && previous < session.generation) {
+            cancelSessionJobs()
+        }
+        activeGeneration.set(session.generation)
+        isServiceRunning.set(true)
+        ensureActiveSession()
+    }
+
+    override fun onSessionReleasing(
+        generation: Long,
+        reason: ReleaseReason,
+    ) {
+        val current = activeGeneration.get()
+        if (current != 0L && current != generation) return
+        Logger.w("ServiceHandler", "onSessionReleasing gen=$generation reason=$reason")
+        isServiceRunning.set(false)
+        performPreTeardown(releasePlayer = false, generationGuard = generation)
+    }
+
+    override fun detachSession(expectedGeneration: Long) {
+        if (!activeGeneration.compareAndSet(expectedGeneration, 0L)) {
+            Logger.w(
+                "ServiceHandler",
+                "Ignoring stale detachSession(expected=$expectedGeneration, active=${activeGeneration.get()})",
+            )
+        }
+    }
 
     override fun onServiceCreated() {
         isServiceRunning.set(true)
@@ -2792,74 +2824,129 @@ internal class MediaServiceHandlerImpl(
     override fun release() {
         Logger.w("ServiceHandler", "Starting release process")
         isServiceRunning.set(false)
-        try {
-            if (discordRPC?.isRpcRunning() == true) {
-                discordRPC?.closeRPC()
-            }
-            discordRPC = null
-            // Save state first
-            mayBeSaveRecentSong(true)
-            mayBeSavePlaybackState()
+        performPreTeardown(releasePlayer = true, generationGuard = null)
+        activeGeneration.set(0L)
+    }
 
-            // Detach listener and release player (CrossfadeExoPlayerAdapter)
+    private fun performPreTeardown(
+        releasePlayer: Boolean,
+        generationGuard: Long?,
+    ) {
+        try {
+            // Snapshot track, position, queue, and playback state synchronously while the
+            // player is still readable (Step 3 of PlaybackSession teardown).
+            val snapshotVideoId = nowPlayingState.value.songEntity?.videoId
+            val snapshotPositionMs = runCatching { player.contentPosition }.getOrDefault(0L)
+            val snapshotQueueState = queueData.value.queueState
+            val snapshotPlaylistName = queueData.value.data.playlistName ?: ""
+            val snapshotTracks = ArrayList(_queueData.value.data.listTracks)
+            val snapshotShuffle = runCatching { player.shuffleModeEnabled }.getOrDefault(false)
+            val snapshotRepeat = runCatching { player.repeatMode }.getOrDefault(PlayerConstants.REPEAT_MODE_OFF)
+
+            // Persist snapshots on non-cancellable processScope with a bounded timeout —
+            // never block Main Looper and never launch on sessionScope (cancelled in Step 7).
+            coroutineScope.launch(Dispatchers.IO) {
+                withTimeoutOrNull(3_000L) {
+                    runCatching {
+                        if (snapshotVideoId != null && snapshotQueueState == QueueData.StateSource.STATE_INITIALIZED) {
+                            dataStoreManager.saveRecentSong(snapshotVideoId, snapshotPositionMs)
+                            dataStoreManager.setPlaylistFromSaved(snapshotPlaylistName)
+                            songRepository.recoverQueue(snapshotTracks)
+                        }
+                        if (dataStoreManager.saveStateOfPlayback.first() == TRUE) {
+                            dataStoreManager.recoverShuffleAndRepeatKey(snapshotShuffle, snapshotRepeat)
+                        }
+                    }.onFailure { e ->
+                        Logger.e("ServiceHandler", "Error persisting playback snapshot: ${e.message}")
+                    }
+                }
+            }
+
+            // Disconnect Discord RPC asynchronously on processScope (non-blocking).
+            val rpcToClose = discordRPC
+            discordRPC = null
+            if (rpcToClose != null) {
+                coroutineScope.launch(Dispatchers.IO) {
+                    withTimeoutOrNull(3_000L) {
+                        runCatching {
+                            if (rpcToClose.isRpcRunning()) {
+                                rpcToClose.closeRPC()
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Release audio effects while sharedAudioSessionId is still valid.
+            runCatching {
+                loudnessEnhancer?.enabled = false
+                loudnessEnhancer?.release()
+            }.onFailure { e ->
+                Logger.e("ServiceHandler", "Error releasing loudnessEnhancer: ${e.message}")
+            }
+            loudnessEnhancer = null
+
+            runCatching {
+                secondLoudnessEnhancer?.enabled = false
+                secondLoudnessEnhancer?.release()
+            }.onFailure { e ->
+                Logger.e("ServiceHandler", "Error releasing secondLoudnessEnhancer: ${e.message}")
+            }
+            secondLoudnessEnhancer = null
+
+            // Send close equalizer intent while audioSessionId is still valid.
+            sendCloseEqualizerIntent()
+
+            // Detach listener; release player directly only outside PlaybackSession teardown.
             if (listenerAttached.compareAndSet(true, false)) {
                 player.removeListener(this)
             }
-            player.release()
-
-            // Release audio effects
-            try {
-                loudnessEnhancer?.enabled = false
-                loudnessEnhancer?.release()
-                loudnessEnhancer = null
-
-                secondLoudnessEnhancer?.enabled = false
-                secondLoudnessEnhancer?.release()
-                secondLoudnessEnhancer = null
-            } catch (e: Exception) {
-                Logger.e("ServiceHandler", "Error releasing audio effects ${e.message}")
+            if (releasePlayer) {
+                player.release()
             }
 
-            // Send close equalizer intent
-            sendCloseEqualizerIntent()
-
-            // Cancel all session jobs (never cancel process-lived coroutineScope)
-            progressJob?.cancel()
-            progressJob = null
-            bufferedJob?.cancel()
-            bufferedJob = null
-            sleepTimerJob?.cancel()
-            sleepTimerJob = null
-            volumeNormalizationJob?.cancel()
-            volumeNormalizationJob = null
-            toggleLikeJob?.cancel()
-            toggleLikeJob = null
-            updateNotificationJob?.cancel()
-            updateNotificationJob = null
-            loadJob?.cancel()
-            loadJob = null
-            songEntityJob?.cancel()
-            songEntityJob = null
-            getSkipSegmentsJob?.cancel()
-            getSkipSegmentsJob = null
-            getFormatJob?.cancel()
-            getFormatJob = null
-            jobWatchtime?.cancel()
-            jobWatchtime = null
-            getDataOfNowPlayingTrackStateJob?.cancel()
-            getDataOfNowPlayingTrackStateJob = null
-            rpcSenderJob?.cancel()
-            rpcSenderJob = null
-
-            synchronized(scopeLock) {
-                sessionJob.cancel()
-                backgroundJob.cancel()
+            // Cancel all session jobs (guarded by activeGeneration when invoked by PlaybackSession).
+            if (generationGuard == null || activeGeneration.get() == generationGuard) {
+                cancelSessionJobs()
+                synchronized(scopeLock) {
+                    sessionJob.cancel()
+                    backgroundJob.cancel()
+                }
             }
 
-            Logger.w("ServiceHandler", "Handler session released. Process scope active: ${coroutineScope.isActive}")
+            Logger.w("ServiceHandler", "Handler session pre-teardown complete. Process scope active: ${coroutineScope.isActive}")
         } catch (e: Exception) {
             Logger.e("ServiceHandler", "Error during release ${e.message}")
         }
+    }
+
+    private fun cancelSessionJobs() {
+        progressJob?.cancel()
+        progressJob = null
+        bufferedJob?.cancel()
+        bufferedJob = null
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        volumeNormalizationJob?.cancel()
+        volumeNormalizationJob = null
+        toggleLikeJob?.cancel()
+        toggleLikeJob = null
+        updateNotificationJob?.cancel()
+        updateNotificationJob = null
+        loadJob?.cancel()
+        loadJob = null
+        songEntityJob?.cancel()
+        songEntityJob = null
+        getSkipSegmentsJob?.cancel()
+        getSkipSegmentsJob = null
+        getFormatJob?.cancel()
+        getFormatJob = null
+        jobWatchtime?.cancel()
+        jobWatchtime = null
+        getDataOfNowPlayingTrackStateJob?.cancel()
+        getDataOfNowPlayingTrackStateJob = null
+        rpcSenderJob?.cancel()
+        rpcSenderJob = null
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {

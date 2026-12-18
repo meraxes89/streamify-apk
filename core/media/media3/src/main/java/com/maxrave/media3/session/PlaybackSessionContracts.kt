@@ -1,10 +1,12 @@
 package com.maxrave.media3.session
 
+import kotlinx.coroutines.CoroutineScope
+
 /**
  * Terminal lifecycle state machine for a service-owned playback session generation.
  * Transitions are strictly monotonic: CREATED -> ACTIVE -> RELEASING -> RELEASED.
  */
-internal enum class SessionLifecycle {
+enum class SessionLifecycle {
     CREATED,
     ACTIVE,
     RELEASING,
@@ -12,11 +14,42 @@ internal enum class SessionLifecycle {
 }
 
 /** Reason a playback session generation entered teardown. */
-internal enum class ReleaseReason {
+enum class ReleaseReason {
     TASK_REMOVED,
     SERVICE_DESTROYED,
     EXPLICIT_STOP,
     SESSION_REPLACED,
+}
+
+/** Public handle exposing the active generation's identity, lifecycle, and scope. */
+interface PlaybackSessionHandle {
+    val generation: Long
+    val lifecycle: SessionLifecycle
+    val sessionScope: CoroutineScope
+}
+
+/**
+ * Narrow unidirectional bridge implemented by `MediaServiceHandlerImpl` (`core/data` androidMain)
+ * and resolved by `SimpleMediaService` (`core/media/media3`) via Koin.
+ */
+interface PlaybackSessionHost {
+    /** Called synchronously on Main Looper after `PlaybackSession` enters ACTIVE. */
+    fun attachSession(session: PlaybackSessionHandle)
+
+    /**
+     * Called synchronously on Main Looper during RELEASING while adapter position,
+     * metadata, and audioSessionId are still readable — BEFORE players or MediaSession
+     * are released.
+     */
+    fun onSessionReleasing(
+        generation: Long,
+        reason: ReleaseReason,
+    )
+
+    /**
+     * Generation-fenced CAS detach. MUST be a no-op if `activeGeneration != expectedGeneration`.
+     */
+    fun detachSession(expectedGeneration: Long)
 }
 
 /** Fixed mixer slots for active and crossfade/transition players. */

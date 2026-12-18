@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 
 /** Immutable snapshot of crossfade/video playback settings mirrored in memory. */
-internal data class CrossfadePreferencesSnapshot(
+data class CrossfadePreferencesSnapshot(
     val crossfadeEnabled: Boolean = false,
     val crossfadeDurationMs: Int = 0,
     val djCrossfadeEnabled: Boolean = false,
@@ -29,7 +29,7 @@ internal data class CrossfadePreferencesSnapshot(
  * so lifecycle teardown paths (`onTaskRemoved` / `onDestroy`) never block the Main Looper
  * on DataStore I/O.
  */
-internal class PlaybackPreferencesCache(
+class PlaybackPreferencesCache(
     killServiceOnExitFlow: Flow<String>,
     crossfadeEnabledFlow: Flow<String>,
     crossfadeDurationMsFlow: Flow<Int>,

@@ -110,6 +110,10 @@ internal class CastHandoffManager(
     }
 
     private fun onCastConnected() {
+        if (!adapter.isSessionActive) {
+            adapter.ensureInitialized()
+            if (!adapter.isSessionActive) return
+        }
         // Snapshot BEFORE setCastActive: afterwards the adapter getters route to the receiver.
         val startIndex = adapter.currentMediaItemIndex
         val startPositionMs = adapter.currentPosition
@@ -140,7 +144,7 @@ internal class CastHandoffManager(
         // Clear remote routing first so the seek below starts the local machinery again;
         // seekTo() resumes with the adapter's playWhenReady, which tracked the remote state.
         adapter.setCastActive(null, null)
-        if (resumeIndex >= 0) {
+        if (resumeIndex >= 0 && adapter.isSessionActive) {
             adapter.seekTo(resumeIndex, resumePositionMs)
         }
     }
@@ -154,6 +158,7 @@ internal class CastHandoffManager(
         startPositionMs: Long,
         playWhenReady: Boolean,
     ) {
+        if (!adapter.isSessionActive) return
         pushJob?.cancel()
         pushJob =
             coroutineScope.launch {
@@ -241,7 +246,7 @@ internal class CastHandoffManager(
     }
 
     private fun appendNextToRemoteQueue(playlistIndex: Int) {
-        if (playlistIndex >= adapter.mediaItemCount) return
+        if (!adapter.isSessionActive || playlistIndex >= adapter.mediaItemCount) return
         coroutineScope.launch {
             try {
                 val item = adapter.getMediaItemAt(playlistIndex) ?: return@launch
@@ -262,6 +267,7 @@ internal class CastHandoffManager(
      * the last known position. After [MAX_STREAM_RETRIES] the track is skipped instead.
      */
     private fun recoverFromRemoteError() {
+        if (!adapter.isSessionActive) return
         val remoteIndex = sessionPlayer.currentMediaItemIndex
         val playlistIndex = remoteToPlaylist.getOrNull(remoteIndex) ?: adapter.currentMediaItemIndex
         val mediaId = adapter.getMediaItemAt(playlistIndex)?.mediaId ?: return

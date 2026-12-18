@@ -2,17 +2,16 @@ package com.maxrave.media3.service
 
 import android.app.Activity
 import android.app.PendingIntent
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.media.session.MediaController as PlatformMediaController
 import android.net.Uri
 import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.media3.common.FlagSet
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
@@ -21,32 +20,40 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.DefaultMediaNotificationProvider
-import androidx.media3.session.MediaController
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.SessionToken
-import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
 import com.maxrave.common.MEDIA_NOTIFICATION
 import com.maxrave.domain.data.player.PlayerConstants
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
 import com.maxrave.logger.Logger
 import com.maxrave.media3.R
+import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter
 import com.maxrave.media3.extension.toCommandButton
+import com.maxrave.media3.session.ArtworkPlayerReleaser
+import com.maxrave.media3.session.DefaultPlaybackSession
+import com.maxrave.media3.session.MediaSessionReleaser
+import com.maxrave.media3.session.PlaybackPreferencesCache
+import com.maxrave.media3.session.PlaybackSessionHost
+import com.maxrave.media3.session.ReleaseReason
 import com.maxrave.media3.utils.CoilBitmapLoader
 import com.maxrave.media3.utils.sizeLimitedForSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.qualifier.named
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArraySet
-import kotlin.system.exitProcess
+import java.util.concurrent.atomic.AtomicLong
+
+/** Builds a fresh [MediaLibraryService.MediaLibrarySession.Callback] scoped to one playback session generation. */
+@UnstableApi
+internal fun interface MediaSessionCallbackFactory {
+    fun create(scope: CoroutineScope): MediaLibraryService.MediaLibrarySession.Callback
+}
 
 @UnstableApi
 internal class SimpleMediaService :
@@ -55,15 +62,15 @@ internal class SimpleMediaService :
     // Session-level player from DI: the ForwardingPlayer wrapped with Cast support in the
     // full build (plain ForwardingPlayer in the FOSS build).
     private val player: Player by inject<Player>(qualifier = named(com.maxrave.common.Config.MAIN_PLAYER))
-    private val coilBitmapLoader: CoilBitmapLoader by inject<CoilBitmapLoader>()
+    private val mediaPlayerInterface: MediaPlayerInterface by inject<MediaPlayerInterface>()
+    private val callbackFactory: MediaSessionCallbackFactory by inject<MediaSessionCallbackFactory>()
+    private val sessionHost: PlaybackSessionHost by inject<PlaybackSessionHost>()
+    private val preferencesCache: PlaybackPreferencesCache by inject<PlaybackPreferencesCache>()
+    private val simpleMediaServiceHandler: MediaPlayerHandler by inject<MediaPlayerHandler>()
 
     private var mediaSession: MediaLibrarySession? = null
     private var artworkEnrichingPlayer: ArtworkEnrichingPlayer? = null
-    private var controllerFuture: ListenableFuture<MediaController>? = null
-
-    private val simpleMediaSessionCallback: MediaLibrarySession.Callback by inject<MediaLibrarySession.Callback>()
-
-    private val simpleMediaServiceHandler: MediaPlayerHandler by inject<MediaPlayerHandler>()
+    private var activeSession: DefaultPlaybackSession? = null
 
     private val binder = MusicBinder()
 
@@ -95,7 +102,14 @@ internal class SimpleMediaService :
     override fun onCreate() {
         super.onCreate()
         Logger.w("Service", "Simple Media Service Created")
-        simpleMediaServiceHandler.onServiceCreated()
+
+        // Defensively replace any prior session if onCreate() ever fires again on this instance.
+        activeSession?.let { previous ->
+            activeSession = null
+            mediaSession = null
+            artworkEnrichingPlayer = null
+            previous.release(ReleaseReason.SESSION_REPLACED)
+        }
 
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider(
@@ -108,20 +122,43 @@ internal class SimpleMediaService :
             },
         )
 
-        if (mediaSession == null) {
-            mediaSession =
-                provideMediaLibrarySession(
-                    this,
-                    player,
-                    simpleMediaSessionCallback,
-                )
-        }
+        val generation = sessionGenerationCounter.incrementAndGet()
+        val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val sessionIoScope = CoroutineScope(sessionScope.coroutineContext + Dispatchers.IO)
+        val sessionBitmapLoader = sizeLimitedForSession(this, CoilBitmapLoader(this, sessionScope))
+        val sessionArtworkPlayer = ArtworkEnrichingPlayer(player, sessionBitmapLoader, sessionIoScope)
+        val sessionCallback = callbackFactory.create(sessionScope)
+        val librarySession =
+            provideMediaLibrarySession(
+                service = this,
+                sessionPlayer = sessionArtworkPlayer,
+                sessionBitmapLoader = sessionBitmapLoader,
+                callback = sessionCallback,
+            )
 
-        val sessionToken = SessionToken(this, ComponentName(this, SimpleMediaService::class.java))
-        controllerFuture =
-            MediaController.Builder(this, sessionToken).buildAsync().also { future ->
-                future.addListener({ runCatching { future.get() } }, MoreExecutors.directExecutor())
-            }
+        artworkEnrichingPlayer = sessionArtworkPlayer
+        mediaSession = librarySession
+
+        val adapterLifecycle = mediaPlayerInterface as CrossfadeExoPlayerAdapter
+        val playbackSession =
+            DefaultPlaybackSession(
+                generation = generation,
+                sessionScope = sessionScope,
+                adapter = adapterLifecycle,
+                host = sessionHost,
+                mediaSessionReleaser = MediaSessionReleaser { librarySession.release() },
+                artworkPlayerReleaser = ArtworkPlayerReleaser { sessionArtworkPlayer.releaseArtworkLoader() },
+                mainThreadCheck = {
+                    check(Looper.myLooper() == Looper.getMainLooper()) {
+                        "PlaybackSession lifecycle methods must run on Main Looper"
+                    }
+                },
+                onError = { step, error ->
+                    Logger.e("Service", "Error during $step (gen=$generation)", error)
+                },
+            )
+        activeSession = playbackSession
+        playbackSession.start()
 
         simpleMediaServiceHandler.onUpdateNotification = { list ->
             val commandButtonList = list.map { it.toCommandButton(this) }
@@ -152,31 +189,20 @@ internal class SimpleMediaService :
     }
 
     @UnstableApi
-    fun release() {
-        if (mediaSession == null && artworkEnrichingPlayer == null) return
-        Logger.w("Service", "Starting release process")
-        try {
-            mediaSession?.run {
-                this.player.playWhenReady = false
-                this.player.pause()
-                this.release()
-            }
-            mediaSession = null
-            simpleMediaServiceHandler.onServiceDestroyed()
-            artworkEnrichingPlayer?.releaseArtworkLoader()
-            artworkEnrichingPlayer = null
-            Logger.w("Service", "Simple Media Service Released")
-        } catch (e: Exception) {
-            Logger.e("Service", "Error during release", e)
-        }
+    fun release(reason: ReleaseReason = ReleaseReason.SERVICE_DESTROYED) {
+        val session = activeSession ?: return
+        activeSession = null
+        mediaSession = null
+        artworkEnrichingPlayer = null
+        Logger.w("Service", "Starting release process (gen=${session.generation}, reason=$reason)")
+        session.release(reason)
+        Logger.w("Service", "Simple Media Service Released (gen=${session.generation})")
     }
 
     @UnstableApi
     override fun onDestroy() {
         Logger.w("Service", "Simple Media Service Destroyed")
-        controllerFuture?.let { MediaController.releaseFuture(it) }
-        controllerFuture = null
-        release()
+        release(ReleaseReason.SERVICE_DESTROYED)
         super.onDestroy()
     }
 
@@ -190,30 +216,27 @@ internal class SimpleMediaService :
         Logger.w("Service", "Simple Media Service Task Removed")
         val decision =
             PlaybackLifecyclePolicy.decideOnTaskRemoved(
-                killServiceOnExit = simpleMediaServiceHandler.shouldKillServiceOnExit(),
+                killServiceOnExit = preferencesCache.killServiceOnExit,
                 playWhenReady = mediaSession?.player?.playWhenReady == true,
                 playbackState = mediaSession?.player?.playbackState ?: PlayerConstants.STATE_IDLE,
             )
         if (decision == TaskRemovedDecision.STOP_AND_RELEASE) {
-            release()
+            release(ReleaseReason.TASK_REMOVED)
             stopSelf()
         } else {
             super.onTaskRemoved(rootIntent)
         }
     }
 
-    // Can't inject by Koin because it depend on service
+    // Can't inject by Koin because it depends on service and session-scoped collaborators.
     @UnstableApi
     private fun provideMediaLibrarySession(
         service: MediaLibraryService,
-        player: Player,
+        sessionPlayer: Player,
+        sessionBitmapLoader: BitmapLoader,
         callback: MediaLibrarySession.Callback,
-    ): MediaLibrarySession {
-        val sessionBitmapLoader = sizeLimitedForSession(service, coilBitmapLoader)
-        val sessionPlayer = ArtworkEnrichingPlayer(service, player, sessionBitmapLoader) { mediaSession }.also {
-            artworkEnrichingPlayer = it
-        }
-        return MediaLibrarySession
+    ): MediaLibrarySession =
+        MediaLibrarySession
             .Builder(
                 service,
                 sessionPlayer,
@@ -234,18 +257,14 @@ internal class SimpleMediaService :
                         PendingIntent.getActivity(service, 0, launch, PendingIntent.FLAG_IMMUTABLE),
                     )
                 }
-            }
-            .build()
-    }
+            }.build()
 
     @UnstableApi
     private class ArtworkEnrichingPlayer(
-        private val context: Context,
         private val delegate: Player,
         private val bitmapLoader: BitmapLoader,
-        private val sessionProvider: () -> MediaLibrarySession?,
+        private val sessionIoScope: CoroutineScope,
     ) : ForwardingPlayer(delegate) {
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val mainHandler = Handler(delegate.applicationLooper)
         private val listeners = CopyOnWriteArraySet<Player.Listener>()
 
@@ -391,7 +410,7 @@ internal class SimpleMediaService :
             if (uriStr.isBlank() || uriStr == "null") return
             if (uri == inFlightUri || uri == cachedUri) return
             inFlightUri = uri
-            scope.launch {
+            sessionIoScope.launch {
                 val bytes =
                     try {
                         val bitmap = bitmapLoader.loadBitmap(uri).get()
@@ -410,9 +429,11 @@ internal class SimpleMediaService :
                     if (current.artworkUri != uri) return@post
                     cachedUri = uri
                     cachedBytes = bytes
-                    val enriched = current.buildUpon()
-                        .setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-                        .build()
+                    val enriched =
+                        current
+                            .buildUpon()
+                            .setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                            .build()
                     val events =
                         Player.Events(
                             FlagSet
@@ -424,15 +445,9 @@ internal class SimpleMediaService :
                         listener.onMediaMetadataChanged(enriched)
                         listener.onEvents(this@ArtworkEnrichingPlayer, events)
                     }
-                    val platformKeys =
-                        runCatching {
-                            sessionProvider()?.platformToken?.let { token ->
-                                PlatformMediaController(context, token).metadata?.keySet()?.sorted()?.joinToString(",")
-                            }
-                        }.getOrNull()
                     Logger.w(
                         "ArtworkEnrichingPlayer",
-                        "Enriched $uri (${bytes.size}B, listeners=${listeners.size}, platformKeys=$platformKeys)",
+                        "Enriched $uri (${bytes.size}B, listeners=${listeners.size})",
                     )
                 }
             }
@@ -440,8 +455,12 @@ internal class SimpleMediaService :
 
         fun releaseArtworkLoader() {
             delegate.removeListener(delegateListener)
-            scope.cancel()
             listeners.clear()
+            mainHandler.removeCallbacksAndMessages(null)
         }
+    }
+
+    companion object {
+        private val sessionGenerationCounter = AtomicLong(0L)
     }
 }
