@@ -23,6 +23,7 @@ import io.ktor.client.engine.mock.respond
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -31,6 +32,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.AfterTest
@@ -167,7 +169,12 @@ class BlendInviteStateTest {
             assertTrue(ready.capsuleSyncingInBackground, "Ready state should render immediately while upload runs in background")
 
             uploadGate.complete(Unit)
-            advanceUntilIdle()
+            var attempts = 0
+            while ((vm.blendInviteState.value as? BlendInviteUiState.Ready)?.capsuleSyncingInBackground == true && attempts < 100) {
+                withContext(Dispatchers.Default) { delay(10L) }
+                advanceUntilIdle()
+                attempts++
+            }
 
             val afterUpload = assertIs<BlendInviteUiState.Ready>(vm.blendInviteState.value)
             assertFalse(afterUpload.capsuleSyncingInBackground)
