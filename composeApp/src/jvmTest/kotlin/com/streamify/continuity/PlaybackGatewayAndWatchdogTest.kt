@@ -25,9 +25,9 @@ import com.streamify.supabase.realtime.SupabaseRealtimeClient
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.lang.reflect.Proxy
@@ -86,7 +86,7 @@ class PlaybackGatewayAndWatchdogTest {
         ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
     }
 
-    private fun fakeRealtimeClient(): SupabaseRealtimeClient {
+    private fun fakeRealtimeClient(dispatcher: kotlinx.coroutines.CoroutineDispatcher): SupabaseRealtimeClient {
         val noOpSocket = object : RealtimeSocketFactory {
             override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
                 override suspend fun sendText(text: String) = Unit
@@ -97,6 +97,7 @@ class PlaybackGatewayAndWatchdogTest {
         return SupabaseRealtimeClient(
             socketFactory = noOpSocket,
             networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
         )
     }
 
@@ -209,12 +210,13 @@ class PlaybackGatewayAndWatchdogTest {
     }
 
     @Test
-    fun gateway_routes_queue_and_track_commands_remotely_when_controller_without_local_audio() = runTest {
+    fun gateway_routes_queue_and_track_commands_remotely_when_controller_without_local_audio() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val transport = RecordingTransport()
         val coordinator = ConnectSessionCoordinator(
             transport = transport,
             nowServerMs = { 10_000L },
+            dispatcher = dispatcher,
         )
         coordinator.initialize("tab-1")
         coordinator.hydrateFromRemoteSnapshot(
@@ -241,7 +243,7 @@ class PlaybackGatewayAndWatchdogTest {
             override suspend fun setVolumePercent(volumePct: Int) = Unit
             override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
         }
-        val rt = fakeRealtimeClient()
+        val rt = fakeRealtimeClient(dispatcher)
         val bridge = ConnectPlaybackBridge(
             coordinator = coordinator,
             realtimeClient = rt,
@@ -303,18 +305,19 @@ class PlaybackGatewayAndWatchdogTest {
     }
 
     @Test
-    fun gateway_delegates_to_local_handler_when_dormant_or_idle() = runTest {
+    fun gateway_delegates_to_local_handler_when_dormant_or_idle() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val transport = RecordingTransport()
         val coordinator = ConnectSessionCoordinator(
             transport = transport,
             nowServerMs = { 10_000L },
+            dispatcher = dispatcher,
         )
         coordinator.initialize("tab-1")
         assertEquals(ConnectRole.IDLE, coordinator.state.value.role)
 
         val recorder = LocalHandlerRecorder()
-        val rt = fakeRealtimeClient()
+        val rt = fakeRealtimeClient(dispatcher)
         val bridge = ConnectPlaybackBridge(
             coordinator = coordinator,
             realtimeClient = rt,
@@ -352,12 +355,13 @@ class PlaybackGatewayAndWatchdogTest {
     }
 
     @Test
-    fun controller_watchdog_pauses_local_and_forwards_play_when_remote_is_paused() = runTest {
+    fun controller_watchdog_pauses_local_and_forwards_play_when_remote_is_paused() = runTest(timeout = 10.seconds) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val transport = RecordingTransport()
         val coordinator = ConnectSessionCoordinator(
             transport = transport,
             nowServerMs = { 10_000L },
+            dispatcher = dispatcher,
         )
         coordinator.initialize("tab-1")
         coordinator.hydrateFromRemoteSnapshot(
@@ -387,9 +391,10 @@ class PlaybackGatewayAndWatchdogTest {
             override suspend fun setVolumePercent(volumePct: Int) = Unit
             override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
         }
+        val rt = fakeRealtimeClient(dispatcher)
         val bridge = ConnectPlaybackBridge(
             coordinator = coordinator,
-            realtimeClient = fakeRealtimeClient(),
+            realtimeClient = rt,
             playerPort = port,
             deviceInfo = PlatformDeviceInfo("android", "Tablet", "15", "arm64", "prod"),
             mediaPlayerHandler = recorder.handler,
@@ -397,20 +402,23 @@ class PlaybackGatewayAndWatchdogTest {
             mainDispatcher = dispatcher,
             hardwareDebounceMs = 0L,
         )
-        bridge.start("tab-1")
-        runCurrent()
+        try {
+            bridge.start("tab-1")
+            runCurrent()
 
-        // Simulate spurious local Bluetooth MEDIA_PLAY while role == CONTROLLER.
-        recorder.controlState.value = recorder.controlState.value.copy(isPlaying = true)
-        runCurrent()
-        testScheduler.advanceTimeBy(100L)
-        runCurrent()
+            // Simulate spurious local Bluetooth MEDIA_PLAY while role == CONTROLLER.
+            recorder.controlState.value = recorder.controlState.value.copy(isPlaying = true)
+            runCurrent()
+            testScheduler.advanceTimeBy(100L)
+            runCurrent()
 
-        assertEquals(1, pauseCalls)
-        val cmds = decodeCommands(transport)
-        assertEquals(listOf(ConnectCommandType.PLAY), cmds.map { it.type })
-
-        bridge.stop()
+            assertEquals(1, pauseCalls)
+            val cmds = decodeCommands(transport)
+            assertEquals(listOf(ConnectCommandType.PLAY), cmds.map { it.type })
+        } finally {
+            bridge.stop()
+            rt.stop()
+        }
     }
 
     @Test
