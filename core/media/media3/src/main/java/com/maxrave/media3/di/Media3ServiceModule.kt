@@ -48,17 +48,17 @@ import androidx.media3.extractor.ogg.OggExtractor
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.ts.AdtsExtractor
 import androidx.media3.extractor.wav.WavExtractor
-import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import com.maxrave.common.Config.CANVAS_CACHE
 import com.maxrave.common.Config.DOWNLOAD_CACHE
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.common.Config.PLAYER_CACHE
-import com.maxrave.common.Config.SERVICE_SCOPE
+import com.maxrave.common.Config.PROCESS_SCOPE
 import com.maxrave.common.MERGING_DATA_TYPE
 import com.maxrave.domain.data.player.LiveStreamRegistry
 import com.maxrave.domain.extension.now
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
 import com.maxrave.domain.mediaservice.handler.DownloadHandler
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlaybackServiceStarter
@@ -79,11 +79,13 @@ import com.maxrave.domain.repository.UpgradeResult
 import com.maxrave.logger.Logger
 import com.maxrave.media3.audio.LimiterAudioProcessor
 import com.maxrave.media3.cast.CastHandoffManager
+import com.maxrave.media3.cast.CastPlaybackPort
 import com.maxrave.media3.waveform.WaveformReader
 import com.maxrave.media3.cast.CastStreamResolver
 import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter
 import com.maxrave.media3.extension.isFullyCached
 import com.maxrave.media3.repository.CacheRepositoryImpl
+import com.maxrave.media3.service.MediaSessionCallbackFactory
 import com.maxrave.media3.service.SimpleMediaService
 import com.maxrave.media3.service.callback.SimpleMediaSessionCallback
 import com.maxrave.media3.service.download.DownloadUtils
@@ -91,7 +93,8 @@ import com.maxrave.media3.service.mediasourcefactory.LiveStreamAwareLoadErrorHan
 import com.maxrave.media3.service.mediasourcefactory.LiveStreamDetectedException
 import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
 import com.maxrave.media3.service.mediasourcefactory.liveStreamDataSourceFactory
-import com.maxrave.media3.utils.CoilBitmapLoader
+import com.maxrave.media3.session.PlaybackPreferencesCache
+import com.maxrave.media3.session.PlaybackSessionHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -107,6 +110,7 @@ import org.koin.android.ext.koin.androidApplication
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.loadKoinModules
 import org.koin.core.qualifier.named
+import org.koin.dsl.binds
 import org.koin.dsl.module
 import org.simpmusic.cast.initCast
 import org.simpmusic.cast.wrapWithCastPlayer
@@ -119,12 +123,19 @@ import kotlin.time.Duration.Companion.seconds
 @UnstableApi
 private val mediaServiceModule =
     module {
-        // Service
-        // CoroutineScope for service
+        // Non-cancellable process-lived scope for caches, Cast discovery, preference hydration,
+        // widgets, and bounded persistence snapshots that must survive PlaybackSession teardown.
+        // Never call .cancel() on PROCESS_SCOPE.
         single<CoroutineScope>(
-            qualifier = named(SERVICE_SCOPE),
+            qualifier = named(PROCESS_SCOPE),
         ) {
-            CoroutineScope(Dispatchers.Main + SupervisorJob())
+            CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+        }
+        single<PlaybackPreferencesCache> {
+            PlaybackPreferencesCache.fromDataStore(
+                dataStoreManager = get(),
+                scope = get(named(PROCESS_SCOPE)),
+            )
         }
         // Cache
         single<DatabaseProvider> {
@@ -191,7 +202,7 @@ private val mediaServiceModule =
                 get(named(DOWNLOAD_CACHE)),
                 get(named(PLAYER_CACHE)),
                 get(),
-                get(named(SERVICE_SCOPE)),
+                get(named(PROCESS_SCOPE)),
                 get(),
                 sessionPins = get(),
             )
@@ -206,14 +217,9 @@ private val mediaServiceModule =
         // Cast support in the full build; org.simpmusic.cast no-ops back to the same instance
         // in the FOSS build, so this stays the stable session-level player either way.
         single<Player>(qualifier = named(MAIN_PLAYER)) {
-            val adapter = get<MediaPlayerInterface>() as CrossfadeExoPlayerAdapter
+            val castPort = get<CastPlaybackPort>()
             initCast(androidContext())
-            wrapWithCastPlayer(androidContext(), adapter.forwardingPlayer)
-        }
-
-        // CoilBitmapLoader
-        single<CoilBitmapLoader> {
-            provideCoilBitmapLoader(androidContext(), get(named(SERVICE_SCOPE)))
+            wrapWithCastPlayer(androidContext(), castPort.forwardingPlayerRef)
         }
 
         // Reads a track's audio through the player's own resolving, cache-backed chain, so the
@@ -229,7 +235,7 @@ private val mediaServiceModule =
                         get(named(PLAYER_CACHE)),
                         get(),
                         get(),
-                        get(named(SERVICE_SCOPE)),
+                        get(named(PROCESS_SCOPE)),
                     ),
                 streamRepository = get(),
             )
@@ -238,7 +244,7 @@ private val mediaServiceModule =
         single<MediaPlayerInterface> {
             CrossfadeExoPlayerAdapter(
                 context = androidContext(),
-                coroutineScope = get(named(SERVICE_SCOPE)),
+                coroutineScope = get(named(PROCESS_SCOPE)),
                 dataStoreManager = get(),
                 mediaSourceFactory = get(),
                 audioAttributes = get(),
@@ -246,33 +252,45 @@ private val mediaServiceModule =
                 waveformReader = get(),
                 sessionPins = get(),
                 cacheRepository = get(),
+                commandArbiter = get<PlaybackCommandArbiter>(),
             )
-        }
+        } binds arrayOf(CastPlaybackPort::class)
 
         // Local ↔ Cast receiver handoff. No-op when wrapWithCastPlayer returned the plain
-        // ForwardingPlayer (FOSS build or no GMS on the device).
+        // ForwardingPlayer (FOSS build or no GMS on the device). Process-scoped so Cast
+        // discovery survives PlaybackSession teardown.
         single<CastHandoffManager> {
             CastHandoffManager(
-                adapter = get<MediaPlayerInterface>() as CrossfadeExoPlayerAdapter,
+                adapter = get<CastPlaybackPort>(),
                 sessionPlayer = get(qualifier = named(MAIN_PLAYER)),
                 resolver = CastStreamResolver(get(), get()),
-                coroutineScope = get(qualifier = named(SERVICE_SCOPE)),
+                coroutineScope = get(qualifier = named(PROCESS_SCOPE)),
             ).also { it.start() }
         }
 
-        // MediaSession Callback for main player
-        single<MediaLibrarySession.Callback> {
-            SimpleMediaSessionCallback(
-                androidApplication(),
-                get<CoroutineScope>(named(SERVICE_SCOPE)),
-                get<MediaPlayerHandler>(),
-                get<SearchRepository>(),
-                get<SongRepository>(),
-                get<LocalPlaylistRepository>(),
-                get<PlaylistRepository>(),
-                get<HomeRepository>(),
-                get<StreamRepository>(),
-            )
+        // Unidirectional bridge resolved by SimpleMediaService and implemented by
+        // MediaServiceHandlerImpl in core/data (zero commonMain churn).
+        single<PlaybackSessionHost> {
+            get<MediaPlayerHandler>() as PlaybackSessionHost
+        }
+
+        // Builds a fresh SimpleMediaSessionCallback per PlaybackSession generation so
+        // cached browse/search lists and callback coroutines reset cleanly on reopen.
+        single<MediaSessionCallbackFactory> {
+            MediaSessionCallbackFactory { sessionScope ->
+                SimpleMediaSessionCallback(
+                    androidApplication(),
+                    sessionScope,
+                    get<MediaPlayerHandler>(),
+                    get<SearchRepository>(),
+                    get<SongRepository>(),
+                    get<LocalPlaylistRepository>(),
+                    get<PlaylistRepository>(),
+                    get<HomeRepository>(),
+                    get<StreamRepository>(),
+                    get<PlaybackCommandArbiter>(),
+                )
+            }
         }
 
         single<CacheRepository> {
@@ -1267,12 +1285,6 @@ private fun provideSimpleCache(
     },
     databaseProvider,
 )
-
-@UnstableApi
-private fun provideCoilBitmapLoader(
-    context: Context,
-    coroutineScope: CoroutineScope,
-): CoilBitmapLoader = CoilBitmapLoader(context, coroutineScope)
 
 @OptIn(UnstableApi::class)
 fun loadMediaService() {

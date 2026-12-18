@@ -84,7 +84,10 @@ import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.common.MERGING_DATA_TYPE
 import com.maxrave.domain.extension.isVideo
 import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.mediaservice.arbiter.CommandSource
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+import com.maxrave.domain.mediaservice.roles.PlaybackStateReader
+import com.maxrave.domain.mediaservice.roles.QueueController
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.data.bestpart.BestPartRepository
@@ -258,6 +261,8 @@ fun NowPlayingScreenContent(
     onDismiss: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val queueController: QueueController = koinInject()
+    val playbackStateReader: PlaybackStateReader = koinInject()
 
     // ViewModel State
     val controllerState by sharedViewModel.surfaceControllerState.collectAsStateWithLifecycle()
@@ -783,12 +788,12 @@ fun NowPlayingScreenContent(
                 onDismiss = onDismiss,
                 onToolbarVisibilityChange = { shouldShowToolbar = it },
                 onMoveQueueItem = { from, to ->
-                    coroutineScope.launch {
-                        mediaPlayerHandler.swap(from, to)
-                    }
+                    val epoch = playbackStateReader.queueState.value.queueEpoch
+                    queueController.moveItem(from, to, expectedQueueEpoch = epoch, source = CommandSource.UI)
                 },
                 onRemoveQueueItem = { index ->
-                    mediaPlayerHandler.removeMediaItem(index)
+                    val epoch = playbackStateReader.queueState.value.queueEpoch
+                    queueController.removeItem(index, expectedQueueEpoch = epoch, source = CommandSource.UI)
                 },
                 onQueueItemMore = { index, track -> queueMoreFor = index to track },
                 onShowLyricsProviders = { showLyricsProvidersState.value = true },

@@ -1,6 +1,12 @@
 package com.streamify.wrapped.audio
 
 import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.mediaservice.arbiter.CommandEnvelope
+import com.maxrave.domain.mediaservice.arbiter.CommandResult
+import com.maxrave.domain.mediaservice.arbiter.CommandSource
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommand
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
+import com.maxrave.domain.mediaservice.arbiter.PlaybackLease
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
 import com.maxrave.domain.repository.StreamRepository
@@ -26,17 +32,38 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class MediaHandlerPlaybackBridge(
     private val mediaPlayerHandler: MediaPlayerHandler,
+    private val arbiter: PlaybackCommandArbiter? = null,
 ) : MainPlaybackBridge {
     override fun isPlaying(): Boolean = mediaPlayerHandler.controlState.value.isPlaying
 
+    override fun onSessionEntered() {
+        arbiter?.dispatch(
+            CommandEnvelope(CommandSource.WRAPPED, PlaybackCommand.AcquireLease(PlaybackLease.WRAPPED_SOUNDTRACK)),
+        )
+    }
+
+    override fun onSessionExited() {
+        arbiter?.dispatch(
+            CommandEnvelope(CommandSource.WRAPPED, PlaybackCommand.ReleaseLease(PlaybackLease.WRAPPED_SOUNDTRACK)),
+        )
+    }
+
     override suspend fun pause() {
-        if (mediaPlayerHandler.controlState.value.isPlaying) {
+        if (!mediaPlayerHandler.controlState.value.isPlaying) return
+        val allowed =
+            arbiter == null ||
+                arbiter.dispatch(CommandEnvelope(CommandSource.WRAPPED, PlaybackCommand.Pause)) is CommandResult.Accepted
+        if (allowed) {
             mediaPlayerHandler.onPlayerEvent(PlayerEvent.PlayPause)
         }
     }
 
     override suspend fun resume() {
-        if (!mediaPlayerHandler.controlState.value.isPlaying) {
+        if (mediaPlayerHandler.controlState.value.isPlaying) return
+        val allowed =
+            arbiter == null ||
+                arbiter.dispatch(CommandEnvelope(CommandSource.WRAPPED, PlaybackCommand.Play)) is CommandResult.Accepted
+        if (allowed) {
             mediaPlayerHandler.onPlayerEvent(PlayerEvent.PlayPause)
         }
     }
@@ -78,6 +105,7 @@ class WrappedSoundtrackCoordinator(
     override suspend fun enterWrappedSession() {
         sessionMutex.withLock {
             if (_isSessionActive.value) return
+            mainPlayback.onSessionEntered()
             wasMainPlaying = mainPlayback.isPlaying()
             if (wasMainPlaying) {
                 runCatching { mainPlayback.pause() }
@@ -214,6 +242,7 @@ class WrappedSoundtrackCoordinator(
                 runCatching { mainPlayback.resume() }
             }
             wasMainPlaying = false
+            mainPlayback.onSessionExited()
         }
     }
 
@@ -243,9 +272,10 @@ class WrappedSoundtrackCoordinator(
             mediaPlayerHandler: MediaPlayerHandler,
             streamRepository: StreamRepository,
             dataStoreManager: DataStoreManager,
+            arbiter: PlaybackCommandArbiter? = null,
         ): WrappedSoundtrackCoordinator = WrappedSoundtrackCoordinator(
             backend = createWrappedSoundtrackBackend(),
-            mainPlayback = MediaHandlerPlaybackBridge(mediaPlayerHandler),
+            mainPlayback = MediaHandlerPlaybackBridge(mediaPlayerHandler, arbiter),
             resolveStreamUrl = { videoId ->
                 streamRepository
                     .getStream(

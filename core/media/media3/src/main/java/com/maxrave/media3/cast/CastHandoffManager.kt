@@ -8,7 +8,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import com.maxrave.domain.data.player.GenericMediaItem
 import com.maxrave.logger.Logger
-import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter
 import com.maxrave.media3.exoplayer.toMedia3MediaItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +34,7 @@ import org.simpmusic.cast.currentCastDeviceName
  */
 @UnstableApi
 internal class CastHandoffManager(
-    private val adapter: CrossfadeExoPlayerAdapter,
+    private val adapter: CastPlaybackPort,
     private val sessionPlayer: Player,
     private val resolver: CastStreamResolver,
     private val coroutineScope: CoroutineScope,
@@ -98,7 +97,7 @@ internal class CastHandoffManager(
         }
 
     fun start() {
-        if (sessionPlayer === adapter.forwardingPlayer) {
+        if (sessionPlayer === adapter.forwardingPlayerRef) {
             Logger.d(TAG, "Cast unavailable (FOSS build or no GMS) — handoff disabled")
             return
         }
@@ -110,10 +109,14 @@ internal class CastHandoffManager(
     }
 
     private fun onCastConnected() {
+        if (!adapter.isSessionActive) {
+            adapter.ensureSessionStarted()
+        }
         // Snapshot BEFORE setCastActive: afterwards the adapter getters route to the receiver.
-        val startIndex = adapter.currentMediaItemIndex
-        val startPositionMs = adapter.currentPosition
-        val playWhenReady = adapter.isPlaying || adapter.playWhenReady
+        val snapshot = adapter.captureHandoffSnapshot() ?: return
+        val startIndex = snapshot.startIndex
+        val startPositionMs = snapshot.startPositionMs
+        val playWhenReady = snapshot.playWhenReady
         val deviceName = currentCastDeviceName()
         Logger.w(TAG, "Cast connected to ${deviceName ?: "unknown"} — handing off index=$startIndex pos=${startPositionMs}ms")
         adapter.setCastActive(sessionPlayer, deviceName)
@@ -140,9 +143,7 @@ internal class CastHandoffManager(
         // Clear remote routing first so the seek below starts the local machinery again;
         // seekTo() resumes with the adapter's playWhenReady, which tracked the remote state.
         adapter.setCastActive(null, null)
-        if (resumeIndex >= 0) {
-            adapter.seekTo(resumeIndex, resumePositionMs)
-        }
+        adapter.resumeLocalFromCastHandoff(resumeIndex, resumePositionMs)
     }
 
     /**
@@ -154,6 +155,7 @@ internal class CastHandoffManager(
         startPositionMs: Long,
         playWhenReady: Boolean,
     ) {
+        if (!adapter.isSessionActive) return
         pushJob?.cancel()
         pushJob =
             coroutineScope.launch {
@@ -241,7 +243,7 @@ internal class CastHandoffManager(
     }
 
     private fun appendNextToRemoteQueue(playlistIndex: Int) {
-        if (playlistIndex >= adapter.mediaItemCount) return
+        if (!adapter.isSessionActive || playlistIndex >= adapter.mediaItemCount) return
         coroutineScope.launch {
             try {
                 val item = adapter.getMediaItemAt(playlistIndex) ?: return@launch
@@ -262,6 +264,7 @@ internal class CastHandoffManager(
      * the last known position. After [MAX_STREAM_RETRIES] the track is skipped instead.
      */
     private fun recoverFromRemoteError() {
+        if (!adapter.isSessionActive) return
         val remoteIndex = sessionPlayer.currentMediaItemIndex
         val playlistIndex = remoteToPlaylist.getOrNull(remoteIndex) ?: adapter.currentMediaItemIndex
         val mediaId = adapter.getMediaItemAt(playlistIndex)?.mediaId ?: return

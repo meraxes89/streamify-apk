@@ -1,12 +1,12 @@
 package com.maxrave.simpmusic.expect
 
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.Intent.FLAG_ACTIVITY_NEW_TASK
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import com.maxrave.logger.Logger
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +24,7 @@ actual suspend fun saveImageToDevice(
 ): Boolean =
     withContext(Dispatchers.IO) {
         runCatching {
-            val context: AppCompatActivity = getKoin().get()
+            val context: Context = getKoin().get()
             val resolver = context.contentResolver
             val isScopedStorage = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
@@ -70,7 +70,7 @@ actual suspend fun shareImage(
 ): Boolean =
     withContext(Dispatchers.IO) {
         runCatching {
-            val context: AppCompatActivity = getKoin().get()
+            val context: Context = getKoin().get()
 
             // cacheDir, which provider_paths.xml already exposes as `cache`. The gallery copy is a
             // separate, explicit action — sharing must not silently write to the user's photos.

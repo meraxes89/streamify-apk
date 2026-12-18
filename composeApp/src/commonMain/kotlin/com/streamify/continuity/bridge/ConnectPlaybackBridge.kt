@@ -3,6 +3,11 @@ package com.streamify.continuity.bridge
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.player.GenericMediaItem
 import com.maxrave.domain.data.player.GenericMediaMetadata
+import com.maxrave.domain.mediaservice.arbiter.CommandEnvelope
+import com.maxrave.domain.mediaservice.arbiter.CommandResult
+import com.maxrave.domain.mediaservice.arbiter.CommandSource
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommand
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
 import com.maxrave.domain.mediaservice.handler.RepeatState
@@ -133,14 +138,24 @@ interface ConnectPlayerPort {
 class MediaPlayerHandlerConnectPort(
     private val handler: MediaPlayerHandler,
     private val portScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val commandArbiter: PlaybackCommandArbiter? = null,
 ) : ConnectPlayerPort {
     private val txMutex = Mutex()
     private val portContext = portScope.coroutineContext.minusKey(Job)
 
+    private inline fun dispatchConnect(
+        command: PlaybackCommand,
+        crossinline block: () -> Unit,
+    ): Boolean {
+        val arbiter = commandArbiter ?: return run { block(); true }
+        return arbiter.dispatch(CommandEnvelope(CommandSource.CONNECT, command)) { block() } is CommandResult.Accepted
+    }
+
     override suspend fun play() = txMutex.withLock {
         withContext(portContext) {
             if (!handler.controlState.value.isPlaying) {
-                handler.onPlayerEvent(PlayerEvent.PlayPause)
+                val allowed = dispatchConnect(PlaybackCommand.Play) {}
+                if (allowed) handler.onPlayerEvent(PlayerEvent.PlayPause)
             }
         }
     }
@@ -148,39 +163,56 @@ class MediaPlayerHandlerConnectPort(
     override suspend fun pause() = txMutex.withLock {
         withContext(portContext) {
             if (handler.controlState.value.isPlaying) {
-                handler.onPlayerEvent(PlayerEvent.PlayPause)
+                val allowed = dispatchConnect(PlaybackCommand.Pause) {}
+                if (allowed) handler.onPlayerEvent(PlayerEvent.PlayPause)
             }
         }
     }
 
-    override suspend fun seekTo(positionMs: Long) = txMutex.withLock {
-        // Confined to Main/portContext: Media3 throws if touched off its application thread.
-        withContext(portContext) {
-            handler.player.seekTo(positionMs.coerceAtLeast(0L))
+    override suspend fun seekTo(positionMs: Long) {
+        txMutex.withLock {
+            // Confined to Main/portContext: Media3 throws if touched off its application thread.
+            withContext(portContext) {
+                val target = positionMs.coerceAtLeast(0L)
+                dispatchConnect(PlaybackCommand.SeekTo(target)) {
+                    handler.player.seekTo(target)
+                }
+            }
         }
     }
 
     override suspend fun skipNext() = txMutex.withLock {
         withContext(portContext) {
-            handler.onPlayerEvent(PlayerEvent.Next)
+            if (dispatchConnect(PlaybackCommand.SkipNext) {}) {
+                handler.onPlayerEvent(PlayerEvent.Next)
+            }
         }
     }
 
     override suspend fun skipPrev() = txMutex.withLock {
         withContext(portContext) {
-            handler.onPlayerEvent(PlayerEvent.Previous)
+            if (dispatchConnect(PlaybackCommand.SkipPrevious) {}) {
+                handler.onPlayerEvent(PlayerEvent.Previous)
+            }
         }
     }
 
-    override suspend fun setVolumePercent(volumePct: Int) = txMutex.withLock {
-        withContext(portContext) {
-            handler.player.volume = (volumePct.coerceIn(0, 100) / 100f)
+    override suspend fun setVolumePercent(volumePct: Int) {
+        txMutex.withLock {
+            withContext(portContext) {
+                val vol = volumePct.coerceIn(0, 100) / 100f
+                dispatchConnect(PlaybackCommand.SetVolume(vol)) {
+                    handler.player.volume = vol
+                }
+            }
         }
     }
 
     override suspend fun setShuffle(enabled: Boolean) = txMutex.withLock {
         withContext(portContext) {
-            if (handler.controlState.value.isShuffle != enabled) {
+            if (handler.controlState.value.isShuffle != enabled &&
+                dispatchConnect(PlaybackCommand.SetShuffleMode(enabled)) {}
+            ) {
                 handler.onPlayerEvent(PlayerEvent.Shuffle)
             }
         }
@@ -250,7 +282,9 @@ class MediaPlayerHandlerConnectPort(
                     val targetId = cmd.trackId ?: cmd.queueItemId ?: return@withContext
                     val idx = queue.indexOfFirst { it.videoId == targetId }
                     if (idx >= 0) {
-                        handler.removeMediaItem(idx)
+                        dispatchConnect(PlaybackCommand.RemoveItem(idx)) {
+                            handler.removeMediaItem(idx)
+                        }
                     }
                 }
                 ConnectCommandType.SET_QUEUE -> {
@@ -260,16 +294,18 @@ class MediaPlayerHandlerConnectPort(
                         val startIdx = cmd.trackId?.let { tid ->
                             cmd.items.indexOfFirst { it.trackId == tid }.takeIf { it >= 0 }
                         } ?: 0
-                        handler.clearMediaItems()
-                        handler.setQueueData(
-                            com.maxrave.domain.mediaservice.handler.QueueData.Data(
-                                listTracks = ArrayList(tracks),
-                                firstPlayedTrack = tracks.getOrNull(startIdx),
-                                playlistId = cmd.sourceId,
-                            ),
-                        )
-                        handler.addMediaItemList(items)
-                        handler.playMediaItemInMediaSource(startIdx)
+                        dispatchConnect(PlaybackCommand.ReplaceQueue(items, startIdx, playWhenReady = true)) {
+                            handler.clearMediaItems()
+                            handler.setQueueData(
+                                com.maxrave.domain.mediaservice.handler.QueueData.Data(
+                                    listTracks = ArrayList(tracks),
+                                    firstPlayedTrack = tracks.getOrNull(startIdx),
+                                    playlistId = cmd.sourceId,
+                                ),
+                            )
+                            handler.addMediaItemList(items)
+                            handler.playMediaItemInMediaSource(startIdx)
+                        }
                     }
                 }
                 else -> Unit
@@ -340,9 +376,15 @@ class MediaPlayerHandlerConnectPort(
             override suspend fun commitUnmuteAndPlay(adjustedPosMs: Long, targetVolumePct: Int) {
                 txMutex.withLock {
                     withContext(portContext) {
-                        handler.player.seekTo(adjustedPosMs.coerceAtLeast(0L))
-                        handler.player.volume = (targetVolumePct.coerceIn(0, 100) / 100f)
-                        if (!handler.controlState.value.isPlaying) {
+                        val targetPos = adjustedPosMs.coerceAtLeast(0L)
+                        val targetVol = targetVolumePct.coerceIn(0, 100) / 100f
+                        dispatchConnect(PlaybackCommand.SeekTo(targetPos)) {
+                            handler.player.seekTo(targetPos)
+                        }
+                        dispatchConnect(PlaybackCommand.SetVolume(targetVol)) {
+                            handler.player.volume = targetVol
+                        }
+                        if (!handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Play) {}) {
                             handler.onPlayerEvent(PlayerEvent.PlayPause)
                         }
                     }
@@ -355,22 +397,29 @@ class MediaPlayerHandlerConnectPort(
             override suspend fun abort() {
                 txMutex.withLock {
                     withContext(portContext) {
-                        if (handler.controlState.value.isPlaying) {
+                        if (handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Pause) {}) {
                             handler.onPlayerEvent(PlayerEvent.PlayPause)
                         }
-                        handler.player.volume = (restoreVolumePct / 100f)
+                        val vol = restoreVolumePct / 100f
+                        dispatchConnect(PlaybackCommand.SetVolume(vol)) {
+                            handler.player.volume = vol
+                        }
                     }
                 }
             }
         }
     }
 
-    override suspend fun clearLocalSession() = txMutex.withLock {
-        withContext(portContext) {
-            if (handler.controlState.value.isPlaying) {
-                handler.onPlayerEvent(PlayerEvent.PlayPause)
+    override suspend fun clearLocalSession() {
+        txMutex.withLock {
+            withContext(portContext) {
+                if (handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Pause) {}) {
+                    handler.onPlayerEvent(PlayerEvent.PlayPause)
+                }
+                dispatchConnect(PlaybackCommand.ClearQueue) {
+                    handler.clearMediaItems()
+                }
             }
-            handler.clearMediaItems()
         }
     }
 
@@ -381,20 +430,28 @@ class MediaPlayerHandlerConnectPort(
     ) = txMutex.withLock {
         withContext(portContext) {
             if (mutedPreBuffer) {
-                handler.player.volume = 0f
+                dispatchConnect(PlaybackCommand.SetVolume(0f)) {
+                    handler.player.volume = 0f
+                }
             }
             val currentId = handler.nowPlayingState.value.songEntity?.videoId
                 ?: handler.nowPlayingState.value.mediaItem?.mediaId
             if (currentId == track.videoId) {
-                handler.player.seekTo(positionMs.coerceAtLeast(0L))
-                if (!mutedPreBuffer && !handler.controlState.value.isPlaying) {
+                val targetPos = positionMs.coerceAtLeast(0L)
+                dispatchConnect(PlaybackCommand.SeekTo(targetPos)) {
+                    handler.player.seekTo(targetPos)
+                }
+                if (!mutedPreBuffer && !handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Play) {}) {
                     handler.onPlayerEvent(PlayerEvent.PlayPause)
                 }
             } else {
-                handler.clearMediaItems()
-                handler.addMediaItem(track.toGenericMediaItem(), playWhenReady = !mutedPreBuffer)
-                if (positionMs > 0L) {
-                    handler.player.seekTo(positionMs)
+                val item = track.toGenericMediaItem()
+                dispatchConnect(PlaybackCommand.ReplaceQueue(listOf(item), startIndex = 0, playWhenReady = !mutedPreBuffer)) {
+                    handler.clearMediaItems()
+                    handler.addMediaItem(item, playWhenReady = !mutedPreBuffer)
+                    if (positionMs > 0L) {
+                        handler.player.seekTo(positionMs)
+                    }
                 }
             }
         }

@@ -5,6 +5,11 @@ import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.listentogether.RoomTrack
 import com.maxrave.domain.data.player.GenericMediaItem
 import com.maxrave.domain.data.player.GenericMediaMetadata
+import com.maxrave.domain.mediaservice.arbiter.CommandEnvelope
+import com.maxrave.domain.mediaservice.arbiter.CommandSource
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommand
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
+import com.maxrave.domain.mediaservice.arbiter.PlaybackLease
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.QueueData
 import com.maxrave.domain.mediaservice.handler.SimpleMediaState
@@ -68,7 +73,19 @@ class ListenTogetherPlaybackBridge(
     private val session: ListenTogetherSession,
     private val handler: MediaPlayerHandler,
     private val scope: CoroutineScope,
+    private val commandArbiter: PlaybackCommandArbiter? = null,
 ) {
+    private fun dispatchRoomCommand(
+        command: PlaybackCommand,
+        block: () -> Unit,
+    ) {
+        val arbiter = commandArbiter
+        if (arbiter == null) {
+            block()
+        } else {
+            arbiter.dispatch(CommandEnvelope(CommandSource.LISTEN_TOGETHER, command), block)
+        }
+    }
     private var started = false
     private var applyingRemote = false
     private var lastPublishedTrackId: String? = null
@@ -110,7 +127,27 @@ class ListenTogetherPlaybackBridge(
             .map { it.inRoom }
             .distinctUntilChanged()
             .collect { inRoom ->
-                withContext(Dispatchers.Main) { handler.player.crossfadeSuppressed = inRoom }
+                withContext(Dispatchers.Main) {
+                    handler.player.crossfadeSuppressed = inRoom
+                    val arbiter = commandArbiter
+                    if (arbiter != null) {
+                        if (inRoom && !repository.room.value.isHost) {
+                            arbiter.dispatch(
+                                CommandEnvelope(
+                                    CommandSource.LISTEN_TOGETHER,
+                                    PlaybackCommand.AcquireLease(PlaybackLease.LISTEN_TOGETHER_GUEST),
+                                ),
+                            )
+                        } else if (!inRoom) {
+                            arbiter.dispatch(
+                                CommandEnvelope(
+                                    CommandSource.LISTEN_TOGETHER,
+                                    PlaybackCommand.ReleaseLease(PlaybackLease.LISTEN_TOGETHER_GUEST),
+                                ),
+                            )
+                        }
+                    }
+                }
                 if (!inRoom) {
                     lastRoomPlaying = false
                 } else if (!repository.room.value.isHost) {
@@ -223,15 +260,21 @@ class ListenTogetherPlaybackBridge(
         // A small drift is normal and seeking on every tick would stutter; only a real gap is worth
         // a seek, which is also why the host publishes position with each command.
         if (abs(handler.player.currentPosition - corrected) > SEEK_TOLERANCE_MS) {
-            handler.player.seekTo(corrected)
+            dispatchRoomCommand(PlaybackCommand.SeekTo(corrected)) {
+                handler.player.seekTo(corrected)
+            }
         }
         // playWhenReady, not isPlaying: a track that is still buffering reports isPlaying=false
         // while already committed to playing, so comparing against it re-issues play() every tick
         // and, worse, lets a stale pause land on a track that was about to start.
         if (isPlaying && !handler.player.playWhenReady) {
-            handler.player.play()
+            dispatchRoomCommand(PlaybackCommand.Play) {
+                handler.player.play()
+            }
         } else if (!isPlaying && handler.player.playWhenReady) {
-            handler.player.pause()
+            dispatchRoomCommand(PlaybackCommand.Pause) {
+                handler.player.pause()
+            }
         }
     }
 
@@ -274,12 +317,15 @@ class ListenTogetherPlaybackBridge(
         // Dispatchers.Main is mandatory, not tidiness: Media3 throws if the player is touched off
         // the main thread, and the bridge runs on the service scope (Default).
         withContext(Dispatchers.Main) {
-            handler.clearMediaItems()
-            handler.addMediaItem(ordered.first().toRoomMediaItem(), playWhenReady = playWhenReady)
-            val rest = ordered.drop(1)
-            if (rest.isNotEmpty()) handler.addMediaItemList(rest.map { it.toRoomMediaItem() })
-            // Rebuilding restarts the track; if only the queue changed, put the playhead back.
-            if (keepPosition > 0L) handler.player.seekTo(keepPosition)
+            val items = ordered.map { it.toRoomMediaItem() }
+            dispatchRoomCommand(PlaybackCommand.ReplaceQueue(items, startIndex = 0, playWhenReady = playWhenReady)) {
+                handler.clearMediaItems()
+                handler.addMediaItem(items.first(), playWhenReady = playWhenReady)
+                val rest = items.drop(1)
+                if (rest.isNotEmpty()) handler.addMediaItemList(rest)
+                // Rebuilding restarts the track; if only the queue changed, put the playhead back.
+                if (keepPosition > 0L) handler.player.seekTo(keepPosition)
+            }
         }
     }
 

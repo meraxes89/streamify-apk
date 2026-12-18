@@ -225,6 +225,7 @@ dependencies {
     // #632 connected smoke matrix: the launch/tab-navigation instrumented
     // test in src/androidTest/ runs on the nightly API-34 x86_64 emulator
     // (connectedDebugAndroidTest in nightly-deep-matrix.yml).
+    testImplementation(libs.junit)
     "androidTestImplementation"(libs.androidx.junit)
     "androidTestImplementation"(libs.espresso.core)
 }

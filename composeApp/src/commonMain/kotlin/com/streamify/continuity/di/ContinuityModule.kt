@@ -32,7 +32,12 @@ val continuityModule = module {
     }
 
     single<ConnectPlayerPort?> {
-        getOrNull<MediaPlayerHandler>()?.let { MediaPlayerHandlerConnectPort(it) }
+        getOrNull<MediaPlayerHandler>()?.let {
+            MediaPlayerHandlerConnectPort(
+                handler = it,
+                commandArbiter = getOrNull(),
+            )
+        }
     }
 
     single {

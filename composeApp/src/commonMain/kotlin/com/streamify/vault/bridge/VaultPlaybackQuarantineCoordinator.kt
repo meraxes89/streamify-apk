@@ -4,6 +4,11 @@ import com.maxrave.common.MERGING_DATA_TYPE
 import com.maxrave.domain.data.player.GenericMediaItem
 import com.maxrave.domain.data.player.GenericMediaMetadata
 import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.mediaservice.arbiter.CommandEnvelope
+import com.maxrave.domain.mediaservice.arbiter.CommandSource
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommand
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
+import com.maxrave.domain.mediaservice.arbiter.PlaybackLease
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
 import com.maxrave.domain.repository.ListenTogetherRepository
@@ -30,6 +35,7 @@ class VaultPlaybackQuarantineCoordinator(
     private val listenTogetherRepository: ListenTogetherRepository? = null,
     private val dataStoreManager: DataStoreManager? = null,
     private val songRepository: SongRepository? = null,
+    private val commandArbiter: PlaybackCommandArbiter? = null,
 ) {
     /**
      * Purges any orphaned plaintext previews from a prior process kill and strips any
@@ -79,8 +85,21 @@ class VaultPlaybackQuarantineCoordinator(
 
         val mediaItem = buildVaultPrivateMediaItem(file, offlinePath)
 
-        mediaPlayerHandler.resetSongAndQueue()
-        mediaPlayerHandler.addMediaItem(mediaItem, playWhenReady = true)
+        commandArbiter?.dispatch(
+            CommandEnvelope(CommandSource.VAULT, PlaybackCommand.AcquireLease(PlaybackLease.VAULT_QUARANTINE)),
+        )
+        val dispatchReplace = {
+            mediaPlayerHandler.resetSongAndQueue()
+            mediaPlayerHandler.addMediaItem(mediaItem, playWhenReady = true)
+        }
+        if (commandArbiter != null) {
+            commandArbiter.dispatch(
+                CommandEnvelope(CommandSource.VAULT, PlaybackCommand.ReplaceQueue(listOf(mediaItem))),
+                execute = dispatchReplace,
+            )
+        } else {
+            dispatchReplace()
+        }
         return Result.success(Unit)
     }
 
@@ -104,10 +123,26 @@ class VaultPlaybackQuarantineCoordinator(
         originGate.enterCatalog()
 
         if (wasPrivate && mediaPlayerHandler != null) {
-            runCatching { mediaPlayerHandler.onPlayerEvent(PlayerEvent.Stop) }
-            runCatching { mediaPlayerHandler.resetSongAndQueue() }
+            runCatching {
+                if (commandArbiter != null) {
+                    commandArbiter.dispatch(CommandEnvelope(CommandSource.VAULT, PlaybackCommand.Stop))
+                }
+                mediaPlayerHandler.onPlayerEvent(PlayerEvent.Stop)
+            }
+            runCatching {
+                if (commandArbiter != null) {
+                    commandArbiter.dispatch(CommandEnvelope(CommandSource.VAULT, PlaybackCommand.ClearQueue)) {
+                        mediaPlayerHandler.resetSongAndQueue()
+                    }
+                } else {
+                    mediaPlayerHandler.resetSongAndQueue()
+                }
+            }
             onUiStateCleared()
         }
+        commandArbiter?.dispatch(
+            CommandEnvelope(CommandSource.VAULT, PlaybackCommand.ReleaseLease(PlaybackLease.VAULT_QUARANTINE)),
+        )
         scrubSavedQueueArtifacts()
     }
 

@@ -175,6 +175,17 @@ class SimpMusicApplication :
         loadKoinModules(com.streamify.brain.di.homeBrainModule)
         loadKoinModules(com.streamify.analytics.di.analyticsModule)
         loadKoinModules(com.maxrave.simpmusic.di.vaultIntegrationModule)
+        loadKoinModules(
+            org.koin.dsl.module {
+                single {
+                    com.maxrave.simpmusic.ui.widget.WidgetStateBridge(
+                        applicationContext = applicationContext,
+                        stateReader = get(),
+                        processScope = get(org.koin.core.qualifier.named(com.maxrave.common.Config.PROCESS_SCOPE)),
+                    )
+                }
+            },
+        )
         registerVaultLifecycleObserver()
 
         CaocConfig.Builder

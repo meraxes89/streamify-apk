@@ -357,6 +357,7 @@ val viewModelModule =
                 mediaPlayerHandler = get(),
                 streamRepository = get(),
                 dataStoreManager = get(),
+                arbiter = getOrNull(),
             )
         }
         viewModel {

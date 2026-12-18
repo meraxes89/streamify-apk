@@ -84,6 +84,14 @@ internal class DelegatingForwardingPlayer(
         fun pause()
 
         fun setPlayWhenReady(playWhenReady: Boolean)
+
+        fun stop() = Unit
+
+        fun seekTo(positionMs: Long) = Unit
+
+        fun setRepeatMode(repeatMode: Int) = Unit
+
+        fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) = Unit
     }
 
     /**
@@ -351,6 +359,26 @@ internal class DelegatingForwardingPlayer(
     override fun setPlayWhenReady(playWhenReady: Boolean) {
         val nav = playlistNavigationProvider
         if (nav != null) nav.setPlayWhenReady(playWhenReady) else super.setPlayWhenReady(playWhenReady)
+    }
+
+    override fun stop() {
+        val nav = playlistNavigationProvider
+        if (nav != null) nav.stop() else super.stop()
+    }
+
+    override fun seekTo(positionMs: Long) {
+        val nav = playlistNavigationProvider
+        if (nav != null) nav.seekTo(positionMs) else super.seekTo(positionMs)
+    }
+
+    override fun setRepeatMode(repeatMode: Int) {
+        val nav = playlistNavigationProvider
+        if (nav != null) nav.setRepeatMode(repeatMode) else super.setRepeatMode(repeatMode)
+    }
+
+    override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) {
+        val nav = playlistNavigationProvider
+        if (nav != null) nav.setShuffleModeEnabled(shuffleModeEnabled) else super.setShuffleModeEnabled(shuffleModeEnabled)
     }
 
     // NOTE: Do NOT override getMediaItemCount() or getCurrentMediaItemIndex() here.

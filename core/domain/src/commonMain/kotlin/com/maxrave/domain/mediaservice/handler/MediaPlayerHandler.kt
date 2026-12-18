@@ -13,8 +13,14 @@ import com.maxrave.domain.utils.isEndlessQueueId
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Handler interface for managing media playback service operations
+ * Legacy playback handler facade. New callers should prefer the narrow role interfaces
+ * (`PlaybackStateReader`, `TransportController`, `QueueController`, `AudioEffectsController`,
+ * `PlaybackEventBus`) backed by `PlaybackCommandArbiter`.
  */
+@Deprecated(
+    message = "Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.",
+    level = DeprecationLevel.WARNING,
+)
 interface MediaPlayerHandler {
     // Core player interface
     val player: MediaPlayerInterface

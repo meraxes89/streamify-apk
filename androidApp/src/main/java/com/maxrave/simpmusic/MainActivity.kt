@@ -22,7 +22,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.net.toUri
 import androidx.core.os.LocaleListCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -38,6 +40,8 @@ import com.maxrave.domain.data.model.intent.GenericIntent
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.ToastType
+import com.maxrave.domain.mediaservice.roles.PlaybackEventBus
+import com.maxrave.domain.mediaservice.roles.PlaybackUiEvent
 import com.maxrave.domain.repository.LibrarySyncPhoneRepository
 import com.maxrave.logger.Logger
 import com.maxrave.media3.di.setServiceActivitySession
@@ -53,8 +57,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
-import org.koin.core.context.loadKoinModules
-import org.koin.dsl.module
 import org.simpmusic.crashlytics.pushPlayerError
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -67,6 +69,8 @@ private var lastLibrarySyncAt = 0L
 class MainActivity : AppCompatActivity() {
     val viewModel: SharedViewModel by inject()
     val mediaPlayerHandler by inject<MediaPlayerHandler>()
+    private val playbackEventBus: PlaybackEventBus by inject()
+    private var eventBusSubscribed = false
     val dataStoreManager: DataStoreManager by inject()
     private val librarySync: LibrarySyncPhoneRepository by inject()
 
@@ -177,11 +181,6 @@ class MainActivity : AppCompatActivity() {
                 }.getOrDefault(defaultTheme)
             themeSnapshot.set(snapshot)
         }
-        loadKoinModules(
-            module {
-                single<AppCompatActivity> { this@MainActivity }
-            },
-        )
         VersionManager.initialize()
         val immediateMediaLaunch = intent.isImmediateMediaOrNotificationLaunch()
         if (immediateMediaLaunch) {
@@ -331,26 +330,34 @@ class MainActivity : AppCompatActivity() {
 //        mediaPlayerHandler.startMediaService(this, serviceConnection)
         com.maxrave.media3.di
             .startService(this@MainActivity, serviceConnection)
-        mediaPlayerHandler.pushPlayerError = { it ->
-            pushPlayerError(it)
-        }
-        mediaPlayerHandler.showToast = { type ->
+        if (!eventBusSubscribed) {
+            eventBusSubscribed = true
             lifecycleScope.launch {
-                viewModel.makeToast(
-                    when (type) {
-                        is ToastType.ExplicitContent -> {
-                            ComposeResUtils.getResString(ComposeResUtils.StringType.EXPLICIT_CONTENT_BLOCKED)
-                        }
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    playbackEventBus.uiEvents.collect { event ->
+                        when (event) {
+                            is PlaybackUiEvent.Error -> pushPlayerError(event.error)
+                            is PlaybackUiEvent.Toast -> {
+                                val type = event.type
+                                viewModel.makeToast(
+                                    when (type) {
+                                        is ToastType.ExplicitContent -> {
+                                            ComposeResUtils.getResString(ComposeResUtils.StringType.EXPLICIT_CONTENT_BLOCKED)
+                                        }
 
-                        is ToastType.PlayerError -> {
-                            ComposeResUtils.getResString(ComposeResUtils.StringType.TIME_OUT_ERROR, type.error)
-                        }
+                                        is ToastType.PlayerError -> {
+                                            ComposeResUtils.getResString(ComposeResUtils.StringType.TIME_OUT_ERROR, type.error)
+                                        }
 
-                        is ToastType.SponsorBlockSkip -> {
-                            ComposeResUtils.getResString(ComposeResUtils.StringType.SPONSOR_BLOCK_SKIP, type.category)
+                                        is ToastType.SponsorBlockSkip -> {
+                                            ComposeResUtils.getResString(ComposeResUtils.StringType.SPONSOR_BLOCK_SKIP, type.category)
+                                        }
+                                    },
+                                )
+                            }
                         }
-                    },
-                )
+                    }
+                }
             }
         }
         viewModel.setServiceRunning(true)

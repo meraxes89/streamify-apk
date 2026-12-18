@@ -49,6 +49,10 @@ interface MainPlaybackBridge {
     suspend fun pause()
 
     suspend fun resume()
+
+    fun onSessionEntered() = Unit
+
+    fun onSessionExited() = Unit
 }
 
 /**

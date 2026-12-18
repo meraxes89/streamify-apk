@@ -27,6 +27,11 @@ import com.maxrave.common.SponsorBlockType
 import com.maxrave.common.TITLE
 import com.maxrave.data.db.Converters
 import com.maxrave.data.lastfm.LastfmScrobbler
+import com.maxrave.data.mediaservice.coordinators.AudioEffectsCoordinator
+import com.maxrave.data.mediaservice.coordinators.PlaybackPersistenceCoordinator
+import com.maxrave.data.mediaservice.coordinators.PlaybackPersistenceSnapshot
+import com.maxrave.data.mediaservice.coordinators.PlaybackStateProjector
+import com.maxrave.data.mediaservice.coordinators.QueueCoordinator
 import com.maxrave.domain.data.entities.NewFormatEntity
 import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.data.model.browse.album.Track
@@ -68,6 +73,9 @@ import com.maxrave.domain.mediaservice.handler.SleepTimerState
 import com.maxrave.domain.mediaservice.handler.ToastType
 import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
 import com.maxrave.domain.mediaservice.player.MediaPlayerListener
+import com.maxrave.domain.mediaservice.roles.MutablePlaybackEventBus
+import com.maxrave.domain.mediaservice.roles.PlaybackEventBus
+import com.maxrave.domain.mediaservice.roles.PlaybackUiEvent
 import com.maxrave.domain.repository.AnalyticsRepository
 import com.maxrave.domain.repository.DiscordRepository
 import com.maxrave.domain.repository.LocalPlaylistRepository
@@ -83,6 +91,10 @@ import com.maxrave.domain.utils.toListName
 import com.maxrave.domain.utils.toSongEntity
 import com.maxrave.domain.utils.toTrack
 import com.maxrave.logger.Logger
+import com.maxrave.media3.session.PlaybackPreferencesCache
+import com.maxrave.media3.session.PlaybackSessionHandle
+import com.maxrave.media3.session.PlaybackSessionHost
+import com.maxrave.media3.session.ReleaseReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
@@ -117,7 +129,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
-import org.koin.mp.KoinPlatform.getKoin
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
@@ -136,8 +147,14 @@ internal class MediaServiceHandlerImpl(
     private val analyticsRepository: AnalyticsRepository,
     private val discordRepository: DiscordRepository,
     private val coroutineScope: CoroutineScope,
+    private val context: Context,
+    override val player: MediaPlayerInterface,
+    private val preferencesCache: PlaybackPreferencesCache,
+    private val serviceStarter: PlaybackServiceStarter? = null,
+    private val eventBus: PlaybackEventBus = MutablePlaybackEventBus(),
 ) : MediaPlayerHandler,
-    MediaPlayerListener {
+    MediaPlayerListener,
+    PlaybackSessionHost {
     private val scopeLock = Any()
 
     @Volatile
@@ -164,18 +181,23 @@ internal class MediaServiceHandlerImpl(
 
     private val isServiceRunning = AtomicBoolean(false)
     private val listenerAttached = AtomicBoolean(false)
-    private val serviceStarter: PlaybackServiceStarter? by lazy { getKoin().getOrNull<PlaybackServiceStarter>() }
+    private val activeGeneration = AtomicLong(0L)
 
-    private val killServiceOnExitHot: StateFlow<Boolean> =
-        dataStoreManager.killServiceOnExit
-            .map { it == TRUE }
-            .stateIn(coroutineScope, SharingStarted.Eagerly, true)
+    private val stateProjector = PlaybackStateProjector()
+    private val queueCoordinator = QueueCoordinator()
+    private val audioEffectsCoordinator = AudioEffectsCoordinator(context)
+    private val persistenceCoordinator =
+        PlaybackPersistenceCoordinator(
+            dataStoreManager = dataStoreManager,
+            songRepository = songRepository,
+            processScope = coroutineScope,
+        )
 
-    private val context: Context = getKoin().get()
-    override val player: MediaPlayerInterface = getKoin().get()
-
-    @Volatile
-    private var discordRPC: RichPresenceClient? = null
+    private var discordRPC: RichPresenceClient?
+        get() = persistenceCoordinator.discordRPC
+        set(value) {
+            persistenceCoordinator.discordRPC = value
+        }
 
     /**
      * Built here rather than injected: it needs nothing this handler does not already hold, and
@@ -186,51 +208,16 @@ internal class MediaServiceHandlerImpl(
     override var onUpdateNotification: (List<GenericCommandButton>) -> Unit = {}
     override var showToast: (ToastType) -> Unit = {}
     override var pushPlayerError: (PlayerError) -> Unit = {}
-    private val _simpleMediaState = MutableStateFlow<SimpleMediaState>(SimpleMediaState.Initial)
+    private val _simpleMediaState = stateProjector.simpleMediaState
     override val simpleMediaState: StateFlow<SimpleMediaState> = _simpleMediaState.asStateFlow()
 
-    private val _nowPlaying = MutableStateFlow<GenericMediaItem?>(player.currentMediaItem)
+    private val _nowPlaying = stateProjector.nowPlaying
     override val nowPlaying: StateFlow<GenericMediaItem?> = _nowPlaying.asStateFlow()
 
-    private val _queueData =
-        MutableStateFlow<QueueData>(
-            QueueData(
-                queueState = QueueData.StateSource.STATE_CREATED,
-                data = QueueData.Data(),
-            ),
-        )
+    private val _queueData = queueCoordinator.queueData
     override val queueData = _queueData.asStateFlow()
 
-    private val _controlState =
-        MutableStateFlow<ControlState>(
-            ControlState(
-                isPlaying = player.isPlaying,
-                isShuffle = player.shuffleModeEnabled,
-                repeatState =
-                    when (player.repeatMode) {
-                        PlayerConstants.REPEAT_MODE_ONE -> {
-                            RepeatState.One
-                        }
-
-                        PlayerConstants.REPEAT_MODE_ALL -> {
-                            RepeatState.All
-                        }
-
-                        PlayerConstants.REPEAT_MODE_OFF -> {
-                            RepeatState.None
-                        }
-
-                        else -> {
-                            RepeatState.None
-                        }
-                    },
-                isLiked = false,
-                isNextAvailable = player.hasNextMediaItem(),
-                isPreviousAvailable = player.hasPreviousMediaItem(),
-                isCrossfading = false,
-                volume = 1f,
-            ),
-        )
+    private val _controlState = stateProjector.controlState
 
     override val controlState: StateFlow<ControlState> = _controlState.asStateFlow()
 
@@ -252,16 +239,24 @@ internal class MediaServiceHandlerImpl(
     private val _format: MutableStateFlow<NewFormatEntity?> = MutableStateFlow<NewFormatEntity?>(null)
     override val format: StateFlow<NewFormatEntity?> = _format.asStateFlow()
 
-    private val _currentSongIndex: MutableStateFlow<Int> = MutableStateFlow(player.currentMediaItemIndex)
+    private val _currentSongIndex = stateProjector.currentSongIndex
     override val currentSongIndex: StateFlow<Int> = _currentSongIndex.asStateFlow()
 
-    private val _castState = MutableStateFlow(GenericCastState.NOT_CASTING)
+    private val _castState = stateProjector.castState
     override val castState: StateFlow<GenericCastState> = _castState.asStateFlow()
 
     // List of Specific variables
 
-    private var loudnessEnhancer: LoudnessEnhancer? = null
-    private var secondLoudnessEnhancer: LoudnessEnhancer? = null
+    private var loudnessEnhancer: LoudnessEnhancer?
+        get() = audioEffectsCoordinator.loudnessEnhancer
+        set(value) {
+            audioEffectsCoordinator.loudnessEnhancer = value
+        }
+    private var secondLoudnessEnhancer: LoudnessEnhancer?
+        get() = audioEffectsCoordinator.secondLoudnessEnhancer
+        set(value) {
+            audioEffectsCoordinator.secondLoudnessEnhancer = value
+        }
 
     private var skipSilent = false
 
@@ -273,9 +268,17 @@ internal class MediaServiceHandlerImpl(
 
     private var watchTimeList: ArrayList<Float> = arrayListOf()
 
-    private var volumeNormalizationJob: Job? = null
+    private var volumeNormalizationJob: Job?
+        get() = audioEffectsCoordinator.volumeNormalizationJob
+        set(value) {
+            audioEffectsCoordinator.volumeNormalizationJob = value
+        }
 
-    private var sleepTimerJob: Job? = null
+    private var sleepTimerJob: Job?
+        get() = audioEffectsCoordinator.sleepTimerJob
+        set(value) {
+            audioEffectsCoordinator.sleepTimerJob = value
+        }
 
     /** How long the sleep timer spends ramping the volume down before it stops playback. */
     private val sleepFadeDurationMs = 5_000L
@@ -293,19 +296,47 @@ internal class MediaServiceHandlerImpl(
      */
     private val sleepFadeTailMs = 800L
 
-    private var getSkipSegmentsJob: Job? = null
+    private var getSkipSegmentsJob: Job?
+        get() = queueCoordinator.getSkipSegmentsJob
+        set(value) {
+            queueCoordinator.getSkipSegmentsJob = value
+        }
 
-    private var getFormatJob: Job? = null
+    private var getFormatJob: Job?
+        get() = queueCoordinator.getFormatJob
+        set(value) {
+            queueCoordinator.getFormatJob = value
+        }
 
-    private var progressJob: Job? = null
+    private var progressJob: Job?
+        get() = stateProjector.progressJob
+        set(value) {
+            stateProjector.progressJob = value
+        }
 
-    private var bufferedJob: Job? = null
+    private var bufferedJob: Job?
+        get() = stateProjector.bufferedJob
+        set(value) {
+            stateProjector.bufferedJob = value
+        }
 
-    private var updateNotificationJob: Job? = null
+    private var updateNotificationJob: Job?
+        get() = stateProjector.updateNotificationJob
+        set(value) {
+            stateProjector.updateNotificationJob = value
+        }
 
-    private var toggleLikeJob: Job? = null
+    private var toggleLikeJob: Job?
+        get() = persistenceCoordinator.toggleLikeJob
+        set(value) {
+            persistenceCoordinator.toggleLikeJob = value
+        }
 
-    private var loadJob: Job? = null
+    private var loadJob: Job?
+        get() = queueCoordinator.loadJob
+        set(value) {
+            queueCoordinator.loadJob = value
+        }
     private val restoreQueueMutex = Mutex()
 
     // Set by restoreQueueAndPlay before it contends for restoreQueueMutex, so a startup
@@ -323,11 +354,23 @@ internal class MediaServiceHandlerImpl(
     @Volatile
     private var restoreHasPrimedPlayer = false
 
-    private var songEntityJob: Job? = null
+    private var songEntityJob: Job?
+        get() = queueCoordinator.songEntityJob
+        set(value) {
+            queueCoordinator.songEntityJob = value
+        }
 
-    private var jobWatchtime: Job? = null
+    private var jobWatchtime: Job?
+        get() = persistenceCoordinator.jobWatchtime
+        set(value) {
+            persistenceCoordinator.jobWatchtime = value
+        }
 
-    private var getDataOfNowPlayingTrackStateJob: Job? = null
+    private var getDataOfNowPlayingTrackStateJob: Job?
+        get() = queueCoordinator.getDataOfNowPlayingTrackStateJob
+        set(value) {
+            queueCoordinator.getDataOfNowPlayingTrackStateJob = value
+        }
 
     // Discord Rich Presence is pushed event-driven (song change, resume, seek, speed) instead of on
     // the 100ms progress tick: the gateway only tolerates a few presence updates per minute, so the
@@ -350,8 +393,11 @@ internal class MediaServiceHandlerImpl(
 
     private val rpcSnapshotFlow = MutableStateFlow<RpcSnapshot?>(null)
 
-    @Volatile
-    private var rpcSenderJob: Job? = null
+    private var rpcSenderJob: Job?
+        get() = persistenceCoordinator.rpcSenderJob
+        set(value) {
+            persistenceCoordinator.rpcSenderJob = value
+        }
 
     private val json =
         Json {
@@ -574,6 +620,7 @@ internal class MediaServiceHandlerImpl(
                                             skipSegment(
                                                 (secondPart * player.duration).toLong() / 100 + SPONSOR_BLOCK_SKIP_MARGIN_MS,
                                             )
+                                            eventBus.emit(PlaybackUiEvent.Toast(ToastType.SponsorBlockSkip(skip.category)))
                                             showToast(ToastType.SponsorBlockSkip(skip.category))
                                         }
                                     }
@@ -792,6 +839,7 @@ internal class MediaServiceHandlerImpl(
                     activeSessionScope().launch {
                         songRepository.getSongAsFlow(videoId).cancellable().filterNotNull().collectLatest { songEntity ->
                             if (dataStoreManager.explicitContentEnabled.first() == FALSE && songEntity.isExplicit) {
+                                eventBus.emit(PlaybackUiEvent.Toast(ToastType.ExplicitContent))
                                 showToast(ToastType.ExplicitContent)
                                 if (player.hasNextMediaItem()) {
                                     player.seekToNext()
@@ -984,28 +1032,16 @@ internal class MediaServiceHandlerImpl(
     }
 
     private fun sendOpenEqualizerIntent() {
-        // No local audio session to expose to an equalizer while casting (or before one exists).
-        if (_castState.value.isRemote || player.audioSessionId == PlayerConstants.AUDIO_SESSION_ID_UNSET) return
-        context.sendBroadcast(
-            Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
-                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, player.audioSessionId)
-                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-            },
+        audioEffectsCoordinator.sendOpenEqualizerIntent(
+            isRemote = _castState.value.isRemote,
+            audioSessionId = player.audioSessionId,
         )
     }
 
     private fun sendCloseEqualizerIntent() {
-        if (_castState.value.isRemote || player.audioSessionId == PlayerConstants.AUDIO_SESSION_ID_UNSET) return
-        context.sendBroadcast(
-            Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
-                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, player.audioSessionId)
-                // Mandatory per AudioEffect's javadoc, and missing from the pre-2.0.0 code this was
-                // restored from. AOSP's MusicFX returns early on a null package and closes sessions
-                // by package, so without it every CLOSE was ignored — and switching from the system
-                // equalizer back to the built-in one left both running until the track ended.
-                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-            },
+        audioEffectsCoordinator.sendCloseEqualizerIntent(
+            isRemote = _castState.value.isRemote,
+            audioSessionId = player.audioSessionId,
         )
     }
 
@@ -1086,6 +1122,20 @@ internal class MediaServiceHandlerImpl(
             }
     }
 
+    private fun setLoadingState(
+        next: PlaybackStateProjector.LoadingState,
+        bufferedPercentage: Int = 0,
+        durationMs: Long = 0L,
+        positionMs: Long = 0L,
+    ) {
+        stateProjector.setLoadingState(
+            next = next,
+            bufferedPercentage = bufferedPercentage,
+            durationMs = durationMs,
+            positionMs = positionMs,
+        )
+    }
+
     override fun startBufferedUpdate() {
         // Same reason as startProgressUpdate above: this is reached once per track load and once
         // per stall, and stopBufferedUpdate only cancels the newest job — so every earlier loop
@@ -1095,8 +1145,11 @@ internal class MediaServiceHandlerImpl(
             activeSessionScope().launch {
                 while (true) {
                     delay(500)
-                    _simpleMediaState.value =
-                        SimpleMediaState.Loading(player.bufferedPercentage, player.duration)
+                    setLoadingState(
+                        PlaybackStateProjector.LoadingState.RESOLVING,
+                        bufferedPercentage = player.bufferedPercentage,
+                        durationMs = player.duration,
+                    )
                     val current = nowPlayingState.value.songEntity
                     if (current?.durationSeconds == 0 && player.duration > 0L) {
                         _nowPlayingState.update {
@@ -1119,6 +1172,7 @@ internal class MediaServiceHandlerImpl(
 
     override fun stopBufferedUpdate() {
         bufferedJob?.cancel()
+        stateProjector.loadingState = PlaybackStateProjector.LoadingState.IDLE
         // Deliberately emits nothing: this runs when buffering *ends*, so publishing Loading here
         // said the opposite of what happened.
     }
@@ -2430,6 +2484,7 @@ internal class MediaServiceHandlerImpl(
                 else -> return
             }
         if (track.isExplicit && dataStoreManager.explicitContentEnabled.first() == FALSE) {
+            eventBus.emit(PlaybackUiEvent.Toast(ToastType.ExplicitContent))
             showToast(ToastType.ExplicitContent)
             return
         }
@@ -2770,9 +2825,57 @@ internal class MediaServiceHandlerImpl(
         }
     }
 
-    override fun shouldKillServiceOnExit(): Boolean = killServiceOnExitHot.value
+    override fun shouldKillServiceOnExit(): Boolean = preferencesCache.killServiceOnExit
 
-    override fun shouldReleaseOnTaskRemoved(): Boolean = killServiceOnExitHot.value
+    override fun shouldReleaseOnTaskRemoved(): Boolean = preferencesCache.killServiceOnExit
+
+    override fun attachSession(session: PlaybackSessionHandle) {
+        val previous = activeGeneration.get()
+        if (previous != 0L && previous < session.generation) {
+            cancelSessionJobs()
+        }
+        activeGeneration.set(session.generation)
+        isServiceRunning.set(true)
+        session.notificationInvalidator?.let { invalidator ->
+            onUpdateNotification = { buttons -> invalidator.invalidate(buttons) }
+        }
+        ensureActiveSession()
+        hydratePlayerSnapshot()
+    }
+
+    private fun hydratePlayerSnapshot() {
+        stateProjector.hydrateFromSnapshot(
+            currentItem = player.currentMediaItem,
+            currentIndex = player.currentMediaItemIndex,
+            isPlaying = player.isPlaying,
+            isShuffle = player.shuffleModeEnabled,
+            repeatMode = player.repeatMode,
+            hasNext = player.hasNextMediaItem(),
+            hasPrevious = player.hasPreviousMediaItem(),
+        )
+    }
+
+    override fun onSessionReleasing(
+        generation: Long,
+        reason: ReleaseReason,
+    ) {
+        val current = activeGeneration.get()
+        if (current != 0L && current != generation) return
+        Logger.w("ServiceHandler", "onSessionReleasing gen=$generation reason=$reason")
+        isServiceRunning.set(false)
+        performPreTeardown(releasePlayer = false, generationGuard = generation)
+    }
+
+    override fun detachSession(expectedGeneration: Long) {
+        if (!activeGeneration.compareAndSet(expectedGeneration, 0L)) {
+            Logger.w(
+                "ServiceHandler",
+                "Ignoring stale detachSession(expected=$expectedGeneration, active=${activeGeneration.get()})",
+            )
+            return
+        }
+        onUpdateNotification = {}
+    }
 
     override fun onServiceCreated() {
         isServiceRunning.set(true)
@@ -2794,74 +2897,60 @@ internal class MediaServiceHandlerImpl(
     override fun release() {
         Logger.w("ServiceHandler", "Starting release process")
         isServiceRunning.set(false)
-        try {
-            if (discordRPC?.isRpcRunning() == true) {
-                discordRPC?.closeRPC()
-            }
-            discordRPC = null
-            // Save state first
-            mayBeSaveRecentSong(true)
-            mayBeSavePlaybackState()
+        performPreTeardown(releasePlayer = true, generationGuard = null)
+        activeGeneration.set(0L)
+    }
 
-            // Detach listener and release player (CrossfadeExoPlayerAdapter)
+    private fun performPreTeardown(
+        releasePlayer: Boolean,
+        generationGuard: Long?,
+    ) {
+        try {
+            val snapshot =
+                PlaybackPersistenceSnapshot(
+                    videoId = nowPlayingState.value.songEntity?.videoId,
+                    positionMs = runCatching { player.contentPosition }.getOrDefault(0L),
+                    queueState = queueData.value.queueState,
+                    playlistName = queueData.value.data.playlistName ?: "",
+                    tracks = ArrayList(_queueData.value.data.listTracks),
+                    shuffleEnabled = runCatching { player.shuffleModeEnabled }.getOrDefault(false),
+                    repeatMode = runCatching { player.repeatMode }.getOrDefault(PlayerConstants.REPEAT_MODE_OFF),
+                )
+            persistenceCoordinator.persistSnapshotAsync(snapshot)
+            persistenceCoordinator.disconnectDiscordRpcAsync()
+            audioEffectsCoordinator.releaseEffects()
+
+            // Send close equalizer intent while audioSessionId is still valid.
+            sendCloseEqualizerIntent()
+
+            // Detach listener; release player directly only outside PlaybackSession teardown.
             if (listenerAttached.compareAndSet(true, false)) {
                 player.removeListener(this)
             }
-            player.release()
-
-            // Release audio effects
-            try {
-                loudnessEnhancer?.enabled = false
-                loudnessEnhancer?.release()
-                loudnessEnhancer = null
-
-                secondLoudnessEnhancer?.enabled = false
-                secondLoudnessEnhancer?.release()
-                secondLoudnessEnhancer = null
-            } catch (e: Exception) {
-                Logger.e("ServiceHandler", "Error releasing audio effects ${e.message}")
+            if (releasePlayer) {
+                player.release()
             }
 
-            // Send close equalizer intent
-            sendCloseEqualizerIntent()
-
-            // Cancel all session jobs (never cancel process-lived coroutineScope)
-            progressJob?.cancel()
-            progressJob = null
-            bufferedJob?.cancel()
-            bufferedJob = null
-            sleepTimerJob?.cancel()
-            sleepTimerJob = null
-            volumeNormalizationJob?.cancel()
-            volumeNormalizationJob = null
-            toggleLikeJob?.cancel()
-            toggleLikeJob = null
-            updateNotificationJob?.cancel()
-            updateNotificationJob = null
-            loadJob?.cancel()
-            loadJob = null
-            songEntityJob?.cancel()
-            songEntityJob = null
-            getSkipSegmentsJob?.cancel()
-            getSkipSegmentsJob = null
-            getFormatJob?.cancel()
-            getFormatJob = null
-            jobWatchtime?.cancel()
-            jobWatchtime = null
-            getDataOfNowPlayingTrackStateJob?.cancel()
-            getDataOfNowPlayingTrackStateJob = null
-            rpcSenderJob?.cancel()
-            rpcSenderJob = null
-
-            synchronized(scopeLock) {
-                sessionJob.cancel()
-                backgroundJob.cancel()
+            // Cancel all session jobs (guarded by activeGeneration when invoked by PlaybackSession).
+            if (generationGuard == null || activeGeneration.get() == generationGuard) {
+                cancelSessionJobs()
+                synchronized(scopeLock) {
+                    sessionJob.cancel()
+                    backgroundJob.cancel()
+                }
             }
 
-            Logger.w("ServiceHandler", "Handler session released. Process scope active: ${coroutineScope.isActive}")
+            Logger.w("ServiceHandler", "Handler session pre-teardown complete. Process scope active: ${coroutineScope.isActive}")
         } catch (e: Exception) {
             Logger.e("ServiceHandler", "Error during release ${e.message}")
         }
+    }
+
+    private fun cancelSessionJobs() {
+        stateProjector.cancelJobs()
+        queueCoordinator.cancelJobs()
+        audioEffectsCoordinator.cancelJobs()
+        persistenceCoordinator.cancelJobs()
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -2895,12 +2984,12 @@ internal class MediaServiceHandlerImpl(
 
             PlayerConstants.STATE_READY -> {
                 Logger.d(TAG, "onPlaybackStateChanged: Ready")
-                _simpleMediaState.value = SimpleMediaState.Ready(player.duration)
+                setLoadingState(PlaybackStateProjector.LoadingState.IDLE, durationMs = player.duration)
             }
 
             else -> {
                 if (current >= loaded) {
-                    _simpleMediaState.value = SimpleMediaState.Buffering(player.currentPosition)
+                    setLoadingState(PlaybackStateProjector.LoadingState.BUFFERING, positionMs = player.currentPosition)
                     Logger.d(TAG, "onPlaybackStateChanged: Buffering")
                 }
             }
@@ -3063,6 +3152,7 @@ internal class MediaServiceHandlerImpl(
         when (error.errorCode) {
             PlayerConstants.ERROR_CODE_TIMEOUT -> {
                 Logger.e("Player Error", "onPlayerError (${error.errorCode}): ${error.message}")
+                eventBus.emit(PlaybackUiEvent.Toast(ToastType.PlayerError(error.errorCodeName)))
                 if (isAppInForeground()) {
                     showToast(ToastType.PlayerError(error.errorCodeName))
                 } else {
@@ -3073,7 +3163,9 @@ internal class MediaServiceHandlerImpl(
 
             else -> {
                 Logger.e("Player Error", "onPlayerError (${error.errorCode}): ${error.message}")
+                eventBus.emit(PlaybackUiEvent.Error(error))
                 pushPlayerError(error)
+                eventBus.emit(PlaybackUiEvent.Toast(ToastType.PlayerError(error.errorCodeName)))
                 if (isAppInForeground()) {
                     showToast(ToastType.PlayerError(error.errorCodeName))
                 } else {
@@ -3141,14 +3233,17 @@ internal class MediaServiceHandlerImpl(
             // Already holding more than the playhead needs: the stall is nominal, so do not put a
             // spinner over playback that is about to continue.
             if (player.bufferedPosition > player.currentPosition) {
-                _simpleMediaState.value = SimpleMediaState.Ready(player.duration)
+                setLoadingState(PlaybackStateProjector.LoadingState.IDLE, durationMs = player.duration)
             } else {
-                _simpleMediaState.value =
-                    SimpleMediaState.Loading(player.bufferedPercentage, player.duration)
+                setLoadingState(
+                    PlaybackStateProjector.LoadingState.RESOLVING,
+                    bufferedPercentage = player.bufferedPercentage,
+                    durationMs = player.duration,
+                )
             }
         } else {
             stopBufferedUpdate()
-            _simpleMediaState.value = SimpleMediaState.Ready(player.duration)
+            setLoadingState(PlaybackStateProjector.LoadingState.IDLE, durationMs = player.duration)
         }
     }
 
