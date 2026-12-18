@@ -81,6 +81,10 @@ class PlaylistSyncEngine(
      */
     fun observeForegroundPlaylist(playlistSyncId: String): Flow<Unit> =
         flow {
+            val existingIds = store.getPlaylistTrackIds(playlistSyncId)
+            if (existingIds.isNotEmpty()) {
+                onHydrateMissingTracks?.invoke(existingIds)
+            }
             doorbell.observePings(setOf(playlistSyncId)).collect { ping ->
                 if (ping.playlistId == playlistSyncId && ping.headSeq > store.getCursor(playlistSyncId)) {
                     try {

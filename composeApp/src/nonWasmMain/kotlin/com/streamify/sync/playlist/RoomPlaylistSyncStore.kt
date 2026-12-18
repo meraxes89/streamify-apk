@@ -369,6 +369,11 @@ class RoomPlaylistSyncStore(
         notifyChanged()
     }
 
+    override suspend fun getPlaylistTrackIds(playlistSyncId: String): List<String> {
+        val local = dao.getPlaylistBySyncId(playlistSyncId) ?: return emptyList()
+        return dao.getUnresolvedSongIds(local.id).filter { it.isNotBlank() }
+    }
+
     private fun PlaylistOutboxOpEntity.toQueued(): QueuedPlaylistOp =
         QueuedPlaylistOp(
             mutationId = mutationId,

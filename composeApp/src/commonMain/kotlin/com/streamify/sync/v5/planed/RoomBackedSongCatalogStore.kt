@@ -126,6 +126,56 @@ class RoomBackedSongCatalogStore(
         }
     }
 
+    override suspend fun upsertBatchMonotonic(records: List<LocalSongCatalogRecord>) {
+        if (records.isEmpty()) return
+        val cleanRecords =
+            records.mapNotNull { record ->
+                if (CatalogHydrationCoordinator.isPlaceholder(record.title)) return@mapNotNull null
+                val normalizedThumb = normalizeArtworkUrl(record.thumbUrl)
+                val cleanRecord = record.copy(thumbUrl = normalizedThumb)
+                l1Cache.upsertMonotonic(cleanRecord)
+                val rawId = stripSourcePrefix(cleanRecord.id)
+                if (rawId != cleanRecord.id) {
+                    l1Cache.upsertMonotonic(cleanRecord.copy(id = rawId))
+                }
+                rawId to cleanRecord
+            }
+        if (cleanRecords.isEmpty()) return
+        val repo = songRepository ?: return
+        for (chunk in cleanRecords.chunked(200)) {
+            val rawIds = chunk.map { it.first }.distinct()
+            val existingById =
+                repo.getSongsByListVideoId(rawIds).firstOrNull().orEmpty().associateBy { it.videoId }
+            val entities =
+                chunk.map { (rawId, cleanRecord) ->
+                    val existing = existingById[rawId]
+                    val artists =
+                        MetadataSanitizer.cleanArtistOrNull(cleanRecord.artistName)
+                            ?.let { listOf(it) }
+                            ?: existing?.artistName
+                            ?: listOf("Unknown Artist")
+                    SongEntity(
+                        videoId = rawId,
+                        title = cleanRecord.title,
+                        artistName = artists,
+                        albumName = cleanRecord.albumName ?: existing?.albumName ?: "Streamify",
+                        duration = "",
+                        durationSeconds = cleanRecord.durationSec,
+                        thumbnails = cleanRecord.thumbUrl ?: existing?.thumbnails,
+                        isAvailable = true,
+                        isExplicit = false,
+                        likeStatus = existing?.likeStatus ?: "INDIFFERENT",
+                        liked = existing?.liked ?: false,
+                        inLibrary = existing?.inLibrary ?: Config.REMOVED_SONG_DATE_TIME,
+                        videoType = existing?.videoType ?: "MUSIC_VIDEO_TYPE_ATV",
+                        category = existing?.category,
+                        resultType = existing?.resultType,
+                    )
+                }
+            repo.insertSongsCoalescing(entities)
+        }
+    }
+
     override suspend fun findIncompleteTracks(limit: Int): List<LocalSongCatalogRecord> =
         l1Cache.findIncompleteTracks(limit)
 

@@ -1032,29 +1032,44 @@ class LocalPlaylistViewModel(
         playlistStateJob =
             viewModelScope.launch {
                 filterLoadJob?.join()
-                localPlaylistRepository.getLocalPlaylist(id).collectLatestResource(
-                    onSuccess = { pl ->
-                        if (pl != null) {
-                            _uiState.update {
-                                it.copy(
-                                    id = pl.id,
-                                    title = pl.title,
-                                    thumbnail = pl.thumbnail,
-                                    inLibrary = pl.inLibrary,
-                                    downloadState = pl.downloadState,
-                                    syncState = pl.syncState,
-                                    ytPlaylistId = pl.youtubePlaylistId,
-                                    syncId = pl.syncId,
-                                    trackCount = pl.tracks?.size ?: 0,
-                                    tracks = pl.tracks ?: emptyList(),
-                                )
-                            }
-                            if (refresh) {
-                                getTracksPagingState(id, _uiState.value.filterState)
+                kotlinx.coroutines.flow.combine(
+                    localPlaylistRepository.getLocalPlaylist(id),
+                    localPlaylistRepository.observeTrackCount(id),
+                ) { resource, pairCount ->
+                    resource to pairCount
+                }.collectLatest { (resource, pairCount) ->
+                    when (resource) {
+                        is com.maxrave.domain.utils.LocalResource.Success -> {
+                            val pl = resource.data
+                            if (pl != null) {
+                                val resolvedCount =
+                                    if (pl.sortKeysReady || pl.tracks == null) {
+                                        pairCount
+                                    } else {
+                                        pl.tracks?.size ?: pairCount
+                                    }
+                                _uiState.update {
+                                    it.copy(
+                                        id = pl.id,
+                                        title = pl.title,
+                                        thumbnail = pl.thumbnail,
+                                        inLibrary = pl.inLibrary,
+                                        downloadState = pl.downloadState,
+                                        syncState = pl.syncState,
+                                        ytPlaylistId = pl.youtubePlaylistId,
+                                        syncId = pl.syncId,
+                                        trackCount = resolvedCount,
+                                        tracks = pl.tracks ?: emptyList(),
+                                    )
+                                }
+                                if (refresh) {
+                                    getTracksPagingState(id, _uiState.value.filterState)
+                                }
                             }
                         }
-                    },
-                )
+                        else -> Unit
+                    }
+                }
             }
     }
 

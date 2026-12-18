@@ -4,6 +4,9 @@ import com.maxrave.domain.sync.PlaylistSyncWriteGuard
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.PlaneGPlaylistClient
+import com.streamify.supabase.v5.PlaneGPlaylistMetaDto
+import com.streamify.supabase.v5.PlaneGSnapshotResponse
+import com.streamify.supabase.v5.PlaneGTrackDto
 import com.streamify.supabase.v5.SupabaseRpcExecutor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -14,6 +17,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.test.AfterTest
@@ -385,5 +390,87 @@ class PlaylistSyncEngineTest {
             assertTrue(sync.syncPlaylist("pl-collab"))
             assertTrue(sync.syncPlaylist("pl-collab"))
             assertEquals(listOf(listOf("yt-vid-1", "saavn:12345"), listOf("yt-vid-2")), hydratedBatches)
+        }
+
+    @Test
+    fun `observeForegroundPlaylist triggers hydration for already-synced tracks on open`() =
+        runTest {
+            val hydratedBatches = mutableListOf<List<String>>()
+            val engine =
+                MockEngine {
+                    respond(
+                        content = "{}",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            val store = InMemoryPlaylistSyncStore()
+            store.applySnapshot(
+                PlaneGSnapshotResponse(
+                    status = "OK",
+                    snapshotSeq = 10L,
+                    role = "editor",
+                    playlist =
+                        PlaneGPlaylistMetaDto(
+                            id = "pl-existing",
+                            ownerId = "u1",
+                            name = "Og PL",
+                            isCollaborative = true,
+                        ),
+                    tracks =
+                        listOf(
+                            PlaneGTrackDto(trackId = "cvLavGNYtX8", sortKey = "a", entryEpoch = 1L),
+                            PlaneGTrackDto(trackId = "d-41RXtIrho", sortKey = "b", entryEpoch = 1L),
+                        ),
+                ),
+            )
+            val sync =
+                PlaylistSyncEngine(
+                    client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine))),
+                    store = store,
+                    onHydrateMissingTracks = { ids -> hydratedBatches.add(ids) },
+                )
+
+            val job =
+                launch {
+                    sync.observeForegroundPlaylist("pl-existing").collect {}
+                }
+            runCurrent()
+            job.cancel()
+
+            assertEquals(listOf(listOf("cvLavGNYtX8", "d-41RXtIrho")), hydratedBatches)
+        }
+
+    @Test
+    fun `observeForegroundPlaylist skips hydration when store reports no unresolved tracks`() =
+        runTest {
+            val hydratedBatches = mutableListOf<List<String>>()
+            val engine =
+                MockEngine {
+                    respond(
+                        content = "{}",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            val store =
+                object : PlaylistSyncStore by InMemoryPlaylistSyncStore() {
+                    override suspend fun getPlaylistTrackIds(playlistSyncId: String): List<String> = emptyList()
+                }
+            val sync =
+                PlaylistSyncEngine(
+                    client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine))),
+                    store = store,
+                    onHydrateMissingTracks = { ids -> hydratedBatches.add(ids) },
+                )
+
+            val job =
+                launch {
+                    sync.observeForegroundPlaylist("pl-healthy").collect {}
+                }
+            runCurrent()
+            job.cancel()
+
+            assertEquals(emptyList(), hydratedBatches)
         }
 }
