@@ -215,6 +215,7 @@ class PlaylistSyncEngine(
                                 return pullSnapshot(playlistSyncId)
                             }
                             var needsSnapshot = false
+                            val addedTrackIds = mutableListOf<String>()
                             withContext(PlaylistSyncWriteGuard("plane_g_delta")) {
                                 for (op in body.ops) {
                                     val applied = store.applyDeltaOp(playlistSyncId, op)
@@ -222,11 +223,17 @@ class PlaylistSyncEngine(
                                         needsSnapshot = true
                                         break
                                     }
+                                    if (op.opKind == "track_added" && op.targetKey.isNotBlank()) {
+                                        addedTrackIds.add(op.targetKey)
+                                    }
                                     cursor = op.seq
                                 }
                             }
                             if (needsSnapshot) {
                                 return pullSnapshot(playlistSyncId)
+                            }
+                            if (addedTrackIds.isNotEmpty()) {
+                                onHydrateMissingTracks?.invoke(addedTrackIds)
                             }
                             val nextCursor = maxOf(cursor, body.headSeq)
                             store.setCursor(playlistSyncId, nextCursor, nowMs())
@@ -385,11 +392,11 @@ class PlaylistSyncEngine(
                     withContext(PlaylistSyncWriteGuard("plane_g_snapshot")) {
                         store.applySnapshot(body)
                     }
+                    val trackIds = body.tracks.map { it.trackId }.filter { it.isNotBlank() }
+                    if (trackIds.isNotEmpty()) {
+                        onHydrateMissingTracks?.invoke(trackIds)
+                    }
                     if (body.playlist?.playlistKind == "blend") {
-                        val trackIds = body.tracks.map { it.trackId }
-                        if (trackIds.isNotEmpty()) {
-                            onHydrateMissingTracks?.invoke(trackIds)
-                        }
                         onBlendSnapshotApplied?.invoke(body)
                     }
                     recordDiagnostic(playlistSyncId, "pull_playlist_snapshot", body.status, 0L, body.snapshotSeq, body.snapshotSeq)

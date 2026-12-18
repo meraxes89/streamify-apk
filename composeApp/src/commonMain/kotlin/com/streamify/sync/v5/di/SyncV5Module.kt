@@ -70,7 +70,11 @@ import com.streamify.sync.v5.planed.LocalRepairBackoffStore
 import com.streamify.sync.v5.planed.InMemorySongCatalogStore
 import com.streamify.sync.v5.planed.RoomBackedSongCatalogStore
 import com.streamify.sync.v5.planed.SongCatalogStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
 import org.koin.dsl.module
 import kotlin.time.Clock
 
@@ -185,6 +189,8 @@ val syncV5Module = module {
     single {
         val overlayStore = get<BlendOverlayStore>()
         val hydrator = getOrNull<CatalogHydrationCoordinator>()
+        val songRepo = getOrNull<com.maxrave.domain.repository.SongRepository>()
+        val hydrationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         PlaylistSyncEngine(
             client = get(),
             store = get(),
@@ -196,8 +202,9 @@ val syncV5Module = module {
             },
             onHydrateMissingTracks = { trackIds ->
                 if (hydrator != null && trackIds.isNotEmpty()) {
-                    trackIds.forEach { hydrator.enqueueMissingId(it) }
-                    hydrator.repairMissingTracks(force = true)
+                    hydrationScope.launch {
+                        runCatching { hydrator.hydratePlaylistTracks(trackIds, songRepository = songRepo) }
+                    }
                 }
             },
             onBlendSnapshotApplied = { snapshot ->
@@ -230,17 +237,14 @@ val syncV5Module = module {
     single { DeviceSessionRegistrar(get()) { Clock.System.now().toEpochMilliseconds() } }
     single { LocalRepairBackoffStore() }
     single {
-        val httpClient = getOrNull<io.ktor.client.HttpClient>()
-        if (httpClient != null) {
-            ClientMetadataFallbackResolver(
-                store = get(),
-                backoffStore = get(),
-                nowMs = { Clock.System.now().toEpochMilliseconds() },
-                fetcher = ClientMetadataFallbackResolver.createOEmbedFetcher(httpClient),
-            )
-        } else {
-            null
-        }
+        val httpClient = getOrNull<io.ktor.client.HttpClient>() ?: com.streamify.supabase.createPlatformHttpClient()
+        ClientMetadataFallbackResolver(
+            store = get(),
+            backoffStore = get(),
+            nowMs = { Clock.System.now().toEpochMilliseconds() },
+            saavnFetcher = ClientMetadataFallbackResolver.createSaavnFetcher(httpClient),
+            fetcher = ClientMetadataFallbackResolver.createOEmbedFetcher(httpClient),
+        )
     }
     single {
         CatalogHydrationCoordinator(

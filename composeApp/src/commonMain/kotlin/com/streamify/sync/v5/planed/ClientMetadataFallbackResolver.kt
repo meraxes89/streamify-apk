@@ -46,6 +46,7 @@ class ClientMetadataFallbackResolver(
     private val pacingDelayMs: Long = DEFAULT_PACING_MS,
     private val maxBurstSize: Int = DEFAULT_MAX_BURST,
     private val maxConcurrency: Int = DEFAULT_CONCURRENCY,
+    private val saavnFetcher: (suspend (rawSaavnId: String) -> FallbackResolveResult)? = null,
     private val fetcher: suspend (rawTrackId: String) -> FallbackResolveResult,
 ) {
     data class BurstOutcome(
@@ -55,18 +56,21 @@ class ClientMetadataFallbackResolver(
         val contributions: List<CatalogContributeTrackDto>,
     )
 
-    suspend fun resolveMissingTracks(trackIds: List<String>): BurstOutcome {
+    suspend fun resolveMissingTracks(
+        trackIds: List<String>,
+        maxBurst: Int = maxBurstSize,
+    ): BurstOutcome {
         val now = nowMs()
         if (backoffStore.isCircuitOpen(now)) {
             return BurstOutcome(attempted = 0, succeeded = 0, rateLimited = true, contributions = emptyList())
         }
 
         val eligible = trackIds.asSequence()
-            .map { RoomBackedSongCatalogStore.stripSourcePrefix(it.trim()) }
+            .map { it.trim() }
             .filter { it.isNotBlank() && !it.startsWith("trk_") }
             .distinct()
-            .filter { backoffStore.isEligible(it, now) }
-            .take(maxBurstSize)
+            .filter { backoffStore.isEligible(RoomBackedSongCatalogStore.stripSourcePrefix(it), now) }
+            .take(maxBurst)
             .toList()
 
         if (eligible.isEmpty()) {
@@ -80,7 +84,7 @@ class ClientMetadataFallbackResolver(
         var rateLimited = false
 
         coroutineScope {
-            val jobs = eligible.mapIndexed { idx, videoId ->
+            val jobs = eligible.mapIndexed { idx, rawId ->
                 async {
                     if (backoffStore.isCircuitOpen(nowMs())) return@async null
                     if (idx > 0 && pacingDelayMs > 0L) {
@@ -88,27 +92,40 @@ class ClientMetadataFallbackResolver(
                     }
                     semaphore.withPermit {
                         if (backoffStore.isCircuitOpen(nowMs())) return@withPermit null
-                        videoId to fetcher(videoId)
+                        val outcome = when {
+                            rawId.startsWith("saavn:") || rawId.startsWith("jiosaavn:") -> {
+                                val saavnId = rawId.substringAfter(":")
+                                saavnFetcher?.invoke(saavnId) ?: FallbackResolveResult.NotFound
+                            }
+                            else -> fetcher(RoomBackedSongCatalogStore.stripSourcePrefix(rawId))
+                        }
+                        rawId to outcome
                     }
                 }
             }
             for (result in jobs.awaitAll()) {
                 if (result == null) continue
-                val (videoId, outcome) = result
+                val (rawId, outcome) = result
+                val backoffKey = RoomBackedSongCatalogStore.stripSourcePrefix(rawId)
+                val catalogId = if (rawId.startsWith("saavn:") || rawId.startsWith("jiosaavn:") || rawId.startsWith("yt:")) {
+                    rawId
+                } else {
+                    "yt:$rawId"
+                }
                 attempted++
                 val ts = nowMs()
                 when (outcome) {
                     is FallbackResolveResult.Resolved -> {
                         val cleanTitle = MetadataSanitizer.cleanTitleOrNull(outcome.title)
                         if (cleanTitle == null) {
-                            backoffStore.recordFailure(videoId, ts)
+                            backoffStore.recordFailure(backoffKey, ts)
                             continue
                         }
                         val cleanArtist = MetadataSanitizer.cleanArtistOrNull(outcome.artistName) ?: "Unknown Artist"
-                        backoffStore.recordSuccess(videoId)
+                        backoffStore.recordSuccess(backoffKey)
                         store.upsertMonotonic(
                             LocalSongCatalogRecord(
-                                id = "yt:$videoId",
+                                id = catalogId,
                                 title = cleanTitle,
                                 artistName = cleanArtist,
                                 albumName = outcome.albumName,
@@ -122,7 +139,7 @@ class ClientMetadataFallbackResolver(
                         )
                         contributions.add(
                             CatalogContributeTrackDto(
-                                trackId = "yt:$videoId",
+                                trackId = catalogId,
                                 title = cleanTitle,
                                 artistName = cleanArtist,
                                 albumName = outcome.albumName,
@@ -132,7 +149,7 @@ class ClientMetadataFallbackResolver(
                         )
                         succeeded++
                     }
-                    FallbackResolveResult.NotFound -> backoffStore.recordFailure(videoId, ts)
+                    FallbackResolveResult.NotFound -> backoffStore.recordFailure(backoffKey, ts)
                     FallbackResolveResult.RateLimited -> {
                         backoffStore.tripCircuitBreaker(ts)
                         rateLimited = true
@@ -183,6 +200,58 @@ class ClientMetadataFallbackResolver(
                                 trackId = videoId,
                                 title = cleanTitle,
                                 artistName = cleanArtist,
+                                thumbUrl = thumb,
+                                authority = 10,
+                            )
+                        }
+                    } else {
+                        FallbackResolveResult.NotFound
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                FallbackResolveResult.NotFound
+            }
+        }
+
+        fun createSaavnFetcher(
+            httpClient: HttpClient,
+            json: Json = Json { ignoreUnknownKeys = true; isLenient = true },
+        ): suspend (String) -> FallbackResolveResult = { saavnId ->
+            try {
+                val resp = httpClient.get("https://www.jiosaavn.com/api.php") {
+                    parameter("__call", "song.getDetails")
+                    parameter("pids", saavnId)
+                    parameter("_format", "json")
+                    parameter("_marker", "0")
+                    parameter("ctx", "web6dot0")
+                }
+                when (resp.status) {
+                    HttpStatusCode.TooManyRequests -> FallbackResolveResult.RateLimited
+                    HttpStatusCode.NotFound, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden ->
+                        FallbackResolveResult.NotFound
+                    else -> if (resp.status.value in 200..299) {
+                        val root = runCatching { json.parseToJsonElement(resp.bodyAsText()).jsonObject }.getOrNull()
+                        val songsArr = root?.get("songs") as? kotlinx.serialization.json.JsonArray
+                        val songObj = (songsArr?.firstOrNull() as? JsonObject) ?: (root?.get(saavnId) as? JsonObject)
+                        val rawTitle = songObj?.get("title")?.jsonPrimitive?.contentOrNull
+                            ?: songObj?.get("song")?.jsonPrimitive?.contentOrNull
+                        val cleanTitle = MetadataSanitizer.cleanTitleOrNull(rawTitle)
+                        if (cleanTitle == null) {
+                            FallbackResolveResult.NotFound
+                        } else {
+                            val rawArtist = songObj?.get("primary_artists")?.jsonPrimitive?.contentOrNull
+                                ?: songObj?.get("singers")?.jsonPrimitive?.contentOrNull
+                                ?: songObj?.get("subtitle")?.jsonPrimitive?.contentOrNull
+                            val cleanArtist = MetadataSanitizer.cleanArtistOrNull(rawArtist) ?: "Unknown Artist"
+                            val thumb = songObj?.get("image")?.jsonPrimitive?.contentOrNull
+                                ?.replace("150x150", "500x500")
+                            val dur = songObj?.get("duration")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                            FallbackResolveResult.Resolved(
+                                trackId = saavnId,
+                                title = cleanTitle,
+                                artistName = cleanArtist,
+                                durationSec = dur,
                                 thumbUrl = thumb,
                                 authority = 10,
                             )

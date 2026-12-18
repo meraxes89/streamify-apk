@@ -127,6 +127,71 @@ class CatalogHydrationCoordinator(
         return totalApplied
     }
 
+    /**
+     * Immediately hydrates [trackIds] that are missing or stuck at `"Synced Track"` in Room,
+     * first checking Plane D `getTracksBatch`, then draining any residual IDs directly via
+     * [ClientMetadataFallbackResolver] (YTM oEmbed / JioSaavn) in paced batches.
+     */
+    suspend fun hydratePlaylistTracks(
+        trackIds: List<String>,
+        songRepository: SongRepository? = null,
+    ): Int {
+        val candidates = trackIds.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !it.startsWith("trk_") }
+            .distinct()
+            .toList()
+        if (candidates.isEmpty()) return 0
+
+        val needsHydration = if (songRepository != null) {
+            val missingOrPlaceholder = linkedSetOf<String>()
+            for (chunk in candidates.chunked(500)) {
+                val existingById = songRepository.getSongsByListVideoId(chunk)
+                    .firstOrNull()
+                    .orEmpty()
+                    .associateBy { it.videoId }
+                for (id in chunk) {
+                    val song = existingById[id]
+                    if (song == null ||
+                        isPlaceholder(song.title) ||
+                        MetadataSanitizer.isPlaceholderArtist(song.artistName?.firstOrNull()) ||
+                        song.thumbnails.isNullOrBlank()
+                    ) {
+                        missingOrPlaceholder.add(id)
+                    }
+                }
+            }
+            missingOrPlaceholder.toList()
+        } else {
+            candidates
+        }
+        if (needsHydration.isEmpty()) return 0
+
+        var totalApplied = 0
+        val residualMissing = linkedSetOf<String>()
+        for (chunk in needsHydration.chunked(MAX_BATCH_IDS)) {
+            when (val res = client.getTracksBatch(chunk, enqueueMissing = false)) {
+                is RpcResult.Ok -> {
+                    totalApplied += applyServerCatalog(res.data.tracks)
+                    residualMissing.addAll(res.data.missingIds)
+                    missingTrackIds.removeAll(chunk.toSet())
+                }
+                else -> residualMissing.addAll(chunk)
+            }
+        }
+
+        val resolver = fallbackResolver ?: return totalApplied
+        for (batch in residualMissing.chunked(ClientMetadataFallbackResolver.DEFAULT_MAX_BURST)) {
+            val burst = resolver.resolveMissingTracks(batch, maxBurst = batch.size)
+            totalApplied += burst.succeeded
+            if (burst.contributions.isNotEmpty()) {
+                contributeResolvedTracks(burst.contributions)
+            }
+            if (burst.rateLimited) break
+        }
+        return totalApplied
+    }
+
     suspend fun contributeResolvedTracks(tracks: List<CatalogContributeTrackDto>): Int {
         if (tracks.isEmpty()) return 0
         var accepted = 0
