@@ -29,6 +29,9 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import com.maxrave.common.Config
 import com.maxrave.common.MERGING_DATA_TYPE
+import com.maxrave.domain.data.model.network.NetworkArbitrator
+import com.maxrave.domain.data.model.network.PassThroughNetworkArbitrator
+import com.maxrave.domain.data.model.network.PlayerRole
 import com.maxrave.domain.data.player.AUDIO_ENCODING_PCM_FLOAT
 import com.maxrave.domain.data.player.AudioEffects
 import com.maxrave.domain.data.player.AudioOutput
@@ -82,6 +85,9 @@ import com.maxrave.media3.audio.SleepFadeAudioProcessor
 import com.maxrave.media3.audio.StreamifyDspAudioSink
 import com.maxrave.media3.audio.VolumeBoostAudioProcessor
 import com.maxrave.media3.di.isOnlineNow
+import com.maxrave.media3.di.isUnmeteredNetwork
+import com.maxrave.media3.network.AdaptiveLoadControl
+import com.maxrave.media3.network.NetworkTierClassifier
 import com.maxrave.media3.service.mediasourcefactory.isLiveStreamDetected
 import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter.Companion.SPEED_PITCH_STEP
 import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
@@ -357,6 +363,7 @@ internal class CrossfadeExoPlayerAdapter(
     private val sessionPins: SaavnSessionPins? = null,
     private val cacheRepository: CacheRepository,
     private val commandArbiter: PlaybackCommandArbiter? = null,
+    private val networkArbitrator: NetworkArbitrator = PassThroughNetworkArbitrator,
 ) : MediaPlayerInterface,
     SessionAdapterLifecycle,
     CastPlaybackPort {
@@ -1178,9 +1185,12 @@ internal class CrossfadeExoPlayerAdapter(
      * Audio focus is NOT handled per-player: it is managed once at the adapter level
      * (see the Audio Focus section) so it survives every player swap (#2155).
      */
+    private val lastRebufferElapsedMs = java.util.concurrent.atomic.AtomicLong(-1L)
+
     private fun createExoPlayerInstance(
         mediaId: String? = null,
         ownsSession: Boolean = true,
+        role: PlayerRole = PlayerRole.ACTIVE,
     ): PlayerWithFilter {
         val crossfadeFilter = CrossfadeFilterAudioProcessor()
         val sleepFade = SleepFadeAudioProcessor { internalSleepFadeFactor }
@@ -1282,20 +1292,28 @@ internal class CrossfadeExoPlayerAdapter(
                 }
             }
 
+        val loadControl =
+            AdaptiveLoadControl(
+                role = role,
+                tierProvider = {
+                    val lastRebuffer = lastRebufferElapsedMs.get()
+                    val rebufferedRecently =
+                        lastRebuffer >= 0L &&
+                            (SystemClock.elapsedRealtime() - lastRebuffer) in 0L..NetworkTierClassifier.RECENT_REBUFFER_WINDOW_MS
+                    NetworkTierClassifier.classify(
+                        isUnmetered = isUnmeteredNetwork(context),
+                        estimatedBitrateBps = 0L,
+                        rebufferedWithin90s = rebufferedRecently,
+                    )
+                },
+                nowMs = { SystemClock.elapsedRealtime() },
+            )
         val player =
             ExoPlayer
                 .Builder(context)
                 .setAudioAttributes(audioAttributes, false)
-                .setLoadControl(
-                    DefaultLoadControl
-                        .Builder()
-                        .setBufferDurationsMs(
-                            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS * 4,
-                            DefaultLoadControl.DEFAULT_MAX_BUFFER_MS * 4,
-                            1000,
-                            2000,
-                        ).build(),
-                ).setWakeMode(C.WAKE_MODE_NETWORK)
+                .setLoadControl(loadControl)
+                .setWakeMode(C.WAKE_MODE_NETWORK)
                 .setHandleAudioBecomingNoisy(ownsSession)
                 .setSeekForwardIncrementMs(5000)
                 .setSeekBackIncrementMs(5000)
@@ -1326,6 +1344,24 @@ internal class CrossfadeExoPlayerAdapter(
                     reason: Int,
                 ) {
                     if (playWhenReady) eightD.markStarted()
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (player === currentPlayer) {
+                        val isRebuffering = playbackState == Player.STATE_BUFFERING
+                        if (isRebuffering) {
+                            lastRebufferElapsedMs.set(SystemClock.elapsedRealtime())
+                            loadControl.recordRebuffer()
+                        } else if (playbackState == Player.STATE_READY) {
+                            loadControl.recordCleanPlaybackTick()
+                        }
+                        networkArbitrator.reportActivePlayback(
+                            bufferedMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L),
+                            isPlaying = player.playWhenReady && playbackState == Player.STATE_READY,
+                            isRebuffering = isRebuffering,
+                            nowMs = SystemClock.elapsedRealtime(),
+                        )
+                    }
                 }
             },
         )
@@ -3662,7 +3698,12 @@ internal class CrossfadeExoPlayerAdapter(
                     // A precached player sits at 0 with the intro buffered, so this seek stays inside it.
                     if (incomingStartMs > 0) nextPlayer.seekTo(incomingStartMs)
                 } else {
-                    val pwf = createExoPlayerInstance(nextMediaItem.mediaId, ownsSession = false)
+                    val pwf =
+                        createExoPlayerInstance(
+                            nextMediaItem.mediaId,
+                            ownsSession = false,
+                            role = PlayerRole.HOT_SWAP_OR_CROSSFADE,
+                        )
                     nextPlayer = pwf.player
                     nextFilter = pwf.filter
                     nextPlayer.setMediaItem(nextMediaItem.toMedia3MediaItem(), incomingStartMs)
@@ -5117,7 +5158,12 @@ internal class CrossfadeExoPlayerAdapter(
         try {
             sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.SAAVN)
             hotSwapPinFlipped = true
-            val pwf = createExoPlayerInstance(rawMediaId, ownsSession = false)
+            val pwf =
+                createExoPlayerInstance(
+                    rawMediaId,
+                    ownsSession = false,
+                    role = PlayerRole.HOT_SWAP_OR_CROSSFADE,
+                )
             val newPlayer = pwf.player
             newPlayerRef = newPlayer
             hotSwapPlayer = newPlayer
@@ -5653,7 +5699,12 @@ internal class CrossfadeExoPlayerAdapter(
                             if (mediaItem.mediaId != currentMediaItem?.mediaId) {
                                 sessionPins?.nextEpoch(mediaItem.mediaId, isPrecache = true)
                             }
-                            val pwf = createExoPlayerInstance(mediaItem.mediaId, ownsSession = false)
+                            val pwf =
+                                createExoPlayerInstance(
+                                    mediaItem.mediaId,
+                                    ownsSession = false,
+                                    role = PlayerRole.PRECACHE,
+                                )
                             pwf.player.setMediaItem(mediaItem.toMedia3MediaItem())
                             val retryListener = precacheRetryListener(mediaItem.mediaId, pwf.player)
                             pwf.player.addListener(retryListener)

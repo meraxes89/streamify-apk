@@ -54,6 +54,11 @@ import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.common.Config.PLAYER_CACHE
 import com.maxrave.common.Config.PROCESS_SCOPE
 import com.maxrave.common.MERGING_DATA_TYPE
+import com.maxrave.domain.data.model.network.DefaultNetworkArbitrator
+import com.maxrave.domain.data.model.network.NetworkArbitrator
+import com.maxrave.domain.data.model.network.NetworkTier
+import com.maxrave.domain.data.model.network.PlayerRole
+import com.maxrave.domain.data.model.network.TrafficClass
 import com.maxrave.domain.data.player.LiveStreamRegistry
 import com.maxrave.domain.extension.now
 import com.maxrave.domain.manager.DataStoreManager
@@ -84,6 +89,9 @@ import com.maxrave.media3.waveform.WaveformReader
 import com.maxrave.media3.cast.CastStreamResolver
 import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter
 import com.maxrave.media3.extension.isFullyCached
+import com.maxrave.media3.network.AdaptiveLoadControl
+import com.maxrave.media3.network.ArbitratedDataSource
+import com.maxrave.media3.network.ArbitrationInterceptor
 import com.maxrave.media3.repository.CacheRepositoryImpl
 import com.maxrave.media3.service.MediaSessionCallbackFactory
 import com.maxrave.media3.service.SimpleMediaService
@@ -104,6 +112,8 @@ import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import org.koin.android.ext.koin.androidApplication
@@ -115,6 +125,7 @@ import org.koin.dsl.module
 import org.simpmusic.cast.initCast
 import org.simpmusic.cast.wrapWithCastPlayer
 import java.net.Proxy
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -196,6 +207,8 @@ private val mediaServiceModule =
 
         single { SaavnSessionPins() }
 
+        single<NetworkArbitrator> { DefaultNetworkArbitrator() }
+
         single<MergingMediaSourceFactory> {
             provideMergingMediaSource(
                 androidContext(),
@@ -228,14 +241,19 @@ private val mediaServiceModule =
             WaveformReader(
                 context = androidContext(),
                 dataSourceFactory =
-                    provideResolvingDataSourceFactory(
-                        androidContext(),
-                        provideCacheDataSource(get(named(DOWNLOAD_CACHE)), get(named(PLAYER_CACHE)), androidContext(), provideProxy(get())),
-                        get(named(DOWNLOAD_CACHE)),
-                        get(named(PLAYER_CACHE)),
-                        get(),
-                        get(),
-                        get(named(PROCESS_SCOPE)),
+                    ArbitratedDataSource.Factory(
+                        upstream =
+                            provideResolvingDataSourceFactory(
+                                androidContext(),
+                                provideCacheDataSource(get(named(DOWNLOAD_CACHE)), get(named(PLAYER_CACHE)), androidContext(), provideProxy(get())),
+                                get(named(DOWNLOAD_CACHE)),
+                                get(named(PLAYER_CACHE)),
+                                get(),
+                                get(),
+                                get(named(PROCESS_SCOPE)),
+                            ),
+                        trafficClass = TrafficClass.P3_PRECACHE,
+                        arbitrator = get(),
                     ),
                 streamRepository = get(),
             )
@@ -253,6 +271,7 @@ private val mediaServiceModule =
                 sessionPins = get(),
                 cacheRepository = get(),
                 commandArbiter = get<PlaybackCommandArbiter>(),
+                networkArbitrator = get(),
             )
         } binds arrayOf(CastPlaybackPort::class)
 
@@ -1223,42 +1242,59 @@ private fun provideCacheDataSource(
         ).setCacheWriteDataSinkFactory(null)
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-/** The network underneath every player source: OkHttp behind the user's proxy, with header logging. */
+/**
+ * Dedicated P0 media HTTP client with its own [Dispatcher] and [ConnectionPool]
+ * so background/artwork/metadata traffic cannot trigger OkHttp host limits or
+ * HTTP/2 head-of-line blocking against active playback (S12 P0-2).
+ */
 @UnstableApi
 private fun provideHttpDataSourceFactory(
     context: Context,
     proxy: Proxy?,
-): DataSource.Factory =
-    DefaultDataSource.Factory(
+    arbitrator: NetworkArbitrator? = null,
+    trafficClass: TrafficClass = TrafficClass.P0_ACTIVE_MEDIA,
+): DataSource.Factory {
+    val builder =
+        OkHttpClient
+            .Builder()
+            .dispatcher(Dispatcher())
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .connectTimeout(8.seconds)
+            .readTimeout(12.seconds)
+            .proxy(proxy)
+            .addInterceptor(
+                HttpLoggingInterceptor()
+                    .apply {
+                        level = HttpLoggingInterceptor.Level.HEADERS
+                    },
+            )
+    if (arbitrator != null && !trafficClass.isExemptFromThrottling) {
+        builder.addInterceptor(ArbitrationInterceptor(arbitrator, defaultClass = trafficClass))
+    }
+    return DefaultDataSource.Factory(
         context,
-        OkHttpDataSource.Factory(
-            OkHttpClient
-                .Builder()
-                .connectTimeout(30.seconds)
-                .readTimeout(30.seconds)
-                .proxy(
-                    proxy,
-                ).addInterceptor(
-                    HttpLoggingInterceptor()
-                        .apply {
-                            level = HttpLoggingInterceptor.Level.HEADERS
-                        },
-                ).build(),
-        ),
+        OkHttpDataSource.Factory(builder.build()),
     )
+}
 
 @UnstableApi
-private fun provideLoadControl(): LoadControl =
-    DefaultLoadControl
-        .Builder()
-        .setBufferDurationsMs(
-            DEFAULT_MIN_BUFFER_MS * 4,
-            DEFAULT_MAX_BUFFER_MS * 4,
-            // bufferForPlaybackMs=
-            0,
-            // bufferForPlaybackAfterRebufferMs=
-            0,
-        ).build()
+internal fun isUnmeteredNetwork(context: Context): Boolean {
+    val connectivity =
+        context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val activeNetwork = connectivity.activeNetwork ?: return false
+    val capabilities = connectivity.getNetworkCapabilities(activeNetwork) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+}
+
+@UnstableApi
+private fun provideLoadControl(
+    role: PlayerRole = PlayerRole.ACTIVE,
+    tierProvider: () -> NetworkTier = { NetworkTier.STANDARD },
+): LoadControl =
+    AdaptiveLoadControl(
+        role = role,
+        tierProvider = tierProvider,
+    )
 
 @UnstableApi
 private fun provideAudioAttributes(): AudioAttributes =
