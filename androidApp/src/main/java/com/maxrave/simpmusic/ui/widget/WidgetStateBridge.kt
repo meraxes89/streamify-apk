@@ -1,7 +1,7 @@
 package com.maxrave.simpmusic.ui.widget
 
 import android.content.Context
-import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.maxrave.domain.mediaservice.roles.PlaybackStateReader
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,12 +81,12 @@ class WidgetBridgeCoordinator(
 }
 
 /**
- * Process-scoped Android bridge wiring [SharedViewModel] state to all three
+ * Process-scoped Android bridge wiring [PlaybackStateReader] state to all three
  * Glance widgets using `applicationContext` (never capturing a transient widget Context).
  */
 class WidgetStateBridge(
     applicationContext: Context,
-    sharedViewModel: SharedViewModel,
+    stateReader: PlaybackStateReader,
     processScope: CoroutineScope,
 ) {
     private val appContext = applicationContext.applicationContext
@@ -95,14 +95,14 @@ class WidgetStateBridge(
             scope = processScope,
             playbackKeys =
                 combine(
-                    sharedViewModel.controllerState,
-                    sharedViewModel.nowPlayingScreenData,
-                ) { control, screen ->
+                    stateReader.controlState,
+                    stateReader.nowPlaying,
+                ) { control, mediaItem ->
                     WidgetPlaybackKey(
-                        mediaId = screen.songInfoData?.videoId,
-                        title = screen.nowPlayingTitle,
-                        artist = screen.artistName,
-                        artworkUri = screen.thumbnailURL,
+                        mediaId = mediaItem?.mediaId,
+                        title = mediaItem?.metadata?.title,
+                        artist = mediaItem?.metadata?.artist,
+                        artworkUri = mediaItem?.metadata?.artworkUri,
                         isPlaying = control.isPlaying,
                     )
                 },

@@ -68,8 +68,15 @@ import com.maxrave.domain.utils.toTrack
 import com.maxrave.simpmusic.MainActivity
 import com.maxrave.simpmusic.R
 import com.maxrave.simpmusic.extension.getColorFromPalette
-import com.maxrave.simpmusic.viewModel.SharedViewModel
-import com.maxrave.simpmusic.viewModel.UIEvent
+import androidx.compose.runtime.rememberCoroutineScope
+import com.maxrave.domain.mediaservice.arbiter.CommandEnvelope
+import com.maxrave.domain.mediaservice.arbiter.CommandResult
+import com.maxrave.domain.mediaservice.arbiter.CommandSource
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommand
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
+import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+import com.maxrave.domain.mediaservice.roles.PlaybackStateReader
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
@@ -112,7 +119,9 @@ class PlaylistsWidget :
     // re-composes per granted size, so the layout works with the truth.
     override val sizeMode: SizeMode = SizeMode.Exact
 
-    private val sharedViewModel by inject<SharedViewModel>()
+    private val stateReader by inject<PlaybackStateReader>()
+    private val mediaPlayerHandler by inject<MediaPlayerHandler>()
+    private val commandArbiter by inject<PlaybackCommandArbiter>()
     private val commonRepository by inject<CommonRepository>()
     private val widgetStateBridge by inject<WidgetStateBridge>()
 
@@ -125,15 +134,16 @@ class PlaylistsWidget :
 
         provideContent {
             GlanceTheme {
-                val controllerState by sharedViewModel.controllerState.collectAsState()
-                val screenDataState by sharedViewModel.nowPlayingScreenData.collectAsState()
+                val coroutineScope = rememberCoroutineScope()
+                val controllerState by stateReader.controlState.collectAsState()
+                val nowPlayingItem by stateReader.nowPlaying.collectAsState()
 
                 val paletteState = rememberPaletteState()
                 var artwork by remember { mutableStateOf<Bitmap?>(null) }
                 var bgColor by remember { mutableStateOf(Color.Black) }
                 var tiles by remember { mutableStateOf<List<PlaylistTile>>(emptyList()) }
 
-                val thumbUrl by remember { derivedStateOf { screenDataState.thumbnailURL } }
+                val thumbUrl by remember { derivedStateOf { nowPlayingItem?.metadata?.artworkUri } }
 
                 LaunchedEffect(bgColor) { updateWidget(context) }
 
@@ -212,7 +222,7 @@ class PlaylistsWidget :
                         }
                         Column(modifier = GlanceModifier.defaultWeight().padding(start = 14.dp)) {
                             Text(
-                                text = screenDataState.nowPlayingTitle,
+                                text = nowPlayingItem?.metadata?.title.orEmpty(),
                                 maxLines = 1,
                                 style =
                                     TextStyle(
@@ -222,7 +232,7 @@ class PlaylistsWidget :
                                     ),
                             )
                             Text(
-                                text = screenDataState.artistName,
+                                text = nowPlayingItem?.metadata?.artist.orEmpty(),
                                 maxLines = 1,
                                 style =
                                     TextStyle(
@@ -242,7 +252,7 @@ class PlaylistsWidget :
                                         GlanceModifier
                                             .size(26.dp)
                                             .clickable(rippleOverride = R.drawable.no_ripple) {
-                                                sharedViewModel.onUIEvent(UIEvent.Previous)
+                                                WidgetMediaController.send(context, WidgetTransportAction.PREVIOUS)
                                             },
                                 )
                                 Spacer(GlanceModifier.width(16.dp))
@@ -259,7 +269,7 @@ class PlaylistsWidget :
                                         GlanceModifier
                                             .size(32.dp)
                                             .clickable(rippleOverride = R.drawable.no_ripple) {
-                                                sharedViewModel.onUIEvent(UIEvent.PlayPause)
+                                                WidgetMediaController.send(context, WidgetTransportAction.PLAY_PAUSE)
                                             },
                                 )
                                 Spacer(GlanceModifier.width(16.dp))
@@ -271,7 +281,7 @@ class PlaylistsWidget :
                                         GlanceModifier
                                             .size(26.dp)
                                             .clickable(rippleOverride = R.drawable.no_ripple) {
-                                                sharedViewModel.onUIEvent(UIEvent.Next)
+                                                WidgetMediaController.send(context, WidgetTransportAction.NEXT)
                                             },
                                 )
                             }
@@ -316,10 +326,18 @@ class PlaylistsWidget :
                             tiles.forEachIndexed { index, tile ->
                                 if (index > 0) Spacer(GlanceModifier.defaultWeight())
                                 PlaylistCover(context, tile, tileSide) { song ->
-                                    sharedViewModel.loadMediaItemFromTrack(
-                                        song.toTrack(),
-                                        Config.SONG_CLICK,
-                                    )
+                                    val res =
+                                        commandArbiter.dispatch(
+                                            CommandEnvelope(CommandSource.WIDGET, PlaybackCommand.ReplaceQueue(emptyList())),
+                                        )
+                                    if (res is CommandResult.Accepted) {
+                                        coroutineScope.launch {
+                                            mediaPlayerHandler.loadMediaItem(
+                                                song.toTrack(),
+                                                Config.SONG_CLICK,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

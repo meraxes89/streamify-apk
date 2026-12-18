@@ -63,6 +63,8 @@ import com.maxrave.domain.repository.SaavnUpgradeSettleResult
 import com.maxrave.domain.repository.StreamRepository
 import com.maxrave.logger.Logger
 import com.maxrave.media3.audio.BiquadFilter
+import com.maxrave.media3.cast.CastHandoffSnapshot
+import com.maxrave.media3.cast.CastPlaybackPort
 import com.maxrave.media3.di.ActivePlaybackQualityState
 import com.maxrave.media3.di.SaavnSessionPins
 import com.maxrave.media3.di.SaavnSessionProvider
@@ -356,7 +358,8 @@ internal class CrossfadeExoPlayerAdapter(
     private val cacheRepository: CacheRepository,
     private val commandArbiter: PlaybackCommandArbiter? = null,
 ) : MediaPlayerInterface,
-    SessionAdapterLifecycle {
+    SessionAdapterLifecycle,
+    CastPlaybackPort {
     // ========== Internal State Enum (same as GstreamerPlayerAdapter) ==========
 
     private enum class InternalState {
@@ -559,8 +562,33 @@ internal class CrossfadeExoPlayerAdapter(
     @Volatile
     private var boundSessionScope: CoroutineScope? = null
 
-    val isSessionActive: Boolean
+    override val isSessionActive: Boolean
         get() = !isReleased && !isReleasing
+
+    override val forwardingPlayerRef: Player
+        get() = forwardingPlayer
+
+    override fun captureHandoffSnapshot(): CastHandoffSnapshot? {
+        if (!isSessionActive) return null
+        return CastHandoffSnapshot(
+            startIndex = currentMediaItemIndex,
+            startPositionMs = currentPosition,
+            playWhenReady = isPlaying || playWhenReady,
+        )
+    }
+
+    override fun ensureSessionStarted() {
+        ensureInitialized()
+    }
+
+    override fun resumeLocalFromCastHandoff(
+        resumeIndex: Int,
+        positionMs: Long,
+    ) {
+        if (resumeIndex >= 0 && isSessionActive) {
+            seekTo(resumeIndex, positionMs)
+        }
+    }
 
     @Volatile
     private var sessionJob: CompletableJob = SupervisorJob(coroutineScope.coroutineContext[Job])
@@ -1053,9 +1081,9 @@ internal class CrossfadeExoPlayerAdapter(
         get() = castRemotePlayer != null
 
     /** Set by CastHandoffManager: (playlistIndex, startPositionMs, playWhenReady) -> load on receiver. */
-    internal var castPlaybackRouter: ((Int, Long, Boolean) -> Unit)? = null
+    override var castPlaybackRouter: ((Int, Long, Boolean) -> Unit)? = null
 
-    internal fun setCastActive(
+    override fun setCastActive(
         remotePlayer: Player?,
         deviceName: String?,
     ) {
@@ -1093,7 +1121,7 @@ internal class CrossfadeExoPlayerAdapter(
     }
 
     /** Remote queue advanced — keep the local playlist pointer and UI in sync. */
-    internal fun notifyRemoteTransition(playlistIndex: Int) {
+    override fun notifyRemoteTransition(playlistIndex: Int) {
         if (!isCastActive || playlistIndex !in playlist.indices) return
         if (playlistIndex == localCurrentMediaItemIndex) return
         localCurrentMediaItemIndex = playlistIndex
@@ -1104,13 +1132,13 @@ internal class CrossfadeExoPlayerAdapter(
         }
     }
 
-    internal fun notifyRemoteIsPlaying(isPlaying: Boolean) {
+    override fun notifyRemoteIsPlaying(isPlaying: Boolean) {
         if (!isCastActive) return
         internalPlayWhenReady = isPlaying
         listeners.forEach { it.onIsPlayingChanged(isPlaying) }
     }
 
-    internal fun notifyRemotePlaybackState(playbackState: Int) {
+    override fun notifyRemotePlaybackState(playbackState: Int) {
         if (!isCastActive) return
         listeners.forEach { it.onPlaybackStateChanged(playbackState) }
     }

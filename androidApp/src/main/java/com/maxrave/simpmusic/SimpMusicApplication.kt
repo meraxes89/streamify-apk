@@ -180,7 +180,7 @@ class SimpMusicApplication :
                 single {
                     com.maxrave.simpmusic.ui.widget.WidgetStateBridge(
                         applicationContext = applicationContext,
-                        sharedViewModel = get(),
+                        stateReader = get(),
                         processScope = get(org.koin.core.qualifier.named(com.maxrave.common.Config.PROCESS_SCOPE)),
                     )
                 }

@@ -52,9 +52,8 @@ import coil3.toBitmap
 import com.kmpalette.rememberPaletteState
 import com.maxrave.simpmusic.MainActivity
 import com.maxrave.simpmusic.R
+import com.maxrave.domain.mediaservice.roles.PlaybackStateReader
 import com.maxrave.simpmusic.extension.getColorFromPalette
-import com.maxrave.simpmusic.viewModel.SharedViewModel
-import com.maxrave.simpmusic.viewModel.UIEvent
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.koin.core.component.KoinComponent
@@ -79,7 +78,7 @@ class TurntableWidget :
     // re-composes per granted size, so the layout works with the truth.
     override val sizeMode: SizeMode = SizeMode.Exact
 
-    private val sharedViewModel by inject<SharedViewModel>()
+    private val stateReader by inject<PlaybackStateReader>()
     private val widgetStateBridge by inject<WidgetStateBridge>()
 
     @SuppressLint("RestrictedApi")
@@ -91,8 +90,8 @@ class TurntableWidget :
 
         provideContent {
             GlanceTheme {
-                val controllerState by sharedViewModel.controllerState.collectAsState()
-                val screenDataState by sharedViewModel.nowPlayingScreenData.collectAsState()
+                val controllerState by stateReader.controlState.collectAsState()
+                val nowPlayingItem by stateReader.nowPlaying.collectAsState()
 
                 val paletteState = rememberPaletteState()
                 var artwork by remember { mutableStateOf<Bitmap?>(null) }
@@ -103,7 +102,7 @@ class TurntableWidget :
                 var rawArtwork by remember { mutableStateOf<Bitmap?>(null) }
                 var bgColor by remember { mutableStateOf(Color.Black) }
 
-                val thumbUrl by remember { derivedStateOf { screenDataState.thumbnailURL } }
+                val thumbUrl by remember { derivedStateOf { nowPlayingItem?.metadata?.artworkUri } }
 
                 LaunchedEffect(bgColor) { updateWidget(context) }
 
@@ -151,7 +150,7 @@ class TurntableWidget :
                     artwork?.let {
                         Image(
                             provider = ImageProvider(it),
-                            contentDescription = screenDataState.nowPlayingTitle,
+                            contentDescription = nowPlayingItem?.metadata?.title.orEmpty(),
                             contentScale = ContentScale.Crop,
                             modifier =
                                 GlanceModifier
@@ -185,7 +184,7 @@ class TurntableWidget :
                                     .size(34.dp)
                                     .padding(5.dp)
                                     .clickable(rippleOverride = R.drawable.no_ripple) {
-                                        sharedViewModel.onUIEvent(UIEvent.Previous)
+                                        WidgetMediaController.send(context, WidgetTransportAction.PREVIOUS)
                                     },
                         )
                     }
@@ -199,7 +198,7 @@ class TurntableWidget :
                                     .size(34.dp)
                                     .padding(5.dp)
                                     .clickable(rippleOverride = R.drawable.no_ripple) {
-                                        sharedViewModel.onUIEvent(UIEvent.Next)
+                                        WidgetMediaController.send(context, WidgetTransportAction.NEXT)
                                     },
                         )
                     }
@@ -234,7 +233,7 @@ class TurntableWidget :
                                         GlanceModifier
                                             .size(24.dp)
                                             .clickable(rippleOverride = R.drawable.no_ripple) {
-                                                sharedViewModel.onUIEvent(UIEvent.PlayPause)
+                                                WidgetMediaController.send(context, WidgetTransportAction.PLAY_PAUSE)
                                             },
                                 )
                             }

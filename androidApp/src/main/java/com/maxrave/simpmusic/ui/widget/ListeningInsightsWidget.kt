@@ -56,7 +56,7 @@ import com.maxrave.domain.repository.SongRepository
 import com.maxrave.simpmusic.MainActivity
 import com.maxrave.simpmusic.R
 import com.maxrave.simpmusic.extension.getColorFromPalette
-import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.maxrave.domain.mediaservice.roles.PlaybackStateReader
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
@@ -138,7 +138,7 @@ class ListeningInsightsWidget :
     private val analyticsRepository by inject<AnalyticsRepository>()
     private val songRepository by inject<SongRepository>()
     private val artistRepository by inject<ArtistRepository>()
-    private val sharedViewModel by inject<SharedViewModel>()
+    private val stateReader by inject<PlaybackStateReader>()
     private val widgetStateBridge by inject<WidgetStateBridge>()
 
     @SuppressLint("RestrictedApi")
@@ -150,7 +150,7 @@ class ListeningInsightsWidget :
 
         provideContent {
             GlanceTheme {
-                val screenDataState by sharedViewModel.nowPlayingScreenData.collectAsState()
+                val nowPlayingItem by stateReader.nowPlaying.collectAsState()
 
                 // The background is the palette of whatever is playing, the same source the
                 // Turntable and Playlists widgets read. It used to be a hardcoded plum that
@@ -159,7 +159,7 @@ class ListeningInsightsWidget :
                 val paletteState = rememberPaletteState()
                 var paletteArtwork by remember { mutableStateOf<Bitmap?>(null) }
                 var bgColor by remember { mutableStateOf(Color.Black) }
-                val thumbUrl by remember { derivedStateOf { screenDataState.thumbnailURL } }
+                val thumbUrl by remember { derivedStateOf { nowPlayingItem?.metadata?.artworkUri } }
 
                 LaunchedEffect(bgColor) { refresh(context) }
 

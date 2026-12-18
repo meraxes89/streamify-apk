@@ -79,6 +79,7 @@ import com.maxrave.domain.repository.UpgradeResult
 import com.maxrave.logger.Logger
 import com.maxrave.media3.audio.LimiterAudioProcessor
 import com.maxrave.media3.cast.CastHandoffManager
+import com.maxrave.media3.cast.CastPlaybackPort
 import com.maxrave.media3.waveform.WaveformReader
 import com.maxrave.media3.cast.CastStreamResolver
 import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter
@@ -109,6 +110,7 @@ import org.koin.android.ext.koin.androidApplication
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.loadKoinModules
 import org.koin.core.qualifier.named
+import org.koin.dsl.binds
 import org.koin.dsl.module
 import org.simpmusic.cast.initCast
 import org.simpmusic.cast.wrapWithCastPlayer
@@ -215,9 +217,9 @@ private val mediaServiceModule =
         // Cast support in the full build; org.simpmusic.cast no-ops back to the same instance
         // in the FOSS build, so this stays the stable session-level player either way.
         single<Player>(qualifier = named(MAIN_PLAYER)) {
-            val adapter = get<MediaPlayerInterface>() as CrossfadeExoPlayerAdapter
+            val castPort = get<CastPlaybackPort>()
             initCast(androidContext())
-            wrapWithCastPlayer(androidContext(), adapter.forwardingPlayer)
+            wrapWithCastPlayer(androidContext(), castPort.forwardingPlayerRef)
         }
 
         // Reads a track's audio through the player's own resolving, cache-backed chain, so the
@@ -252,14 +254,14 @@ private val mediaServiceModule =
                 cacheRepository = get(),
                 commandArbiter = get<PlaybackCommandArbiter>(),
             )
-        }
+        } binds arrayOf(CastPlaybackPort::class)
 
         // Local ↔ Cast receiver handoff. No-op when wrapWithCastPlayer returned the plain
         // ForwardingPlayer (FOSS build or no GMS on the device). Process-scoped so Cast
         // discovery survives PlaybackSession teardown.
         single<CastHandoffManager> {
             CastHandoffManager(
-                adapter = get<MediaPlayerInterface>() as CrossfadeExoPlayerAdapter,
+                adapter = get<CastPlaybackPort>(),
                 sessionPlayer = get(qualifier = named(MAIN_PLAYER)),
                 resolver = CastStreamResolver(get(), get()),
                 coroutineScope = get(qualifier = named(PROCESS_SCOPE)),
