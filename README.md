@@ -228,4 +228,4 @@ Side planes: Room SQLite (WAL) <-> Supabase Postgres (LWW, RLS, RPC)
 Streamify is free software under the [GNU Affero General Public License, version 3 or later (AGPL-3.0-or-later)](LICENSE).
 
 ---
-<!-- doc-verified-against: 0ffdd4e013cc43f65f5e6a2228dd0ee93eb639af -->
+<!-- doc-verified-against: 8727189d9d9bd660b30fe96f76fdaef50a8d59a9 -->
