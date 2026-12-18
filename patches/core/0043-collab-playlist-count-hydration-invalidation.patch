@@ -1,7 +1,7 @@
 diff --git a/data/src/commonMain/kotlin/DatabaseDao.kt b/data/src/commonMain/kotlin/DatabaseDao.kt
 --- a/data/src/commonMain/kotlin/DatabaseDao.kt
 +++ b/data/src/commonMain/kotlin/DatabaseDao.kt
-@@ -355,6 +355,34 @@ interface DatabaseDao {
+@@ -355,6 +355,69 @@ interface DatabaseDao {
          artistId: List<String>?,
      )
  
@@ -92,7 +92,7 @@ diff --git a/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalData
  import com.maxrave.data.db.MusicDatabase
  import com.maxrave.data.librarysync.SyncChangeRecorder
  import com.maxrave.domain.data.entities.sync.PlaylistOutboxOpEntity
-@@ -201,6 +202,22 @@ internal class LocalDataSource(
+@@ -201,6 +202,17 @@ internal class LocalDataSource(
      suspend fun insertSong(song: SongEntity): Long {
          val rowId = databaseDao.insertSong(song)
          if (rowId == -1L) {
@@ -110,7 +110,7 @@ diff --git a/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalData
              val normalizedTitle = song.title.trim().lowercase()
              if (normalizedTitle.isNotEmpty() &&
                  normalizedTitle !in setOf("synced track", "unknown track", "unknown title", "unknown", "untitled", "loading...")
-@@ -225,6 +242,14 @@ internal class LocalDataSource(
+@@ -225,6 +242,16 @@ internal class LocalDataSource(
          return rowId
      }
  
@@ -139,7 +139,7 @@ diff --git a/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalData
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/paging/LocalPlaylistPagingSource.kt b/data/src/commonMain/kotlin/com/maxrave/data/paging/LocalPlaylistPagingSource.kt
 --- a/data/src/commonMain/kotlin/com/maxrave/data/paging/LocalPlaylistPagingSource.kt
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/paging/LocalPlaylistPagingSource.kt
-@@ -8,12 +8,28 @@ import com.maxrave.domain.data.entities.PairSongLocalPlaylist
+@@ -8,12 +8,35 @@ import com.maxrave.domain.data.entities.PairSongLocalPlaylist
  import com.maxrave.domain.data.entities.SongEntity
  import com.maxrave.domain.utils.FilterState
  import com.maxrave.logger.Logger
@@ -175,7 +175,7 @@ diff --git a/data/src/commonMain/kotlin/com/maxrave/data/paging/LocalPlaylistPag
      override fun getRefreshKey(state: PagingState<Int, Pair<SongEntity, PairSongLocalPlaylist>>): Int? = state.anchorPosition
  
      override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Pair<SongEntity, PairSongLocalPlaylist>> {
-@@ -57,6 +73,19 @@ internal class LocalPlaylistTimeBasedPagingSource(
+@@ -57,6 +73,24 @@ internal class LocalPlaylistTimeBasedPagingSource(
      private val filter: FilterState,
      private val localDataSource: LocalDataSource,
  ) : PagingSource<Long, Pair<SongEntity, PairSongLocalPlaylist>>() {
@@ -203,7 +203,7 @@ diff --git a/data/src/commonMain/kotlin/com/maxrave/data/paging/LocalPlaylistPag
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt
 --- a/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt
-@@ -110,6 +110,9 @@ internal class LocalPlaylistRepositoryImpl(
+@@ -110,7 +110,10 @@ internal class LocalPlaylistRepositoryImpl(
      override fun listTrackFlow(id: Long): Flow<List<String>> =
          localDataSource.getListTracksFlowOfLocalPlaylist(id)
  
@@ -265,7 +265,7 @@ diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SongRepo
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/db/PlaylistCollabDao.kt b/data/src/commonMain/kotlin/com/maxrave/data/db/PlaylistCollabDao.kt
 --- a/data/src/commonMain/kotlin/com/maxrave/data/db/PlaylistCollabDao.kt
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/db/PlaylistCollabDao.kt
-@@ -83,6 +83,19 @@ interface PlaylistCollabDao {
+@@ -83,5 +83,18 @@ interface PlaylistCollabDao {
      @Query("SELECT songId FROM pair_song_local_playlist WHERE playlistId = :playlistId ORDER BY COALESCE(sortKey, ''), position ASC, id ASC")
      suspend fun getOrderedSongIds(playlistId: Long): List<String>
  
