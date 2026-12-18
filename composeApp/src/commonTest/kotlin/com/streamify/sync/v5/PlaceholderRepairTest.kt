@@ -190,8 +190,8 @@ class PlaceholderRepairTest {
                     {
                       "status": "OK",
                       "tracks": {
-                        "yt:vidA": {"id":"yt:vidA","title":"Real A","artist_name":"Artist A","metadata_authority":80,"catalog_version":2},
-                        "yt:vidB": {"id":"yt:vidB","title":"Real B","artist_name":"Artist B","metadata_authority":80,"catalog_version":2}
+                        "yt:vidA": {"id":"yt:vidA","source":"yt","external_id":"vidA","title":"Real A","artist_name":"Artist A","metadata_authority":80,"catalog_version":2},
+                        "yt:vidB": {"id":"yt:vidB","source":"yt","external_id":"vidB","title":"Real B","artist_name":"Artist B","metadata_authority":80,"catalog_version":2}
                       },
                       "missing_ids": []
                     }
