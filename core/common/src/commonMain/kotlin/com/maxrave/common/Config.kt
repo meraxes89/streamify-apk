@@ -38,7 +38,9 @@ object Config {
     const val PLAYER_CACHE = "playerCache"
     const val DOWNLOAD_CACHE = "downloadCache"
     const val CANVAS_CACHE = "canvasCache"
-    const val SERVICE_SCOPE = "serviceScope"
+    // Non-cancellable process-lived coroutine scope qualifier.
+    // Never call .cancel() on PROCESS_SCOPE.
+    const val PROCESS_SCOPE = "processScope"
     const val MAIN_PLAYER = "mainPlayer"
     const val SECONDARY_PLAYER = "secondaryPlayer"
 

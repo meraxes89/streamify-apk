@@ -41,7 +41,7 @@ val listenTogetherModule =
         single<ListenTogetherRepository> {
             ListenTogetherRepositoryImpl(
                 session = get(),
-                scope = get<CoroutineScope>(named(Config.SERVICE_SCOPE)),
+                scope = get<CoroutineScope>(named(Config.PROCESS_SCOPE)),
             )
         }
 
@@ -52,7 +52,7 @@ val listenTogetherModule =
                 repository = get(),
                 session = get(),
                 handler = get(),
-                scope = get<CoroutineScope>(named(Config.SERVICE_SCOPE)),
+                scope = get<CoroutineScope>(named(Config.PROCESS_SCOPE)),
             ).also { it.start() }
         }
     }

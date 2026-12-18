@@ -52,7 +52,7 @@ import com.maxrave.common.Config.CANVAS_CACHE
 import com.maxrave.common.Config.DOWNLOAD_CACHE
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.common.Config.PLAYER_CACHE
-import com.maxrave.common.Config.SERVICE_SCOPE
+import com.maxrave.common.Config.PROCESS_SCOPE
 import com.maxrave.common.MERGING_DATA_TYPE
 import com.maxrave.domain.data.player.LiveStreamRegistry
 import com.maxrave.domain.extension.now
@@ -114,8 +114,6 @@ import org.simpmusic.cast.wrapWithCastPlayer
 import java.net.Proxy
 import kotlin.time.Duration.Companion.seconds
 
-private const val PROCESS_SCOPE = "processScope"
-
 /**
  * Required repository first initialization
  */
@@ -123,18 +121,12 @@ private const val PROCESS_SCOPE = "processScope"
 private val mediaServiceModule =
     module {
         // Non-cancellable process-lived scope for caches, Cast discovery, preference hydration,
-        // and bounded persistence snapshots that must survive PlaybackSession teardown.
+        // widgets, and bounded persistence snapshots that must survive PlaybackSession teardown.
+        // Never call .cancel() on PROCESS_SCOPE.
         single<CoroutineScope>(
             qualifier = named(PROCESS_SCOPE),
         ) {
-            CoroutineScope(Dispatchers.Main + SupervisorJob())
-        }
-        // Service
-        // Legacy CoroutineScope (removed in Phase 5 once zero references remain).
-        single<CoroutineScope>(
-            qualifier = named(SERVICE_SCOPE),
-        ) {
-            CoroutineScope(Dispatchers.Main + SupervisorJob())
+            CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
         }
         single<PlaybackPreferencesCache> {
             PlaybackPreferencesCache.fromDataStore(
@@ -249,7 +241,7 @@ private val mediaServiceModule =
         single<MediaPlayerInterface> {
             CrossfadeExoPlayerAdapter(
                 context = androidContext(),
-                coroutineScope = get(named(SERVICE_SCOPE)),
+                coroutineScope = get(named(PROCESS_SCOPE)),
                 dataStoreManager = get(),
                 mediaSourceFactory = get(),
                 audioAttributes = get(),

@@ -17,7 +17,7 @@ val mediaHandlerModule =
                 localPlaylistRepository = get(),
                 analyticsRepository = get(),
                 discordRepository = get(),
-                coroutineScope = get<CoroutineScope>(named(Config.SERVICE_SCOPE)),
+                coroutineScope = get<CoroutineScope>(named(Config.PROCESS_SCOPE)),
             )
         }
     }

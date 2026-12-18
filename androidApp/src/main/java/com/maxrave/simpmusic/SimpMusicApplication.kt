@@ -181,7 +181,7 @@ class SimpMusicApplication :
                     com.maxrave.simpmusic.ui.widget.WidgetStateBridge(
                         applicationContext = applicationContext,
                         sharedViewModel = get(),
-                        processScope = get(org.koin.core.qualifier.named(com.maxrave.common.Config.SERVICE_SCOPE)),
+                        processScope = get(org.koin.core.qualifier.named(com.maxrave.common.Config.PROCESS_SCOPE)),
                     )
                 }
             },
