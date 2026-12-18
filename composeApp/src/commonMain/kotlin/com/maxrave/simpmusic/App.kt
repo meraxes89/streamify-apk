@@ -1022,6 +1022,9 @@ private fun MainAppContent(
             org.koin.mp.KoinPlatform.getKoin()
                 .getOrNull<com.streamify.continuity.bridge.ConnectPlaybackBridge>()
                 ?.onAppForegrounded()
+            if (streamifyAuthState is AuthState.Authenticated) {
+                collabViewModel.loadPendingInvites()
+            }
         }
         androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
             org.koin.mp.KoinPlatform.getKoin()
@@ -1038,6 +1041,7 @@ private fun MainAppContent(
                 is AuthState.Authenticated -> {
                     if (bootStage == BootStage.INTERACTIVE_READY) {
                         com.streamify.sync.StreamifySyncEngine.planeGPlaylistFenceEnabled = true
+                        collabViewModel.loadPendingInvites()
                         org.koin.mp.KoinPlatform.getKoin()
                             .getOrNull<com.streamify.sync.blend.BlendOverlayStore>()
                             ?.warmFromDisk()

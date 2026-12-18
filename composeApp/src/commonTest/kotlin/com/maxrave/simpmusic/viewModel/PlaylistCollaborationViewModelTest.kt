@@ -438,4 +438,57 @@ class PlaylistCollaborationViewModelTest {
         assertFalse(asEditor.canRemoveMember(editorRow))
         assertFalse(asEditor.canChangeMemberRole(editorRow))
     }
+
+    @Test
+    fun targetedInviteInFlightGuardTracksKeyAndDeclineRemovesInvite() =
+        runTest(testDispatcher) {
+            val gate = CompletableDeferred<Unit>()
+            var acceptCalls = 0
+            val engine =
+                MockEngine { req ->
+                    val path = req.url.encodedPath
+                    val body =
+                        when {
+                            path.endsWith("get_my_playlist_invites") ->
+                                """{"status":"OK","invites":[{"invite_id":"inv-1","playlist_id":"pl-1","playlist_title":"One","track_count":2,"role":"editor"},{"invite_id":"inv-2","playlist_id":"pl-2","playlist_title":"Two","track_count":3,"role":"viewer"}]}"""
+                            path.endsWith("accept_targeted_playlist_invite") -> {
+                                acceptCalls++
+                                gate.await()
+                                """{"status":"OK","playlist_id":"pl-1","role":"editor","head_seq":"1"}"""
+                            }
+                            path.endsWith("pull_playlist_snapshot") ->
+                                """{"status":"OK","role":"editor","snapshot_seq":"1","playlist":{"id":"pl-1","owner_id":"u1","name":"One","is_collaborative":true,"member_count":2},"members":[],"tracks":[]}"""
+                            path.endsWith("decline_playlist_invite") ->
+                                """{"status":"OK"}"""
+                            else -> """{"status":"OK"}"""
+                        }
+                    respond(
+                        content = body,
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            SupabaseClient.setSession(token = "jwt", profile = UserProfile(id = "u1", email = "u1@test.local", displayName = "Tester"))
+            val client = PlaneGPlaylistClient(SupabaseRpcExecutor(httpClient = HttpClient(engine)))
+            val sync = PlaylistSyncEngine(client, InMemoryPlaylistSyncStore())
+            val vm = PlaylistCollaborationViewModel(client, sync)
+
+            vm.loadPendingInvites()
+            advanceUntilIdle()
+            awaitCondition { vm.uiState.value.pendingInvites.size == 2 }
+
+            vm.acceptTargetedInvite("inv-1")
+            vm.acceptTargetedInvite("inv-1")
+            advanceUntilIdle()
+            assertTrue("accept_targeted:inv-1" in vm.uiState.value.inFlightActions)
+            gate.complete(Unit)
+            advanceUntilIdle()
+            awaitCondition { vm.uiState.value.pendingInvites.size == 1 }
+            assertEquals(1, acceptCalls)
+
+            vm.declineTargetedInvite("inv-2")
+            advanceUntilIdle()
+            awaitCondition { vm.uiState.value.pendingInvites.isEmpty() }
+            assertTrue(vm.uiState.value.pendingInvites.isEmpty())
+        }
 }

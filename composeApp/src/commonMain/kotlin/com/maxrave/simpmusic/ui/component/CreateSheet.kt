@@ -523,7 +523,9 @@ fun CreateLocalPlaylistSheet(
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text(stringResource(simpmusic.composeapp.generated.resources.Res.string.collab_pending_invites_title))
+                                val baseTitle = stringResource(simpmusic.composeapp.generated.resources.Res.string.collab_pending_invites_title)
+                                val count = collabUiState.pendingInvites.size
+                                Text(if (count > 0) "$baseTitle ($count)" else baseTitle)
                             }
                             TextButton(
                                 onClick = {
@@ -673,6 +675,7 @@ fun CreateLocalPlaylistSheet(
     if (showPendingInvitesSheet) {
         PendingInvitesModalSheet(
             invites = collabUiState.pendingInvites,
+            inFlightActions = collabUiState.inFlightActions,
             onAccept = { inviteId ->
                 collabViewModel.acceptTargetedInvite(inviteId) {
                     showPendingInvitesSheet = false

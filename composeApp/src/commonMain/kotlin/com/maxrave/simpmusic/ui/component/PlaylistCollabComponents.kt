@@ -813,8 +813,101 @@ fun ActivityHistoryModalSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+fun PendingInvitesBanner(
+    invites: List<PlaneGPendingInviteDto>,
+    inFlightActions: Set<String> = emptySet(),
+    onAccept: (inviteId: String) -> Unit,
+    onDecline: (inviteId: String) -> Unit,
+    onReviewAll: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (invites.isEmpty()) return
+    val first = invites.first()
+    val busy =
+        "accept_targeted:${first.inviteId}" in inFlightActions ||
+            "decline_targeted:${first.inviteId}" in inFlightActions
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                UserAvatar(
+                    avatarUrl = first.inviterAvatarUrl,
+                    displayName = first.inviterName,
+                    size = 36.dp,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text =
+                            if (invites.size == 1) {
+                                first.playlistTitle
+                            } else {
+                                "${stringResource(Res.string.collab_pending_invites_title)} (${invites.size})"
+                            },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${first.inviterName ?: "Owner"} • ${localizedRoleLabel(first.role)} • ${stringResource(Res.string.collab_track_count, first.trackCount)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (invites.size == 1) {
+                    TextButton(
+                        onClick = { onDecline(first.inviteId) },
+                        enabled = !busy,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(Res.string.collab_invite_decline))
+                    }
+                    Button(
+                        onClick = { onAccept(first.inviteId) },
+                        enabled = !busy,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(Res.string.collab_invite_accept))
+                    }
+                } else {
+                    Button(
+                        onClick = onReviewAll,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("${stringResource(Res.string.collab_pending_invites_title)} (${invites.size})")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun PendingInvitesModalSheet(
     invites: List<PlaneGPendingInviteDto>,
+    inFlightActions: Set<String> = emptySet(),
     onAccept: (inviteId: String) -> Unit,
     onDecline: (inviteId: String) -> Unit,
     onDismiss: () -> Unit,
@@ -827,39 +920,82 @@ fun PendingInvitesModalSheet(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(text = stringResource(Res.string.collab_pending_invites_title), style = MaterialTheme.typography.titleLarge)
+            Text(
+                text = stringResource(Res.string.collab_pending_invites_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
             if (invites.isEmpty()) {
                 Text(
                     text = stringResource(Res.string.collab_pending_invites_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(invites, key = { it.inviteId }) { invite ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        val busy =
+                            "accept_targeted:${invite.inviteId}" in inFlightActions ||
+                                "decline_targeted:${invite.inviteId}" in inFlightActions
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            UserAvatar(avatarUrl = invite.inviterAvatarUrl, displayName = invite.inviterName, size = 32.dp)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(invite.playlistTitle, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    text =
-                                        "${invite.inviterName ?: "Owner"} • ${localizedRoleLabel(invite.role)} • ${stringResource(Res.string.collab_track_count, invite.trackCount)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            TextButton(onClick = { onDecline(invite.inviteId) }) {
-                                Text(stringResource(Res.string.collab_invite_decline))
-                            }
-                            Button(onClick = { onAccept(invite.inviteId) }) {
-                                Text(stringResource(Res.string.collab_invite_accept))
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    UserAvatar(
+                                        avatarUrl = invite.inviterAvatarUrl,
+                                        displayName = invite.inviterName,
+                                        size = 36.dp,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = invite.playlistTitle,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text =
+                                                "${invite.inviterName ?: "Owner"} • ${localizedRoleLabel(invite.role)} • ${stringResource(Res.string.collab_track_count, invite.trackCount)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    TextButton(
+                                        onClick = { onDecline(invite.inviteId) },
+                                        enabled = !busy,
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text(stringResource(Res.string.collab_invite_decline))
+                                    }
+                                    Button(
+                                        onClick = { onAccept(invite.inviteId) },
+                                        enabled = !busy,
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text(stringResource(Res.string.collab_invite_accept))
+                                    }
+                                }
                             }
                         }
                     }
