@@ -46,7 +46,7 @@ class PlaylistSyncEngine(
     private val doorbell: PlaylistRealtimeDoorbell = NoOpPlaylistRealtimeDoorbell(),
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-    private val deviceIdProvider: () -> String = { "local" },
+    private val deviceIdProvider: suspend () -> String = { "local" },
     private val isReadOnlyBlend: (String) -> Boolean = { false },
     private val onHydrateMissingTracks: (suspend (List<String>) -> Unit)? = null,
     private val onBlendSnapshotApplied: (suspend (PlaneGSnapshotResponse) -> Unit)? = null,

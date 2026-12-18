@@ -626,7 +626,7 @@ class ConnectPlaybackBridge(
                 }
                 flow.collect {
                     if (coordinator.state.value.role != ConnectRole.ACTIVE_SPEAKER) return@collect
-                    publishHardwareSnapshot(handler, lastCmdId = pendingAckCmdId)
+                    publishHardwareSnapshot(handler, lastCmdId = null)
                     observerResyncPending = false
                 }
             }
@@ -688,8 +688,7 @@ class ConnectPlaybackBridge(
                                 )
                             }
                             ConnectRole.ACTIVE_SPEAKER -> {
-                                publishHardwareSnapshot(handler, currentTrack = item, lastCmdId = pendingAckCmdId)
-                                pendingAckCmdId = null
+                                publishHardwareSnapshot(handler, currentTrack = item, lastCmdId = null)
                             }
                             ConnectRole.CONTROLLER -> {
                                 if (handler.controlState.value.isPlaying) {
