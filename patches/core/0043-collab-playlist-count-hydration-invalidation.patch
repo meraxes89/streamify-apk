@@ -203,14 +203,15 @@ diff --git a/data/src/commonMain/kotlin/com/maxrave/data/paging/LocalPlaylistPag
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt
 --- a/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/LocalPlaylistRepositoryImpl.kt
-@@ -110,7 +110,10 @@ internal class LocalPlaylistRepositoryImpl(
+@@ -106,8 +106,11 @@ internal class LocalPlaylistRepositoryImpl(
+         }.flowOn(Dispatchers.IO)
+ 
      override fun listTrackFlow(id: Long): Flow<List<String>> =
          localDataSource.getListTracksFlowOfLocalPlaylist(id)
  
 +    override fun observeTrackCount(id: Long): Flow<Int> =
 +        kotlinx.coroutines.flow.distinctUntilChanged(localDataSource.observePlaylistTrackCount(id))
 +
-     override fun searchTracks(
      override fun searchTracks(
          id: Long,
          query: String,
@@ -231,23 +232,22 @@ diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/SongReposito
 diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/LocalPlaylistRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/LocalPlaylistRepository.kt
 --- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/LocalPlaylistRepository.kt
 +++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/LocalPlaylistRepository.kt
-@@ -7,6 +7,7 @@ import com.maxrave.domain.data.entities.PairSongLocalPlaylist
- import com.maxrave.domain.data.entities.SongEntity
- import com.maxrave.domain.utils.FilterState
+@@ -10,5 +10,6 @@ import com.maxrave.domain.utils.FilterState
  import com.maxrave.domain.utils.LocalResource
-+import kotlinx.coroutines.flow.flowOf
  import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.flowOf
+ import kotlinx.datetime.LocalDateTime
  
  interface LocalPlaylistRepository {
-@@ -18,6 +19,8 @@ interface LocalPlaylistRepository {
- 
-     fun listTrackFlow(id: Long): Flow<List<String>>
+@@ -109,6 +110,8 @@ interface LocalPlaylistRepository {
+         limit: Int = 200,
+     ): Flow<List<Pair<SongEntity, PairSongLocalPlaylist>>>
  
 +    fun observeTrackCount(id: Long): Flow<Int> = flowOf(0)
 +
-     /**
-      * Search one local playlist by song title or artist name.
-      *
+     fun getTracksPaging(
+         id: Long,
+         filter: FilterState,
 diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SongRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SongRepository.kt
 --- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SongRepository.kt
 +++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SongRepository.kt
