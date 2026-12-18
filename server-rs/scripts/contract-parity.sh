@@ -92,3 +92,4 @@ if [ "${ENFORCE_ALLOWLIST}" = "1" ] && [ -s "${ALLOWED_FAILING_FILE}" ]; then
 fi
 
 echo "Contract gate OK: Rust pass=${RUST_PASS}, min=${MIN_PASS}."
+# ci-status-refresh

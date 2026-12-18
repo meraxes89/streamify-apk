@@ -32,3 +32,4 @@
             android:action="com.maxrave.simpmusic.action.LIBRARY" />
     </shortcut>
 </shortcuts>
+<!-- ci-status-refresh -->

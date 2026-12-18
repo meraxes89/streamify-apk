@@ -258,3 +258,4 @@ Not literal “every `Modifier`/`Canvas`/`drawRect`→SkSL.” Not offloading **
 network/DB/Room/sync/VM/navigation.** Not removing Kyant/Haze off. Not claiming
 `Modifier.streamifyVisualizer`==GPU today. Not claiming Android real cadence/
 thermal or full iOS DRS parity. Not `core/`. Not new skills. **No timings.**
+<!-- ci-status-refresh -->

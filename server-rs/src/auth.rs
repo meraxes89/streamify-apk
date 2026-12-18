@@ -75,6 +75,16 @@ impl RateLimiter {
                     self.attempts
                         .retain(|_, (at, _)| now.duration_since(*at) < RATE_WINDOW);
                 }
+                if self.attempts.len() >= MAX_TRACKED_IPS {
+                    if let Some(oldest_ip) = self
+                        .attempts
+                        .iter()
+                        .min_by_key(|(_, (at, _))| *at)
+                        .map(|(k, _)| k.clone())
+                    {
+                        self.attempts.remove(&oldest_ip);
+                    }
+                }
                 self.attempts.insert(ip.to_string(), (now, 1));
                 true
             }

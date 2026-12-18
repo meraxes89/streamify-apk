@@ -179,8 +179,8 @@ mod tests {
     #[test]
     fn oversized_ump_part_is_rejected() {
         let mut parser = UmpFrameParser::default();
-        // part_type=1, declared size=9 MiB (over MAX_UMP_PART_SIZE).
-        parser.push(&[1, 0xF0, 0x90, 0x00, 0x00]);
+        // part_type=1, declared size=9 MiB (5-byte varint: 0xF0 + LE u32 0x00900000, over MAX_UMP_PART_SIZE).
+        parser.push(&[1, 0xF0, 0x00, 0x00, 0x90, 0x00]);
         assert!(parser.next_part().is_none());
         assert!(parser.is_failed());
     }

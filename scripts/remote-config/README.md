@@ -38,3 +38,4 @@ The greeting engine determines which greeting to display based on the user's loc
 1. Edit `greetings.json` directly on GitHub or in a pull request.
 2. Merge into `main`.
 3. All Streamify app instances worldwide will automatically pick up the new greetings in the background without requiring an app store update or rebuild.
+<!-- ci-status-refresh -->

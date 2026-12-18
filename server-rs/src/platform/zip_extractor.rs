@@ -161,8 +161,9 @@ pub fn extract_zip_safe(zip_buffer: &[u8], dest_dir: &Path) -> Result<(), String
                 // The declared size is attacker-controlled. Bound the actual
                 // inflate with take() so a false small declaration cannot
                 // grow the buffer without limit (zip bomb).
-                let mut decoder = DeflateDecoder::new(raw_data).take(MAX_ENTRY_SIZE + 1);
-                let mut out = Vec::with_capacity(uncompressed_size.min(MAX_ENTRY_SIZE) as usize);
+                let cap = uncompressed_size.min(MAX_ENTRY_SIZE);
+                let mut decoder = DeflateDecoder::new(raw_data).take(cap + 1);
+                let mut out = Vec::with_capacity(cap as usize);
                 decoder
                     .read_to_end(&mut out)
                     .map_err(|e| format!("[extractZipSafe] inflate failed for {}: {}", file_name, e))?;
@@ -176,7 +177,9 @@ pub fn extract_zip_safe(zip_buffer: &[u8], dest_dir: &Path) -> Result<(), String
             }
         };
 
-        if file_data.len() as u64 > MAX_ENTRY_SIZE {
+        if file_data.len() as u64 > MAX_ENTRY_SIZE
+            || (compression_method == 8 && file_data.len() as u64 > uncompressed_size)
+        {
             return Err(format!(
                 "[extractZipSafe] Oversized inflated ZIP entry blocked: {}",
                 file_name

@@ -195,3 +195,4 @@ tasks.register<Test>("testSoftwareRasterFallback") {
     environment("LIBGL_ALWAYS_SOFTWARE", "1")
     shouldRunAfter("desktopTest")
 }
+// ci-status-refresh

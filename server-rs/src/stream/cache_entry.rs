@@ -88,7 +88,9 @@ impl ActiveFetch {
 
     fn publish(&self, written: u64, phase: FetchPhase) {
         self.written_offset.store(written, Ordering::SeqCst);
-        let _ = self.state_tx.send(Arc::new(FetchSnapshot {
+        // `send_replace` updates the stored snapshot even when zero receivers
+        // are currently subscribed (e.g. before the first `wait_for` call).
+        let _ = self.state_tx.send_replace(Arc::new(FetchSnapshot {
             written_offset: written,
             phase,
         }));

@@ -26,3 +26,4 @@
 - Right-to-left languages: a swiped song row moving away from your finger. It now follows it. ([683957fc](https://github.com/maxrave-dev/SimpMusic/commit/683957fc30f16b6d1cd526975360e889142e59d0))
 - The Login Sync sheet's buttons using a fixed cyan instead of your theme colour, and the title and artist on Your daily discover cards being drawn in a dim grey. ([#2873](https://github.com/maxrave-dev/SimpMusic/issues/2873))
 - A song row left pushed aside when it started or stopped playing in the middle of a swipe. ([74e691c8](https://github.com/maxrave-dev/SimpMusic/commit/74e691c88cef5bfc7bfbb99cdd6468a3889bcf05))
+<!-- ci-status-refresh -->

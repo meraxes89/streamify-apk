@@ -78,3 +78,4 @@ suspend fun setLoved(
     track: String,
     loved: Boolean,
 ): LastfmOutcome = LastfmOutcome.Error(0, UNAVAILABLE)
+// ci-status-refresh

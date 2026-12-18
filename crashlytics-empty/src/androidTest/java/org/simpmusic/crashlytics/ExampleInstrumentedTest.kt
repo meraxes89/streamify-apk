@@ -22,3 +22,4 @@ class ExampleInstrumentedTest {
         assertEquals("org.simpmusic.crashlytics.test", appContext.packageName)
     }
 }
+// ci-status-refresh
