@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -166,18 +167,17 @@ class NtpClockFilter(
      * sample has been recorded yet.
      */
     fun seedOffsetMs(offsetMs: Long) {
-        if (samples.isEmpty() && rpcSamples.isEmpty()) {
-            bestOffsetMs = offsetMs
+        state.update { cur ->
+            if (cur.samples.isEmpty() && cur.rpcSamples.isEmpty()) {
+                cur.copy(bestOffsetMs = offsetMs)
+            } else {
+                cur
+            }
         }
     }
 
     fun reset() {
-        samples = emptyList()
-        rpcSamples = emptyList()
-        bestOffsetMs = 0L
-        bestMonotonicOffsetMs = 0L
-        hasMonotonicSample = false
-        bestRttMs = Long.MAX_VALUE
+        state.value = FilterState()
     }
 
     companion object {
