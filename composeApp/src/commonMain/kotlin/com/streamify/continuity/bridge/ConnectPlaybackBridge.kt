@@ -169,12 +169,14 @@ class MediaPlayerHandlerConnectPort(
         }
     }
 
-    override suspend fun seekTo(positionMs: Long) = txMutex.withLock {
-        // Confined to Main/portContext: Media3 throws if touched off its application thread.
-        withContext(portContext) {
-            val target = positionMs.coerceAtLeast(0L)
-            dispatchConnect(PlaybackCommand.SeekTo(target)) {
-                handler.player.seekTo(target)
+    override suspend fun seekTo(positionMs: Long) {
+        txMutex.withLock {
+            // Confined to Main/portContext: Media3 throws if touched off its application thread.
+            withContext(portContext) {
+                val target = positionMs.coerceAtLeast(0L)
+                dispatchConnect(PlaybackCommand.SeekTo(target)) {
+                    handler.player.seekTo(target)
+                }
             }
         }
     }
@@ -195,11 +197,13 @@ class MediaPlayerHandlerConnectPort(
         }
     }
 
-    override suspend fun setVolumePercent(volumePct: Int) = txMutex.withLock {
-        withContext(portContext) {
-            val vol = volumePct.coerceIn(0, 100) / 100f
-            dispatchConnect(PlaybackCommand.SetVolume(vol)) {
-                handler.player.volume = vol
+    override suspend fun setVolumePercent(volumePct: Int) {
+        txMutex.withLock {
+            withContext(portContext) {
+                val vol = volumePct.coerceIn(0, 100) / 100f
+                dispatchConnect(PlaybackCommand.SetVolume(vol)) {
+                    handler.player.volume = vol
+                }
             }
         }
     }
@@ -406,13 +410,15 @@ class MediaPlayerHandlerConnectPort(
         }
     }
 
-    override suspend fun clearLocalSession() = txMutex.withLock {
-        withContext(portContext) {
-            if (handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Pause) {}) {
-                handler.onPlayerEvent(PlayerEvent.PlayPause)
-            }
-            dispatchConnect(PlaybackCommand.ClearQueue) {
-                handler.clearMediaItems()
+    override suspend fun clearLocalSession() {
+        txMutex.withLock {
+            withContext(portContext) {
+                if (handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Pause) {}) {
+                    handler.onPlayerEvent(PlayerEvent.PlayPause)
+                }
+                dispatchConnect(PlaybackCommand.ClearQueue) {
+                    handler.clearMediaItems()
+                }
             }
         }
     }

@@ -316,6 +316,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         }
     }
 
+    val mediaPlayerHandler by inject<MediaPlayerHandler>(MediaPlayerHandler::class.java)
     val playbackEventBus by inject<com.maxrave.domain.mediaservice.roles.PlaybackEventBus>(
         com.maxrave.domain.mediaservice.roles.PlaybackEventBus::class.java,
     )

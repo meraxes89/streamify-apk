@@ -3532,7 +3532,7 @@ internal class CrossfadeExoPlayerAdapter(
                     canonicalDurationMs = cachedDuration.takeIf { it > 0L } ?: durationMs,
                     playerDurationMs = durationMs,
                     positionMs = player.currentPosition,
-                    hotSwapState = if (isSaavnHotSwapActive) CrossfadeHotSwapState.PENDING_SWAP else CrossfadeHotSwapState.IDLE,
+                    hotSwapState = if (isHotSwapping) CrossfadeHotSwapState.PENDING_SWAP else CrossfadeHotSwapState.IDLE,
                     configuredCrossfadeMs = crossfadeDurationMs.toLong(),
                 ),
             )
@@ -3551,7 +3551,7 @@ internal class CrossfadeExoPlayerAdapter(
                         crossfadeEnabled &&
                         !crossfadeSuppressed &&
                         !isCrossfading &&
-                        !isSaavnHotSwapActive &&
+                        !isHotSwapping &&
                         hasNextMediaItem() &&
                         internalRepeatMode != PlayerConstants.REPEAT_MODE_ONE
                     ) {
