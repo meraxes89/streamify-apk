@@ -108,7 +108,7 @@ fun CreateActions(
     var showPlaylistName by remember { mutableStateOf(false) }
     var showBlendInviteSheet by remember { mutableStateOf(false) }
     val collabViewModel: com.maxrave.simpmusic.viewModel.PlaylistCollaborationViewModel = org.koin.compose.viewmodel.koinViewModel()
-    val blendState by collabViewModel.blendState.collectAsStateWithLifecycle()
+    val blendInviteState by collabViewModel.blendInviteState.collectAsStateWithLifecycle()
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val tint = MaterialTheme.colorScheme.onBackground
 
@@ -237,8 +237,7 @@ fun CreateActions(
     if (showBlendInviteSheet) {
         val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
         com.maxrave.simpmusic.ui.component.BlendInviteCreationSheet(
-            isCreating = blendState.isCreatingInvite,
-            webUrl = blendState.generatedBlendInviteWebUrl,
+            state = blendInviteState,
             onCopyLink = { url ->
                 clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(url))
             },
@@ -247,6 +246,9 @@ fun CreateActions(
                     title = "Join my Streamify Blend",
                     url = url,
                 )
+            },
+            onRetry = {
+                collabViewModel.createBlendInvite()
             },
             onDismiss = {
                 showBlendInviteSheet = false

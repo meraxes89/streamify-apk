@@ -10,7 +10,7 @@
 B6 renders Streamify Blend as a read-only Material 3 Expressive surface over existing Plane G collaboration screens without modifying `core/` (Room remains at v29):
 
 - **Entry points:**
-  - `CreateSheet` (`CreateSheet.kt`): adds the *"Create a Blend"* action tile opening `BlendInviteCreationSheet` → `CapsuleExportCoordinator.ensureFreshCapsuleForBlend()` → `PlaneHBlendClient.createBlendInvite()`.
+  - `CreateSheet` (`CreateSheet.kt`): adds the *"Create a Blend"* action tile opening `BlendInviteCreationSheet` backed by exhaustive `BlendInviteUiState` (`Idle`, `MintingLink`, `Ready`, `Error` with Retry); mints `PlaneHBlendClient.createBlendInvite()` immediately (8s timeout) while `CapsuleExportCoordinator.triggerCapsuleSyncAsync()` runs in parallel in an app-scoped single-flight coroutine.
   - `LibraryScreen`: adds a conditional *"Blends"* chip when `BlendPlaylistRegistry` contains active Blends.
   - `AppLinks.kt` & `App.kt`: parses `https://streamify.app/blend#t=<token>` and `streamify://blend#t=<token>` (`isBlendLink = true`) and falls back to `preview_playlist_invite.playlist_kind == 'blend'` (`20261217020000_plane_h_preview_kind.sql`). Opens `BlendJoiningOverlaySheet` for the 3-step join flow.
 
@@ -28,3 +28,5 @@ B6 renders Streamify Blend as a read-only Material 3 Expressive surface over exi
 - **Cross-Platform GZIP & Koin DI:**
   - `GzipCodec` (`expect`/`actual` across `androidMain`, `jvmMain`, `iosMain` via `platform.zlib`, and `wasmJsMain`).
   - `SyncV5Module.kt` registers `PlaneHBlendClient`, `TasteCapsuleUploadPort` (`BlendUploadPortAdapter`), `BlendOverlayPersistence`, `BlendOverlayStore`, and `BlendAssemblyCoordinator`.
+
+<!-- doc-verified-against: f775e078d69e0371e691a15b9c16632b3215e949 -->

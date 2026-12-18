@@ -27,6 +27,7 @@ import com.streamify.sync.playlist.PlaylistSyncEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -86,6 +87,22 @@ data class BlendTrackWhyUi(
     val isMutualFavorite: Boolean,
 )
 
+sealed interface BlendInviteUiState {
+    data object Idle : BlendInviteUiState
+
+    data object MintingLink : BlendInviteUiState
+
+    data class Ready(
+        val webUrl: String,
+        val customUrl: String,
+        val capsuleSyncingInBackground: Boolean = false,
+    ) : BlendInviteUiState
+
+    data class Error(
+        val reason: String,
+    ) : BlendInviteUiState
+}
+
 data class BlendScreenUiState(
     val isBlend: Boolean = false,
     val overlay: BlendOverlayV1? = null,
@@ -98,9 +115,6 @@ data class BlendScreenUiState(
     val pendingUndoVetoTrackId: String? = null,
     val showStoryModal: Boolean = false,
     val selectedTrackWhy: BlendTrackWhyUi? = null,
-    val isCreatingInvite: Boolean = false,
-    val generatedBlendInviteWebUrl: String? = null,
-    val generatedBlendInviteCustomUrl: String? = null,
     val joinStep: BlendJoinStep = BlendJoinStep.IDLE,
     val joinError: String? = null,
     val memberDirectory: Map<String, ContributorBadgeUi> = emptyMap(),
@@ -173,6 +187,9 @@ class PlaylistCollaborationViewModel(
 
     private val _blendState = MutableStateFlow(BlendScreenUiState())
     val blendState: StateFlow<BlendScreenUiState> = _blendState.asStateFlow()
+
+    private val _blendInviteState = MutableStateFlow<BlendInviteUiState>(BlendInviteUiState.Idle)
+    val blendInviteState: StateFlow<BlendInviteUiState> = _blendInviteState.asStateFlow()
 
     private var observeJob: Job? = null
     private var blendObserveJob: Job? = null
@@ -833,50 +850,81 @@ class PlaylistCollaborationViewModel(
     }
 
     fun createBlendInvite() {
-        val bClient = blendClient ?: return
-        if (_blendState.value.isCreatingInvite) return
+        val bClient =
+            blendClient ?: run {
+                _blendInviteState.value = BlendInviteUiState.Error("Blend service unavailable. Check connection.")
+                return
+            }
+        if (_blendInviteState.value is BlendInviteUiState.MintingLink) return
+
+        _blendInviteState.value = BlendInviteUiState.MintingLink
+        val syncDeferred = capsuleExportCoordinator?.triggerCapsuleSyncAsync()
+
         viewModelScope.launch {
-            _blendState.update { it.copy(isCreatingInvite = true) }
             try {
-                capsuleExportCoordinator?.ensureFreshCapsuleForBlend()
-                when (val res = bClient.createBlendInvite()) {
+                val res =
+                    withTimeoutOrNull(INVITE_MINT_TIMEOUT_MS) {
+                        bClient.createBlendInvite()
+                    }
+                when (res) {
+                    null -> {
+                        _blendInviteState.value = BlendInviteUiState.Error("Connection timed out. Tap to retry.")
+                    }
                     is RpcResult.Ok -> {
                         val rawToken = res.data.rawToken
                         if (res.data.status == "OK" && !rawToken.isNullOrBlank()) {
-                            _blendState.update {
-                                it.copy(
-                                    isCreatingInvite = false,
-                                    generatedBlendInviteWebUrl = "https://streamify.app/blend#t=$rawToken",
-                                    generatedBlendInviteCustomUrl = "streamify://blend#t=$rawToken",
+                            val webUrl = "https://streamify.app/blend#t=$rawToken"
+                            val customUrl = "streamify://blend#t=$rawToken"
+                            val syncing = syncDeferred?.isActive == true
+                            _blendInviteState.value =
+                                BlendInviteUiState.Ready(
+                                    webUrl = webUrl,
+                                    customUrl = customUrl,
+                                    capsuleSyncingInBackground = syncing,
                                 )
+                            if (syncing) {
+                                syncDeferred?.invokeOnCompletion {
+                                    _blendInviteState.update { current ->
+                                        if (current is BlendInviteUiState.Ready && current.webUrl == webUrl) {
+                                            current.copy(capsuleSyncingInBackground = false)
+                                        } else {
+                                            current
+                                        }
+                                    }
+                                }
                             }
                         } else {
-                            _blendState.update { it.copy(isCreatingInvite = false) }
-                            _uiState.update { it.copy(statusMessage = "BLEND_INVITE_FAILED:${res.data.status}") }
+                            _blendInviteState.value =
+                                BlendInviteUiState.Error("Could not create invite link (${res.data.status}).")
                         }
                     }
+                    is RpcResult.Unauthorized -> {
+                        _blendInviteState.value = BlendInviteUiState.Error("Sign in required to create a Blend.")
+                    }
+                    is RpcResult.RateLimited -> {
+                        _blendInviteState.value = BlendInviteUiState.Error("Too many requests. Please wait and retry.")
+                    }
+                    is RpcResult.TransientFailure -> {
+                        _blendInviteState.value = BlendInviteUiState.Error("Network error. Check connection and retry.")
+                    }
+                    is RpcResult.TerminalError -> {
+                        _blendInviteState.value =
+                            BlendInviteUiState.Error(res.message.ifBlank { "Could not create invite link." })
+                    }
                     else -> {
-                        _blendState.update { it.copy(isCreatingInvite = false) }
-                        _uiState.update { it.copy(statusMessage = "BLEND_INVITE_FAILED") }
+                        _blendInviteState.value = BlendInviteUiState.Error("Could not create invite link.")
                     }
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
-                _blendState.update { it.copy(isCreatingInvite = false) }
-                _uiState.update { it.copy(statusMessage = "BLEND_INVITE_FAILED") }
+                _blendInviteState.value = BlendInviteUiState.Error("Could not create invite link.")
             }
         }
     }
 
     fun clearBlendInviteState() {
-        _blendState.update {
-            it.copy(
-                isCreatingInvite = false,
-                generatedBlendInviteWebUrl = null,
-                generatedBlendInviteCustomUrl = null,
-            )
-        }
+        _blendInviteState.value = BlendInviteUiState.Idle
     }
 
     fun joinBlendWithToken(
@@ -1044,6 +1092,8 @@ class PlaylistCollaborationViewModel(
     }
 
     companion object {
+        private const val INVITE_MINT_TIMEOUT_MS = 8_000L
+
         internal fun sha256Hex(rawToken: String): String = rawToken.encodeUtf8().sha256().hex()
 
         internal fun generateRawInviteToken(): String {
