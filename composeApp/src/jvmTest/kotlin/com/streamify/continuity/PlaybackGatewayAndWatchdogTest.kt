@@ -527,7 +527,7 @@ class PlaybackGatewayAndWatchdogTest {
         )
         val gateway = PlaybackGateway(recorder.handler, router)
         try {
-            advanceTimeBy(100)
+            runCurrent()
             // 15 tracks including duplicate "v_1" at index 1 and index 12
             val tracks = ArrayList((0 until 15).map { i -> fakeTrack(if (i == 12) "v_1" else "v_$i") })
             gateway.setQueueData(
@@ -540,8 +540,8 @@ class PlaybackGatewayAndWatchdogTest {
                     continuation = null,
                 ),
             )
-            gateway.loadMediaItem(tracks.first(), Config.PLAYLIST_CLICK, index = 0)
-            advanceTimeBy(100)
+            gateway.loadMediaItem(tracks.first(), "PLAYLIST_CLICK", index = 0)
+            runCurrent()
 
             val setQueueCmd = decodeCommands(transport).first { it.type == ConnectCommandType.SET_QUEUE }
             val engine = com.streamify.continuity.queue.FractionalQueueEngine()
@@ -621,7 +621,7 @@ class PlaybackGatewayAndWatchdogTest {
             )
             // Role flips away from CONTROLLER before loadMediaItem fires
             bridge.stop()
-            gateway.loadMediaItem(tracks.first(), Config.PLAYLIST_CLICK, index = 0)
+            gateway.loadMediaItem(tracks.first(), "PLAYLIST_CLICK", index = 0)
             assertTrue("loadMediaItem" in recorder.calls)
             assertEquals("PL_FLIP", recorder.lastQueueData?.playlistId)
         } finally {
@@ -682,7 +682,7 @@ class PlaybackGatewayAndWatchdogTest {
         )
         val gateway = PlaybackGateway(recorder.handler, router)
         try {
-            advanceTimeBy(100)
+            runCurrent()
             val tracks = ArrayList(listOf(fakeTrack("t0"), fakeTrack("t1"), fakeTrack("t2")))
             gateway.setQueueData(
                 QueueData.Data(
@@ -694,8 +694,8 @@ class PlaybackGatewayAndWatchdogTest {
                     continuation = null,
                 ),
             )
-            gateway.loadMediaItem(tracks.first(), Config.PLAYLIST_CLICK, index = 0)
-            advanceTimeBy(100)
+            gateway.loadMediaItem(tracks.first(), "PLAYLIST_CLICK", index = 0)
+            runCurrent()
 
             gateway.moveItemUp(2)
             gateway.removeMediaItem(1)
@@ -705,7 +705,7 @@ class PlaybackGatewayAndWatchdogTest {
 
             bridge.stop()
             assertEquals(ConnectRole.IDLE, bridge.coordinator.state.value.role)
-            advanceTimeBy(100)
+            runCurrent()
             assertEquals(false, router.state.value.isRemoteControlling)
         } finally {
             router.close()
