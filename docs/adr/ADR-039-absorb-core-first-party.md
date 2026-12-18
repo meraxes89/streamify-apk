@@ -2,7 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-18
-* Verified against: 8727189d9d9bd660b30fe96f76fdaef50a8d59a9
+* Verified against: 13a6613ac5737363e52f39892914dca86d9d825f
 
 ## Context
 
@@ -25,4 +25,4 @@ Because the upstream pin never advanced, the patch stack became a pure maintenan
 
 - Enforced by `scripts/verify_docs.py` (which now validates `core/` source paths directly in-tree) and `.github/workflows/ci.yml` / `_ci-*.yml` running without submodule or patch steps.
 
-<!-- doc-verified-against: 8727189d9d9bd660b30fe96f76fdaef50a8d59a9 -->
+<!-- doc-verified-against: 13a6613ac5737363e52f39892914dca86d9d825f -->
