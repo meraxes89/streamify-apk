@@ -1,0 +1,135 @@
+# ============================================================================
+# _ci-emulator.yml — Tier 1 minified-emulator gate (Trap 4).
+#
+# Callable ONLY via workflow_call, from ci.yml on merge_group / push-to-main
+# (never on PRs: PR latency stays at the Tier 0 budget). Builds the
+# `ciMinified` variant (release R8/shrink, debuggable, CI_FAIL_FAST +
+# CI_OFFLINE_SEED on), instruments it on a KVM x86_64 emulator, then fails
+# on any FATAL EXCEPTION / ANR / native fatal signal in logcat.
+#
+# vivoAndroidApp has no x86_64 ABI, so it cannot run here; it gets an
+# assembleRelease + APK-integrity parity check instead (full boot coverage
+# for the signed vivo APK is Tier 3's job via device-lab style checks).
+# ============================================================================
+name: CI Tier 1 Minified Emulator
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  emulator-minified:
+    name: "R8 ciMinified emulator journeys (API 34)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Assemble ciMinified APK + instrumented test APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :androidApp:assembleCiMinified :androidApp:assembleCiMinifiedAndroidTest \
+            -PciTestBuildType=ciMinified \
+            -PskipExternalNativeBuild=true \
+            --parallel --build-cache --configuration-cache --stacktrace
+
+      # Crash-only Lint (Trap 6). STAGED non-blocking until lint-baseline.xml
+      # is populated from the first report via :androidApp:updateLintCiMinifiedBaseline
+      # — then remove continue-on-error so fatal crash checks block the queue.
+      - name: Crash-only Android Lint on ciMinified
+        continue-on-error: true
+        run: |
+          ./gradlew :androidApp:lintCiMinified \
+            -PskipExternalNativeBuild=true \
+            --parallel --build-cache --configuration-cache --stacktrace
+
+      - name: Upload lint reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tier1-lint-reports
+          path: androidApp/build/reports/lint-results-ciMinified.*
+          if-no-files-found: ignore
+
+      - name: Assemble + verify vivo release APK parity (no x86_64 ABI)
+        run: |
+          ./gradlew :vivoAndroidApp:assembleRelease \
+            -PisFullBuild=true -PskipExternalNativeBuild=true \
+            --parallel --build-cache --configuration-cache --stacktrace
+          APK=$(find vivoAndroidApp/build/outputs/apk/release -name "*universal*.apk" 2>/dev/null | head -n 1)
+          test -n "$APK" || { echo "FATAL: no vivo universal APK"; exit 1; }
+          unzip -l "$APK" | grep -q "AndroidManifest.xml" || { echo "FATAL: vivo APK missing manifest"; exit 1; }
+          unzip -l "$APK" | grep -q "classes.dex" || { echo "FATAL: vivo APK missing dex"; exit 1; }
+          echo "vivo release APK verified: $APK"
+          unzip -l "$APK" | grep -E "\.so$" | head -n 5 || true
+
+      - name: Enable host KVM (emulator hardware acceleration)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Tier 1 journeys on minified APK + deep-link & logcat crash check
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: aosp_atd
+          profile: pixel_6
+          force-avd-creation: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -x
+            APP_APK=$(find androidApp/build/outputs/apk/ciMinified -name "*universal*.apk" | head -n 1)
+            TEST_APK=$(find androidApp/build/outputs/androidTest/ciMinified -name "*.apk" | head -n 1)
+            echo "app=$APP_APK test=$TEST_APK"
+            test -n "$APP_APK" && test -n "$TEST_APK"
+            adb install -r -t "$APP_APK"
+            adb install -r -t "$TEST_APK"
+            adb logcat -c
+            set +e
+            adb shell am instrument -w -r com.streamify.app.test/androidx.test.runner.AndroidJUnitRunner > instrument.log 2>&1
+            INSTR_RC=$?
+            adb shell am start -W -a android.intent.action.VIEW -d "streamify://blend/invalid" com.streamify.app > deep-link.log 2>&1
+            START_RC=$?
+            set -e
+            cat instrument.log
+            cat deep-link.log
+            sleep 2
+            adb logcat -d > logcat.txt
+            python3 scripts/check_logcat.py logcat.txt
+            if [ "$INSTR_RC" -ne 0 ] || grep -q "FAILURES!!!" instrument.log; then
+              echo "FAIL: instrumentation failures in ciMinified journeys (rc=$INSTR_RC)"
+              exit 1
+            fi
+            grep -q "^OK (" instrument.log || { echo "FAIL: no OK summary from instrumentation"; exit 1; }
+            if [ "$START_RC" -ne 0 ] || grep -q "^Error:" deep-link.log; then
+              echo "FAIL: deep-link am start failed (rc=$START_RC)"
+              exit 1
+            fi
+
+      - name: Upload Tier 1 diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tier1-emulator-diagnostics
+          path: |
+            instrument.log
+            deep-link.log
+            logcat.txt
+          if-no-files-found: ignore

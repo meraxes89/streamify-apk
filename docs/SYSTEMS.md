@@ -20,7 +20,7 @@ Read order:
   A removed subsystem keeps its page with the removal commit and successor.
 - `tier`: `shell` (deployable app), `client` (library inside the apps),
   `feature` (product domain), `backend` (server/data), `engineering` (tooling).
-<!-- doc-verified-against: 8727189d9d9bd660b30fe96f76fdaef50a8d59a9 -->
+<!-- doc-verified-against: eb8fad3e32f3f0785891cdc9cab31c4386bebde5 -->
   Changing a subsystem's behaviour requires updating its page and pin
   **in the same PR**.
 - "Current truth" describes the checked-out tree. Historical claims are
@@ -53,7 +53,7 @@ Read order:
 | S20 | Update & announcements | feature | active | Version resolution, signed bundles, popup governance | `composeApp/.../data/update/`, `composeApp/.../announcements/`, `server-rs/src/platform/bundle_gate.rs` | — | — |
 | S21 | Server | backend | active | Rust tokio + axum relay (replaces Node Fastify `server/`) | `server-rs/src/` | [12](architecture/engines/12_server_security.md) | [ADR-008](adr/ADR-008-server-contract-v4-and-sync-dataplane-hardening.md), [ADR-017](adr/ADR-017-server-rust-port.md) |
 | S22 | Supabase | backend | active | Schema, RLS, RPCs, realtime, migrations | `supabase/` | [BACKEND RFC](rfc/RFC-002-backend-cloud-graph.md) | [ADR-003](adr/ADR-003-hybrid-sqlite-supabase-sync.md), [ADR-006](adr/ADR-006-unified-hybrid-sync-v2.md) |
-| S23 | CI, release & docs | engineering | active | 11 workflows, release gates, doc integrity scripts | `.github/workflows/`, `scripts/`, `docs/` | — | — |
+| S23 | CI, release & docs | engineering | active | 19 workflows, tiered crash gates (PR fast gate, minified-emulator/desktop-smoke Tier 1, nightly chaos Tier 2, release-candidate Tier 3), doc integrity scripts | `.github/workflows/`, `scripts/`, `docs/` | — | — |
 | S24 | Sovereign GPU engine | client | active | Skia/Metal runtime shaders, DRS, thermal/refresh governor | `streamify-modules/streamify-graphics/`, `docs/gpu/` | [ARCHITECTURE](gpu/ARCHITECTURE.md) | [ADR-012](adr/ADR-012-sovereign-gpu-engine.md), [ADR-013](adr/ADR-013-sovereign-gpu-beta-toggle.md) |
 | S25 | Navigation module | client | active | KMP spatial motion, pair-based `MotionResolver`, reactive chrome policy, `StreamifyNavHost`, hero scopes, `PlatformPredictiveBackHandler` | `streamify-modules/navigation/` | [RFC-006](rfc/RFC-006-kmp-navigation-module.md) | [ADR-016](adr/ADR-016-streamify-navigation-module.md) |
 | S26 | SDUI platform | client | active | Signed Ed25519 SDUI contract, core runtime, Compose Multiplatform renderer, Studio CLI, and `composeApp` host adapters | `streamify-modules/sdui-contract/`, `streamify-modules/sdui-core/`, `streamify-modules/sdui-compose/`, `tools/sdui-studio/` | — | [ADR-019](adr/ADR-019-server-driven-ui-platform.md) |
@@ -71,4 +71,4 @@ Read order:
 4. On removal, set `status: removed`, record the removal commit and successor,
    and keep the page. Never delete the page or renumber the ID.
 
-<!-- doc-verified-against: 8727189d9d9bd660b30fe96f76fdaef50a8d59a9 -->
+<!-- doc-verified-against: eb8fad3e32f3f0785891cdc9cab31c4386bebde5 -->

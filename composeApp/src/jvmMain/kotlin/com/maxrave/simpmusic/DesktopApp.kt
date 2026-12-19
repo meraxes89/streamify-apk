@@ -43,7 +43,7 @@ import com.maxrave.domain.notification.DesktopNotificationManager
 import com.maxrave.domain.repository.LibrarySyncHostRepository
 import com.maxrave.data.io.getHomeFolderPath
 import com.maxrave.logger.Logger
-import com.maxrave.simpmusic.di.viewModelModule
+import com.maxrave.simpmusic.di.streamifyExtensionModules
 import com.maxrave.simpmusic.expect.ui.LibrarySyncLoginPrompt
 import com.maxrave.simpmusic.extension.DesktopWindowChrome
 import com.maxrave.simpmusic.ui.component.CustomTitleBar
@@ -117,6 +117,21 @@ private val DEEP_LINK_ARG = Regex("^[A-Za-z][A-Za-z0-9+.\\-]*://.+")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalCoilApi::class)
 fun runDesktopApp(args: Array<String> = emptyArray()) {
+    // Tier 1 headless smoke (`--ci-smoke-test`, see _ci-desktop.yml): boot the
+    // real pipeline (Koin, Room, window render), resize, exit 0. Fail-fast
+    // crash handling + deterministic offline boot are published BEFORE the
+    // crash handler installs so a smoke crash exits 1 with a stack trace
+    // instead of opening a Swing dialog on a virtual display.
+    val ciSmoke = args.contains("--ci-smoke-test")
+    if (ciSmoke) {
+        System.setProperty("streamify.ciFailFast", "true")
+        System.setProperty("streamify.ciOffline", "true")
+        // Tier 2 second-instance test: --ci-hold=<seconds> keeps the first
+        // instance alive so a second launch exercises the single-instance handoff.
+        args.firstOrNull { it.startsWith("--ci-hold=") }?.removePrefix("--ci-hold=")?.let { seconds ->
+            System.setProperty("streamify.ciHoldSeconds", seconds)
+        }
+    }
     // Install crash dialog handler first — catches all uncaught exceptions
     CrashDialog.install()
 
@@ -222,22 +237,8 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                 isDevBuild = System.getProperty("simpmusic.dev") == "true",
             ),
         )
-        loadKoinModules(viewModelModule)
-        loadKoinModules(com.maxrave.simpmusic.di.networkCoreModule)
-        loadKoinModules(
-            listOf(
-                com.streamify.media.hal.di.mediaHalModule,
-                com.streamify.lyrics.slyr.di.slyrModule,
-                com.streamify.supabase.di.supabaseModule,
-            ),
-        )
-        loadKoinModules(com.streamify.graphics.di.streamifyGraphicsModule)
-        loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
-        loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
-        loadKoinModules(com.streamify.continuity.di.continuityModule)
-        loadKoinModules(com.streamify.brain.di.homeBrainModule)
-        loadKoinModules(com.streamify.analytics.di.analyticsModule)
-        loadKoinModules(com.maxrave.simpmusic.di.vaultIntegrationModule)
+        // Shared with SimpMusicApplication (di/AppModules.kt) so the two Koin graphs cannot drift.
+        loadKoinModules(streamifyExtensionModules)
     }
 
     val telemetryMultiplexer = getKoin().get<com.streamify.analytics.StreamifyTelemetryMultiplexer>()
@@ -278,7 +279,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
             )
         },
     )
-    desktopNotifScheduler.start(startupScope)
+    if (!ciSmoke) desktopNotifScheduler.start(startupScope)
 
     // Reactively apply locale without blocking main startup
     startupScope.launch {
@@ -352,12 +353,14 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
     }
 
     // Register simpmusic:// protocol handler on Windows in background (HKCU, no admin needed)
-    startupScope.launch {
-        WindowsProtocolRegistrar.register()
+    if (!ciSmoke) {
+        startupScope.launch {
+            WindowsProtocolRegistrar.register()
+        }
     }
 
     val desktopNotificationManager = getKoin().get<DesktopNotificationManager>()
-    desktopNotificationManager.initialize()
+    if (!ciSmoke) desktopNotificationManager.initialize()
 
     // Library sync (#2663): reopens the server for paired phones. Off the startup path: it binds a port.
     startupScope.launch {
@@ -408,6 +411,28 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
             windowPrefs.putBoolean("maximized", windowState.placement == WindowPlacement.Maximized)
         }
 
+        // Tier 1 smoke: post-first-frame resize cycle, then exit 0. Any uncaught
+        // exception before this point already went through CrashDialog's
+        // fail-fast path (exit 1); reaching here proves boot + render + resize.
+        if (ciSmoke) {
+            LaunchedEffect(Unit) {
+                // Readiness marker for scripts: Tier 2's second-instance test
+                // polls instance-a.log for this line instead of sleeping a
+                // fixed duration and racing a slow boot.
+                println("CI_SMOKE_READY")
+                System.out.flush()
+                kotlinx.coroutines.delay(1_500)
+                windowState.size = DpSize(300.dp, 200.dp)
+                kotlinx.coroutines.delay(500)
+                windowState.size = DpSize(1280.dp, 800.dp)
+                kotlinx.coroutines.delay(500)
+                System.getProperty("streamify.ciHoldSeconds")?.toLongOrNull()?.let { holdSeconds ->
+                    if (holdSeconds > 0) kotlinx.coroutines.delay(holdSeconds * 1000)
+                }
+                kotlin.system.exitProcess(0)
+            }
+        }
+
         var isVisible by remember { mutableStateOf(true) }
         val showNotificationPermissionDialog by
             desktopNotificationManager.shouldShowPermissionDialog.collectAsState()
@@ -433,7 +458,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         val hasTrack = nowPlayingTitle.isNotBlank()
         // Tray menus are narrow, so long titles would stretch the popup.
         val trayLabel: (String) -> String = { if (it.length > 40) it.take(39).trimEnd() + "…" else it }
-        Tray(
+        if (!ciSmoke) Tray(
             icon = painterResource(Res.drawable.circle_app_icon),
             tooltip =
                 when {

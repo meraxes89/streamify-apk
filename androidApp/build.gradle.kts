@@ -70,6 +70,14 @@ android {
                 )
         }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Allow Tier 1 emulation (_ci-emulator.yml) to target ciMinified while
+        // keeping debug as the default for connectedDebugAndroidTest (nightly).
+        testBuildType = providers.gradleProperty("ciTestBuildType").getOrElse("debug")
+        // CI crash-gate flags (Trap 1): default false everywhere; the ciMinified
+        // buildType below flips them true so minified code fails fast in emulation.
+        buildConfigField("Boolean", "CI_FAIL_FAST", "false")
+        buildConfigField("Boolean", "CI_OFFLINE_SEED", "false")
+        buildConfigField("Boolean", "CI_STRICT_MODE_DEATH", "false")
 
         ndk {
             abiFilters.add("x86_64")
@@ -130,6 +138,20 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
         }
+        // Tier 1 gate (see S23): release-identical R8/shrink/splits,
+        // debug-signed and debuggable so it can be instrumented on an emulator.
+        // Never shipped: assembleCiMinified is CI-only.
+        create("ciMinified") {
+            initWith(getByName("release"))
+            isDebuggable = true
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("Boolean", "CI_FAIL_FAST", "true")
+            buildConfigField("Boolean", "CI_OFFLINE_SEED", "true")
+            // Tier 2 nightly only (-PciStrictModeDeath=true): escalate StrictMode
+            // violations from penaltyLog to penaltyDeath on the minified APK.
+            val strictDeath = providers.gradleProperty("ciStrictModeDeath").getOrElse("false") == "true"
+            buildConfigField("Boolean", "CI_STRICT_MODE_DEATH", strictDeath.toString())
+        }
     }
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
@@ -182,8 +204,26 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
     lint {
+        // Crash-only gate (Trap 6): fatal solely for crash-causing checks;
+        // everything else stays warning-level. Pre-existing findings are
+        // suppressed by lint-baseline.xml — populate it after the first
+        // Tier 1 lint report with:
+        //   ./gradlew :androidApp:updateLintCiMinifiedBaseline
+        // then drop `continue-on-error` from the Tier 1 lint step.
+        baseline = file("lint-baseline.xml")
+        abortOnError = true
         checkReleaseBuilds = false
-        abortOnError = false
+        fatal +=
+            listOf(
+                "NewApi",
+                "InlinedApi",
+                "MissingPermission",
+                "ForegroundServiceType",
+                "WrongThread",
+                "CallSuper",
+                "MissingSuperCall",
+                "InvalidPackage",
+            )
     }
 }
 

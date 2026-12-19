@@ -4,27 +4,25 @@
 # or push triggers, so it can never double-build against the ci.yml hub).
 #
 # What runs at night (and only at night):
-#   engine-nightly  _ci-engine.yml with nextest_profile: nightly — the deep
-#                   Rust matrix including the 32-peer mesh chaos suite
-#                   (serialized in the serial-heavy-mesh test group).
-#   native-deep-fuzz  C++20 LibFuzzer crash hunt on schedule — WS-C (C7)
-#                   runs ALL THREE harnesses with SEPARATE cached corpora:
-#                   dsp_fuzzer_harness (the DSP/palette composed entry),
-#                   audio_sink_fuzz_harness (network packet parsing — the
-#                   most hostile-input-exposed surface in the tree) and
-#                   frame_palette_fuzz_harness (untrusted bitmaps through
-#                   the SIMD palette extractor + frame pacer). Before C7
-#                   only the dsp harness ran and the other two were built
-#                   by nothing.
-#   android-connected   TEST-01: one API-34 x86_64 emulator on a KVM-enabled
-#                       ubuntu runner — the instrumented functional suite
-#                       (PlaybackService lifecycle, Compose UI critical
-#                       flows). TRUTH-01c: this lane REPLACED the three
-#                       macos-15 emulator legs whose own comments admitted
-#                       they could never boot (HV_UNSUPPORTED) — macOS
-#                       runner time per night for zero signal.
+#   android-connected   TEST-01: instrumented debug suite on KVM x86_64
+#                       emulators at API 26 (minSdk) / 34 / 36 (targetSdk).
+#                       TRUTH-01c: this lane REPLACED the three macos-15
+#                       emulator legs whose own comments admitted they could
+#                       never boot (HV_UNSUPPORTED) — macOS runner time per
+#                       night for zero signal.
+#   android-monkey-minified  Tier 2 chaos: ciMinified APK (R8, StrictMode
+#                       penaltyDeath via -PciStrictModeDeath=true) under a
+#                       15,000-event Monkey run + logcat fatal scan.
+#   desktop-boot-*    Tier 2 desktop: packaged (ProGuarded) launcher boot
+#                       via --ci-smoke-test on Linux (+ second-instance
+#                       handoff), Windows and macOS.
 #   aggregate         Combined log verdict, committed to the testing-log
 #                     branch (the repo's debugging audit trail).
+#
+# NOTE: the engine-nightly / native-deep-fuzz lanes this file once
+# advertised referenced a `_ci-engine.yml` that does not exist in this
+# repo; the claims were removed rather than left as documentation drift.
+# Rust `server-rs` has its own CI (`ci-server-rs.yml`).
 #
 # Blocking discipline: a fuzz crash IS a memory-safety bug — the fuzz job
 # fails the run. The connected lane is blocking: a red instrumented suite
@@ -53,9 +51,13 @@ jobs:
 # notification actions and the Compose UI critical flows. Blocking: a red
 # suite means a real user-visible defect.
   android-connected:
-    name: "Connected Android tests (API 34 x86_64, TEST-01)"
+    name: "Connected Android tests (API ${{ matrix.api-level }} x86_64, TEST-01)"
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [26, 34, 36]
     steps:
       - uses: actions/checkout@v7
 
@@ -77,10 +79,10 @@ jobs:
         with:
           cache-read-only: true
 
-      - name: Run instrumented suite on the API-34 emulator
+      - name: Run instrumented suite on the API ${{ matrix.api-level }} emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           arch: x86_64
           target: google_apis
           force-avd-creation: false
@@ -95,17 +97,258 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: log-android-connected
+          name: log-android-connected-${{ matrix.api-level }}
           path: |
             raw_emulator.log
             androidApp/build/reports/androidTests/connected/**
             composeApp/build/reports/androidTests/connected/**
           if-no-files-found: ignore
 
+  # Tier 2 chaos: minified APK + StrictMode death + Monkey. 15k events at
+  # --throttle 30 is a ~7.5 min floor; budget accordingly. Blocking: a
+  # Monkey-found crash is a real user-visible crash path.
+  android-monkey-minified:
+    name: "Monkey fuzz ciMinified APK (API 34, StrictMode death)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Enable host KVM (emulator hardware acceleration)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      - name: Assemble ciMinified APK (StrictMode death)
+        run: |
+          chmod +x gradlew
+          ./gradlew :androidApp:assembleCiMinified \
+            -PisFullBuild=true -PciStrictModeDeath=true -PskipExternalNativeBuild=true \
+            --parallel --build-cache --configuration-cache --stacktrace
+
+      - name: Monkey 15,000 events + logcat fatal scan
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -x
+            APK=$(find androidApp/build/outputs/apk/ciMinified -name "*universal*.apk" | head -n 1)
+            test -n "$APK"
+            adb install -r -t "$APK"
+            adb logcat -c
+            adb shell monkey -p com.streamify.app --pct-syskeys 0 --throttle 30 15000 > monkey.log 2>&1 || true
+            tail -n 20 monkey.log
+            adb logcat -d > logcat.txt
+            if grep -q "Monkey aborted" monkey.log; then
+              echo "FAIL: Monkey aborted (crash during fuzz)"
+              exit 1
+            fi
+            python3 scripts/check_logcat.py logcat.txt --fail-on-strict-mode
+
+      - name: Upload monkey diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: log-android-monkey
+          path: |
+            monkey.log
+            logcat.txt
+          if-no-files-found: ignore
+
+  desktop-boot-linux:
+    name: "Desktop packaged boot + second instance (Linux)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      - name: Package release distribution (Linux)
+        run: |
+          chmod +x gradlew
+          ./gradlew :desktopApp:packageReleaseDistributionForCurrentOS \
+            -PisFullBuild=true --parallel --build-cache --configuration-cache --stacktrace
+
+      - name: Boot packaged app headlessly + second-instance handoff
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri || true
+          command -v xvfb-run >/dev/null || { echo "FAIL: xvfb-run unavailable"; exit 1; }
+          APP_BIN=$(find desktopApp/build/compose/binaries/main/app -type f \( -name Streamify -o -name streamify \) 2>/dev/null | head -n 1)
+          test -n "$APP_BIN" || { echo "FAIL: packaged launcher not found"; exit 1; }
+          echo "launcher: $APP_BIN"
+          export JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE"
+          # First instance: smoke boot held alive 45s past first frame.
+          timeout 180 xvfb-run -a -s "-screen 0 1280x800x24" "$APP_BIN" --ci-smoke-test --ci-hold=45 > instance-a.log 2>&1 &
+          A_PID=$!
+          # Poll for the smoke readiness marker instead of a fixed sleep:
+          # a slow runner must not launch instance B before A holds the lock.
+          READY=0
+          for _ in $(seq 1 45); do
+            if grep -q "CI_SMOKE_READY" instance-a.log 2>/dev/null; then READY=1; break; fi
+            if ! kill -0 "$A_PID" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "FAIL: first instance never became ready"
+            cat instance-a.log
+            exit 1
+          fi
+          # Second instance must hand off and exit 0 while the first stays up.
+          set +e
+          timeout 30 xvfb-run -a -s "-screen 0 1280x800x24" "$APP_BIN" > instance-b.log 2>&1
+          B_EXIT=$?
+          wait "$A_PID"
+          A_EXIT=$?
+          set -e
+          echo "first instance exit: $A_EXIT"
+          echo "second instance exit: $B_EXIT"
+          cat instance-a.log
+          test "$B_EXIT" -eq 0 || { echo "FAIL: second instance did not exit cleanly"; cat instance-b.log; exit 1; }
+          test "$A_EXIT" -eq 0 || { echo "FAIL: first instance exited with $A_EXIT"; exit 1; }
+          echo "first instance finished cleanly (smoke hold elapsed)"
+
+      - name: Upload desktop diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: log-desktop-linux
+          path: |
+            instance-a.log
+            instance-b.log
+          if-no-files-found: ignore
+
+  desktop-boot-windows:
+    name: "Desktop packaged boot (Windows)"
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      - name: Package release distribution (Windows)
+        shell: pwsh
+        run: |
+          ./gradlew :desktopApp:packageReleaseDistributionForCurrentOS -PisFullBuild=true --parallel --build-cache --configuration-cache --stacktrace
+
+      - name: Boot packaged app (--ci-smoke-test)
+        shell: pwsh
+        run: |
+          $env:JAVA_TOOL_OPTIONS = "-Dskiko.renderApi=SOFTWARE"
+          $exe = Get-ChildItem -Recurse desktopApp/build/compose/binaries -Filter Streamify.exe | Select-Object -First 1
+          if (-not $exe) { throw "packaged Streamify.exe not found" }
+          Write-Host "launcher: $($exe.FullName)"
+          $p = Start-Process $exe.FullName -ArgumentList "--ci-smoke-test" -PassThru -RedirectStandardOutput smoke.log -RedirectStandardError smoke.err.log
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "smoke boot timed out after 180s" }
+          Get-Content smoke.log -ErrorAction SilentlyContinue | Select-Object -Last 20
+          Get-Content smoke.err.log -ErrorAction SilentlyContinue | Select-Object -Last 20
+          if ($p.ExitCode -ne 0) { throw "smoke boot exit code $($p.ExitCode)" }
+
+      - name: Upload desktop diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: log-desktop-windows
+          path: |
+            smoke.log
+            smoke.err.log
+          if-no-files-found: ignore
+
+  desktop-boot-macos:
+    name: "Desktop packaged boot (macOS)"
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      - name: Package release distribution (macOS)
+        run: |
+          chmod +x gradlew
+          ./gradlew :desktopApp:packageReleaseDistributionForCurrentOS \
+            -PisFullBuild=true --parallel --build-cache --configuration-cache --stacktrace
+
+      - name: Boot packaged app (--ci-smoke-test)
+        run: |
+          APP_BIN=$(find desktopApp/build/compose/binaries -path "*Streamify.app/Contents/MacOS/Streamify" -type f 2>/dev/null | head -n 1)
+          test -n "$APP_BIN" || { echo "FAIL: Streamify.app launcher not found"; find desktopApp/build/compose/binaries -maxdepth 6 2>/dev/null | head -n 50; exit 1; }
+          echo "launcher: $APP_BIN"
+          # macOS runners lack GNU `timeout`; run under Python subprocess with explicit timeout.
+          set +e
+          JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE" python3 - "$APP_BIN" << 'PY' > smoke.log 2>&1
+          import subprocess, sys
+          try:
+              proc = subprocess.run([sys.argv[1], "--ci-smoke-test"], timeout=180)
+              sys.exit(proc.returncode)
+          except subprocess.TimeoutExpired:
+              print("FAIL: macOS smoke boot timed out after 180s", file=sys.stderr)
+              sys.exit(124)
+          PY
+          RC=$?
+          set -e
+          echo "smoke exit: $RC"
+          tail -n 30 smoke.log
+          exit "$RC"
+
+      - name: Upload desktop diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: log-desktop-macos
+          path: smoke.log
+          if-no-files-found: ignore
+
   aggregate-and-publish-logs:
     name: Aggregate & commit to testing-log
     runs-on: ubuntu-latest
-    needs: [android-connected]
+    needs: [android-connected, android-monkey-minified, desktop-boot-linux, desktop-boot-windows, desktop-boot-macos]
     if: always()
     steps:
       - uses: actions/checkout@v7
@@ -119,6 +362,8 @@ jobs:
           merge-multiple: true
 
       - name: Aggregate logs & compute status
+        env:
+          NEEDS_CONTEXT: ${{ toJSON(needs) }}
         run: |
           echo "========================================================================" > combined-test.log
           echo "STREAMIFY NIGHTLY DEEP MATRIX RUN #${{ github.run_number }}" >> combined-test.log
@@ -128,14 +373,20 @@ jobs:
 
           # CANCELLED siblings are NOT failures (concurrency races prove
           # nothing about the code): only an explicit failure gates.
-          RESULTS="${{ needs.android-connected.result }}"
-          if printf '%s\n' "$RESULTS" | grep -q '^failure$'; then
-            echo "OVERALL_TEST_RESULT=FAILED" >> "$GITHUB_ENV"
-          elif printf '%s\n' "$RESULTS" | grep -q '^cancelled$'; then
-            echo "OVERALL_TEST_RESULT=CANCELLED (superseding run carries the verdict)" >> "$GITHUB_ENV"
-          else
-            echo "OVERALL_TEST_RESULT=PASSED" >> "$GITHUB_ENV"
-          fi
+          python3 - << 'PY'
+          import json, os
+          needs = json.loads(os.environ["NEEDS_CONTEXT"])
+          results = {name: job.get("result", "") for name, job in needs.items()}
+          print("job results:", results)
+          if any(r == "failure" for r in results.values()):
+              verdict = "FAILED"
+          elif any(r == "cancelled" for r in results.values()):
+              verdict = "CANCELLED (superseding run carries the verdict)"
+          else:
+              verdict = "PASSED"
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"OVERALL_TEST_RESULT={verdict}\n")
+          PY
 
       - name: Push combined log to testing-log branch
         env:

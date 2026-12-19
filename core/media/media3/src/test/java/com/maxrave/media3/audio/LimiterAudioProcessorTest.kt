@@ -27,16 +27,10 @@ class LimiterAudioProcessorTest {
     }
 
     private fun drainBytes(processor: LimiterAudioProcessor): ByteArray {
-        val collected = mutableListOf<Byte>()
-        val chunk = ByteArray(8192)
-        while (true) {
-            val out = processor.getOutput()
-            if (!out.hasRemaining()) break
-            val n = minOf(chunk.size, out.remaining())
-            out.get(chunk, 0, n)
-            collected.addAll(chunk.toList().subList(0, n))
-        }
-        return collected.toByteArray()
+        val out = processor.getOutput()
+        val bytes = ByteArray(out.remaining())
+        out.get(bytes)
+        return bytes
     }
 
     private fun runFloat(

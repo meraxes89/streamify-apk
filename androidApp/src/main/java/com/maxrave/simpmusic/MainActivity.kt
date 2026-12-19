@@ -107,7 +107,7 @@ class MainActivity : AppCompatActivity() {
         if (intent.isImmediateMediaOrNotificationLaunch() || ColdStartGate.isAtLeast(BootStage.INTERACTIVE_READY)) {
             startMusicService()
             // Every return to the screen asks; the pass itself runs at most once a day.
-            viewModel.runSmartDownloadsIfDue()
+            if (!BuildConfig.CI_OFFLINE_SEED) viewModel.runSmartDownloadsIfDue()
             syncLibraryIfDue()
         }
     }
@@ -115,6 +115,7 @@ class MainActivity : AppCompatActivity() {
     // ponytail: a fixed 5-minute gap between app-open rounds, since a computer that is off costs a
     // LAN sweep each time; WorkManager covers the rest every 15 minutes, and "Sync now" ignores it.
     private fun syncLibraryIfDue() {
+        if (BuildConfig.CI_OFFLINE_SEED) return // Tier 1: no LAN sweep in deterministic CI
         val now = SystemClock.elapsedRealtime()
         if (lastLibrarySyncAt != 0L && now - lastLibrarySyncAt < 5 * 60_000L) return
         lastLibrarySyncAt = now
@@ -275,7 +276,7 @@ class MainActivity : AppCompatActivity() {
             launch(Dispatchers.Main) {
                 checkForUpdate()
                 viewModel.checkIsRestoring()
-                viewModel.runSmartDownloadsIfDue()
+                if (!BuildConfig.CI_OFFLINE_SEED) viewModel.runSmartDownloadsIfDue()
                 syncLibraryIfDue()
             }
             val request =
@@ -364,6 +365,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkForUpdate() {
+        if (BuildConfig.CI_OFFLINE_SEED) return // Tier 1: deterministic offline boot
         viewModel.checkForUpdate()
     }
 

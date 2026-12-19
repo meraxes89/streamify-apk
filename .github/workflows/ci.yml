@@ -177,6 +177,12 @@ jobs:
       - name: Kotlin property init-order guardrail
         run: python3 scripts/check_kotlin_init_order.py
 
+      # Static guardrail for Koin service-locator sites (`getKoin().get<T>()`),
+      # which bypass AppExtensionGraphTest's constructor-closure check (Trap 2).
+      # Pins the current count; new sites need injection or a baseline bump. <1 s.
+      - name: Koin service-locator guardrail
+        run: python3 scripts/check_service_locator.py
+
   # =========================================================================
   # TIER 2: Modular Domain Shards (Reusable Workflows, parallel dispatch)
   # =========================================================================
@@ -189,6 +195,19 @@ jobs:
       needs.preflight.outputs.run_android == 'true'
     uses: ./.github/workflows/_ci-android.yml
 
+  # Tier 1 (Trap 4): R8 ciMinified APK on a KVM emulator. Merge-queue/main
+  # only — PRs keep the Tier 0 budget; the queue head pays for realism.
+  # Skipped on PRs, and ci-gate treats skipped as pass.
+  tier1-emulator:
+    name: "Tier 1 Minified Emulator"
+    needs: [preflight]
+    if: |
+      always() &&
+      needs.preflight.result == 'success' &&
+      needs.preflight.outputs.run_android == 'true' &&
+      (github.event_name == 'merge_group' || github.event_name == 'push')
+    uses: ./.github/workflows/_ci-emulator.yml
+
   desktop:
     name: "Desktop"
     needs: [preflight]
@@ -198,7 +217,7 @@ jobs:
       needs.preflight.outputs.run_desktop == 'true'
     uses: ./.github/workflows/_ci-desktop.yml
     with:
-      package_installers: ${{ needs.preflight.outputs.run_installers == 'true' }}
+      package_installers: ${{ needs.preflight.outputs.run_installers == 'true' || github.event_name != 'pull_request' }}
       full_matrix: ${{ needs.preflight.outputs.full_matrix == 'true' }}
 
   wasm:
@@ -314,7 +333,7 @@ jobs:
     name: "CI gate (blocking)"
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [preflight, android, desktop, wasm, graphics, supabase-rls]
+    needs: [preflight, android, desktop, wasm, graphics, supabase-rls, tier1-emulator]
     if: always()
     steps:
       - name: Evaluate all shards (pass on success or skipped, fail otherwise)

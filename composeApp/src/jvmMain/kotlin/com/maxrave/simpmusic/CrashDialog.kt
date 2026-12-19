@@ -35,6 +35,16 @@ object CrashDialog {
                 // Sentry might not be initialized
             }
 
+            // CI/headless fail-fast (`-Dstreamify.ciFailFast=true`, Tier 1 desktop
+            // smoke): no Swing dialog (would block xvfb jobs or vanish headless);
+            // the crash was already reported above — print and exit 1 so the
+            // job goes red immediately.
+            if (System.getProperty("streamify.ciFailFast") == "true") {
+                System.err.println("Fatal crash in thread ${thread.name}:")
+                throwable.printStackTrace()
+                exitProcess(1)
+            }
+
             // Show crash dialog on EDT
             try {
                 if (SwingUtilities.isEventDispatchThread()) {

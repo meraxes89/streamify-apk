@@ -78,6 +78,11 @@ android {
                 )
         }
 
+        // Kept in step with androidApp (CI crash-gate flags, Trap 1).
+        buildConfigField("Boolean", "CI_FAIL_FAST", "false")
+        buildConfigField("Boolean", "CI_OFFLINE_SEED", "false")
+        buildConfigField("Boolean", "CI_STRICT_MODE_DEATH", "false")
+
         ndk {
             abiFilters.add("arm64-v8a")
             abiFilters.add("armeabi-v7a")
@@ -142,6 +147,17 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
         }
+        // Kept in step with androidApp: Tier 1 CI gate only (assembleRelease parity
+        // is checked on ARM; vivo has no x86_64 ABI for emulators).
+        create("ciMinified") {
+            initWith(getByName("release"))
+            isDebuggable = true
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("Boolean", "CI_FAIL_FAST", "true")
+            buildConfigField("Boolean", "CI_OFFLINE_SEED", "true")
+            val strictDeath = providers.gradleProperty("ciStrictModeDeath").getOrElse("false") == "true"
+            buildConfigField("Boolean", "CI_STRICT_MODE_DEATH", strictDeath.toString())
+        }
     }
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
@@ -149,8 +165,21 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
     lint {
+        // Kept in step with androidApp (crash-only gate, Trap 6).
+        baseline = file("lint-baseline.xml")
+        abortOnError = true
         checkReleaseBuilds = false
-        abortOnError = false
+        fatal +=
+            listOf(
+                "NewApi",
+                "InlinedApi",
+                "MissingPermission",
+                "ForegroundServiceType",
+                "WrongThread",
+                "CallSuper",
+                "MissingSuperCall",
+                "InvalidPackage",
+            )
     }
     buildFeatures {
         viewBinding = true

@@ -3,6 +3,7 @@ package com.maxrave.simpmusic
 import android.annotation.SuppressLint
 import android.app.Application
 import android.os.Build
+import android.os.StrictMode
 import android.util.Log
 import androidx.work.Configuration
 import androidx.work.WorkManager
@@ -25,7 +26,7 @@ import com.maxrave.data.di.loader.loadAllModules
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.repository.LibrarySyncPhoneRepository
 import com.maxrave.logger.Logger
-import com.maxrave.simpmusic.di.viewModelModule
+import com.maxrave.simpmusic.di.streamifyExtensionModules
 import com.maxrave.simpmusic.service.backup.AutoBackupScheduler
 import com.maxrave.simpmusic.service.sync.LibrarySyncScheduler
 import com.maxrave.simpmusic.startup.BootStage
@@ -128,6 +129,27 @@ class SimpMusicApplication :
 
     override fun onCreate() {
         super.onCreate()
+        // Tier 1 CI gate (ciMinified): surface main-thread disk/network and leaked
+        // Closeables into logcat instead of letting them pass as silent jank/ANRs.
+        // penaltyLog on the merge path; penaltyDeath only under CI_STRICT_MODE_DEATH
+        // (Tier 2 nightly minified Monkey lane, -PciStrictModeDeath=true).
+        // Publish the offline-CI flag where composeApp commonMain can read it
+        // (its expect/actual reads this system property on Android).
+        if (BuildConfig.CI_OFFLINE_SEED) {
+            System.setProperty("streamify.ciOffline", "true")
+        }
+        if (BuildConfig.CI_FAIL_FAST) {
+            val threadPolicy =
+                StrictMode.ThreadPolicy.Builder().detectAll().let {
+                    if (BuildConfig.CI_STRICT_MODE_DEATH) it.penaltyDeath() else it.penaltyLog()
+                }
+            StrictMode.setThreadPolicy(threadPolicy.build())
+            val vmPolicy =
+                StrictMode.VmPolicy.Builder().detectAll().let {
+                    if (BuildConfig.CI_STRICT_MODE_DEATH) it.penaltyDeath() else it.penaltyLog()
+                }
+            StrictMode.setVmPolicy(vmPolicy.build())
+        }
         // First, so the rest of startup reaches the App log too (Settings → Developer option).
         // Capture stays off until the user turns it on in the App log screen (#527 follow-up).
         com.maxrave.simpmusic.ui.screen.other.AppLogCapture.install(File(filesDir, "logs").path)
@@ -159,22 +181,8 @@ class SimpMusicApplication :
                 isDevBuild = BuildConfig.DEBUG,
             ),
         )
-        loadKoinModules(viewModelModule)
-        loadKoinModules(com.maxrave.simpmusic.di.networkCoreModule)
-        loadKoinModules(
-            listOf(
-                com.streamify.media.hal.di.mediaHalModule,
-                com.streamify.lyrics.slyr.di.slyrModule,
-                com.streamify.supabase.di.supabaseModule,
-            ),
-        )
-        loadKoinModules(com.streamify.graphics.di.streamifyGraphicsModule)
-        loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
-        loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
-        loadKoinModules(com.streamify.continuity.di.continuityModule)
-        loadKoinModules(com.streamify.brain.di.homeBrainModule)
-        loadKoinModules(com.streamify.analytics.di.analyticsModule)
-        loadKoinModules(com.maxrave.simpmusic.di.vaultIntegrationModule)
+        // Shared with DesktopApp (di/AppModules.kt) so the two Koin graphs cannot drift.
+        loadKoinModules(streamifyExtensionModules)
         loadKoinModules(
             org.koin.dsl.module {
                 single {
@@ -188,18 +196,22 @@ class SimpMusicApplication :
         )
         registerVaultLifecycleObserver()
 
-        CaocConfig.Builder
-            .create()
-            .backgroundMode(CaocConfig.BACKGROUND_MODE_SILENT) // default: CaocConfig.BACKGROUND_MODE_SHOW_CUSTOM
-            .enabled(true) // default: true
-            .showErrorDetails(true) // default: true
-            .showRestartButton(true) // default: true
-            .errorDrawable(R.mipmap.ic_launcher_round)
-            .logErrorOnRestart(false) // default: true
-            .trackActivities(true) // default: false
-            .minTimeBetweenCrashesMs(2000) // default: 3000 //default: bug image
-            .restartActivity(MainActivity::class.java) // default: null (your app's launch activity)
-            .apply()
+        // CI_FAIL_FAST (ciMinified): silent crash-restart would mask FATAL EXCEPTIONs
+        // from instrumentation/logcat scans (ANDROID-1 was hidden this way). Skip it.
+        if (!BuildConfig.CI_FAIL_FAST) {
+            CaocConfig.Builder
+                .create()
+                .backgroundMode(CaocConfig.BACKGROUND_MODE_SILENT) // default: CaocConfig.BACKGROUND_MODE_SHOW_CUSTOM
+                .enabled(true) // default: true
+                .showErrorDetails(true) // default: true
+                .showRestartButton(true) // default: true
+                .errorDrawable(R.mipmap.ic_launcher_round)
+                .logErrorOnRestart(false) // default: true
+                .trackActivities(true) // default: false
+                .minTimeBetweenCrashesMs(2000) // default: 3000 //default: bug image
+                .restartActivity(MainActivity::class.java) // default: null (your app's launch activity)
+                .apply()
+        }
 
         AppContext.apply {
             set(applicationContext)

@@ -22,6 +22,7 @@ tests: [core/media/media3/src/test/, composeApp/src/commonTest/kotlin/com/stream
 
 ## Current truth
 
+- **ANDROID-1 init-order NPE fix (2026-12-19, Sentry dist 72)**: `CrossfadeExoPlayerAdapter` read `lastRebufferElapsedMs` during `<init>` (via `createExoPlayerInstance()` → `AdaptiveLoadControl`'s eager `tierProvider()`) before the field's declaration at line 1192 was reached, crashing `MediaPlayerInterface` singleton creation on the main thread. Fixed by declaring the field above `initialPlayerWithFilter` and making `AdaptiveLoadControl.currentTier` lazy (`tierProvider()` never runs during `<init>`); pinned by `AdaptiveLoadControlTest` + `scripts/check_kotlin_init_order.py` preflight guardrail. Tier 1/Tier 3 CI execution gates are documented in S23.
 - Android playback runs two players during crossfade; settings are sampled per buffer by processors.
 - `ArtworkEnrichingPlayer` (`SimpleMediaService` in `core.patch`) proactively prefetches on `delegate` transitions, normalizes bitmaps to opaque `<=512px` JPEG `artworkData`, enriches `getMediaMetadata()`/`getCurrentMediaItem()`/`getMediaItemAt()`, emits `onEvents(EVENT_MEDIA_METADATA_CHANGED)`, and logs platform `MediaMetadata` keys; `CoilBitmapLoader` normalizes hardware/alpha bitmaps to opaque `ARGB_8888`.
 - `CrossfadeExoPlayerAdapter` (`core.patch`) consolidates its 5 `DataStoreManager` preference collectors into one `Dispatchers.IO` `combine(...).distinctUntilChanged()` stream (`CrossfadePrefsSnapshot`) and gates `triggerPrecachingInternal()` on `internalPlayWhenReady` so idle cold-start queue restoration does not spin up extra precache `ExoPlayerImpl` instances.
@@ -78,4 +79,4 @@ tests: [core/media/media3/src/test/, composeApp/src/commonTest/kotlin/com/stream
 
 - Add an attention-matrix test and an explicit limiter stage to the processor chain.
 
-<!-- doc-verified-against: 5833f20b3a6f468d44522bea38779503b72385f3 -->
+<!-- doc-verified-against: eb8fad3e32f3f0785891cdc9cab31c4386bebde5 -->

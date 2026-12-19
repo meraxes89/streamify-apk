@@ -104,7 +104,64 @@ jobs:
         if: ${{ inputs.package_installers }}
         shell: bash
         run: |
-          echo "Desktop packaging verification completed"
+          python3 - << 'PY'
+          import glob, os, sys
+          patterns = [
+              "desktopApp/build/compose/binaries/**/*",
+              "desktopApp/build/appimage/**/*",
+          ]
+          exts = (".deb", ".rpm", ".msi", ".dmg", ".exe", ".pkg", ".AppImage")
+          files = []
+          for pat in patterns:
+              for p in glob.glob(pat, recursive=True):
+                  if os.path.isfile(p) and p.endswith(exts):
+                      files.append(p)
+          if not files:
+              print("FAIL: no installer artifacts found under compose/binaries or appimage/")
+              sys.exit(1)
+          total = sum(os.path.getsize(p) for p in files)
+          largest = max(files, key=os.path.getsize)
+          limit = 250 * 1024 * 1024
+          print(f"installers: {len(files)} file(s), total {total / 1048576:.1f} MiB, largest {os.path.getsize(largest) / 1048576:.1f} MiB (per-file budget 250 MiB)")
+          for p in files:
+              print(f"  {os.path.getsize(p) / 1048576:.1f} MiB  {p}")
+          if os.path.getsize(largest) > limit:
+              print(f"FAIL: installer size budget exceeded by {largest}")
+              sys.exit(1)
+          print("size budget OK")
+          PY
+
+      # Tier 1 desktop (Trap 5): JNA libmpv ABI contract against the staged
+      # prebuilt natives + headless boot of the packaged (ProGuarded) launcher.
+      # Uses mpvSetupAll (checksum-pinned prebuilt tarballs), NOT mpvSetupLinuxCi
+      # (source Docker build that silently skips without Docker).
+      - name: Stage libmpv + run JNA contract test (Linux)
+        if: ${{ inputs.package_installers }}
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew :composeApp:mpvSetupAll --no-configuration-cache --stacktrace
+          test -f mpv-natives/linux-x64/libmpv.so.2 || { echo "FAIL: mpv-natives/linux-x64/libmpv.so.2 not staged"; exit 1; }
+          find mpv-natives/linux-x64 -name "*mpv*" | head -n 5
+          JAVA_TOOL_OPTIONS="-Dmpv.bundled.path=$GITHUB_WORKSPACE/mpv-natives/linux-x64 -Dmpv.requireNative=true" \
+            ./gradlew :media-jvm:test --tests "*MpvJnaContractTest*" \
+            --parallel --build-cache --configuration-cache --stacktrace
+
+      - name: Headless smoke boot of packaged app (Linux, xvfb + software Skiko)
+        if: ${{ inputs.package_installers }}
+        shell: bash
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri || true
+          command -v xvfb-run >/dev/null || { echo "FAIL: xvfb-run unavailable"; exit 1; }
+          APP_BIN=$(find desktopApp/build/compose/binaries/main/app -type f \( -name Streamify -o -name streamify \) 2>/dev/null | head -n 1)
+          if [ -z "$APP_BIN" ]; then
+            echo "FAIL: packaged launcher not found under compose/binaries/main/app:"
+            find desktopApp/build/compose/binaries -maxdepth 5 2>/dev/null | head -n 50
+            exit 1
+          fi
+          echo "smoke-booting packaged launcher: $APP_BIN"
+          JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE" \
+            timeout 180 xvfb-run -a -s "-screen 0 1280x800x24" "$APP_BIN" --ci-smoke-test
 
       - name: Upload installers
         if: ${{ inputs.package_installers }}
@@ -235,7 +292,32 @@ jobs:
         if: ${{ inputs.package_installers }}
         shell: bash
         run: |
-          echo "Desktop packaging verification completed"
+          python3 - << 'PY'
+          import glob, os, sys
+          patterns = [
+              "desktopApp/build/compose/binaries/**/*",
+              "desktopApp/build/appimage/**/*",
+          ]
+          exts = (".deb", ".rpm", ".msi", ".dmg", ".exe", ".pkg", ".AppImage")
+          files = []
+          for pat in patterns:
+              for p in glob.glob(pat, recursive=True):
+                  if os.path.isfile(p) and p.endswith(exts):
+                      files.append(p)
+          if not files:
+              print("FAIL: no installer artifacts found under compose/binaries or appimage/")
+              sys.exit(1)
+          total = sum(os.path.getsize(p) for p in files)
+          largest = max(files, key=os.path.getsize)
+          limit = 250 * 1024 * 1024
+          print(f"installers: {len(files)} file(s), total {total / 1048576:.1f} MiB, largest {os.path.getsize(largest) / 1048576:.1f} MiB (per-file budget 250 MiB)")
+          for p in files:
+              print(f"  {os.path.getsize(p) / 1048576:.1f} MiB  {p}")
+          if os.path.getsize(largest) > limit:
+              print(f"FAIL: installer size budget exceeded by {largest}")
+              sys.exit(1)
+          print("size budget OK")
+          PY
 
       - name: Upload installers
         if: ${{ inputs.package_installers }}
@@ -324,7 +406,32 @@ jobs:
         if: ${{ inputs.package_installers }}
         shell: bash
         run: |
-          echo "Desktop packaging verification completed"
+          python3 - << 'PY'
+          import glob, os, sys
+          patterns = [
+              "desktopApp/build/compose/binaries/**/*",
+              "desktopApp/build/appimage/**/*",
+          ]
+          exts = (".deb", ".rpm", ".msi", ".dmg", ".exe", ".pkg", ".AppImage")
+          files = []
+          for pat in patterns:
+              for p in glob.glob(pat, recursive=True):
+                  if os.path.isfile(p) and p.endswith(exts):
+                      files.append(p)
+          if not files:
+              print("FAIL: no installer artifacts found under compose/binaries or appimage/")
+              sys.exit(1)
+          total = sum(os.path.getsize(p) for p in files)
+          largest = max(files, key=os.path.getsize)
+          limit = 250 * 1024 * 1024
+          print(f"installers: {len(files)} file(s), total {total / 1048576:.1f} MiB, largest {os.path.getsize(largest) / 1048576:.1f} MiB (per-file budget 250 MiB)")
+          for p in files:
+              print(f"  {os.path.getsize(p) / 1048576:.1f} MiB  {p}")
+          if os.path.getsize(largest) > limit:
+              print(f"FAIL: installer size budget exceeded by {largest}")
+              sys.exit(1)
+          print("size budget OK")
+          PY
 
       - name: Upload installers
         if: ${{ inputs.package_installers }}
