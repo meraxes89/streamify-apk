@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
+- **Single Multiplexed Phoenix Realtime Transport (`S29`, `S22`)**: Relaxed `SupabaseRealtimeClient.HEARTBEAT_WATCHDOG_MS` to `10s`, added full-jitter exponential backoff (`500ms..60s`) with `15s` healthy-session reset, added `joinPrivateTopic`/`leaveTopic` with in-band `access_token` rotation across all joined topics and `RealtimeEvent.TopicBroadcast`, and mounted `PlaneGRealtimeClient` onto `SupabaseRealtimeClient` in `SyncV5Module` (emitting a reconnect delta-pull nudge on `Connected(resumed = true)`); pinned by `SupabaseRealtimeClientTest` and `PlaneGRealtimeClientTest`.
 - **First-Party `core/` Absorption (`S06`, `ADR-039`)**: Absorbed `maxrave-dev/core` (`8413a257`) with patch series `0001`–`0044` directly into `core/` as first-party source, removed `.gitmodules` and `patches/core/`, stripped submodule/patch steps from `.github/workflows/*.yml`, and added upstream GPL-3.0 attribution in `THIRD_PARTY_NOTICES.md`.
 
 ### Fixed

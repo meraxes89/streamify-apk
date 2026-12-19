@@ -1,6 +1,7 @@
 package com.streamify.supabase.realtime
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SupabaseRealtimeClientTest {
@@ -154,5 +156,72 @@ class SupabaseRealtimeClientTest {
         // currentServerTimeMs uses monotonic clock, ignoring arbitrary local wall-clock jumps
         fakeMono = 15_000L
         assertEquals(104_992L, filter.currentServerTimeMs(nowLocalMs = 999_999_999L))
+    }
+
+    @Test
+    fun watchdogIs10sAndBackoffUsesFullJitterBounds() {
+        assertEquals(10_000L, SupabaseRealtimeClient.HEARTBEAT_WATCHDOG_MS)
+        assertEquals(15_000L, SupabaseRealtimeClient.HEALTHY_SESSION_MS)
+        repeat(50) {
+            val d0 = SupabaseRealtimeClient.computeBackoffMs(0)
+            assertTrue(d0 in 500L..2_000L, "Expected attempt 0 in 500..2000, got $d0")
+            val d5 = SupabaseRealtimeClient.computeBackoffMs(5)
+            assertTrue(d5 in 500L..60_000L, "Expected attempt 5 in 500..60000, got $d5")
+        }
+    }
+
+    @Test
+    fun multiplexedPrivateTopicReceivesInBandTokenRotationAndTopicBroadcast() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val sent = mutableListOf<String>()
+        val incoming = Channel<String>(Channel.UNLIMITED)
+        var connects = 0
+        val fakeFactory = object : RealtimeSocketFactory {
+            override suspend fun connect(url: String): RealtimeSocketSession {
+                connects += 1
+                return object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) {
+                        sent += text
+                    }
+
+                    override suspend fun receiveTextOrNull(): String? = incoming.receive()
+
+                    override suspend fun close(reason: String) {
+                        incoming.close()
+                    }
+                }
+            }
+        }
+        val client = SupabaseRealtimeClient(
+            socketFactory = fakeFactory,
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        client.start(userId = "u-1", deviceId = "dev-1", accessToken = "jwt-1")
+        runCurrent()
+
+        client.joinPrivateTopic("realtime:playlist:pl-99")
+        client.updateAccessToken("jwt-2")
+        runCurrent()
+
+        assertEquals(1, connects)
+        assertTrue(sent.any { it.contains("\"topic\":\"realtime:playlist:pl-99\"") && it.contains("\"event\":\"phx_join\"") && it.contains("\"private\":true") })
+        assertTrue(sent.any { it.contains("\"topic\":\"realtime:user:u-1\"") && it.contains("\"event\":\"access_token\"") && it.contains("\"jwt-2\"") })
+        assertTrue(sent.any { it.contains("\"topic\":\"realtime:playlist:pl-99\"") && it.contains("\"event\":\"access_token\"") && it.contains("\"jwt-2\"") })
+
+        val topicEventDeferred = async { client.events.first { it is RealtimeEvent.TopicBroadcast } as RealtimeEvent.TopicBroadcast }
+        runCurrent()
+        incoming.trySend(
+            """{"topic":"realtime:playlist:pl-99","event":"broadcast","payload":{"event":"head_seq","payload":{"playlist_id":"pl-99","head_seq":"7"}},"ref":null}""",
+        )
+        runCurrent()
+        val topicEvent = topicEventDeferred.await()
+        assertEquals("realtime:playlist:pl-99", topicEvent.topic)
+        assertEquals("head_seq", topicEvent.event)
+
+        client.leaveTopic("realtime:playlist:pl-99")
+        runCurrent()
+        assertTrue(sent.any { it.contains("\"topic\":\"realtime:playlist:pl-99\"") && it.contains("\"event\":\"phx_leave\"") })
+        client.stop()
     }
 }

@@ -58,6 +58,7 @@ sealed interface RealtimeEvent {
     data class Connected(val userId: String, val resumed: Boolean) : RealtimeEvent
     data class Disconnected(val reason: String?) : RealtimeEvent
     data class BroadcastMessage(val event: String, val payload: JsonObject) : RealtimeEvent
+    data class TopicBroadcast(val topic: String, val event: String, val payload: JsonObject) : RealtimeEvent
     data class PostgresChange(
         val table: String,
         val eventType: String,
@@ -250,6 +251,9 @@ class SupabaseRealtimeClient(
     val clockFilter = NtpClockFilter()
 
     private val outboundQueue = Channel<String>(capacity = 256)
+    private val _extraTopics = MutableStateFlow<Set<String>>(emptySet())
+    internal val extraTopics: Set<String>
+        get() = _extraTopics.value
 
     @Volatile
     private var activeUserId: String? = null
@@ -342,13 +346,47 @@ class SupabaseRealtimeClient(
         activeAccessToken = newJwt
         val uid = activeUserId ?: return
         if (_connectionState.value != RealtimeConnectionState.CONNECTED) return
-        val frame = buildPhoenixFrame(
-            topic = userTopic(uid),
-            event = "access_token",
-            payload = buildJsonObject { put("access_token", newJwt) },
-            ref = nextRef(),
+        val topics = buildList {
+            add(userTopic(uid))
+            addAll(_extraTopics.value)
+        }
+        topics.forEach { topic ->
+            val frame = buildPhoenixFrame(
+                topic = topic,
+                event = "access_token",
+                payload = buildJsonObject { put("access_token", newJwt) },
+                ref = nextRef(),
+            )
+            outboundQueue.trySend(frame)
+        }
+    }
+
+    /**
+     * Registers a private Phoenix topic (e.g., Plane G `realtime:playlist:<id>`) to be
+     * multiplexed on this single WebSocket connection. Re-joins automatically on reconnect
+     * and receives in-band `access_token` rotations.
+     */
+    fun joinPrivateTopic(topic: String) {
+        val added = _extraTopics.value.contains(topic).not()
+        _extraTopics.update { it + topic }
+        val token = activeAccessToken ?: return
+        if (!added || _connectionState.value != RealtimeConnectionState.CONNECTED) return
+        outboundQueue.trySend(buildPrivateJoinFrame(topic, token, nextRef()))
+    }
+
+    /** Unregisters a multiplexed topic and sends `phx_leave` if currently connected. */
+    fun leaveTopic(topic: String) {
+        val wasPresent = _extraTopics.value.contains(topic)
+        _extraTopics.update { it - topic }
+        if (!wasPresent || _connectionState.value != RealtimeConnectionState.CONNECTED) return
+        outboundQueue.trySend(
+            buildPhoenixFrame(
+                topic = topic,
+                event = "phx_leave",
+                payload = JsonObject(emptyMap()),
+                ref = nextRef(),
+            ),
         )
-        outboundQueue.trySend(frame)
     }
 
     fun sendBroadcast(eventName: String, payload: JsonObject): Boolean {
@@ -419,6 +457,10 @@ class SupabaseRealtimeClient(
                 lastInboundAtMs = nowMs()
 
                 session.sendText(buildJoinFrame(uid, devId, token, nextRef()))
+                _extraTopics.value.forEach { topic ->
+                    session.sendText(buildPrivateJoinFrame(topic, token, nextRef()))
+                }
+                val connectedAtMs = nowMs()
 
                 coroutineScope {
                     val writerJob = launch {
@@ -442,7 +484,7 @@ class SupabaseRealtimeClient(
                                     ref = hbRef,
                                 ),
                             )
-                            // Strict 4s phx_reply watchdog to kill half-open CGNAT sockets immediately.
+                            // 10s phx_reply watchdog to kill half-open CGNAT sockets without spurious mobile drops.
                             delay(HEARTBEAT_WATCHDOG_MS)
                             if (pendingHeartbeatRef == hbRef) {
                                 session.close("heartbeat_watchdog_timeout")
@@ -454,12 +496,14 @@ class SupabaseRealtimeClient(
                     _connectionState.value = RealtimeConnectionState.CONNECTED
                     _events.tryEmit(RealtimeEvent.Connected(userId = uid, resumed = hasConnectedBefore))
                     hasConnectedBefore = true
-                    attempt = 0
 
                     while (isActive) {
                         val text = session.receiveTextOrNull() ?: break
                         lastInboundAtMs = nowMs()
                         handleInboundText(text)
+                    }
+                    if (nowMs() - connectedAtMs >= HEALTHY_SESSION_MS) {
+                        attempt = 0
                     }
                     writerJob.cancel()
                     heartbeatJob.cancel()
@@ -502,8 +546,17 @@ class SupabaseRealtimeClient(
 
         when (event) {
             "broadcast" -> {
+                val topic = obj["topic"]?.jsonPrimitive?.contentOrNull
                 val bEvent = payload["event"]?.jsonPrimitive?.contentOrNull ?: return
                 val bPayload = payload["payload"]?.jsonObject ?: JsonObject(emptyMap())
+                if (topic != null && activeUserId != null && topic != userTopic(activeUserId!!)) {
+                    _events.tryEmit(RealtimeEvent.TopicBroadcast(topic = topic, event = bEvent, payload = bPayload))
+                    return
+                }
+                if (topic != null && activeUserId == null && topic.startsWith("realtime:playlist:")) {
+                    _events.tryEmit(RealtimeEvent.TopicBroadcast(topic = topic, event = bEvent, payload = bPayload))
+                    return
+                }
                 if (bEvent == NTP_ECHO_EVENT) {
                     val t1 = bPayload["t1"]?.jsonPrimitive?.longOrNull
                     val t2 = bPayload["t2"]?.jsonPrimitive?.longOrNull
@@ -567,6 +620,20 @@ class SupabaseRealtimeClient(
         return buildPhoenixFrame(topic = userTopic(userId), event = "phx_join", payload = payload, ref = ref)
     }
 
+    internal fun buildPrivateJoinFrame(topic: String, jwt: String, ref: String): String {
+        val payload = buildJsonObject {
+            put(
+                "config",
+                buildJsonObject {
+                    put("broadcast", buildJsonObject { put("self", false) })
+                    put("private", true)
+                },
+            )
+            put("access_token", jwt)
+        }
+        return buildPhoenixFrame(topic = topic, event = "phx_join", payload = payload, ref = ref)
+    }
+
     internal fun buildPhoenixFrame(
         topic: String,
         event: String,
@@ -584,7 +651,8 @@ class SupabaseRealtimeClient(
     companion object {
         const val CELLULAR_HEARTBEAT_MS = 20_000L
         const val WIFI_HEARTBEAT_MS = 25_000L
-        const val HEARTBEAT_WATCHDOG_MS = 4_000L
+        const val HEARTBEAT_WATCHDOG_MS = 10_000L
+        const val HEALTHY_SESSION_MS = 15_000L
         const val STALE_VISIBILITY_MS = 30_000L
         const val NTP_ECHO_EVENT = "__ntp_echo"
 
@@ -599,16 +667,9 @@ class SupabaseRealtimeClient(
         }
 
         internal fun computeBackoffMs(attempt: Int): Long {
-            val base = when {
-                attempt <= 0 -> 500L
-                attempt == 1 -> 1_000L
-                attempt == 2 -> 2_000L
-                attempt == 3 -> 5_000L
-                attempt == 4 -> 15_000L
-                else -> 30_000L
-            }
-            val jitter = Random.nextLong(0L, (base / 4L).coerceAtLeast(1L))
-            return base + jitter
+            val shift = attempt.coerceIn(0, 5)
+            val ceilingMs = (2_000L shl shift).coerceAtMost(60_000L)
+            return Random.nextLong(500L, ceilingMs + 1L)
         }
     }
 }
