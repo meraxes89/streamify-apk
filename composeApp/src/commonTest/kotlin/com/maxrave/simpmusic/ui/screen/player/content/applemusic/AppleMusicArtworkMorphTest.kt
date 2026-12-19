@@ -44,6 +44,22 @@ class AppleMusicArtworkMorphTest {
     }
 
     @Test
+    fun negativeOriginRectsProduceValidWorldSpaceTranslations() {
+        val offscreenFrom = AppleMusicMorphRect(left = -32f, top = -18f, width = 400f, height = 400f)
+        val start = assertNotNull(computeArtworkMorphPose(offscreenFrom, to, progress = 0f))
+        assertEquals(offscreenFrom.left, offscreenFrom.left + start.translationX, 1e-3f)
+        assertEquals(offscreenFrom.top, offscreenFrom.top + start.translationY, 1e-3f)
+
+        val mid = assertNotNull(computeArtworkMorphPose(offscreenFrom, to, progress = 0.5f))
+        assertEquals((offscreenFrom.left + to.left) / 2f, offscreenFrom.left + mid.translationX, 1e-3f)
+        assertEquals((offscreenFrom.top + to.top) / 2f, offscreenFrom.top + mid.translationY, 1e-3f)
+
+        val end = assertNotNull(computeArtworkMorphPose(offscreenFrom, to, progress = 1f))
+        assertEquals(to.left, offscreenFrom.left + end.translationX, 1e-3f)
+        assertEquals(to.top, offscreenFrom.top + end.translationY, 1e-3f)
+    }
+
+    @Test
     fun degenerateRectsReturnNull() {
         assertNull(computeArtworkMorphPose(AppleMusicMorphRect(0f, 0f, 0f, 400f), to, 0.5f))
         assertNull(computeArtworkMorphPose(from, AppleMusicMorphRect(0f, 0f, 55f, 0f), 0.5f))

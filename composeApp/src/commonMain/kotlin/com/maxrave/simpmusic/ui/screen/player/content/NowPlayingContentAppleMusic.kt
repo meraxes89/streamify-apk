@@ -134,7 +134,7 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicFadeB
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicGradientColorAt
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicGradientStops
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicVerticalFadeEdges
-import com.maxrave.simpmusic.ui.screen.player.content.applemusic.computeArtworkMorphPose
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicArtworkMorphLayer
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.morphDurationMs
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicMeshBackdropState
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.songInfoSlide
@@ -399,25 +399,15 @@ fun NowPlayingContentAppleMusic(
                             }
                         val widthDp = with(density) { fromRect.width.toDp() }
                         val heightDp = with(density) { fromRect.height.toDp() }
-                        val leftDp = with(density) { fromRect.left.toDp() }
-                        val topDp = with(density) { fromRect.top.toDp() }
                         Box(
                             modifier =
                                 Modifier
-                                    .padding(start = leftDp, top = topDp)
                                     .size(width = widthDp, height = heightDp)
-                                    .graphicsLayer {
-                                        val pose = computeArtworkMorphPose(fromRect, toRect, artworkMorph.progress.value)
-                                        if (pose != null) {
-                                            transformOrigin = TransformOrigin(0f, 0f)
-                                            translationX = pose.translationX
-                                            translationY = pose.translationY
-                                            scaleX = pose.scaleX
-                                            scaleY = pose.scaleY
-                                            shape = RoundedCornerShape(pose.cornerRadiusDp.dp)
-                                            clip = true
-                                        }
-                                    },
+                                    .appleMusicArtworkMorphLayer(
+                                        fromRect = fromRect,
+                                        toRect = toRect,
+                                        progress = { artworkMorph.progress.value },
+                                    ),
                         ) {
                             AsyncImage(
                                 model = flyingRequest,

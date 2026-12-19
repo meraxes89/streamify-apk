@@ -165,6 +165,12 @@ jobs:
       - name: Canonical resolver integrity check (P5-A)
         run: python3 scripts/check_feishin_resolver.py
 
+      # Static guardrail for Compose non-negative padding invariants
+      # (`IllegalArgumentException: Padding must be non-negative`). Pure source
+      # scan across Kotlin files, < 1 s, runs on every event.
+      - name: Compose non-negative padding guardrail
+        run: python3 scripts/check_compose_padding.py
+
   # =========================================================================
   # TIER 2: Modular Domain Shards (Reusable Workflows, parallel dispatch)
   # =========================================================================

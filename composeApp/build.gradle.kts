@@ -243,6 +243,9 @@ kotlin {
             // Phase 0 Room migration test harness (test-only, uses BundledSQLiteDriver).
             implementation(libs.room.runtime)
             implementation(libs.androidx.sqlite.bundled)
+            // Headless Compose UI tests for modifier/layout crash invariants (test-only,
+            // aligned with composeMultiplatform 1.13.0; no production dependency added).
+            implementation(libs.compose.ui.test)
         }
         jvmMain.dependencies {
             // Desktop app entry (main.kt), jpackage/Conveyor
