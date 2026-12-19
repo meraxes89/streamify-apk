@@ -2847,6 +2847,9 @@ internal class MediaServiceHandlerImpl(
 
     override fun shouldReleaseOnTaskRemoved(): Boolean = preferencesCache.killServiceOnExit
 
+    override val activeSessionGeneration: Long
+        get() = activeGeneration.get()
+
     override fun attachSession(session: PlaybackSessionHandle) {
         val previous = activeGeneration.get()
         if (previous != 0L && previous < session.generation) {

@@ -184,6 +184,14 @@ interface MediaPlayerHandler {
     suspend fun restoreQueueAndPlay(): Boolean
 
     // Lifecycle
+    /**
+     * Generation of the currently attached playback session, or 0 when none is attached.
+     * Read by the activity-side task-removed fallback to tell "this generation was already
+     * handled by the service" apart from "still unhandled"; non-Android handlers keep 0.
+     */
+    val activeSessionGeneration: Long
+        get() = 0L
+
     fun shouldReleaseOnTaskRemoved(): Boolean
 
     fun shouldKillServiceOnExit(): Boolean = shouldReleaseOnTaskRemoved()

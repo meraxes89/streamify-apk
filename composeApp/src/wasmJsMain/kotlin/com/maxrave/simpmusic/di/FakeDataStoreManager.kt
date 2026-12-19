@@ -384,8 +384,9 @@ class FakeDataStoreManager : DataStoreManager {
     override val localPlaylistFilter: Flow<String> get() = getOrInitString("localPlaylistFilter", "")
     override suspend fun setLocalPlaylistFilter(filter: String) { setStoredString("localPlaylistFilter", filter) }
 
-    override val killServiceOnExit: Flow<String> get() = getOrInitBool("killServiceOnExit", false)
-    override suspend fun setKillServiceOnExit(kill: Boolean) { setStoredBool("killServiceOnExit", kill) }
+    // Same v2 backing key and TRUE fallback as DataStoreManagerImpl (legacy key never read).
+    override val killServiceOnExit: Flow<String> get() = getOrInitBool("stop_playback_on_task_removed_v2", true)
+    override suspend fun setKillServiceOnExit(kill: Boolean) { setStoredBool("stop_playback_on_task_removed_v2", kill) }
 
     override val crossfadeEnabled: Flow<String> get() = getOrInitBool("crossfadeEnabled", false)
     override suspend fun setCrossfadeEnabled(enabled: Boolean) { setStoredBool("crossfadeEnabled", enabled) }

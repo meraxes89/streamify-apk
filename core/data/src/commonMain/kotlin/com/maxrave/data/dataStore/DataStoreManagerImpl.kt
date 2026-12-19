@@ -1459,20 +1459,25 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    // v2 key (stop_playback_on_task_removed_v2): the legacy kill_service_on_exit key is never
+    // read or written again. Pre-Dec-12 installs (and API<=30 cloud backups) may hold a FALSE
+    // written by old code as a default rather than a user choice, so that value is deliberately
+    // not migrated forward; every existing install resets once to the TRUE fallback, and any
+    // later toggle writes v2 and is honoured permanently.
     override val killServiceOnExit: Flow<String> =
         settingsDataStore.data.map { preferences ->
-            preferences[KILL_SERVICE_ON_EXIT] ?: TRUE
+            preferences[KILL_SERVICE_ON_EXIT_V2] ?: TRUE
         }
 
     override suspend fun setKillServiceOnExit(kill: Boolean) {
         withContext(Dispatchers.IO) {
             if (kill) {
                 settingsDataStore.edit { settings ->
-                    settings[KILL_SERVICE_ON_EXIT] = TRUE
+                    settings[KILL_SERVICE_ON_EXIT_V2] = TRUE
                 }
             } else {
                 settingsDataStore.edit { settings ->
-                    settings[KILL_SERVICE_ON_EXIT] = FALSE
+                    settings[KILL_SERVICE_ON_EXIT_V2] = FALSE
                 }
             }
         }
@@ -1979,7 +1984,10 @@ internal class DataStoreManagerImpl(
         val SEND_BACK_TO_GOOGLE = stringPreferencesKey("send_back_to_google")
         val FROM_SAVED_PLAYLIST = stringPreferencesKey("from_saved_playlist")
 
+        // Legacy v1 key: intentionally never read/written (see killServiceOnExit). Kept named
+        // here only so the orphaned on-disk key stays recognisable in dumps.
         val KILL_SERVICE_ON_EXIT = stringPreferencesKey("kill_service_on_exit")
+        val KILL_SERVICE_ON_EXIT_V2 = stringPreferencesKey("stop_playback_on_task_removed_v2")
         val CROSSFADE_ENABLED = stringPreferencesKey("crossfade_enabled")
         val CROSSFADE_DURATION = intPreferencesKey("crossfade_duration")
         val CROSSFADE_DJ_MODE = stringPreferencesKey("crossfade_dj_mode")

@@ -1,13 +1,16 @@
 package com.maxrave.simpmusic
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -38,12 +41,15 @@ import com.maxrave.common.SUPPORTED_LANGUAGE
 import com.maxrave.common.SUPPORTED_LOCATION
 import com.maxrave.domain.data.model.intent.GenericIntent
 import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.ToastType
 import com.maxrave.domain.mediaservice.roles.PlaybackEventBus
 import com.maxrave.domain.mediaservice.roles.PlaybackUiEvent
 import com.maxrave.domain.repository.LibrarySyncPhoneRepository
 import com.maxrave.logger.Logger
 import com.maxrave.media3.di.setServiceActivitySession
+import com.maxrave.media3.service.SimpleMediaService
+import com.maxrave.media3.session.PlaybackPreferencesCache
 import com.maxrave.simpmusic.service.test.notification.NotifyWork
 import com.maxrave.simpmusic.startup.BootStage
 import com.maxrave.simpmusic.startup.ColdStartGate
@@ -64,6 +70,9 @@ import java.util.concurrent.atomic.AtomicReference
 // Process-wide, so a recreated activity (rotation, theme change) does not count as opening the app.
 private var lastLibrarySyncAt = 0L
 
+/** Grace for the platform's own Service.onTaskRemoved before the activity-side fallback acts. */
+private const val TASK_REMOVED_FALLBACK_DELAY_MS = 300L
+
 @Suppress("DEPRECATION")
 class MainActivity : AppCompatActivity() {
     val viewModel: SharedViewModel by inject()
@@ -71,9 +80,15 @@ class MainActivity : AppCompatActivity() {
     private var eventBusSubscribed = false
     val dataStoreManager: DataStoreManager by inject()
     private val librarySync: LibrarySyncPhoneRepository by inject()
+    private val mediaPlayerHandler: MediaPlayerHandler by inject()
+    private val preferencesCache: PlaybackPreferencesCache by inject()
 
     private var mBound = false
     private var shouldUnbind = false
+
+    // Retained across disconnect (activity-scoped, overwritten on next connect) so onDestroy
+    // can still reach the service for the task-removed fallback after onStop unbound us.
+    private var musicService: SimpleMediaService? = null
     private val serviceConnection =
         object : ServiceConnection {
             override fun onServiceConnected(
@@ -82,6 +97,7 @@ class MainActivity : AppCompatActivity() {
             ) {
 //                mediaPlayerHandler.setActivitySession(this@MainActivity, MainActivity::class.java, service)
                 setServiceActivitySession(this@MainActivity, MainActivity::class.java, service)
+                musicService = (service as? SimpleMediaService.MusicBinder)?.service
                 Logger.w("MainActivity", "onServiceConnected: ")
                 mBound = true
             }
@@ -309,15 +325,52 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        val shouldStopMusicService = viewModel.shouldStopMusicService()
-        Logger.w("MainActivity", "onDestroy: Should stop service $shouldStopMusicService")
+        val finishing = isFinishing
+        val tasksRemaining =
+            runCatching {
+                applicationContext.getSystemService(ActivityManager::class.java)?.appTasks?.size
+            }.getOrNull()
+        val killPref = runCatching { preferencesCache.killServiceOnExit }.getOrDefault(false)
+        Logger.w(
+            "MainActivity",
+            "ACTIVITY_DESTROY isFinishing=$finishing isChangingConfig=$isChangingConfigurations " +
+                "appTasksRemaining=$tasksRemaining killPref=$killPref",
+        )
 
-        // Always unbind service if it was bound to prevent MusicBinder leak
-        if (shouldStopMusicService && shouldUnbind && isFinishing) {
+        if (killPref && shouldUnbind && finishing) {
             viewModel.setServiceRunning(false)
         }
+        scheduleTaskRemovedFallback(finishing)
         super.onDestroy()
         Logger.d("MainActivity", "onDestroy: ")
+    }
+
+    /**
+     * OEM fallback for platforms that destroy the activity on Recents swipe without delivering
+     * `Service.onTaskRemoved` (seen on FuntouchOS/OriginOS-class recents implementations; stock
+     * AOSP always delivers it to started services). Gated falsifiably: finishing destroy, no
+     * configuration change (rotation/fold/theme/locale excluded), service was started+bound by
+     * this activity, and 300 ms later the task list is still empty. The service re-checks the
+     * captured session generation, so when the platform did deliver onTaskRemoved in the grace
+     * window this is a guaranteed no-op.
+     */
+    private fun scheduleTaskRemovedFallback(finishing: Boolean) {
+        if (!finishing || isChangingConfigurations || !shouldUnbind) return
+        val service = musicService ?: return
+        val generationAtDestroy =
+            runCatching { mediaPlayerHandler.activeSessionGeneration }.getOrDefault(0L)
+        Handler(Looper.getMainLooper()).postDelayed(
+            {
+                val tasksEmpty =
+                    runCatching {
+                        applicationContext.getSystemService(ActivityManager::class.java)?.appTasks?.isEmpty() == true
+                    }.getOrDefault(false)
+                if (tasksEmpty) {
+                    service.handleTaskRemovedFallback(generationAtDestroy)
+                }
+            },
+            TASK_REMOVED_FALLBACK_DELAY_MS,
+        )
     }
 
     override fun onRestart() {

@@ -24,6 +24,18 @@ data class CrossfadePreferencesSnapshot(
 )
 
 /**
+ * Where the cached `killServiceOnExit` value came from. The DataStore flow collapses an unset
+ * key to its `TRUE` fallback at the source, so `DATASTORE_TRUE` means "explicit true OR unset";
+ * the diagnostically load-bearing case is `DATASTORE_EXPLICIT_FALSE`, which can only be an
+ * explicitly persisted opt-out (the fallback can never produce false).
+ */
+enum class KillPrefOrigin {
+    UNHYDRATED_DEFAULT,
+    DATASTORE_TRUE,
+    DATASTORE_EXPLICIT_FALSE,
+}
+
+/**
  * Non-blocking, process-scoped in-memory mirror of hot playback preferences.
  *
  * Defaults safely (`killServiceOnExit = true`) until the asynchronous collection completes
@@ -49,11 +61,26 @@ class PlaybackPreferencesCache(
     @Volatile
     private var _killServiceOnExitVolatile: Boolean = initialKillServiceOnExit
 
+    /** True once the DataStore flow has emitted at least once (see [killServiceOnExitOrigin]). */
+    @Volatile
+    private var _killServiceOnExitHydrated: Boolean = false
+
     private val _killServiceOnExitState = MutableStateFlow(initialKillServiceOnExit)
     val killServiceOnExitState: StateFlow<Boolean> = _killServiceOnExitState.asStateFlow()
 
     val killServiceOnExit: Boolean
         get() = _killServiceOnExitVolatile
+
+    val killServiceOnExitHydrated: Boolean
+        get() = _killServiceOnExitHydrated
+
+    val killServiceOnExitOrigin: KillPrefOrigin
+        get() =
+            when {
+                !_killServiceOnExitHydrated -> KillPrefOrigin.UNHYDRATED_DEFAULT
+                _killServiceOnExitVolatile -> KillPrefOrigin.DATASTORE_TRUE
+                else -> KillPrefOrigin.DATASTORE_EXPLICIT_FALSE
+            }
 
     @Volatile
     private var _normalizeVolumeVolatile: Boolean = initialNormalizeVolume
@@ -90,6 +117,7 @@ class PlaybackPreferencesCache(
                 .collect { raw ->
                     val enabled = raw == DataStoreManager.TRUE
                     _killServiceOnExitVolatile = enabled
+                    _killServiceOnExitHydrated = true
                     _killServiceOnExitState.value = enabled
                 }
         }
