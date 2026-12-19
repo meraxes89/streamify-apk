@@ -93,10 +93,18 @@ interface PlaylistCollabDao {
     @Query("SELECT * FROM local_playlist WHERE id = :id LIMIT 1")
     suspend fun getPlaylistById(id: Long): LocalPlaylistEntity?
 
-    @Query("SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId ORDER BY COALESCE(sortKey, ''), position ASC, id ASC")
+    @Query(
+        "SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId " +
+            "ORDER BY CASE WHEN sortKey IS NULL OR sortKey = '' THEN 1 ELSE 0 END ASC, " +
+            "sortKey COLLATE BINARY ASC, position ASC, id ASC",
+    )
     suspend fun getOrderedPairs(playlistId: Long): List<PairSongLocalPlaylist>
 
-    @Query("SELECT songId FROM pair_song_local_playlist WHERE playlistId = :playlistId ORDER BY COALESCE(sortKey, ''), position ASC, id ASC")
+    @Query(
+        "SELECT songId FROM pair_song_local_playlist WHERE playlistId = :playlistId " +
+            "ORDER BY CASE WHEN sortKey IS NULL OR sortKey = '' THEN 1 ELSE 0 END ASC, " +
+            "sortKey COLLATE BINARY ASC, position ASC, id ASC",
+    )
     suspend fun getOrderedSongIds(playlistId: Long): List<String>
 
     @Query(
@@ -108,7 +116,8 @@ interface PlaylistCollabDao {
             "OR s.artistName IS NULL OR s.artistName = '' OR s.artistName = '[]' " +
             "OR s.artistName = '[\"Unknown Artist\"]' OR s.artistName = '[\"Unknown\"]' " +
             "OR s.thumbnails IS NULL OR trim(s.thumbnails) = ''" +
-            ") ORDER BY COALESCE(p.sortKey, ''), p.position ASC, p.id ASC",
+            ") ORDER BY CASE WHEN p.sortKey IS NULL OR p.sortKey = '' THEN 1 ELSE 0 END ASC, " +
+            "p.sortKey COLLATE BINARY ASC, p.position ASC, p.id ASC",
     )
     suspend fun getUnresolvedSongIds(playlistId: Long): List<String>
 

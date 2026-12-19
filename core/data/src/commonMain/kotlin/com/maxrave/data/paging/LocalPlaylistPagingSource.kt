@@ -74,11 +74,16 @@ internal class LocalPlaylistPagingSource(
     }
 }
 
+internal data class TimePageCursor(
+    val timestampMs: Long,
+    val id: Int,
+)
+
 internal class LocalPlaylistTimeBasedPagingSource(
     private val playlistId: Long,
     private val filter: FilterState,
     private val localDataSource: LocalDataSource,
-) : PagingSource<Long, Pair<SongEntity, PairSongLocalPlaylist>>() {
+) : PagingSource<TimePageCursor, Pair<SongEntity, PairSongLocalPlaylist>>() {
     private val invalidationJob =
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             if (invalid) {
@@ -99,37 +104,45 @@ internal class LocalPlaylistTimeBasedPagingSource(
 
     val converter = Converters()
 
-    override fun getRefreshKey(state: PagingState<Long, Pair<SongEntity, PairSongLocalPlaylist>>): Long? =
+    override fun getRefreshKey(state: PagingState<TimePageCursor, Pair<SongEntity, PairSongLocalPlaylist>>): TimePageCursor? =
         state.anchorPosition?.let { anchor ->
             state.closestItemToPosition(anchor)?.let { (_, pair) ->
-                converter.dateToTimestamp(pair.inPlaylist)
+                val ts = converter.dateToTimestamp(pair.inPlaylist) ?: return@let null
+                TimePageCursor(timestampMs = ts, id = pair.id)
             }
         }
 
-    override suspend fun load(params: LoadParams<Long>): LoadResult<Long, Pair<SongEntity, PairSongLocalPlaylist>> {
+    override suspend fun load(params: LoadParams<TimePageCursor>): LoadResult<TimePageCursor, Pair<SongEntity, PairSongLocalPlaylist>> {
         return try {
-            val currentPage = params.key ?: 0L
-            val timestamp =
-                if (currentPage == 0L && filter == FilterState.NewerFirst) {
-                    val newestPair =
-                        localDataSource.getNewestPlaylistPairSong(playlistId = playlistId)
-                    newestPair?.inPlaylist
+            val currentCursor = params.key
+            val newestAnchor =
+                if (currentCursor == null && filter == FilterState.NewerFirst) {
+                    localDataSource.getNewestPlaylistPairSong(playlistId = playlistId)
                 } else {
-                    converter.fromTimestamp(currentPage)
+                    null
+                }
+            val timestamp =
+                when {
+                    currentCursor != null -> converter.fromTimestamp(currentCursor.timestampMs)
+                    filter == FilterState.NewerFirst -> newestAnchor?.inPlaylist
+                    else -> converter.fromTimestamp(0L)
+                } ?: return LoadResult.Page(data = emptyList(), prevKey = null, nextKey = null)
+            val cutId =
+                when {
+                    currentCursor != null -> currentCursor.id
+                    filter == FilterState.NewerFirst -> newestAnchor?.id ?: Int.MAX_VALUE
+                    else -> Int.MIN_VALUE
                 }
             val pairs =
                 localDataSource
                     .getPlaylistPairSongByTime(
                         playlistId = playlistId,
                         filterState = filter,
-                        localDateTime = timestamp ?: throw Exception("Invalid timestamp"),
+                        localDateTime = timestamp,
+                        cutId = cutId,
                     ).let {
-                        if (currentPage == 0L && filter == FilterState.NewerFirst) {
-                            val newestPair =
-                                listOfNotNull(
-                                    localDataSource.getNewestPlaylistPairSong(playlistId = playlistId),
-                                )
-                            newestPair + (it ?: emptyList())
+                        if (newestAnchor != null) {
+                            listOf(newestAnchor) + (it ?: emptyList())
                         } else {
                             it
                         }
@@ -149,16 +162,15 @@ internal class LocalPlaylistTimeBasedPagingSource(
                 }
             Logger.d("LocalPlaylistPagingSource", "load: $songs")
             val nextKey =
-                pairs?.lastOrNull()?.inPlaylist.let {
-                    converter.dateToTimestamp(it)
+                pairs?.lastOrNull()?.let { last ->
+                    val ts = converter.dateToTimestamp(last.inPlaylist) ?: return@let null
+                    TimePageCursor(timestampMs = ts, id = last.id)
                 }
             return LoadResult.Page(
                 data = sorted,
                 prevKey = null,
                 nextKey =
-                    if (songs.isEmpty()) {
-                        null
-                    } else if (nextKey == currentPage) {
+                    if (pairs.isNullOrEmpty() || nextKey == currentCursor) {
                         null
                     } else {
                         nextKey

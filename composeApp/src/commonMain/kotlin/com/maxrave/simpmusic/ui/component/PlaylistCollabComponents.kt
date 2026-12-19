@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,10 +70,14 @@ import com.streamify.supabase.v5.PlaneGInvitePreviewCardDto
 import com.streamify.supabase.v5.PlaneGMemberDto
 import com.streamify.supabase.v5.PlaneGPendingInviteDto
 import com.streamify.sync.playlist.PlaylistSyncAccessState
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.cancel
 import simpmusic.composeapp.generated.resources.collab_activity_empty
+import simpmusic.composeapp.generated.resources.collab_activity_entry_title
 import simpmusic.composeapp.generated.resources.collab_activity_load_more
 import simpmusic.composeapp.generated.resources.collab_activity_title
 import simpmusic.composeapp.generated.resources.collab_added_by
@@ -86,6 +92,7 @@ import simpmusic.composeapp.generated.resources.collab_invite_accept
 import simpmusic.composeapp.generated.resources.collab_invite_copy_link
 import simpmusic.composeapp.generated.resources.collab_invite_decline
 import simpmusic.composeapp.generated.resources.collab_invite_link_title
+import simpmusic.composeapp.generated.resources.collab_invite_meta_summary
 import simpmusic.composeapp.generated.resources.collab_invite_people_title
 import simpmusic.composeapp.generated.resources.collab_invite_send
 import simpmusic.composeapp.generated.resources.collab_invite_sent
@@ -98,7 +105,7 @@ import simpmusic.composeapp.generated.resources.collab_make_editor
 import simpmusic.composeapp.generated.resources.collab_make_viewer
 import simpmusic.composeapp.generated.resources.collab_manage_title
 import simpmusic.composeapp.generated.resources.collab_member_actions
-import simpmusic.composeapp.generated.resources.collab_member_count
+import simpmusic.composeapp.generated.resources.collab_member_count_plural
 import simpmusic.composeapp.generated.resources.collab_op_member_joined
 import simpmusic.composeapp.generated.resources.collab_op_member_left
 import simpmusic.composeapp.generated.resources.collab_op_member_removed
@@ -110,6 +117,7 @@ import simpmusic.composeapp.generated.resources.collab_op_playlist_restored
 import simpmusic.composeapp.generated.resources.collab_op_track_added
 import simpmusic.composeapp.generated.resources.collab_op_track_moved
 import simpmusic.composeapp.generated.resources.collab_op_track_removed
+import simpmusic.composeapp.generated.resources.collab_pending_invites_count
 import simpmusic.composeapp.generated.resources.collab_pending_invites_empty
 import simpmusic.composeapp.generated.resources.collab_pending_invites_title
 import simpmusic.composeapp.generated.resources.collab_remove_member
@@ -131,8 +139,9 @@ import simpmusic.composeapp.generated.resources.collab_sync_synced
 import simpmusic.composeapp.generated.resources.collab_sync_syncing
 import simpmusic.composeapp.generated.resources.collab_toggle_subtitle
 import simpmusic.composeapp.generated.resources.collab_toggle_title
-import simpmusic.composeapp.generated.resources.collab_track_count
+import simpmusic.composeapp.generated.resources.collab_track_count_plural
 import simpmusic.composeapp.generated.resources.collab_trash_empty
+import simpmusic.composeapp.generated.resources.collab_trash_meta_summary
 import simpmusic.composeapp.generated.resources.collab_trash_restore
 import simpmusic.composeapp.generated.resources.collab_trash_title
 import simpmusic.composeapp.generated.resources.collab_trashed_banner
@@ -190,6 +199,17 @@ fun CollaborativePlaylistSwitchRow(
     }
 }
 
+internal fun buildCollabHeaderA11yLabel(
+    roleLabel: String,
+    memberCount: Int,
+    manageActionLabel: String,
+): String =
+    if (memberCount > 0) {
+        "$roleLabel, $memberCount. $manageActionLabel"
+    } else {
+        "$roleLabel. $manageActionLabel"
+    }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlaylistCollabHeaderBar(
@@ -206,6 +226,9 @@ fun PlaylistCollabHeaderBar(
     onReportClick: (() -> Unit)? = null,
 ) {
     val manageLabel = stringResource(Res.string.collab_manage_title)
+    val roleLabel = localizedRoleLabel(role)
+    val headerA11yLabel = buildCollabHeaderA11yLabel(roleLabel, members.size, manageLabel)
+    var overflowExpanded by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         FlowRow(
             verticalArrangement = Arrangement.Center,
@@ -220,21 +243,36 @@ fun PlaylistCollabHeaderBar(
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onManageClick)
-                        .semantics {
+                        .semantics(mergeDescendants = true) {
                             this.role = Role.Button
-                            this.contentDescription = manageLabel
+                            this.contentDescription = headerA11yLabel
                         }.padding(horizontal = 4.dp, vertical = 6.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-                    members.take(5).forEach { member ->
-                        UserAvatar(avatarUrl = member.avatarUrl, displayName = member.displayName, size = 24.dp)
+                    members.take(5).forEachIndexed { index, member ->
+                        Box(
+                            modifier =
+                                Modifier
+                                    .zIndex((5 - index).toFloat())
+                                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                    .clip(CircleShape),
+                        ) {
+                            UserAvatar(
+                                avatarUrl = member.avatarUrl,
+                                displayName = member.displayName,
+                                size = 24.dp,
+                                decorative = true,
+                            )
+                        }
                     }
                     if (members.size > 5) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier =
                                 Modifier
+                                    .zIndex(0f)
                                     .size(24.dp)
+                                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.secondaryContainer),
                         ) {
@@ -247,7 +285,7 @@ fun PlaylistCollabHeaderBar(
                     }
                 }
                 Text(
-                    text = localizedRoleLabel(role),
+                    text = roleLabel,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -270,13 +308,33 @@ fun PlaylistCollabHeaderBar(
                         .semantics { liveRegion = LiveRegionMode.Polite },
             )
             if (onActivityClick != null) {
-                TextButton(onClick = onActivityClick) {
+                TextButton(
+                    onClick = onActivityClick,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(Res.string.collab_activity_title), style = MaterialTheme.typography.labelSmall)
                 }
             }
             if (onReportClick != null && role != "owner") {
-                TextButton(onClick = onReportClick) {
-                    Text(stringResource(Res.string.collab_report_playlist), style = MaterialTheme.typography.labelSmall)
+                Box(modifier = Modifier.align(Alignment.CenterVertically)) {
+                    IconButton(onClick = { overflowExpanded = true }) {
+                        Icon(
+                            imageVector = SimpIcons.MoreVert,
+                            contentDescription = stringResource(Res.string.collab_member_actions),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = overflowExpanded,
+                        onDismissRequest = { overflowExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.collab_report_playlist)) },
+                            onClick = {
+                                overflowExpanded = false
+                                onReportClick()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -378,15 +436,16 @@ fun AddedByTrackByline(
                         modifier =
                             Modifier
                                 .zIndex(1f)
-                                .size(16.dp)
+                                .size(20.dp)
                                 .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.secondaryContainer),
                     ) {
                         Text(
                             text = "+${contributors.size - 2}",
-                            fontSize = 8.sp,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                     }
@@ -441,7 +500,6 @@ fun ManageCollaboratorsModalSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -555,6 +613,11 @@ fun ManageCollaboratorsModalSheet(
             },
             confirmButton = {
                 Button(
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
                     onClick = {
                         pendingRemoval = null
                         onRemoveMember(member.userId, removeTracks)
@@ -578,6 +641,11 @@ fun ManageCollaboratorsModalSheet(
             text = { Text(stringResource(Res.string.collab_confirm_leave_body)) },
             confirmButton = {
                 Button(
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
                     onClick = {
                         confirmLeave = false
                         onLeavePlaylist()
@@ -612,10 +680,9 @@ fun LinkInviteModalSheet(
     var selectedRole by remember { mutableStateOf("editor") }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(text = stringResource(Res.string.collab_invite_link_title), style = MaterialTheme.typography.titleLarge)
@@ -662,30 +729,35 @@ fun LinkInviteModalSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                candidates.take(6).forEach { candidate ->
-                    val alreadyInvited = candidate.userId in invitedUserIds
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        UserAvatar(avatarUrl = candidate.avatarUrl, displayName = candidate.displayName, size = 32.dp)
-                        Text(
-                            text = candidate.displayName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (alreadyInvited) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(candidates.take(20), key = { it.userId }) { candidate ->
+                        val alreadyInvited = candidate.userId in invitedUserIds
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            UserAvatar(avatarUrl = candidate.avatarUrl, displayName = candidate.displayName, size = 32.dp)
                             Text(
-                                text = stringResource(Res.string.collab_invite_sent),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = candidate.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
-                            OutlinedButton(onClick = { onInviteCandidate(candidate.userId, selectedRole) }) {
-                                Text(stringResource(Res.string.collab_invite_send))
+                            if (alreadyInvited) {
+                                Text(
+                                    text = stringResource(Res.string.collab_invite_sent),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                OutlinedButton(onClick = { onInviteCandidate(candidate.userId, selectedRole) }) {
+                                    Text(stringResource(Res.string.collab_invite_send))
+                                }
                             }
                         }
                     }
@@ -694,6 +766,23 @@ fun LinkInviteModalSheet(
         }
     }
 }
+
+internal fun resolveActivitySubtitle(entry: PlaneGActivityEntryDto): String? =
+    when (entry.opKind) {
+        "track_added", "track_removed", "track_moved" ->
+            entry.payload["track_title_snapshot"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        "meta_updated" ->
+            entry.payload["name"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        else -> null
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -706,7 +795,6 @@ fun JoinPlaylistPreviewModalSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -716,9 +804,15 @@ fun JoinPlaylistPreviewModalSheet(
             Text(text = preview.playlistName, style = MaterialTheme.typography.titleMedium)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 UserAvatar(avatarUrl = preview.ownerAvatarUrl, displayName = preview.ownerDisplayName, size = 24.dp)
+                val trackCountLabel = pluralStringResource(Res.plurals.collab_track_count_plural, preview.trackCount, preview.trackCount)
                 Text(
                     text =
-                        "${preview.ownerDisplayName} • ${stringResource(Res.string.collab_track_count, preview.trackCount)} • ${localizedRoleLabel(preview.grantedRole)}",
+                        stringResource(
+                            Res.string.collab_invite_meta_summary,
+                            preview.ownerDisplayName,
+                            trackCountLabel,
+                            localizedRoleLabel(preview.grantedRole),
+                        ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -753,7 +847,6 @@ fun ActivityHistoryModalSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -772,6 +865,7 @@ fun ActivityHistoryModalSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(entries, key = { it.seq }) { entry ->
+                        val subtitle = resolveActivitySubtitle(entry)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -780,14 +874,19 @@ fun ActivityHistoryModalSheet(
                             UserAvatar(avatarUrl = entry.actorAvatarUrl, displayName = entry.actorName, size = 28.dp)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${entry.actorName ?: "Member"} • ${localizedOpLabel(entry.opKind)}",
+                                    text =
+                                        stringResource(
+                                            Res.string.collab_activity_entry_title,
+                                            entry.actorName ?: "Member",
+                                            localizedOpLabel(entry.opKind),
+                                        ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (entry.targetKey.isNotBlank()) {
+                                if (subtitle != null) {
                                     Text(
-                                        text = entry.targetKey,
+                                        text = subtitle,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -855,7 +954,11 @@ fun PendingInvitesBanner(
                             if (invites.size == 1) {
                                 first.playlistTitle
                             } else {
-                                "${stringResource(Res.string.collab_pending_invites_title)} (${invites.size})"
+                                stringResource(
+                                    Res.string.collab_pending_invites_count,
+                                    stringResource(Res.string.collab_pending_invites_title),
+                                    invites.size,
+                                )
                             },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -863,8 +966,15 @@ fun PendingInvitesBanner(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val firstTrackCount = pluralStringResource(Res.plurals.collab_track_count_plural, first.trackCount, first.trackCount)
                     Text(
-                        text = "${first.inviterName ?: "Owner"} • ${localizedRoleLabel(first.role)} • ${stringResource(Res.string.collab_track_count, first.trackCount)}",
+                        text =
+                            stringResource(
+                                Res.string.collab_invite_meta_summary,
+                                first.inviterName ?: stringResource(Res.string.collab_role_owner),
+                                localizedRoleLabel(first.role),
+                                firstTrackCount,
+                            ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
                         maxLines = 2,
@@ -915,7 +1025,6 @@ fun PendingInvitesModalSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -968,9 +1077,20 @@ fun PendingInvitesModalSheet(
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        val inviteTrackCount =
+                                            pluralStringResource(
+                                                Res.plurals.collab_track_count_plural,
+                                                invite.trackCount,
+                                                invite.trackCount,
+                                            )
                                         Text(
                                             text =
-                                                "${invite.inviterName ?: "Owner"} • ${localizedRoleLabel(invite.role)} • ${stringResource(Res.string.collab_track_count, invite.trackCount)}",
+                                                stringResource(
+                                                    Res.string.collab_invite_meta_summary,
+                                                    invite.inviterName ?: stringResource(Res.string.collab_role_owner),
+                                                    localizedRoleLabel(invite.role),
+                                                    inviteTrackCount,
+                                                ),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 2,
@@ -1016,7 +1136,6 @@ fun TrashPlaylistsModalSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -1042,9 +1161,20 @@ fun TrashPlaylistsModalSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(pl.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val trashTracks =
+                                    pluralStringResource(
+                                        Res.plurals.collab_track_count_plural,
+                                        pl.trackCount,
+                                        pl.trackCount,
+                                    )
+                                val trashMembers =
+                                    pluralStringResource(
+                                        Res.plurals.collab_member_count_plural,
+                                        pl.memberCount,
+                                        pl.memberCount,
+                                    )
                                 Text(
-                                    text =
-                                        "${stringResource(Res.string.collab_track_count, pl.trackCount)} • ${stringResource(Res.string.collab_member_count, pl.memberCount)}",
+                                    text = stringResource(Res.string.collab_trash_meta_summary, trashTracks, trashMembers),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

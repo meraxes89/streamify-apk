@@ -250,6 +250,50 @@ BEGIN
     IF v_res->>'status' <> 'OK' THEN
         RAISE EXCEPTION 'restore_playlist failed: %', v_res;
     END IF;
+
+    -- 8. Re-adding an already-active track preserves added_by and does not flood oplog
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_bob, 'role', 'authenticated')::TEXT, TRUE);
+    v_res := public.push_playlist_ops(
+        v_pl, 'dev-b',
+        jsonb_build_array(
+            jsonb_build_object(
+                'mutation_id', '10000000-0000-4000-8000-000000000010',
+                'op_kind', 'track_added',
+                'target_key', 'trk-editor-owned',
+                'hlc', (v_now_hlc + 60)::TEXT,
+                'payload', jsonb_build_object('sort_key', 'V1')
+            )
+        )
+    );
+    IF (v_res->'results'->0->>'status') <> 'applied' THEN
+        RAISE EXCEPTION 'editor track_added failed: %', v_res;
+    END IF;
+
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_alice, 'role', 'authenticated')::TEXT, TRUE);
+    v_res := public.push_playlist_ops(
+        v_pl, 'dev-a',
+        jsonb_build_array(
+            jsonb_build_object(
+                'mutation_id', '10000000-0000-4000-8000-000000000011',
+                'op_kind', 'track_added',
+                'target_key', 'trk-editor-owned',
+                'hlc', (v_now_hlc + 70)::TEXT,
+                'payload', jsonb_build_object('sort_key', 'Z9')
+            )
+        )
+    );
+    IF (v_res->'results'->0->>'status') <> 'stale' THEN
+        RAISE EXCEPTION 'Expected active track re-add to be a stale no-op, got %', v_res;
+    END IF;
+
+    IF (SELECT added_by FROM public.playlist_tracks WHERE playlist_id = v_pl AND track_id = 'trk-editor-owned') <> v_bob THEN
+        RAISE EXCEPTION 'Active track re-add clobbered collaborator added_by';
+    END IF;
+
+    -- Rebalanced keys must never end in '0' (FractionalIndex.isValid parity)
+    IF EXISTS (SELECT 1 FROM public.playlist_tracks WHERE playlist_id = v_pl AND NOT deleted AND right(sort_key, 1) = '0') THEN
+        RAISE EXCEPTION 'Found rebalanced sort_key ending in 0';
+    END IF;
 END $$;
 
 ROLLBACK;
