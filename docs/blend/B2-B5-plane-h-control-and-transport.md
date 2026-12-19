@@ -2,7 +2,7 @@
 
 **Status:** Active (in implementation on `feat/plane-h-blend`)  
 **Locations:**
-- **B2 (`supabase/`):** `supabase/migrations/20261217010000_plane_h_blend.sql`
+- **B2 (`supabase/`):** `supabase/migrations/20261217010000_plane_h_blend.sql`, `supabase/migrations/20261219030000_plane_h_blend_builtin_uuid.sql`
 - **B5 (`:streamify-supabase`):** `streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/v5/PlaneHBlendClient.kt`
 - **B5 (`composeApp`):** `composeApp/src/commonMain/kotlin/com/streamify/sync/blend/` & `PlaylistSyncEngine.kt`
 
@@ -28,16 +28,18 @@
    - **Standard RPC Guards**: `create_playlist_invite`, `accept_playlist_invite`, `set_member_role`, `remove_playlist_member`, `leave_playlist`, `push_playlist_ops`, and `sync_push_v5` reject `playlist_kind = 'blend'`.
    - **`SEQ_EXPIRED` Compaction**: `_apply_single_blend_slate` deletes `playlist_oplog` and inserts 1 anchor row; `pull_playlist_delta` short-circuits `playlist_kind = 'blend'` to `'SEQ_EXPIRED'`.
    - **Automatic Doorbell**: Bumping `playlists.head_seq` with `is_collaborative = TRUE` fires `tg_plane_g_broadcast_head_seq` automatically.
+   - **Built-in UUIDs, `chk_playlists_by` & `DISTINCT` Ordering (`20261219000000`)**: `create_blend_invite` and `_apply_single_blend_slate` use `pg_catalog.gen_random_uuid()` instead of `extensions.uuid_generate_v4()`/`extensions.gen_random_bytes()` under their pinned `search_path = public, private, pg_temp` (keeping `raw_token` at 48 lowercase hex chars so `accept_blend_invite` never treats it as a 64-char pre-hashed digest); `create_blend_invite` sets `modified_by = 'plane_h'` to satisfy `chk_playlists_by`; and `accept_blend_invite` orders deduplicated member UUIDs in an outer `SELECT` to avoid `42P10`.
 
 ---
 
 ## 3. B5 Client, Overlay Store & Sync Hooks
 
 1. **`PlaneHBlendClient`**: Wraps Storage capsule `PUT`/`GET` and Plane H RPCs (`upsert_taste_head`, `create_blend_invite`, `accept_blend_invite`, `leave_blend`, `prepare_blend_assembly`, `commit_blend_slate`, `get_blend_overlays_batch`, `veto_blend_track`, `touch_blend_opened`).
+   - `PlaylistCollaborationViewModel.formatBlendRpcError` sanitizes raw PostgREST/PostgreSQL JSON payloads and `HTTP_*` terminal errors before surfacing messages in `BlendInviteUiState.Error` or `BlendJoinStep.FAILED`.
 2. **`BlendOverlayStore`**: Persists `Map<String, BlendSessionOverlay>` in DataStore/JSON and synchronizes `BlendPlaylistRegistry` so `PlaybackBrainObserver` tags Blend playback as `PlaybackOriginKind.BLEND`.
 3. **`PlaylistSyncEngine` Hooks**:
    - `observeForegroundPlaylist(playlistSyncId)`: Subscribes `PlaneGRealtimeClient` only while `LocalPlaylistScreen` is `STARTED..STOPPED`.
    - `pullSnapshot`: Immediately triggers `CatalogHydrationCoordinator` for missing track metadata + refreshes `BlendOverlayStore` when `playlist_kind == "blend"`.
    - Outbox Guard: Drops local outbox mutations targeting Blend playlists.
 
-<!-- doc-verified-against: d4dc90d3c4b6882600e6509eb50c62cbf4a0c6b4 -->
+<!-- doc-verified-against: 4dfffcbadbc26b0240b56142863d7636d19ebeba -->

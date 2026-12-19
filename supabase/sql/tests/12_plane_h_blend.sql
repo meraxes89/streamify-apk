@@ -25,10 +25,13 @@ BEGIN
     VALUES (v_u1, 'Alice'), (v_u2, 'Bob'), (v_u3, 'Charlie')
     ON CONFLICT (id) DO NOTHING;
 
-    -- 1. Create pending Blend invite as Alice
+    -- 1. Create pending Blend invite as Alice (must succeed without extensions in search_path)
+    PERFORM set_config('search_path', 'public, private, pg_temp', TRUE);
     v_inv1 := public.create_blend_invite(NULL, 7, 4, NULL);
     ASSERT v_inv1->>'status' = 'OK', 'create_blend_invite failed';
+    ASSERT (v_inv1->>'raw_token') ~ '^[0-9a-f]{48}$', 'expected 48-char lowercase hex raw_token';
     v_pl1 := (v_inv1->>'playlist_id')::UUID;
+    ASSERT (SELECT modified_by FROM public.playlists WHERE id = v_pl1) = 'plane_h', 'expected modified_by=plane_h on pending Blend';
 
     -- 2. Accept as Bob -> activates {Alice, Bob} at epoch 1
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_u2::TEXT, 'role', 'authenticated')::TEXT, TRUE);
@@ -57,6 +60,7 @@ BEGIN
     );
     ASSERT v_commit->>'status' = 'OK', 'commit_blend_slate failed';
     ASSERT (v_commit->>'blend_epoch')::BIGINT = 2, 'expected epoch 2';
+    ASSERT (SELECT mutation_id FROM public.playlist_oplog WHERE playlist_id = v_pl1 LIMIT 1) IS NOT NULL, 'expected non-null oplog mutation_id';
 
     v_stale := public.commit_blend_slate(
         v_pl1,
