@@ -122,6 +122,46 @@ dependencies {
     windowsAmd64(libs.compose.windows.x64)
 }
 
+// sqlite-jdbc is a ProGuard libraryjar: its driver class can be kept, but its
+// native libraries (org/sqlite/native/**) are resources and are never copied
+// into the shrunk jar, so the packaged app dies at vault init with
+// UnsatisfiedLinkError. Copy the original jar next to the shrunk jars so the
+// packaged classpath carries the natives. Resolution happens at execution
+// time; the task never reports up-to-date so the copy always lands.
+abstract class CopySqliteJdbcJarTask : DefaultTask() {
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val jar =
+            project.configurations
+                .runtimeClasspath
+                .get()
+                .resolvedConfiguration
+                .lenientConfiguration
+                .allModuleArtifacts
+                .first {
+                    it.moduleVersion.id.group == "org.xerial" &&
+                        it.moduleVersion.id.name == "sqlite-jdbc"
+                }.file
+        jar.copyTo(File(outputDir.get().asFile, jar.name), overwrite = true)
+    }
+}
+
+val copySqliteJdbcJar =
+    tasks.register<CopySqliteJdbcJarTask>("copySqliteJdbcJarForPackaging") {
+        outputDir.set(layout.buildDirectory.dir("compose/tmp/main-release/proguard"))
+        outputs.upToDateWhen { false }
+    }
+
+tasks.named("proguardReleaseJars") {
+    finalizedBy(copySqliteJdbcJar)
+}
+tasks
+    .matching { it.name.contains("Distributable") }
+    .configureEach { dependsOn(copySqliteJdbcJar) }
+
 // Append SimpMusic-specific keys to Conveyor's generated config file and
 // — crucially — replace the auto-detected `app.inputs` classpath with
 // ProGuard's shrunk jar directory so the packaged AppImage carries
@@ -129,6 +169,7 @@ dependencies {
 // `dependsOn(proguardReleaseJars)` builds the shrunk jars first.
 tasks.named<hydraulic.conveyor.gradle.WriteConveyorConfigTask>("writeConveyorConfig") {
     dependsOn(tasks.named("proguardReleaseJars"))
+    dependsOn(copySqliteJdbcJar)
     val proguardJarsDir = layout.buildDirectory.dir("compose/tmp/main-release/proguard")
     doLast {
         destination.get().asFile.appendText(
