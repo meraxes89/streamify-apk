@@ -74,6 +74,7 @@ android {
         // buildType below flips them true so minified code fails fast in emulation.
         buildConfigField("Boolean", "CI_FAIL_FAST", "false")
         buildConfigField("Boolean", "CI_OFFLINE_SEED", "false")
+        buildConfigField("Boolean", "CI_STRICT_MODE_DEATH", "false")
 
         ndk {
             abiFilters.add("x86_64")
@@ -143,6 +144,10 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("Boolean", "CI_FAIL_FAST", "true")
             buildConfigField("Boolean", "CI_OFFLINE_SEED", "true")
+            // Tier 2 nightly only (-PciStrictModeDeath=true): escalate StrictMode
+            // violations from penaltyLog to penaltyDeath on the minified APK.
+            val strictDeath = providers.gradleProperty("ciStrictModeDeath").getOrElse("false") == "true"
+            buildConfigField("Boolean", "CI_STRICT_MODE_DEATH", strictDeath.toString())
         }
     }
     compileOptions {

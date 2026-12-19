@@ -81,6 +81,7 @@ android {
         // Kept in step with androidApp (CI crash-gate flags, Trap 1).
         buildConfigField("Boolean", "CI_FAIL_FAST", "false")
         buildConfigField("Boolean", "CI_OFFLINE_SEED", "false")
+        buildConfigField("Boolean", "CI_STRICT_MODE_DEATH", "false")
 
         ndk {
             abiFilters.add("arm64-v8a")
@@ -154,6 +155,8 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("Boolean", "CI_FAIL_FAST", "true")
             buildConfigField("Boolean", "CI_OFFLINE_SEED", "true")
+            val strictDeath = providers.gradleProperty("ciStrictModeDeath").getOrElse("false") == "true"
+            buildConfigField("Boolean", "CI_STRICT_MODE_DEATH", strictDeath.toString())
         }
     }
     compileOptions {

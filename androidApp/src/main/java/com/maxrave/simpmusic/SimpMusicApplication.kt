@@ -131,25 +131,24 @@ class SimpMusicApplication :
         super.onCreate()
         // Tier 1 CI gate (ciMinified): surface main-thread disk/network and leaked
         // Closeables into logcat instead of letting them pass as silent jank/ANRs.
-        // penaltyLog, not penaltyDeath, on the PR/merge path — death is nightly-only.
+        // penaltyLog on the merge path; penaltyDeath only under CI_STRICT_MODE_DEATH
+        // (Tier 2 nightly minified Monkey lane, -PciStrictModeDeath=true).
         // Publish the offline-CI flag where composeApp commonMain can read it
         // (its expect/actual reads this system property on Android).
         if (BuildConfig.CI_OFFLINE_SEED) {
             System.setProperty("streamify.ciOffline", "true")
         }
         if (BuildConfig.CI_FAIL_FAST) {
-            StrictMode.setThreadPolicy(
-                StrictMode.ThreadPolicy.Builder()
-                    .detectAll()
-                    .penaltyLog()
-                    .build(),
-            )
-            StrictMode.setVmPolicy(
-                StrictMode.VmPolicy.Builder()
-                    .detectAll()
-                    .penaltyLog()
-                    .build(),
-            )
+            val threadPolicy =
+                StrictMode.ThreadPolicy.Builder().detectAll().let {
+                    if (BuildConfig.CI_STRICT_MODE_DEATH) it.penaltyDeath() else it.penaltyLog()
+                }
+            StrictMode.setThreadPolicy(threadPolicy.build())
+            val vmPolicy =
+                StrictMode.VmPolicy.Builder().detectAll().let {
+                    if (BuildConfig.CI_STRICT_MODE_DEATH) it.penaltyDeath() else it.penaltyLog()
+                }
+            StrictMode.setVmPolicy(vmPolicy.build())
         }
         // First, so the rest of startup reaches the App log too (Settings → Developer option).
         // Capture stays off until the user turns it on in the App log screen (#527 follow-up).

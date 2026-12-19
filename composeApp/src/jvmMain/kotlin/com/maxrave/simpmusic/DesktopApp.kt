@@ -126,6 +126,11 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
     if (ciSmoke) {
         System.setProperty("streamify.ciFailFast", "true")
         System.setProperty("streamify.ciOffline", "true")
+        // Tier 2 second-instance test: --ci-hold=<seconds> keeps the first
+        // instance alive so a second launch exercises the single-instance handoff.
+        args.firstOrNull { it.startsWith("--ci-hold=") }?.removePrefix("--ci-hold=")?.let { seconds ->
+            System.setProperty("streamify.ciHoldSeconds", seconds)
+        }
     }
     // Install crash dialog handler first — catches all uncaught exceptions
     CrashDialog.install()
@@ -416,6 +421,9 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                 kotlinx.coroutines.delay(500)
                 windowState.size = DpSize(1280.dp, 800.dp)
                 kotlinx.coroutines.delay(500)
+                System.getProperty("streamify.ciHoldSeconds")?.toLongOrNull()?.let { holdSeconds ->
+                    if (holdSeconds > 0) kotlinx.coroutines.delay(holdSeconds * 1000)
+                }
                 kotlin.system.exitProcess(0)
             }
         }
