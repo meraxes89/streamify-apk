@@ -2,7 +2,9 @@
 
 package com.maxrave.simpmusic.ui.screen.player.content.applemusic
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -74,6 +76,7 @@ import com.maxrave.simpmusic.ui.icon.Shuffle
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingContentActions
 import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingContentState
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.viewModel.UIEvent
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.map
@@ -441,6 +444,17 @@ private fun AppleMusicQueuePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reduceMotion = LocalReduceMotion.current
+    val containerColor by animateColorAsState(
+        targetValue = if (active) activeContainer else AppleMusicPillInactive,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180, easing = FastOutSlowInEasing),
+        label = "appleMusicQueuePillContainer",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (active) activeContent else Color.White,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180, easing = FastOutSlowInEasing),
+        label = "appleMusicQueuePillContent",
+    )
     Box(
         modifier =
             modifier
@@ -449,14 +463,14 @@ private fun AppleMusicQueuePill(
                 .appleMusicPressInflate(pressedScale = 1.08f)
                 .height(40.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(if (active) activeContainer else AppleMusicPillInactive)
+                .background(containerColor)
                 .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = "",
-            tint = if (active) activeContent else Color.White,
+            tint = contentColor,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -472,6 +486,7 @@ private fun AppleMusicContinuePlayingHeader(
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val reduceMotion = LocalReduceMotion.current
     // remember the mapped flow: a bare .map in composition builds a new Flow every recomposition
     // (FlowOperatorInvokedInComposition, promoted to an error here).
     val endlessQueueFlow =
@@ -479,58 +494,70 @@ private fun AppleMusicContinuePlayingHeader(
             dataStoreManager.endlessQueue.map { it == DataStoreManager.TRUE }
         }
     val endlessQueueEnabled by endlessQueueFlow.collectAsStateWithLifecycle(initialValue = false)
+    val baseHeading = stringResource(if (state.screenData.isRadioQueue) Res.string.radio_mix else Res.string.now_playing)
+    val headingText =
+        buildString {
+            append(baseHeading)
+            when (state.controllerState.repeatState) {
+                is RepeatState.One -> append(" · Repeat One")
+                is RepeatState.All -> append(" · Repeat All")
+                else -> Unit
+            }
+            if (state.controllerState.isShuffle) append(" · Shuffle")
+        }
+    val source = state.screenData.playlistName
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Two stacked lines instead of one "Continue Playing": the small label says WHAT this
-            // section is, the line under it says WHERE the queue came from. A queue with no source
-            // name (a bare radio, a restored session) simply drops the second line rather than
-            // printing an empty one.
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(if (state.screenData.isRadioQueue) Res.string.radio_mix else Res.string.now_playing),
-                    style = typography.queueSectionSubtitle,
-                )
-                val source = state.screenData.playlistName
-                if (source.isNotBlank()) {
+        QueueHeadingLayout(
+            modifier = Modifier.fillMaxWidth(),
+            reduceAnimation = reduceMotion,
+            textEndGap = 12.dp,
+            actions = { _ ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = source,
-                        style = typography.queueSectionHeader,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = stringResource(Res.string.endless_queue),
+                        style = typography.queueSectionSubtitle,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                    Switch(
+                        checked = endlessQueueEnabled,
+                        onCheckedChange = { checked ->
+                            coroutineScope.launch { dataStoreManager.setEndlessQueue(checked) }
+                        },
+                        colors =
+                            SwitchDefaults.colors(
+                                checkedTrackColor = activePillContainer,
+                                checkedThumbColor = activePillContent,
+                                checkedBorderColor = Color.Transparent,
+                                uncheckedTrackColor = Color.Transparent,
+                                uncheckedBorderColor = Color.White.copy(alpha = 0.45f),
+                                uncheckedThumbColor = Color.White.copy(alpha = 0.75f),
+                            ),
+                        modifier = Modifier.appleMusicPressInflate(pressedScale = 1.08f),
                     )
                 }
-            }
-            // The switch needs its own label, exactly like the queue sheet's — unlabelled it
-            // reads as a mystery toggle.
-            Text(
-                text = stringResource(Res.string.endless_queue),
-                style = typography.queueSectionSubtitle,
-                modifier = Modifier.padding(end = 8.dp),
-            )
-            Switch(
-                checked = endlessQueueEnabled,
-                onCheckedChange = { checked ->
-                    coroutineScope.launch { dataStoreManager.setEndlessQueue(checked) }
-                },
-                colors =
-                    SwitchDefaults.colors(
-                        // On state takes the artwork-derived pair this style already uses for its
-                        // active pills, instead of the theme's green — on a page painted from the
-                        // cover art, a fixed accent is the one element that does not belong to the
-                        // record playing.
-                        checkedTrackColor = activePillContainer,
-                        checkedThumbColor = activePillContent,
-                        checkedBorderColor = Color.Transparent,
-                        // Transparent when off, so the control reads as an outline sitting on the
-                        // page rather than a grey slab: this row has no surface of its own, and
-                        // Material's default unchecked track paints one.
-                        uncheckedTrackColor = Color.Transparent,
-                        uncheckedBorderColor = Color.White.copy(alpha = 0.45f),
-                        uncheckedThumbColor = Color.White.copy(alpha = 0.75f),
-                    ),
-                modifier = Modifier.appleMusicPressInflate(pressedScale = 1.08f),
-            )
-        }
+            },
+            text = { widths ->
+                Column {
+                    QueueHeadingText(
+                        text = headingText,
+                        width = widths,
+                        style = typography.queueSectionSubtitle,
+                        color = typography.queueSectionSubtitle.color,
+                        reduceAnimation = reduceMotion,
+                    )
+                    if (source.isNotBlank()) {
+                        Box(modifier = Modifier.queueSectionPresence(visible = true, reduceAnimation = reduceMotion)) {
+                            Text(
+                                text = source,
+                                style = typography.queueSectionHeader,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            },
+        )
     }
 }
 
