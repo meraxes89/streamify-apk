@@ -207,7 +207,18 @@ jobs:
           export JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE"
           # First instance: smoke boot held alive 45s past first frame.
           timeout 180 xvfb-run -a -s "-screen 0 1280x800x24" "$APP_BIN" --ci-smoke-test --ci-hold=45 > instance-a.log 2>&1 &
-          sleep 25
+          # Poll for the smoke readiness marker instead of a fixed sleep:
+          # a slow runner must not launch instance B before A holds the lock.
+          READY=0
+          for _ in $(seq 1 45); do
+            if grep -q "CI_SMOKE_READY" instance-a.log 2>/dev/null; then READY=1; break; fi
+            sleep 2
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "FAIL: first instance never became ready"
+            cat instance-a.log
+            exit 1
+          fi
           # Second instance must hand off and exit 0 while the first stays up.
           set +e
           timeout 30 xvfb-run -a -s "-screen 0 1280x800x24" "$APP_BIN" > instance-b.log 2>&1

@@ -416,6 +416,11 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         // fail-fast path (exit 1); reaching here proves boot + render + resize.
         if (ciSmoke) {
             LaunchedEffect(Unit) {
+                // Readiness marker for scripts: Tier 2's second-instance test
+                // polls instance-a.log for this line instead of sleeping a
+                // fixed duration and racing a slow boot.
+                println("CI_SMOKE_READY")
+                System.out.flush()
                 kotlinx.coroutines.delay(1_500)
                 windowState.size = DpSize(300.dp, 200.dp)
                 kotlinx.coroutines.delay(500)
