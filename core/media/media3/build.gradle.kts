@@ -48,7 +48,8 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.appcompat)
     testImplementation(libs.junit)
-    testImplementation(libs.kotlin.test)
+    // Plain Android library (non-KMP): kotlin-test alone omits @kotlin.test.Test.
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:${libs.versions.kotlin.get()}")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.espresso.core)
 
