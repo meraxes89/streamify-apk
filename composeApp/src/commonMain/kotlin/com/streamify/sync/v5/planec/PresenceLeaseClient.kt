@@ -32,6 +32,7 @@ data class PlaybackLeaseSnapshot(
     val artistName: String? = null,
     val artworkUrl: String? = null,
     val isHiddenWebTab: Boolean = false,
+    val expectedEpoch: Long? = null,
 )
 
 /**
@@ -79,6 +80,7 @@ class PresenceLeaseClient(
             trackTitle = snapshot.trackTitle,
             artistName = snapshot.artistName,
             artworkUrl = snapshot.artworkUrl,
+            expectedEpoch = snapshot.expectedEpoch,
         )
         if (res is RpcResult.Ok && res.data.status == "OK") {
             lastHeartbeatAtMs = nowMs()

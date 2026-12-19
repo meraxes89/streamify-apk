@@ -204,6 +204,19 @@ BEGIN
     IF v_res->>'status' <> 'OK' THEN
         RAISE EXCEPTION 'Expected OK re-accepting targeted invite after removal, got %', v_res;
     END IF;
+
+    -- Statement-level coalescing regression guard (P1-1 / P1-2)
+    IF EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgname IN (
+            'tg_plane_g_broadcast_head_seq',
+            'tg_user_listening_daily_bump_rev_ins',
+            'tg_user_listening_daily_bump_rev_upd'
+        )
+          AND (tgtype & 1) <> 0
+    ) THEN
+        RAISE EXCEPTION 'Expected Plane G / listening rev triggers to remain FOR EACH STATEMENT';
+    END IF;
 END;
 $$;
 
