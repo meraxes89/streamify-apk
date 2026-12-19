@@ -42,6 +42,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :androidApp:assembleCiMinified :androidApp:assembleCiMinifiedAndroidTest \
+            -PciTestBuildType=ciMinified \
             -PskipExternalNativeBuild=true \
             --parallel --build-cache --configuration-cache --stacktrace
 
@@ -103,17 +104,24 @@ jobs:
             adb logcat -c
             set +e
             adb shell am instrument -w -r com.streamify.app.test/androidx.test.runner.AndroidJUnitRunner > instrument.log 2>&1
+            INSTR_RC=$?
+            adb shell am start -W -a android.intent.action.VIEW -d "streamify://blend/invalid" com.streamify.app > deep-link.log 2>&1
+            START_RC=$?
             set -e
             cat instrument.log
-            adb shell am start -W -a android.intent.action.VIEW -d "streamify://blend/invalid" com.streamify.app || true
+            cat deep-link.log
             sleep 2
             adb logcat -d > logcat.txt
             python3 scripts/check_logcat.py logcat.txt
-            if grep -q "FAILURES!!!" instrument.log; then
-              echo "FAIL: instrumentation failures in ciMinified journeys"
+            if [ "$INSTR_RC" -ne 0 ] || grep -q "FAILURES!!!" instrument.log; then
+              echo "FAIL: instrumentation failures in ciMinified journeys (rc=$INSTR_RC)"
               exit 1
             fi
             grep -q "^OK (" instrument.log || { echo "FAIL: no OK summary from instrumentation"; exit 1; }
+            if [ "$START_RC" -ne 0 ] || grep -q "^Error:" deep-link.log; then
+              echo "FAIL: deep-link am start failed (rc=$START_RC)"
+              exit 1
+            fi
 
       - name: Upload Tier 1 diagnostics on failure
         if: failure()
@@ -122,5 +130,6 @@ jobs:
           name: tier1-emulator-diagnostics
           path: |
             instrument.log
+            deep-link.log
             logcat.txt
           if-no-files-found: ignore

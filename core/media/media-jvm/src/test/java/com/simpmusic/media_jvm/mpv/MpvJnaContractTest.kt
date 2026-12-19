@@ -15,17 +15,27 @@ import org.junit.Test
  * property back, poll one event through the `MpvEvent` struct mapping,
  * and destroy cleanly.
  *
- * Catches struct-offset drift (SIGSEGV in prod), ProGuard stripping of
- * JNA `Structure` fields/`getFieldOrder`, and staged-binary breakage
- * before an installer ships. Skips (Assume) when no libmpv is loadable —
- * CI stages `mpv-natives/<os>-<arch>` and asserts the files exist before
- * running this, so a skip there means staging broke, not a pass.
+ * Catches struct-offset drift (SIGSEGV in prod) and staged-binary breakage
+ * before an installer ships. Note: this runs against the un-ProGuarded
+ * `:media-jvm` JVM classes — ProGuard shrinking is covered by the packaged
+ * launcher `--ci-smoke-test` boot, not by this unit test.
+ *
+ * Skips (Assume) locally when no libmpv is loadable; FAILS (assertNotNull)
+ * when `mpv.requireNative=true` or `mpv.bundled.path` is set (CI), so a
+ * staging or `dlopen` failure never masquerades as a pass.
  */
 class MpvJnaContractTest {
     @Test
     fun libmpvLoadsInitializesAndAnswersHeadlessly() {
         val lib = MpvLibrary.INSTANCE
-        assumeNotNull("libmpv not loadable on this machine (stage mpv-natives or install libmpv)", lib)
+        val requireNative =
+            System.getProperty("mpv.requireNative") == "true" ||
+                !System.getProperty("mpv.bundled.path").isNullOrBlank()
+        if (requireNative) {
+            assertNotNull("libmpv failed to load despite mpv.bundled.path / mpv.requireNative", lib)
+        } else {
+            assumeNotNull("libmpv not loadable on this machine (stage mpv-natives or install libmpv)", lib)
+        }
         val mpv = lib!!
 
         val version = mpv.mpv_client_api_version()
@@ -34,7 +44,7 @@ class MpvJnaContractTest {
         val ctx = mpv.mpv_create()
         assertNotNull("mpv_create() returned null", ctx)
         try {
-            assertEquals(mpv.mpv_error_string(0), "success", mpv.mpv_error_string(0))
+            assertEquals("success", mpv.mpv_error_string(0))
             assertEquals(0, mpv.mpv_set_option_string(ctx, "vo", "null"))
             assertEquals(0, mpv.mpv_set_option_string(ctx, "ao", "null"))
             assertEquals(0, mpv.mpv_initialize(ctx))
@@ -60,8 +70,9 @@ class MpvJnaContractTest {
 
     @Test
     fun mpvEventStructLayoutRoundTrips() {
-        // ProGuard/JNA contract for the hand-mapped struct: fields must keep
-        // their @Structure.FieldOrder names and offsets after shrinking.
+        // JNA contract for the hand-mapped struct: fields must preserve their
+        // @Structure.FieldOrder names, offsets, and platform size. (Runs on
+        // JVM module classes; packaged ProGuard shrinking is checked by smoke boot.)
         val event = MpvEvent()
         event.event_id = MpvEventId.PLAYBACK_RESTART
         event.error = -8

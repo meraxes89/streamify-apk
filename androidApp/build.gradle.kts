@@ -70,6 +70,9 @@ android {
                 )
         }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Allow Tier 1 emulation (_ci-emulator.yml) to target ciMinified while
+        // keeping debug as the default for connectedDebugAndroidTest (nightly).
+        testBuildType = providers.gradleProperty("ciTestBuildType").getOrElse("debug")
         // CI crash-gate flags (Trap 1): default false everywhere; the ciMinified
         // buildType below flips them true so minified code fails fast in emulation.
         buildConfigField("Boolean", "CI_FAIL_FAST", "false")

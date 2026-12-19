@@ -4,8 +4,11 @@ import com.streamify.continuity.arbiter.PlaybackCommandArbitrator
 import com.streamify.continuity.protocol.ConnectCommand
 import com.streamify.continuity.protocol.ConnectCommandType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
@@ -119,7 +122,12 @@ class PlaybackCommandArbitratorStressTest {
                     cmdId = "d-${rng.nextInt(200)}",
                     controllerDeviceId = controller,
                     targetDeviceId = "spk",
-                    expectedEpoch = if (rng.nextInt(10) == 0) epoch - 1 else epoch,
+                    expectedEpoch =
+                        when (rng.nextInt(10)) {
+                            0 -> epoch - 1
+                            1 -> epoch + 1
+                            else -> epoch
+                        },
                     cmdSeq = rng.nextLong(0L, 400L),
                     type = type,
                     positionMs = 1_000L,
@@ -161,5 +169,52 @@ class PlaybackCommandArbitratorStressTest {
             assertEquals(workers * perWorker, tokens.toSet().size, "causal tokens must be unique across threads")
             assertEquals((workers * perWorker).toLong(), tokens.max())
             assertTrue(tokens.all { it > 0L })
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun dispatchOutboundConflatesScrubsAndResetCancelsPendingJobs() =
+        runTest {
+            val arbitrator = PlaybackCommandArbitrator(ringCapacity = 128, scrubThrottleMs = 40L)
+            val emitted = mutableListOf<ConnectCommand>()
+
+            fun cmd(
+                id: String,
+                type: ConnectCommandType,
+                seq: Long,
+            ) = ConnectCommand(
+                cmdId = id,
+                controllerDeviceId = "ctrl-a",
+                targetDeviceId = "spk",
+                expectedEpoch = 1L,
+                cmdSeq = seq,
+                type = type,
+                positionMs = seq * 1_000L,
+                volumePct = seq.toInt().coerceIn(0, 100),
+            )
+
+            // Discrete commands emit immediately without waiting for the throttle window.
+            arbitrator.dispatchOutbound(this, cmd("play-1", ConnectCommandType.PLAY, 1L)) { emitted += it }
+            assertEquals(listOf("play-1"), emitted.map { it.cmdId })
+
+            // Rapid SEEK scrubs conflate to the latest frame on the trailing edge.
+            arbitrator.dispatchOutbound(this, cmd("seek-1", ConnectCommandType.SEEK, 1L)) { emitted += it }
+            arbitrator.dispatchOutbound(this, cmd("seek-2", ConnectCommandType.SEEK, 2L)) { emitted += it }
+            arbitrator.dispatchOutbound(this, cmd("seek-3", ConnectCommandType.SEEK, 3L)) { emitted += it }
+            runCurrent()
+            assertEquals(listOf("play-1"), emitted.map { it.cmdId })
+
+            advanceTimeBy(40L)
+            runCurrent()
+            assertEquals(listOf("play-1", "seek-3"), emitted.map { it.cmdId })
+
+            // reset() cancels in-flight throttle jobs and drains buffered scrubs.
+            arbitrator.dispatchOutbound(this, cmd("vol-1", ConnectCommandType.SET_VOLUME, 10L)) { emitted += it }
+            advanceTimeBy(10L)
+            runCurrent()
+            arbitrator.reset()
+            advanceTimeBy(100L)
+            runCurrent()
+            assertEquals(listOf("play-1", "seek-3"), emitted.map { it.cmdId })
         }
 }

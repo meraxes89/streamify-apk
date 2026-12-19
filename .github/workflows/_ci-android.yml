@@ -95,7 +95,7 @@ jobs:
           # letting androidMain-only PRs bypass them. The KMP android-library plugin
           # calls its host unit-test task testAndroidHostTest (enabled via
           # withHostTest in composeApp/build.gradle.kts).
-          ./gradlew :androidApp:testDebugUnitTest :composeApp:testAndroidHostTest \
+          ./gradlew :androidApp:testDebugUnitTest :media3:testDebugUnitTest :composeApp:testAndroidHostTest \
             :streamify-media-hal:testAndroidHostTest \
             :streamify-supabase:testAndroidHostTest \
             :streamify-lyrics-slyr:testAndroidHostTest :streamify-search-core:testAndroidHostTest \

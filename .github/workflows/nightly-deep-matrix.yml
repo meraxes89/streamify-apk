@@ -207,11 +207,13 @@ jobs:
           export JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE"
           # First instance: smoke boot held alive 45s past first frame.
           timeout 180 xvfb-run -a -s "-screen 0 1280x800x24" "$APP_BIN" --ci-smoke-test --ci-hold=45 > instance-a.log 2>&1 &
+          A_PID=$!
           # Poll for the smoke readiness marker instead of a fixed sleep:
           # a slow runner must not launch instance B before A holds the lock.
           READY=0
           for _ in $(seq 1 45); do
             if grep -q "CI_SMOKE_READY" instance-a.log 2>/dev/null; then READY=1; break; fi
+            if ! kill -0 "$A_PID" 2>/dev/null; then break; fi
             sleep 2
           done
           if [ "$READY" -ne 1 ]; then
@@ -223,12 +225,15 @@ jobs:
           set +e
           timeout 30 xvfb-run -a -s "-screen 0 1280x800x24" "$APP_BIN" > instance-b.log 2>&1
           B_EXIT=$?
+          wait "$A_PID"
+          A_EXIT=$?
           set -e
+          echo "first instance exit: $A_EXIT"
           echo "second instance exit: $B_EXIT"
-          test "$B_EXIT" -eq 0 || { echo "FAIL: second instance did not exit cleanly"; cat instance-b.log; exit 1; }
-          wait
-          echo "first instance finished (smoke hold elapsed)"
           cat instance-a.log
+          test "$B_EXIT" -eq 0 || { echo "FAIL: second instance did not exit cleanly"; cat instance-b.log; exit 1; }
+          test "$A_EXIT" -eq 0 || { echo "FAIL: first instance exited with $A_EXIT"; exit 1; }
+          echo "first instance finished cleanly (smoke hold elapsed)"
 
       - name: Upload desktop diagnostics
         if: always()
@@ -315,9 +320,22 @@ jobs:
           APP_BIN=$(find desktopApp/build/compose/binaries -path "*Streamify.app/Contents/MacOS/Streamify" -type f 2>/dev/null | head -n 1)
           test -n "$APP_BIN" || { echo "FAIL: Streamify.app launcher not found"; find desktopApp/build/compose/binaries -maxdepth 6 2>/dev/null | head -n 50; exit 1; }
           echo "launcher: $APP_BIN"
-          JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE" timeout 180 "$APP_BIN" --ci-smoke-test > smoke.log 2>&1
-          echo "smoke exit: $?"
+          # macOS runners lack GNU `timeout`; run under Python subprocess with explicit timeout.
+          set +e
+          JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE" python3 - "$APP_BIN" << 'PY' > smoke.log 2>&1
+          import subprocess, sys
+          try:
+              proc = subprocess.run([sys.argv[1], "--ci-smoke-test"], timeout=180)
+              sys.exit(proc.returncode)
+          except subprocess.TimeoutExpired:
+              print("FAIL: macOS smoke boot timed out after 180s", file=sys.stderr)
+              sys.exit(124)
+          PY
+          RC=$?
+          set -e
+          echo "smoke exit: $RC"
           tail -n 30 smoke.log
+          exit "$RC"
 
       - name: Upload desktop diagnostics
         if: always()

@@ -132,16 +132,18 @@ jobs:
           PY
 
       # Tier 1 desktop (Trap 5): JNA libmpv ABI contract against the staged
-      # natives + headless boot of the packaged (ProGuarded) launcher.
+      # prebuilt natives + headless boot of the packaged (ProGuarded) launcher.
+      # Uses mpvSetupAll (checksum-pinned prebuilt tarballs), NOT mpvSetupLinuxCi
+      # (source Docker build that silently skips without Docker).
       - name: Stage libmpv + run JNA contract test (Linux)
         if: ${{ inputs.package_installers }}
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :composeApp:mpvSetupLinuxCi --no-configuration-cache --stacktrace
-          test -d mpv-natives/linux-x64 || { echo "FAIL: mpv-natives/linux-x64 not staged"; exit 1; }
+          ./gradlew :composeApp:mpvSetupAll --no-configuration-cache --stacktrace
+          test -f mpv-natives/linux-x64/libmpv.so.2 || { echo "FAIL: mpv-natives/linux-x64/libmpv.so.2 not staged"; exit 1; }
           find mpv-natives/linux-x64 -name "*mpv*" | head -n 5
-          JAVA_TOOL_OPTIONS="-Dmpv.bundled.path=$GITHUB_WORKSPACE/mpv-natives/linux-x64" \
+          JAVA_TOOL_OPTIONS="-Dmpv.bundled.path=$GITHUB_WORKSPACE/mpv-natives/linux-x64 -Dmpv.requireNative=true" \
             ./gradlew :media-jvm:test --tests "*MpvJnaContractTest*" \
             --parallel --build-cache --configuration-cache --stacktrace
 

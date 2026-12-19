@@ -4,10 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CiOfflineJvmTest {
-    // JVM actual reads the streamify.ciOffline system property (published by
-    // SimpMusicApplication from BuildConfig.CI_OFFLINE_SEED on Android, or
-    // -Dstreamify.ciOffline=true on desktop). Lives in jvmTest because
-    // java.lang.System does not exist in commonTest (wasm/ios targets).
+    // Tests the JVM actual (`CiOffline.jvm.kt`), which reads streamify.ciOffline.
+    // `CiOffline.android.kt` uses the identical expression (Android runtime
+    // publication from BuildConfig.CI_OFFLINE_SEED is exercised in Tier 1).
+    // Lives in jvmTest because java.lang.System is unavailable in commonTest.
     @Test
     fun actualReadsStreamifyCiOfflineProperty() {
         val previous = System.getProperty("streamify.ciOffline")

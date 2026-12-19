@@ -104,6 +104,14 @@ import kotlin.test.assertTrue
  * *execution* (init-order, native loads) is covered by construction tests
  * (C4/ANDROID-1 regression) and Tier 1 emulation, not by `verify()`.
  *
+ * Limitations (explicit):
+ * - `verify()` walks transitive constructor params via JVM reflection, so
+ *   exact `Function{0,1,2,3,4,6}` + `CoroutineScope` entries are required
+ *   for erased suspend/value lambda params in `syncV5Module`/`analyticsModule`.
+ *   Avoid adding unused arities — each entry widens what `verify()` skips.
+ * - `everyAppModuleLoadsIntoAStandaloneKoinConfig()` checks definition
+ *   registration (duplicates) only, not resolution or `loadAllModules()`.
+ *
  * Per-module tests (`ViewModelModuleGraphTest`, `VaultStorageModuleGraphTest`)
  * remain the fine-grained diagnostics; this test is the "whole app" net.
  */
@@ -203,16 +211,16 @@ class AppExtensionGraphTest {
                 BlendOverlayStore::class,
                 BlendBridgeFetcher::class,
                 Function1::class,
-                // Suspend lambdas in analytics constructors surface on the JVM
-                // as Function{n+1} (continuation last): (String)->X is Function2,
-                // (Int,Int,LocalDateTime) is Function4, 6-arg insertEvent is Function7.
+                // Suspend lambdas surface on the JVM as Function{n+1} (continuation
+                // last). Keep ONLY the exact arities required by current modules:
+                //   Function2: lookupSong/resolve* (1 arg + continuation)
+                //   Function3: BootstrapCoordinator.pruneMissingAfterBootstrap (2 + cont)
+                //   Function4: AnalyticsEventLedger.fetchPageAfter (3 + cont)
+                //   Function6: PlaybackAnalyticsRecorder.insertEvent (5 + cont)
                 Function2::class,
                 Function3::class,
                 Function4::class,
-                Function5::class,
                 Function6::class,
-                Function7::class,
-                Function8::class,
                 CoroutineScope::class,
                 StreamifyAnalyticsEngine::class,
                 AnalyticsEventLedger::class,

@@ -374,7 +374,16 @@ jobs:
           fi
           test -n "$APP_BIN" || { echo "FAIL: Streamify.app launcher not found"; find dist-rc | head -n 50; exit 1; }
           echo "launcher: $APP_BIN"
-          JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE" timeout 180 "$APP_BIN" --ci-smoke-test
+          # macOS runners lack GNU `timeout`; run under Python subprocess with explicit timeout.
+          JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE" python3 - "$APP_BIN" << 'PY'
+          import subprocess, sys
+          try:
+              proc = subprocess.run([sys.argv[1], "--ci-smoke-test"], timeout=180)
+              sys.exit(proc.returncode)
+          except subprocess.TimeoutExpired:
+              print("FAIL: macOS RC smoke boot timed out after 180s", file=sys.stderr)
+              sys.exit(124)
+          PY
 
   publish-release:
     name: "Publish release (SHA256SUMS + binaries)"

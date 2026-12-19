@@ -25,10 +25,10 @@ import kotlin.test.assertTrue
  * (Room's TableInfo check runs on open — the exact "Migration didn't
  * properly handle" crash class) with a probe playlist row preserved.
  *
- * Versions 1–12 are NOT looped on JVM: the 5→6, 10→11 and 12→13 steps exist
- * only as manual Android-framework migrations (`MusicDatabase.android.kt`,
- * SupportSQLiteDatabase) which the JVM BundledSQLiteDriver builder cannot
- * apply, so no AutoMigration path 1..12 → 29 exists on this lane. Those
+ * Versions 1–12 are NOT looped on JVM: the 5→6, 10→11 and 12→13 steps use
+ * KMP `SQLiteConnection` `Migration` objects, but they are registered only in
+ * `androidMain` (`MusicDatabase.android.kt`), so the JVM builder cannot apply
+ * them and no complete migration path 1..12 → 29 exists on this lane. Those
  * steps are covered by the Tier 1 instrumented lane, not here — this test
  * pins that gap explicitly so extending coverage is a one-line change.
  *
@@ -67,10 +67,15 @@ class MusicDatabaseMigrationLoopTest {
                 try {
                     schema.ddl.forEach { sql -> seedConn.execSQL(sql) }
                     schema.localPlaylistProbeSql?.let { insert ->
-                        runCatching {
-                            seedConn.execSQL(insert)
-                            probeInserted = true
-                        }
+                        seedConn.execSQL(insert)
+                        probeInserted = true
+                    }
+                    // Simulate production installs upgrading from v28: DatabaseModule's
+                    // onOpen callback creates these 10 runtime indexes, which are absent
+                    // from the schema bundle and must be dropped by AutoMigration28_29
+                    // before Room's exact-match TableInfo validation runs.
+                    if (version == 28) {
+                        productionCallbackIndexes.forEach { sql -> seedConn.execSQL(sql) }
                     }
                     seedConn.execSQL("PRAGMA user_version = $version")
                 } finally {
@@ -82,7 +87,14 @@ class MusicDatabaseMigrationLoopTest {
                         .databaseBuilder<MusicDatabase>(name = dbFile.absolutePathString())
                         .setDriver(BundledSQLiteDriver())
                         .addTypeConverter(Converters())
-                        .build()
+                        .addCallback(
+                            object : androidx.room.RoomDatabase.Callback() {
+                                override fun onOpen(connection: androidx.sqlite.SQLiteConnection) {
+                                    super.onOpen(connection)
+                                    productionCallbackIndexes.forEach { sql -> connection.execSQL(sql) }
+                                }
+                            },
+                        ).build()
                 try {
                     var userVersion = 0
                     var probeCount = 0
@@ -213,7 +225,22 @@ class MusicDatabaseMigrationLoopTest {
         /** Versions with a complete AutoMigration path to 29 on the JVM builder. */
         val loopVersions: IntRange = 13..28
 
-        /** Versions blocked by Android-only manual migrations (5→6, 10→11, 12→13). */
+        /** Versions blocked by androidMain-only manual migrations (5→6, 10→11, 12→13). */
         val gapVersions: Set<Int> = (1..12).toSet()
+
+        /** Mirrors the runtime indexes created by `DatabaseModule`'s `onOpen` callback. */
+        val productionCallbackIndexes: List<String> =
+            listOf(
+                "CREATE INDEX IF NOT EXISTS idx_song_albumId ON song(albumId)",
+                "CREATE INDEX IF NOT EXISTS idx_song_liked ON song(liked)",
+                "CREATE INDEX IF NOT EXISTS idx_song_inLibrary ON song(inLibrary)",
+                "CREATE INDEX IF NOT EXISTS idx_song_downloadState ON song(downloadState)",
+                "CREATE INDEX IF NOT EXISTS idx_song_totalPlayTime ON song(totalPlayTime)",
+                "CREATE INDEX IF NOT EXISTS idx_playback_event_videoId ON playback_event(videoId)",
+                "CREATE INDEX IF NOT EXISTS idx_playback_event_timestamp ON playback_event(timestamp)",
+                "CREATE INDEX IF NOT EXISTS idx_album_inLibrary ON album(inLibrary)",
+                "CREATE INDEX IF NOT EXISTS idx_playlist_inLibrary ON playlist(inLibrary)",
+                "CREATE INDEX IF NOT EXISTS idx_artist_inLibrary ON artist(inLibrary)",
+            )
     }
 }
