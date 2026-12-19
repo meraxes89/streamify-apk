@@ -925,37 +925,38 @@ buildkonfig {
         )
 
         if (isFullBuild) {
-            try {
-                println("Full build detected, enabling Sentry DSN")
-                val properties = Properties()
-                properties.load(rootProject.file("local.properties").inputStream())
-                buildConfigField(
-                    STRING,
-                    "sentryDsn",
-                    properties.getProperty("SENTRY_DSN") ?: "",
-                )
-                buildConfigField(
-                    STRING,
-                    "lastfmApiKey",
-                    properties.getProperty("LASTFM_API_KEY") ?: "",
-                )
-                buildConfigField(
-                    STRING,
-                    "lastfmSecret",
-                    properties.getProperty("LASTFM_SECRET") ?: "",
-                )
-                buildConfigField(
-                    STRING,
-                    "discordClientId",
-                    properties.getProperty("DISCORD_CLIENT_ID") ?: "",
-                )
-            } catch (e: Exception) {
-                println("Failed to load secrets from local.properties: ${e.message}")
-                buildConfigField(STRING, "sentryDsn", "")
-                buildConfigField(STRING, "lastfmApiKey", "")
-                buildConfigField(STRING, "lastfmSecret", "")
-                buildConfigField(STRING, "discordClientId", "")
+            val properties = Properties()
+            val localPropertiesFile = rootProject.file("local.properties")
+            if (localPropertiesFile.exists()) {
+                try {
+                    properties.load(localPropertiesFile.inputStream())
+                } catch (e: Exception) {
+                    println("Failed to load secrets from local.properties: ${e.message}")
+                }
             }
+            val sentryDsn =
+                System.getenv("SENTRY_DSN")?.takeIf { it.isNotBlank() }
+                    ?: properties.getProperty("SENTRY_DSN")
+                    ?: ""
+            if (sentryDsn.isNotBlank()) {
+                println("Full build detected, enabling Sentry DSN")
+            }
+            buildConfigField(STRING, "sentryDsn", sentryDsn)
+            buildConfigField(
+                STRING,
+                "lastfmApiKey",
+                properties.getProperty("LASTFM_API_KEY") ?: "",
+            )
+            buildConfigField(
+                STRING,
+                "lastfmSecret",
+                properties.getProperty("LASTFM_SECRET") ?: "",
+            )
+            buildConfigField(
+                STRING,
+                "discordClientId",
+                properties.getProperty("DISCORD_CLIENT_ID") ?: "",
+            )
         } else {
             buildConfigField(STRING, "sentryDsn", "")
             // A FOSS build ships no Last.fm credentials, so `isLastfmAvailable()` stays false and

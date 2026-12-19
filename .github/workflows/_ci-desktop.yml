@@ -86,11 +86,15 @@ jobs:
       - name: Package installers
         if: ${{ inputs.package_installers }}
         shell: bash
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           chmod +x gradlew
           EXTRA_ARGS=()
           if [ "${{ inputs.release_mode }}" != "true" ]; then
             EXTRA_ARGS+=("-Pstreamify.desktop.proguardOptimize=false")
+          else
+            EXTRA_ARGS+=("-PisFullBuild=true")
           fi
           ./gradlew :desktopApp:packageReleaseDistributionForCurrentOS \
             "${EXTRA_ARGS[@]}" \
@@ -205,6 +209,8 @@ jobs:
       - name: Package installers
         if: ${{ inputs.package_installers }}
         shell: bash
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           chmod +x gradlew
           EXTRA_ARGS=()
@@ -218,6 +224,8 @@ jobs:
               "-Pstreamify.windows.packageVersion=${MAJOR_MINOR}.${CI_BUILD}"
               "-Pstreamify.desktop.proguardOptimize=false"
             )
+          else
+            EXTRA_ARGS+=("-PisFullBuild=true")
           fi
           ./gradlew :desktopApp:packageReleaseDistributionForCurrentOS \
             "${EXTRA_ARGS[@]}" \
@@ -298,11 +306,15 @@ jobs:
       - name: Package installers
         if: ${{ inputs.package_installers }}
         shell: bash
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           chmod +x gradlew
           EXTRA_ARGS=()
           if [ "${{ inputs.release_mode }}" != "true" ]; then
             EXTRA_ARGS+=("-Pstreamify.desktop.proguardOptimize=false")
+          else
+            EXTRA_ARGS+=("-PisFullBuild=true")
           fi
           ./gradlew :desktopApp:packageReleaseDistributionForCurrentOS \
             "${EXTRA_ARGS[@]}" \

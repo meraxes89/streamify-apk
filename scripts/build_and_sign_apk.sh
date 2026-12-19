@@ -91,7 +91,12 @@ echo "Project cleaned successfully."
 
 # Step 2: Build the APK
 echo "[Step 2] Building APK..."
-./gradlew "$MODULE":assemble"$BUILD_TYPE"
+if [ "$BUILD_VARIANT" = "full" ]; then
+  IS_FULL_BUILD="true"
+else
+  IS_FULL_BUILD="false"
+fi
+./gradlew "$MODULE":assemble"$BUILD_TYPE" -PisFullBuild="$IS_FULL_BUILD"
 echo "APK built successfully."
 
 # Step 3: Locate the built APKs

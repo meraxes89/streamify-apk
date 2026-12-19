@@ -892,7 +892,9 @@ class PlaylistCollaborationViewModel(
                     }
                     is RpcResult.TerminalError -> {
                         _blendInviteState.value =
-                            BlendInviteUiState.Error(res.message.ifBlank { "Could not create invite link." })
+                            BlendInviteUiState.Error(
+                                formatBlendRpcError(res, fallback = "Could not create invite link. Please try again."),
+                            )
                     }
                     else -> {
                         _blendInviteState.value = BlendInviteUiState.Error("Could not create invite link.")
@@ -908,6 +910,23 @@ class PlaylistCollaborationViewModel(
 
     fun clearBlendInviteState() {
         _blendInviteState.value = BlendInviteUiState.Idle
+    }
+
+    private fun formatBlendRpcError(
+        error: RpcResult.TerminalError,
+        fallback: String,
+    ): String {
+        val trimmed = error.message.trim()
+        val looksLikeRawJson =
+            trimmed.startsWith("{") ||
+                trimmed.startsWith("[") ||
+                trimmed.contains("\"code\":") ||
+                trimmed.contains("\"hint\":") ||
+                trimmed.contains("\"details\":")
+        if (trimmed.isBlank() || looksLikeRawJson || error.errorCode.startsWith("HTTP_")) {
+            return fallback
+        }
+        return trimmed
     }
 
     fun joinBlendWithToken(
@@ -985,7 +1004,10 @@ class PlaylistCollaborationViewModel(
                         }
                         is RpcResult.TerminalError -> {
                             _blendState.update {
-                                it.copy(joinStep = BlendJoinStep.FAILED, joinError = "${res.errorCode}: ${res.message}")
+                                it.copy(
+                                    joinStep = BlendJoinStep.FAILED,
+                                    joinError = formatBlendRpcError(res, fallback = "Failed to join Blend. Please try again."),
+                                )
                             }
                         }
                         is RpcResult.Unauthorized -> {

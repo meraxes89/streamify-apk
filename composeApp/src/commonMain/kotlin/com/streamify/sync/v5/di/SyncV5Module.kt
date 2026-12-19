@@ -103,7 +103,7 @@ val syncV5Module = module {
     single { PlaneDCatalogClient(get()) }
     single { PlaneFCompanionClient(get()) }
     single { PlaneGPlaylistClient(get()) }
-    single { PlaneGRealtimeClient() }
+    single { PlaneGRealtimeClient(realtimeClient = getOrNull()) }
     single { PlaneHBlendClient(executor = get()) }
     single<TasteCapsuleUploadPort> {
         BlendUploadPortAdapter(

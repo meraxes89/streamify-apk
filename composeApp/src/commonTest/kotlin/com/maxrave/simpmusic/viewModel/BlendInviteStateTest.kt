@@ -86,6 +86,26 @@ class BlendInviteStateTest {
         }
     }
 
+    private fun fakeResultExecutor(result: RpcResult<JsonObject>): SupabaseRpcExecutor =
+        object : SupabaseRpcExecutor(httpClient = HttpClient(MockEngine { respond("") })) {
+            override suspend fun <T> invoke(
+                rpcName: String,
+                bodyJson: String,
+                deviceId: String?,
+                decode: (JsonObject) -> T,
+            ): RpcResult<T> =
+                when (result) {
+                    is RpcResult.Ok -> RpcResult.Ok(decode(result.data), result.serverTimeMs)
+                    is RpcResult.Unauthorized -> result
+                    is RpcResult.TransientFailure -> result
+                    is RpcResult.RateLimited -> result
+                    is RpcResult.TerminalError -> result
+                    is RpcResult.DeviceRevoked -> result
+                    is RpcResult.CursorExpired -> result
+                    is RpcResult.ClockSkew -> result
+                }
+        }
+
     @BeforeTest
     fun setUp() {
         testDispatcher = StandardTestDispatcher()
@@ -197,5 +217,41 @@ class BlendInviteStateTest {
                 err.reason.contains("BLEND_CAP_REACHED"),
                 "Expected BLEND_CAP_REACHED in error, got: ${err.reason}",
             )
+        }
+
+    @Test
+    fun `createBlendInvite sanitizes raw PostgREST JSON TerminalError`() =
+        runTest(testDispatcher) {
+            val rawPostgrest =
+                """{"code":"42883","details":null,"hint":"No function matches the given name.","message":"function uuid_generate_v4() does not exist"}"""
+            val executor = fakeResultExecutor(RpcResult.TerminalError("HTTP_404", rawPostgrest))
+            val pgClient = PlaneGPlaylistClient(executor)
+            val sync = PlaylistSyncEngine(pgClient, InMemoryPlaylistSyncStore())
+            val bClient = PlaneHBlendClient(executor = executor)
+            val vm = PlaylistCollaborationViewModel(pgClient, sync, blendClient = bClient)
+
+            vm.createBlendInvite()
+            advanceUntilIdle()
+
+            val err = assertIs<BlendInviteUiState.Error>(vm.blendInviteState.value)
+            assertEquals("Could not create invite link. Please try again.", err.reason)
+            assertFalse(err.reason.contains("42883"))
+            assertFalse(err.reason.contains("uuid_generate_v4"))
+        }
+
+    @Test
+    fun `createBlendInvite preserves plain non-HTTP TerminalError message`() =
+        runTest(testDispatcher) {
+            val executor = fakeResultExecutor(RpcResult.TerminalError("BLEND_DISABLED", "Blend invites disabled"))
+            val pgClient = PlaneGPlaylistClient(executor)
+            val sync = PlaylistSyncEngine(pgClient, InMemoryPlaylistSyncStore())
+            val bClient = PlaneHBlendClient(executor = executor)
+            val vm = PlaylistCollaborationViewModel(pgClient, sync, blendClient = bClient)
+
+            vm.createBlendInvite()
+            advanceUntilIdle()
+
+            val err = assertIs<BlendInviteUiState.Error>(vm.blendInviteState.value)
+            assertEquals("Blend invites disabled", err.reason)
         }
 }

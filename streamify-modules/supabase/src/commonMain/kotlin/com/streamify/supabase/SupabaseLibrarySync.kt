@@ -2019,7 +2019,11 @@ object SupabaseLibrarySync {
 
     /**
      * V3 Presence: Playback presence heartbeat with HLC guard.
+     * Deprecated: use `PlaneCPresenceClient.heartbeatPresenceV2` via `StreamifySyncCoordinator.sendPresenceHeartbeat`.
      */
+    @Deprecated(
+        message = "Use PlaneCPresenceClient.heartbeatPresenceV2 via StreamifySyncCoordinator.sendPresenceHeartbeat (S29 P0-1/P1-3)",
+    )
     suspend fun heartbeatPresence(
         deviceId: String,
         trackId: String? = null,
