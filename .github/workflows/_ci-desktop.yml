@@ -153,7 +153,10 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri || true
           command -v xvfb-run >/dev/null || { echo "FAIL: xvfb-run unavailable"; exit 1; }
-          APP_BIN=$(find desktopApp/build/compose/binaries/main/app -type f \( -name Streamify -o -name streamify \) 2>/dev/null | head -n 1)
+          APP_BIN=$(find desktopApp/build/compose/binaries/main/app -type f \( -name Streamify -o -name streamify \) 2>/dev/null | head -n 1 || true)
+          if [ -z "$APP_BIN" ]; then
+            APP_BIN=$(find desktopApp/build/compose/binaries -type f \( -name Streamify -o -name streamify \) 2>/dev/null | head -n 1 || true)
+          fi
           if [ -z "$APP_BIN" ]; then
             echo "FAIL: packaged launcher not found under compose/binaries/main/app:"
             find desktopApp/build/compose/binaries -maxdepth 5 2>/dev/null | head -n 50
