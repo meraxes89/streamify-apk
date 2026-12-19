@@ -151,6 +151,8 @@ android {
         // is checked on ARM; vivo has no x86_64 ABI for emulators).
         create("ciMinified") {
             initWith(getByName("release"))
+            // Library subprojects only declare debug/release buildTypes.
+            matchingFallbacks += listOf("release")
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("Boolean", "CI_FAIL_FAST", "true")

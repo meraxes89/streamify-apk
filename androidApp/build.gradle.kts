@@ -143,6 +143,8 @@ android {
         // Never shipped: assembleCiMinified is CI-only.
         create("ciMinified") {
             initWith(getByName("release"))
+            // Library subprojects only declare debug/release buildTypes.
+            matchingFallbacks += listOf("release")
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("Boolean", "CI_FAIL_FAST", "true")
