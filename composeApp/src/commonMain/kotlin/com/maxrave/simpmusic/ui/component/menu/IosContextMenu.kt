@@ -142,7 +142,6 @@ fun iosMenuColors(forceDark: Boolean = false): IosMenuColors =
 val IosMenuShape: Shape = RoundedCornerShape(30.dp)
 val IosMenuWidth = 256.dp
 private val IosMenuBlurRadius = 24.dp
-private const val IOS_MENU_BACKDROP_SCALE = 0.25f
 private val HeldPlateRadius = 20.dp
 private val HeldPlatePadding = 8.dp
 
@@ -179,12 +178,11 @@ fun Modifier.iosMenuGlass(
                 shape = { shape },
                 effects = {
                     vibrancy()
-                    blur(IosMenuBlurRadius.toPx() * IOS_MENU_BACKDROP_SCALE)
+                    blur(IosMenuBlurRadius.toPx())
                 },
                 highlight = null,
                 shadow = null,
                 onDrawSurface = { drawRect(fill) },
-                backdropScale = IOS_MENU_BACKDROP_SCALE,
             )
         }
         hazeState != null -> {

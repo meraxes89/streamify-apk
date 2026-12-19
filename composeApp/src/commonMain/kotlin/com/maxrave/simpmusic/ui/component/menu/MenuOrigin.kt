@@ -296,7 +296,7 @@ fun Modifier.longPressMenuOrigin(
         }
 }
 
-private class HoldCapture {
+internal class HoldCapture {
     var coordinates: LayoutCoordinates? = null
     var pending: MenuOrigin.HeldItem? = null
     var trimLeft = 0f
