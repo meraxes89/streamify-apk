@@ -1,10 +1,13 @@
 package com.streamify.continuity
 
+import com.streamify.continuity.HardwarePlaybackSnapshot
 import com.streamify.continuity.bridge.BufferingEdgeDebouncer
 import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.continuity.bridge.ConnectPlayerPort
+import com.streamify.continuity.bridge.HandoffTarget
 import com.streamify.continuity.bridge.PreBufferHandle
 import com.streamify.continuity.bridge.RemoteMutationGate
+import com.streamify.continuity.bridge.isPreBufferReady
 import com.streamify.continuity.protocol.ConnectCommand
 import com.streamify.continuity.protocol.ConnectCommandType
 import com.streamify.continuity.protocol.ConnectEventNames
@@ -1112,5 +1115,152 @@ class ConnectQuarantineAndBridgeTest {
         debouncer.onBufferingSample(false)
         runCurrent()
         assertEquals(listOf(true, false), edges)
+    }
+
+    @Test
+    fun c4IsPreBufferReadyRequiresStateReadyAndBufferLead() {
+        val target = HandoffTarget(
+            handoffEpoch = 9L,
+            queueItemId = "q-99",
+            trackId = "vid-99",
+            initialTargetPosMs = 60_000L,
+        )
+
+        // Matching media/queueItemId while buffering and unbuffered must NOT be ready
+        val buffering = HardwarePlaybackSnapshot(
+            queueItemId = "q-99",
+            trackId = "vid-99",
+            queueVersion = 1L,
+            positionMs = 60_000L,
+            bufferedPositionMs = 0L,
+            durationMs = 180_000L,
+            isPlaying = false,
+            isBuffering = true,
+        )
+        assertFalse(isPreBufferReady(buffering, target, targetPosMs = 60_000L, isStateReady = false))
+
+        // Ready + seek tolerance + buffer lead (>= 1_500 ms ahead) -> ready
+        val ready = buffering.copy(
+            positionMs = 60_200L,
+            bufferedPositionMs = 62_000L,
+            isBuffering = false,
+        )
+        assertTrue(isPreBufferReady(ready, target, targetPosMs = 60_000L, isStateReady = true))
+
+        // Different queueItemId occurrence of same trackId -> NOT ready
+        val wrongOccurrence = ready.copy(queueItemId = "q-100")
+        assertFalse(isPreBufferReady(wrongOccurrence, target, targetPosMs = 60_000L, isStateReady = true))
+    }
+
+    @Test
+    fun c5UnmuteAndPlayJoinsMatchingPreBufferInsteadOfCancelling() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val events = mutableListOf<String>()
+        val prepareGate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val claimGate = kotlinx.coroutines.CompletableDeferred<HandoffClaimOutcome>()
+
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = null
+                    override suspend fun close(reason: String) = Unit
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = claimGate.await()
+        }
+        val coord = ConnectSessionCoordinator(transport, { 20_000L }, dispatcher = dispatcher)
+        val port = object : ConnectPlayerPort {
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+            override suspend fun startPreBuffer(
+                trackId: String,
+                summary: ConnectQueueWindowItem?,
+                positionMs: Long,
+            ): PreBufferHandle {
+                events.add("start:$trackId")
+                return object : PreBufferHandle {
+                    override suspend fun awaitReady(timeoutMs: Long): Boolean {
+                        events.add("await:begin")
+                        val ok = prepareGate.await()
+                        events.add("await:done:$ok")
+                        return ok
+                    }
+                    override suspend fun commitUnmuteAndPlay(adjustedPosMs: Long, targetVolumePct: Int) {
+                        events.add("commit:$targetVolumePct")
+                    }
+                    override suspend fun abort() {
+                        events.add("abort")
+                    }
+                }
+            }
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = port,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        bridge.start("dev-b")
+        runCurrent()
+
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-a",
+                        handoffEpoch = 8L,
+                        stateSeq = 1L,
+                        isPlaying = true,
+                        volumePct = 80,
+                        anchorPosMs = 60_000L,
+                        anchorServerMs = 20_000L,
+                        windowTracks = listOf(ConnectQueueWindowItem("q-9", "V", "vid-9", title = "Song 9")),
+                        currentQueueItemId = "q-9",
+                    ),
+                ),
+            ).jsonObject,
+        )
+
+        // Start handoff: StartMutedPreBuffer runs in parallel with claimEpoch
+        coord.requestHandoffToSelf()
+        runCurrent()
+        assertEquals(listOf("start:vid-9", "await:begin"), events)
+
+        // claimEpoch wins while awaitReady is still suspended -> UnmuteAndPlay joins (does NOT cancel/abort)
+        claimGate.complete(HandoffClaimOutcome.Won(9L))
+        runCurrent()
+        assertFalse(events.contains("abort"))
+        assertFalse(events.contains("commit:80"))
+
+        // Once pre-buffer completes, joined cutover finishes cleanly
+        prepareGate.complete(true)
+        runCurrent()
+        assertEquals(listOf("start:vid-9", "await:begin", "await:done:true", "commit:80"), events)
+        bridge.stop()
     }
 }
