@@ -134,11 +134,12 @@ dependencies {
 // UnsatisfiedLinkError (the shrunk NativeDB loads, finds no library to bind
 // its native methods to). Simply copying the original jar next to the shrunk
 // jars is not sufficient: the compose distributable copies the named
-// proguard outputs, so the copied jar may never reach the packaged lib dir.
-// Instead, merge the original jar's native libraries into its same-name
-// shrunk counterpart in place, so classes and natives travel in one jar the
-// distributable already copies; if no shrunk counterpart exists yet, copy
-// the original jar as before. The jar is wired in as a plain file input via
+// proguard outputs (whose file names are content-hash mangled), so a plain
+// copy may never reach the packaged lib dir. Instead, merge the original
+// jar's native libraries into its mangled shrunk counterpart in place, so
+// classes and natives travel in one jar the distributable already copies;
+// if no shrunk counterpart exists yet, copy the original jar as before.
+// The jar is wired in as a plain file input via
 // the configuration-cache-compatible resolvedArtifacts provider
 // (Task.project at execution time is rejected with the configuration cache);
 // the task never reports up-to-date so the merge always lands.
@@ -152,9 +153,20 @@ abstract class CopySqliteJdbcJarTask : DefaultTask() {
     @TaskAction
     fun copy() {
         val jar = sqliteJar.singleFile
-        val target = File(outputDir.get().asFile, jar.name)
-        if (!target.exists()) {
-            jar.copyTo(target, overwrite = true)
+        val outDir = outputDir.get().asFile
+        // ProGuard outputs are content-hash mangled
+        // (<nameWithoutExtension>-<md5>.jar); find the shrunk counterpart by
+        // prefix instead of reproducing the plugin's hashing.
+        val target =
+            outDir
+                .listFiles()
+                ?.firstOrNull {
+                    it.isFile &&
+                        it.name.startsWith("${jar.nameWithoutExtension}-") &&
+                        it.name.endsWith(".jar", ignoreCase = true)
+                }
+        if (target == null) {
+            jar.copyTo(File(outDir, jar.name), overwrite = true)
             return
         }
         val tmp = File(target.parentFile, "${jar.name}.merged")

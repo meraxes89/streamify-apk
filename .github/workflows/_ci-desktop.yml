@@ -162,8 +162,10 @@ jobs:
             find desktopApp/build/compose/binaries -maxdepth 5 2>/dev/null | head -n 50
             exit 1
           fi
-          echo "packaged lib dir sqlite jars:"
-          ls "$(dirname "$APP_BIN")/../lib" | grep -i sqlite || echo "none found"
+          LIB_DIR="$(dirname "$APP_BIN")/../lib/app"
+          if [ ! -d "$LIB_DIR" ]; then LIB_DIR="$(dirname "$APP_BIN")/../lib"; fi
+          echo "packaged lib dir ($LIB_DIR) sqlite jars:"
+          ls "$LIB_DIR" | grep -i sqlite || echo "none found"
           echo "smoke-booting packaged launcher: $APP_BIN"
           JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE" \
             timeout 180 xvfb-run -a -s "-screen 0 1280x800x24" "$APP_BIN" --ci-smoke-test
