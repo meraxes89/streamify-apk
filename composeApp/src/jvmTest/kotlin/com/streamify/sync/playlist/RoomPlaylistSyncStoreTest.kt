@@ -64,6 +64,9 @@ class RoomPlaylistSyncStoreTest {
                         "getDeadLetterOps" -> {
                             emptyList<PlaylistOutboxOpEntity>()
                         }
+                        "getOrderedPairs" -> {
+                            emptyList<PairSongLocalPlaylist>()
+                        }
                         "resetForAccountSwitch" -> {
                             resetUserId = args?.get(0) as? String
                             Unit
@@ -183,6 +186,7 @@ class RoomPlaylistSyncStoreTest {
                         }
                         "getPendingOutboxOps", "getAllPendingOutboxOps", "getDeadLetterOps" -> emptyList<PlaylistOutboxOpEntity>()
                         "getMemberCache" -> emptyList<PlaylistMemberCacheEntity>()
+                        "getOrderedPairs" -> emptyList<PairSongLocalPlaylist>()
                         else -> {
                             Unit
                         }
@@ -268,6 +272,7 @@ class RoomPlaylistSyncStoreTest {
                         "insertPlaylist" -> 11L
                         "getPendingOutboxOps", "getAllPendingOutboxOps", "getDeadLetterOps" -> emptyList<PlaylistOutboxOpEntity>()
                         "getMemberCache" -> emptyList<PlaylistMemberCacheEntity>()
+                        "getOrderedPairs" -> emptyList<PairSongLocalPlaylist>()
                         else -> Unit
                     }
                 } as PlaylistCollabDao
@@ -532,6 +537,7 @@ class RoomPlaylistSyncStoreTest {
                 ) { _, method, _ ->
                     when (method.name) {
                         "getPlaylistBySyncId" -> LocalPlaylistEntity(id = 9L, title = "TxTest", syncId = "pl-9")
+                        "getOrderedPairs" -> emptyList<PairSongLocalPlaylist>()
                         "deletePairBySong" -> {
                             ops.add("delete")
                             Unit
