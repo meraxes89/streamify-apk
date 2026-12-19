@@ -12,7 +12,6 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.combinedClickable
 import com.maxrave.simpmusic.ui.component.menu.longPressMenuOrigin
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable

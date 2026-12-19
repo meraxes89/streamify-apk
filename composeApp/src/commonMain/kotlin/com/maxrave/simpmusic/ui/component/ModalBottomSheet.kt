@@ -1453,6 +1453,8 @@ fun NowPlayingBottomSheet(
     youTubeDislike: YouTubeDislikeState? = null,
     /** Called with the videoId of the track this sheet shows. */
     onYouTubeDislike: (videoId: String) -> Unit = {},
+    /** Avoids live backdrop blur over active video/Canvas surfaces to prevent HWUI/decoder artifacts. */
+    preferOpaqueOverVideo: Boolean = false,
     dataStoreManager: DataStoreManager = koinInject<DataStoreManager>(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -1606,6 +1608,7 @@ fun NowPlayingBottomSheet(
                     IosMenuOverlayEntry(
                         id = entryId,
                         origin = consumedOrigin,
+                        preferOpaqueOverVideo = preferOpaqueOverVideo,
                         forceDark = true,
                         onDismiss = dismissOverlay,
                         content = {

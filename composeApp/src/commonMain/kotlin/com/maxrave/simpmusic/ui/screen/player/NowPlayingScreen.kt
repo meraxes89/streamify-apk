@@ -922,6 +922,9 @@ fun NowPlayingScreenContent(
                     else -> YouTubeDislikeState.DISLIKE
                 },
             onYouTubeDislike = { videoId -> sharedViewModel.addToYouTubeDisliked(videoId) },
+            preferOpaqueOverVideo =
+                nowPlayingState?.mediaItem?.isVideo() == true ||
+                    !screenDataState.canvasData?.url.isNullOrBlank(),
         )
     }
 
