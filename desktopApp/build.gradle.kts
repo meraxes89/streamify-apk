@@ -166,9 +166,11 @@ abstract class CopySqliteJdbcJarTask : DefaultTask() {
                         it.name.endsWith(".jar", ignoreCase = true)
                 }
         if (target == null) {
+            logger.lifecycle("copySqliteJdbcJarForPackaging: no shrunk sqlite-jdbc jar found, copying original")
             jar.copyTo(File(outDir, jar.name), overwrite = true)
             return
         }
+        logger.lifecycle("copySqliteJdbcJarForPackaging: merging natives into ${target.name}")
         val tmp = File(target.parentFile, "${jar.name}.merged")
         ZipOutputStream(tmp.outputStream()).use { zout ->
             val seen = mutableSetOf<String>()
