@@ -1454,7 +1454,9 @@ fun LocalPlaylistScreen(
                                         Spacer(Modifier.weight(1f))
                                         AnimatedVisibility(
                                             visible =
-                                                uiState.filterState == FilterState.CustomOrder,
+                                                uiState.filterState == FilterState.CustomOrder &&
+                                                    !blendState.isBlend &&
+                                                    (!collabUiState.isCollaborative || collabUiState.canEditTracks),
                                             enter = fadeIn(),
                                             exit = fadeOut(),
                                         ) {
@@ -1608,7 +1610,12 @@ fun LocalPlaylistScreen(
                                 } else {
                                     emptyList()
                                 },
-                            addedBy = if (collabUiState.isCollaborative || blendState.isBlend) addedByMap[item.videoId] else null,
+                            addedBy =
+                                if (blendState.isBlend || (collabUiState.isCollaborative && collabUiState.memberCount >= 2)) {
+                                    addedByMap[item.videoId]
+                                } else {
+                                    null
+                                },
                             onAddedByClick =
                                 if (blendState.isBlend) {
                                     {
@@ -1680,7 +1687,12 @@ fun LocalPlaylistScreen(
                                 } else {
                                     emptyList()
                                 },
-                            addedBy = if (collabUiState.isCollaborative || blendState.isBlend) addedByMap[item.videoId] else null,
+                            addedBy =
+                                if (blendState.isBlend || (collabUiState.isCollaborative && collabUiState.memberCount >= 2)) {
+                                    addedByMap[item.videoId]
+                                } else {
+                                    null
+                                },
                             onAddedByClick =
                                 if (blendState.isBlend) {
                                     {
@@ -1964,9 +1976,16 @@ fun LocalPlaylistScreen(
         )
     }
     blendState.selectedTrackWhy?.let { whyUi ->
+        val syncId = uiState.syncId
         com.maxrave.simpmusic.ui.component.BlendTrackWhySheet(
             whyUi = whyUi,
             onDismiss = { collabViewModel.dismissTrackWhySheet() },
+            onHideFromBlend =
+                if (!syncId.isNullOrBlank()) {
+                    { collabViewModel.requestHideTrackFromBlend(syncId, whyUi.videoId) }
+                } else {
+                    null
+                },
         )
     }
     blendState.pendingUndoVetoTrackId?.let { hiddenId ->

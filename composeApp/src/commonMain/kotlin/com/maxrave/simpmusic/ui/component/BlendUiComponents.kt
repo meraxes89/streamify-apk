@@ -77,6 +77,7 @@ import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.blend_filter_all
 import simpmusic.composeapp.generated.resources.blend_filter_warming_up
+import simpmusic.composeapp.generated.resources.blend_hide_track
 import simpmusic.composeapp.generated.resources.blend_invite_copy
 import simpmusic.composeapp.generated.resources.blend_invite_creating
 import simpmusic.composeapp.generated.resources.blend_invite_share
@@ -673,6 +674,7 @@ private fun StorySlideMembers(
 fun BlendTrackWhySheet(
     whyUi: BlendTrackWhyUi,
     onDismiss: () -> Unit,
+    onHideFromBlend: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
@@ -720,6 +722,18 @@ fun BlendTrackWhySheet(
                         text = contributor.displayName,
                         style = MaterialTheme.typography.bodyLarge,
                     )
+                }
+            }
+            if (onHideFromBlend != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onHideFromBlend()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(Res.string.blend_hide_track))
                 }
             }
             Spacer(modifier = Modifier.height(20.dp))

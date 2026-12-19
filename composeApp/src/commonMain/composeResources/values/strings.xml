@@ -1733,6 +1733,7 @@
     <string name="blend_why_title">Why this track is here</string>
     <string name="blend_why_mutual_favorite">Mutual Favorite</string>
     <string name="blend_why_taste_bridge">Taste Bridge</string>
+    <string name="blend_hide_track">Hide from Blend</string>
     <string name="blend_invite_title">Invite friends to a Blend</string>
     <string name="blend_invite_subtitle">Combine music tastes with up to 4 friends • Updates daily</string>
     <string name="blend_invite_creating">Creating invite link…</string>
