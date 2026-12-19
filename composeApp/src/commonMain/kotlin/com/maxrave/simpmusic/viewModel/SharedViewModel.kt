@@ -43,6 +43,7 @@ import com.maxrave.domain.data.model.lyrics.RomanizationLanguage
 import com.maxrave.domain.manager.DataStoreManager.Values.FALSE
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
 import com.maxrave.common.MERGING_DATA_TYPE
+import com.maxrave.common.MediaStreamKey
 import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
 import com.maxrave.domain.mediaservice.handler.ControlState
 import com.maxrave.domain.mediaservice.version.LivePlaybackSnapshot
@@ -214,13 +215,19 @@ class SharedViewModel(
                 if (cleanId.isBlank() || cleanId != queueItemId || isLocalUri) {
                     null
                 } else {
+                    val streamKey =
+                        MediaStreamKey.of(
+                            rawId = cleanId,
+                            isVideo = targetMode == MediaVersionMode.VIDEO,
+                        )
                     currentItem.copy(
-                        mediaId = cleanId,
-                        uri = null,
+                        mediaId = streamKey.cleanId,
+                        uri = streamKey.encodedKey,
+                        customCacheKey = streamKey.encodedKey,
                         metadata =
                             currentItem.metadata.copy(
                                 description =
-                                    if (targetMode == MediaVersionMode.VIDEO) {
+                                    if (streamKey.isVideo) {
                                         MERGING_DATA_TYPE.VIDEO
                                     } else {
                                         MERGING_DATA_TYPE.SONG

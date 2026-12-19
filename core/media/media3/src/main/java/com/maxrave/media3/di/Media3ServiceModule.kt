@@ -54,6 +54,7 @@ import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.common.Config.PLAYER_CACHE
 import com.maxrave.common.Config.PROCESS_SCOPE
 import com.maxrave.common.MERGING_DATA_TYPE
+import com.maxrave.common.MediaStreamKey
 import com.maxrave.domain.data.model.network.DefaultNetworkArbitrator
 import com.maxrave.domain.data.model.network.NetworkArbitrator
 import com.maxrave.domain.data.model.network.NetworkTier
@@ -832,8 +833,10 @@ private fun provideResolvingDataSourceFactory(
         }
 
     return ResolvingDataSource.Factory(cacheDataSourceFactory) { dataSpec ->
-        val mediaId = dataSpec.key ?: error("No media id")
-        val videoId = mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+        val rawKey = dataSpec.key ?: dataSpec.uri.toString().takeIf { it.isNotBlank() } ?: error("No media id")
+        val streamKey = MediaStreamKey.parse(rawKey)
+        val mediaId = streamKey.encodedKey
+        val videoId = streamKey.cleanId
         // Streamify Vault private playback: the item already points at a decrypted
         // local file (file:// uri under a synthetic vault_private:// mediaId, which
         // must never be resolved as a catalog/YouTube id). Serve it direct; the
@@ -845,20 +848,14 @@ private fun provideResolvingDataSourceFactory(
         // live; failing it is what gets the track rebuilt as HLS — see LiveStreamDetectedException.
         if (LiveStreamRegistry.isLive(videoId)) throw LiveStreamDetectedException(videoId)
         Logger.d("Stream", mediaId)
-        Logger.d("Stream", mediaId.startsWith(MERGING_DATA_TYPE.VIDEO).toString())
+        Logger.d("Stream", streamKey.isVideo.toString())
         if (downloadCache.isFullyCached(mediaId, dataSpec.position)) {
             // Only on the first chunk: the subrange below makes the resolver run once per
             // chunk, and updateFormat is a fire-and-forget youTube.player() call with no
             // in-flight dedup, so leaving it ungated would fan out one request per 5 MiB.
             if (dataSpec.position == 0L) {
                 coroutineScope.launch(Dispatchers.IO) {
-                    streamRepository.updateFormat(
-                        if (mediaId.contains(MERGING_DATA_TYPE.VIDEO)) {
-                            mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
-                        } else {
-                            mediaId
-                        },
-                    )
+                    streamRepository.updateFormat(streamKey.cleanId)
                 }
             }
             Logger.d("Stream", "Downloaded $mediaId")
@@ -866,7 +863,7 @@ private fun provideResolvingDataSourceFactory(
         }
         // Saavn-first upgrade (#557 phase 2): audio items only. Toggle-off, video
         // items and kept-YouTube outcomes fall through to the legacy flow below.
-        val isAudioItem = !mediaId.contains(MERGING_DATA_TYPE.VIDEO)
+        val isAudioItem = !streamKey.isVideo
         if (isAudioItem) {
             try {
                 val upgradedSpec =
@@ -895,13 +892,7 @@ private fun provideResolvingDataSourceFactory(
             // See the note above: once per track, not once per chunk.
             if (dataSpec.position == 0L) {
                 coroutineScope.launch(Dispatchers.IO) {
-                    streamRepository.updateFormat(
-                        if (mediaId.contains(MERGING_DATA_TYPE.VIDEO)) {
-                            mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
-                        } else {
-                            mediaId
-                        },
-                    )
+                    streamRepository.updateFormat(streamKey.cleanId)
                 }
             }
             Logger.d("Stream", "Cached $mediaId")
@@ -924,8 +915,8 @@ private fun provideResolvingDataSourceFactory(
         var dataSpecReturn: DataSpec = dataSpec
         var resolved = false
         runBlocking(Dispatchers.IO) {
-            if (mediaId.contains(MERGING_DATA_TYPE.VIDEO)) {
-                val id = mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+            if (streamKey.isVideo) {
+                val id = streamKey.cleanId
                 streamRepository.getNewFormat(id).lastOrNull()?.let {
                     val videoUrl = it.videoUrl
                     if (videoUrl != null && it.expiredTime > now()) {
