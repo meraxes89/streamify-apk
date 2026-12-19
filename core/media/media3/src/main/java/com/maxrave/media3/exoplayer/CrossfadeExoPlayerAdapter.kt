@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import com.maxrave.common.Config
 import com.maxrave.common.MERGING_DATA_TYPE
 import com.maxrave.domain.data.model.network.NetworkArbitrator
@@ -1292,6 +1293,7 @@ internal class CrossfadeExoPlayerAdapter(
                 }
             }
 
+        val bandwidthMeter = DefaultBandwidthMeter.getSingletonInstance(context)
         val loadControl =
             AdaptiveLoadControl(
                 role = role,
@@ -1300,9 +1302,10 @@ internal class CrossfadeExoPlayerAdapter(
                     val rebufferedRecently =
                         lastRebuffer >= 0L &&
                             (SystemClock.elapsedRealtime() - lastRebuffer) in 0L..NetworkTierClassifier.RECENT_REBUFFER_WINDOW_MS
+                    val estimatedBitrateBps = bandwidthMeter.bitrateEstimate.takeIf { it > 0L } ?: 0L
                     NetworkTierClassifier.classify(
                         isUnmetered = isUnmeteredNetwork(context),
-                        estimatedBitrateBps = 0L,
+                        estimatedBitrateBps = estimatedBitrateBps,
                         rebufferedWithin90s = rebufferedRecently,
                     )
                 },
@@ -1312,6 +1315,7 @@ internal class CrossfadeExoPlayerAdapter(
             ExoPlayer
                 .Builder(context)
                 .setAudioAttributes(audioAttributes, false)
+                .setBandwidthMeter(bandwidthMeter)
                 .setLoadControl(loadControl)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .setHandleAudioBecomingNoisy(ownsSession)

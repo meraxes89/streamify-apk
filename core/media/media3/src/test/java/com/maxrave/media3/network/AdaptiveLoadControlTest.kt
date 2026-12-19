@@ -28,6 +28,16 @@ class AdaptiveLoadControlTest {
             NetworkTier.DEGRADED,
             NetworkTierClassifier.classify(isUnmetered = false, estimatedBitrateBps = 3_000_000L, rebufferedWithin90s = true),
         )
+        // Moderate observed EWMA on unmetered Wi-Fi -> STANDARD (not FAST_UNMETERED).
+        assertEquals(
+            NetworkTier.STANDARD,
+            NetworkTierClassifier.classify(isUnmetered = true, estimatedBitrateBps = 3_000_000L, rebufferedWithin90s = false),
+        )
+        // Slow observed EWMA on metered cellular -> DEGRADED proactively (before rebuffer).
+        assertEquals(
+            NetworkTier.DEGRADED,
+            NetworkTierClassifier.classify(isUnmetered = false, estimatedBitrateBps = 800_000L, rebufferedWithin90s = false),
+        )
     }
 
     @Test

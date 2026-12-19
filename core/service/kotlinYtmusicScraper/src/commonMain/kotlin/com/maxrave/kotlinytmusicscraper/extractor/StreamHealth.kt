@@ -1,6 +1,8 @@
 package com.maxrave.kotlinytmusicscraper.extractor
 
 import com.maxrave.common.ITAG
+import com.maxrave.domain.data.model.network.NetworkArbitrator
+import com.maxrave.domain.data.model.network.TrafficClass
 
 enum class StreamHealthResult {
     HEALTHY,
@@ -37,3 +39,31 @@ internal fun streamHealthVerdict(codes: List<Int>): StreamHealthResult =
         codes.isNotEmpty() && codes.all { it == 401 || it == 403 } -> StreamHealthResult.REJECTED_BY_CDN
         else -> StreamHealthResult.NETWORK_ERROR
     }
+
+/**
+ * Probes [healthProbeCandidates] while honoring [arbitrator] as
+ * [TrafficClass.P2_SPECULATIVE]. When shed under `CRITICAL` pressure, returns
+ * [StreamHealthResult.NETWORK_ERROR] without opening a socket (never
+ * [StreamHealthResult.REJECTED_BY_CDN], so cipher-solver invalidation is not
+ * triggered).
+ */
+internal fun List<Pair<Int, String>>.probeStreamHealth(
+    arbitrator: NetworkArbitrator?,
+    executeHead: (String) -> Int,
+): StreamHealthResult {
+    val candidates = healthProbeCandidates()
+    if (candidates.isEmpty()) return StreamHealthResult.NETWORK_ERROR
+    if (arbitrator != null && !arbitrator.shouldAdmit(TrafficClass.P2_SPECULATIVE)) {
+        return StreamHealthResult.NETWORK_ERROR
+    }
+    val codes = mutableListOf<Int>()
+    for (url in candidates) {
+        if (codes.isNotEmpty() && arbitrator != null && !arbitrator.shouldAdmit(TrafficClass.P2_SPECULATIVE)) {
+            break
+        }
+        val code = executeHead(url)
+        codes += code
+        if (code in 200..299) break
+    }
+    return streamHealthVerdict(codes)
+}
