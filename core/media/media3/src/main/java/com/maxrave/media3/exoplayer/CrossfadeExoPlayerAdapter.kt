@@ -2421,6 +2421,14 @@ internal class CrossfadeExoPlayerAdapter(
             listeners.forEach { it.onVolumeChanged(internalVolume) }
         }
 
+    override fun muteForHandoff(handoffEpoch: Long) {
+        gainMixer.muteForHandoff(handoffEpoch)
+    }
+
+    override fun releaseHandoffMute(expectedEpoch: Long?) {
+        gainMixer.releaseHandoffMute(expectedEpoch)
+    }
+
     override var albumTrackIds: Set<String>
         get() = internalAlbumTrackIds
         set(value) {

@@ -83,6 +83,43 @@ class PlaybackPhase1SeamsTest {
     }
 
     @Test
+    fun h1GainMixerHandoffGateNeverMutatesMasterAndResetsOnStop() {
+        val applied = mutableMapOf<PlayerSlot, Float>()
+        val mixer = GainMixer { slot, volume -> applied[slot] = volume }
+
+        mixer.setMaster(0.8f)
+        assertEquals(0.8f, applied.getValue(PlayerSlot.PRIMARY), 1e-5f)
+
+        // Swap A -> B (epoch 1): muteForHandoff leaves master at 0.8f
+        mixer.muteForHandoff(handoffEpoch = 1L)
+        assertEquals(0.8f, mixer.master, 0f)
+        assertEquals(0f, mixer.handoff, 0f)
+        assertEquals(0f, applied.getValue(PlayerSlot.PRIMARY), 0f)
+
+        // Stale release (epoch 0) is ignored
+        mixer.releaseHandoffMute(expectedEpoch = 0L)
+        assertEquals(0f, mixer.handoff, 0f)
+
+        // Yield / swap back (unconditional release) restores exact master gain
+        mixer.releaseHandoffMute(expectedEpoch = null)
+        assertEquals(1f, mixer.handoff, 0f)
+        assertEquals(0.8f, applied.getValue(PlayerSlot.PRIMARY), 1e-5f)
+
+        // Swap back B -> A (epoch 2), then commit (epoch 2)
+        mixer.muteForHandoff(handoffEpoch = 2L)
+        assertEquals(0f, applied.getValue(PlayerSlot.PRIMARY), 0f)
+        mixer.releaseHandoffMute(expectedEpoch = 2L)
+        assertEquals(0.8f, applied.getValue(PlayerSlot.PRIMARY), 1e-5f)
+
+        // Fail-safe: resetForStop() always resets handoffGate back to 1f
+        mixer.muteForHandoff(handoffEpoch = 3L)
+        mixer.resetForStop()
+        assertEquals(1f, mixer.handoff, 0f)
+        assertEquals(-1L, mixer.handoffEpoch)
+        assertEquals(0.8f, applied.getValue(PlayerSlot.PRIMARY), 1e-5f)
+    }
+
+    @Test
     fun preferencesCacheDefaultsSafelyBeforeUpstreamEmitsAndUpdatesHotValues() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {

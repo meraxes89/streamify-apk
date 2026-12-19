@@ -157,6 +157,18 @@ interface MediaPlayerInterface {
     var sleepFadeFactor: Float
 
     /**
+     * Transient epoch-fenced mute gate for S29 Connect handoff pre-mute / pre-buffer.
+     * Must never mutate the user's [volume] channel.
+     */
+    fun muteForHandoff(handoffEpoch: Long) {}
+
+    /**
+     * Idempotently releases [muteForHandoff]. Passing `expectedEpoch = null` forces
+     * unconditional unmute (yield / stop / teardown).
+     */
+    fun releaseHandoffMute(expectedEpoch: Long? = null) {}
+
+    /**
      * Suppresses crossfade without touching the user's setting.
      *
      * Listen Together needs every device in a room to change track at the same instant; a fade

@@ -259,6 +259,11 @@ interface ConnectPlayerPort {
     suspend fun skipNext()
     suspend fun skipPrev()
     suspend fun setVolumePercent(volumePct: Int)
+    /**
+     * Orthogonal epoch-fenced handoff mute gate. Must NEVER mutate persistent user volume.
+     */
+    suspend fun muteForHandoff(handoffEpoch: Long) = Unit
+    suspend fun releaseHandoffMute(expectedEpoch: Long? = null) = Unit
     suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean)
     suspend fun loadTrackWithSummary(
         summary: ConnectQueueWindowItem,
@@ -284,13 +289,13 @@ interface ConnectPlayerPort {
         return object : PreBufferHandle {
             override suspend fun awaitReady(timeoutMs: Long): Boolean = true
             override suspend fun commitUnmuteAndPlay(adjustedPosMs: Long, targetVolumePct: Int) {
-                setVolumePercent(targetVolumePct)
+                releaseHandoffMute(null)
                 seekTo(adjustedPosMs)
                 play()
             }
             override suspend fun abort() {
                 pause()
-                setVolumePercent(100)
+                releaseHandoffMute(null)
             }
         }
     }
@@ -366,6 +371,22 @@ class MediaPlayerHandlerConnectPort(
                 dispatchConnect(PlaybackCommand.SetVolume(vol)) {
                     handler.player.volume = vol
                 }
+            }
+        }
+    }
+
+    override suspend fun muteForHandoff(handoffEpoch: Long) {
+        txMutex.withLock {
+            withContext(portContext) {
+                handler.player.muteForHandoff(handoffEpoch)
+            }
+        }
+    }
+
+    override suspend fun releaseHandoffMute(expectedEpoch: Long?) {
+        txMutex.withLock {
+            withContext(portContext) {
+                handler.player.releaseHandoffMute(expectedEpoch)
             }
         }
     }
@@ -504,9 +525,6 @@ class MediaPlayerHandlerConnectPort(
         summary: ConnectQueueWindowItem?,
         positionMs: Long,
     ): PreBufferHandle {
-        val restoreVolumePct = withContext(portContext) {
-            (handler.player.volume * 100f).toInt().coerceIn(0, 100)
-        }
         val targetPosMs = (positionMs + EXPECTED_HANDOFF_LEAD_MS).coerceAtLeast(0L)
         val prepareTarget = HandoffTarget(
             handoffEpoch = 0L,
@@ -568,16 +586,14 @@ class MediaPlayerHandlerConnectPort(
                 txMutex.withLock {
                     withContext(portContext) {
                         val targetPos = adjustedPosMs.coerceAtLeast(0L)
-                        val targetVol = targetVolumePct.coerceIn(0, 100) / 100f
                         // Intra-buffer catch-up seek only when hardware position drifted beyond tolerance.
                         if (kotlin.math.abs(handler.getProgress().coerceAtLeast(0L) - targetPos) > CUTOVER_CATCHUP_SEEK_TOLERANCE_MS) {
                             dispatchConnect(PlaybackCommand.SeekTo(targetPos)) {
                                 handler.player.seekTo(targetPos)
                             }
                         }
-                        dispatchConnect(PlaybackCommand.SetVolume(targetVol)) {
-                            handler.player.volume = targetVol
-                        }
+                        // Device-local volume sovereignty: release handoffGate instead of copying remote volumePct.
+                        handler.player.releaseHandoffMute(null)
                         if (!handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Play) {}) {
                             handler.onPlayerEvent(PlayerEvent.PlayPause)
                         }
@@ -595,10 +611,7 @@ class MediaPlayerHandlerConnectPort(
                         if (handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Pause) {}) {
                             handler.onPlayerEvent(PlayerEvent.PlayPause)
                         }
-                        val vol = restoreVolumePct / 100f
-                        dispatchConnect(PlaybackCommand.SetVolume(vol)) {
-                            handler.player.volume = vol
-                        }
+                        handler.player.releaseHandoffMute(null)
                     }
                 }
             }
@@ -614,6 +627,7 @@ class MediaPlayerHandlerConnectPort(
                 dispatchConnect(PlaybackCommand.ClearQueue) {
                     handler.clearMediaItems()
                 }
+                handler.player.releaseHandoffMute(null)
             }
         }
     }
@@ -625,9 +639,7 @@ class MediaPlayerHandlerConnectPort(
     ) = txMutex.withLock {
         withContext(portContext) {
             if (mutedPreBuffer) {
-                dispatchConnect(PlaybackCommand.SetVolume(0f)) {
-                    handler.player.volume = 0f
-                }
+                handler.player.muteForHandoff(0L)
             }
             val currentId = handler.nowPlayingState.value.songEntity?.videoId
                 ?: handler.nowPlayingState.value.mediaItem?.mediaId
@@ -771,6 +783,7 @@ class ConnectPlaybackBridge(
     private var activePreBufferHandle: PreBufferHandle? = null
     private var activePreBufferTarget: HandoffTarget? = null
     private var preBufferJob: Job? = null
+    private var handoffMuteWatchdogJob: Job? = null
 
     @Volatile
     private var started: Boolean = false
@@ -1184,8 +1197,13 @@ class ConnectPlaybackBridge(
     }
 
     fun stop() {
+        handoffMuteWatchdogJob?.cancel()
+        handoffMuteWatchdogJob = null
         preBufferJob?.cancel()
         preBufferJob = null
+        bridgeScope?.launch(mainDispatcher) {
+            runCatching { playerPort.releaseHandoffMute(null) }
+        }
         bridgeScope?.cancel()
         bridgeScope = null
         started = false
@@ -1374,14 +1392,18 @@ class ConnectPlaybackBridge(
                 }
             }
             is ContinuityEffect.PreMuteForHandoff -> {
+                val epoch = coordinator.state.value.handoffEpoch
                 mutationGate.runGuarded {
-                    playerPort.setVolumePercent(0)
+                    playerPort.muteForHandoff(epoch)
+                    armHandoffMuteWatchdog(epoch)
                     playerPort.pause()
                 }
             }
             is ContinuityEffect.RestoreAudioAfterRollback -> {
+                handoffMuteWatchdogJob?.cancel()
+                handoffMuteWatchdogJob = null
                 mutationGate.runGuarded {
-                    playerPort.setVolumePercent(coordinator.state.value.volumePct)
+                    playerPort.releaseHandoffMute(null)
                     playerPort.play()
                 }
             }
@@ -1400,6 +1422,8 @@ class ConnectPlaybackBridge(
                     trackId = tid,
                     initialTargetPosMs = effect.positionMs,
                 )
+                playerPort.muteForHandoff(cur.handoffEpoch)
+                armHandoffMuteWatchdog(cur.handoffEpoch)
                 val handle = playerPort.startPreBuffer(tid, summary, effect.positionMs)
                 activePreBufferTarget = target
                 activePreBufferHandle = handle
@@ -1431,15 +1455,17 @@ class ConnectPlaybackBridge(
                     handle?.abort()
                 }
 
+                handoffMuteWatchdogJob?.cancel()
+                handoffMuteWatchdogJob = null
                 mutationGate.runGuarded {
-                    val targetVol = coordinator.state.value.volumePct
+                    // Device-local volume sovereignty: release handoffGate instead of writing remote volumePct.
+                    playerPort.releaseHandoffMute(effect.epoch)
                     if (isSamePrepare && handle != null) {
                         val liveTargetPosMs = coordinator.state.value.computePlayheadMs(
                             realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs()),
                         ).takeIf { it > 0L } ?: effect.positionMs
-                        handle.commitUnmuteAndPlay(liveTargetPosMs, targetVol)
+                        handle.commitUnmuteAndPlay(liveTargetPosMs, coordinator.state.value.volumePct)
                     } else {
-                        playerPort.setVolumePercent(targetVol)
                         playerPort.seekTo(effect.positionMs)
                         playerPort.play()
                     }
@@ -1447,6 +1473,8 @@ class ConnectPlaybackBridge(
                 }
             }
             ContinuityEffect.AbortMutedPreBuffer -> {
+                handoffMuteWatchdogJob?.cancel()
+                handoffMuteWatchdogJob = null
                 preBufferJob?.cancel()
                 preBufferJob = null
                 activePreBufferTarget = null
@@ -1457,11 +1485,13 @@ class ConnectPlaybackBridge(
                         handle.abort()
                     } else {
                         playerPort.pause()
-                        playerPort.setVolumePercent(coordinator.state.value.volumePct)
                     }
+                    playerPort.releaseHandoffMute(null)
                 }
             }
             ContinuityEffect.YieldAndPauseLocalAudio -> {
+                handoffMuteWatchdogJob?.cancel()
+                handoffMuteWatchdogJob = null
                 preBufferJob?.cancel()
                 preBufferJob = null
                 activePreBufferTarget = null
@@ -1469,8 +1499,17 @@ class ConnectPlaybackBridge(
                     activePreBufferHandle?.abort()
                     activePreBufferHandle = null
                     playerPort.clearLocalSession()
+                    playerPort.releaseHandoffMute(null)
                 }
             }
+        }
+    }
+
+    private fun armHandoffMuteWatchdog(epoch: Long) {
+        handoffMuteWatchdogJob?.cancel()
+        handoffMuteWatchdogJob = bridgeScope?.launch(mainDispatcher) {
+            delay(HANDOFF_MUTE_WATCHDOG_MS)
+            playerPort.releaseHandoffMute(expectedEpoch = epoch)
         }
     }
 
@@ -1666,6 +1705,7 @@ private const val PREBUFFER_SEEK_TOLERANCE_MS = 1_500L
 private const val PREBUFFER_MIN_LEAD_MS = 1_500L
 private const val CUTOVER_JOIN_BUDGET_MS = 3_000L
 private const val CUTOVER_CATCHUP_SEEK_TOLERANCE_MS = 400L
+private const val HANDOFF_MUTE_WATCHDOG_MS = 5_000L
 private const val RECONCILIATION_PLAYING_MS = 10_000L
 private const val RECONCILIATION_PAUSED_MS = 30_000L
 private const val CLOCK_BURST_PROBES = 3
