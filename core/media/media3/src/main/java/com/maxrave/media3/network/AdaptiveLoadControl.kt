@@ -150,7 +150,9 @@ class AdaptiveLoadControl(
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val allocator: DefaultAllocator = DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
 ) : LoadControl {
-    private val currentTier = AtomicReference(tierProvider())
+    // Lazily populated so tierProvider() is not invoked during <init>, avoiding
+    // Kotlin property initialization-order NPEs when callers capture sibling fields.
+    private val currentTier = AtomicReference<NetworkTier?>(null)
     private val consecutiveRebuffers = AtomicInteger(0)
     private val lastRebufferAtMs = AtomicLong(-1L)
     private var isBufferingHysteresisActive = false
@@ -182,7 +184,7 @@ class AdaptiveLoadControl(
     fun currentDurations(): LoadControlDurations =
         LoadControlPolicy.durationsFor(
             role = role,
-            tier = currentTier.get(),
+            tier = currentTier.get() ?: refreshTier(),
             consecutiveRebuffers = consecutiveRebuffers.get(),
         )
 
