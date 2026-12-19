@@ -2309,7 +2309,7 @@ object StreamifySyncEngine : KoinComponent {
                     coordinator.sendPresenceHeartbeat(
                         com.streamify.sync.v5.planec.PlaybackLeaseSnapshot(
                             deviceId = deviceId,
-                            deviceName = deviceInfo.deviceName,
+                            deviceName = deviceInfo.deviceModel,
                             platform = deviceInfo.platform,
                             isPlaying = isCurrentPlaybackActive,
                             trackId = localMediaId,
