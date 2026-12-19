@@ -179,6 +179,8 @@ internal fun AppleMusicQueueBody(
     activePillContent: Color,
     modifier: Modifier = Modifier,
     bottomDeckOverlayPadding: Dp = 0.dp,
+    measuredDeckHeightPx: () -> Float = { 0f },
+    deckVisibility: () -> Float = { 1f },
     onHidePlayer: () -> Unit = {},
     onRevealPlayer: () -> Unit = {},
     onAtTopChanged: (Boolean) -> Unit = {},
@@ -304,7 +306,12 @@ internal fun AppleMusicQueueBody(
                             Modifier
                         },
                     ).nestedScroll(queueDeckScrollConnection)
-                    .appleMusicVerticalFadeEdges(topFade = QUEUE_TOP_FADE, bottomFade = QUEUE_BOTTOM_FADE),
+                    .appleMusicDeckAwareFadeMask(
+                        topFadeDp = QUEUE_TOP_FADE,
+                        baseBottomFadeDp = QUEUE_BOTTOM_FADE,
+                        measuredDeckHeightPx = measuredDeckHeightPx,
+                        deckVisibility = deckVisibility,
+                    ),
         ) {
             LazyColumn(
                 state = lazyListState,

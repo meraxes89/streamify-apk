@@ -2,7 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-19
-* Verified against: `b1db91342c10b695de01c59990f0aea2e88669df`
+* Verified against: `fbb747276a29e4c92e435983fe7f40b79d29a64f`
 
 ## Context
 
@@ -51,4 +51,4 @@ Introduce a single epoch-fenced `MediaVersionSwitchCoordinator` driving four syn
 - Device/runtime gates: 120 Hz visual parity + collapse fade (`V6`) and Reduce Motion / KMP target parity (`V7`).
 
 ---
-<!-- doc-verified-against: b1db91342c10b695de01c59990f0aea2e88669df -->
+<!-- doc-verified-against: fbb747276a29e4c92e435983fe7f40b79d29a64f -->

@@ -6,6 +6,8 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import com.maxrave.common.MERGING_DATA_TYPE
+import com.maxrave.common.MediaStreamKey
 import com.maxrave.domain.data.player.GenericMediaItem
 import com.maxrave.domain.data.player.GenericMediaMetadata
 import com.maxrave.domain.data.player.GenericPlaybackParameters
@@ -22,8 +24,16 @@ fun GenericMediaItem.toMedia3MediaItem(): MediaItem {
             .setMediaId(mediaId)
             .setMediaMetadata(metadata.toMedia3MediaMetadata())
 
-    uri?.let { builder.setUri(it) }
-    customCacheKey?.let { builder.setCustomCacheKey(it) }
+    val effectiveUri =
+        uri?.takeIf { it.isNotBlank() }
+            ?: customCacheKey?.takeIf { it.isNotBlank() }
+            ?: MediaStreamKey
+                .of(
+                    rawId = mediaId,
+                    isVideo = metadata.description?.contains(MERGING_DATA_TYPE.VIDEO) == true,
+                ).encodedKey
+    val effectiveCacheKey = customCacheKey?.takeIf { it.isNotBlank() } ?: effectiveUri
+    builder.setUri(effectiveUri).setCustomCacheKey(effectiveCacheKey)
 
     return builder.build()
 }

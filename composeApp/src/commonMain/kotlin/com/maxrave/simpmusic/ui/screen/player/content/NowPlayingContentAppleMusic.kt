@@ -295,6 +295,7 @@ fun NowPlayingContentAppleMusic(
     var isDraggingVolume by remember { mutableStateOf(false) }
     var lyricsInteractionNonce by remember { mutableIntStateOf(0) }
     var measuredDeckHeightDp by remember { mutableStateOf(260.dp) }
+    var measuredDeckHeightPx by remember { mutableStateOf(with(localDensity) { 260.dp.toPx() }) }
     var measuredTitleHeightDp by remember { mutableStateOf(58.dp) }
     var isQueueAtTop by remember { mutableStateOf(true) }
     val flickThresholdPxPerSec = with(localDensity) { QUEUE_FLICK_VELOCITY_DP_PER_SEC.toPx() }
@@ -633,6 +634,8 @@ fun NowPlayingContentAppleMusic(
                                             lyricsInteractionNonce++
                                         },
                                         bottomDeckOverlayPadding = measuredDeckHeightDp,
+                                        measuredDeckHeightPx = { measuredDeckHeightPx },
+                                        deckVisibility = { motionState.deckVisibility.value },
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -646,6 +649,8 @@ fun NowPlayingContentAppleMusic(
                                         activePillContainer = activePillContainer,
                                         activePillContent = activePillContent,
                                         bottomDeckOverlayPadding = measuredDeckHeightDp + 16.dp,
+                                        measuredDeckHeightPx = { measuredDeckHeightPx },
+                                        deckVisibility = { motionState.deckVisibility.value },
                                         onHidePlayer = {
                                             motionState.setDeckVisible(
                                                 visible = false,
@@ -716,6 +721,7 @@ fun NowPlayingContentAppleMusic(
                             .fillMaxWidth()
                             .onSizeChanged { size ->
                                 if (motionState.deckVisibility.value == 1f && size.height > 0) {
+                                    measuredDeckHeightPx = size.height.toFloat()
                                     measuredDeckHeightDp = with(localDensity) { size.height.toDp() }
                                 }
                             }.offset {
