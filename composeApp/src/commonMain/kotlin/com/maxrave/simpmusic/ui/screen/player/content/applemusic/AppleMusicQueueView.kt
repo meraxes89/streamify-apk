@@ -2,7 +2,9 @@
 
 package com.maxrave.simpmusic.ui.screen.player.content.applemusic
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -45,11 +47,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.manager.DataStoreManager
@@ -69,6 +76,7 @@ import com.maxrave.simpmusic.ui.icon.Shuffle
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingContentActions
 import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingContentState
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.viewModel.UIEvent
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.map
@@ -102,47 +110,16 @@ internal fun AppleMusicQueueView(
     outputName: String?,
     onOpenOutput: () -> Unit,
     modifier: Modifier = Modifier,
+    showBottomCluster: Boolean = true,
+    bottomDeckOverlayPadding: Dp = 0.dp,
+    onHidePlayer: () -> Unit = {},
+    onRevealPlayer: () -> Unit = {},
+    onAtTopChanged: (Boolean) -> Unit = {},
+    extraNestedScrollConnection: NestedScrollConnection? = null,
     dataStoreManager: DataStoreManager = koinInject(),
     musicServiceHandler: MediaPlayerHandler = koinInject(),
 ) {
     val localDensity = LocalDensity.current
-    val coroutineScope = rememberCoroutineScope()
-
-    // Upcoming tracks live in the SAME index space as musicServiceHandler.swap(from, to) and
-    // removeMediaItem(index): artworkQueue == queueData.data.listTracks, and both operations
-    // read/write that list (and the player timeline) at the SAME position — confirmed by reading
-    // MediaServiceHandlerImpl.removeMediaItem/swap and CrossfadeExoPlayerAdapter's queue mutations,
-    // which all treat their index argument as "current shuffle/display order", i.e. exactly
-    // artworkQueue's own order. `offset` converts a position
-    // within this UPCOMING-ONLY sublist back to that absolute space.
-    val offset = state.currentOrderIndex + 1
-    // withIndex() BEFORE drop(), so every row carries the index it had in the full queue.
-    //
-    // This used to be a plain drop() with `offset + localIndex` added back at click time, and that
-    // is exactly where the Apple Music queue diverged from QueueBottomSheet — which never computes
-    // an index at all, it reads the one itemsIndexed hands it over the whole list. Adding the
-    // offset back makes every row's identity depend on state.currentOrderIndex, a value DERIVED in
-    // the shell; the moment that derivation is off by anything, the row the user tapped and the
-    // index sent to the player are two different songs. Carrying the original index removes the
-    // arithmetic, so a wrong currentOrderIndex can now only cut the list in the wrong PLACE — it
-    // can no longer play the wrong song, because the index travels with the track it belongs to.
-    val upcoming =
-        remember(state.artworkQueue, state.currentOrderIndex) {
-            if (state.currentOrderIndex < 0) emptyList() else state.artworkQueue.withIndex().drop(offset)
-        }
-    // Row keys by track, NOT by position: a radio queue drops played tracks off the front, and a
-    // position-based key changes for every row when that happens, so the list loses its scroll
-    // anchor and jumps under the user. The occurrence number keeps it unique when a radio repeats
-    // a song. Indexed by the ABSOLUTE queue position each row carries.
-    val rowKeys =
-        remember(state.artworkQueue) {
-            val seen = HashMap<String, Int>(state.artworkQueue.size)
-            state.artworkQueue.map { track ->
-                val occurrence = seen.getOrElse(track.videoId) { 0 }
-                seen[track.videoId] = occurrence + 1
-                "${track.videoId}#$occurrence"
-            }
-        }
 
     Column(modifier = modifier.fillMaxSize()) {
         // statusBars + 20dp, not a bare status-bar offset: the grabber that
@@ -155,6 +132,79 @@ internal fun AppleMusicQueueView(
                 ),
         )
         AppleMusicCompactHeader(state = state, actions = actions, typography = typography)
+
+        AppleMusicQueueBody(
+            state = state,
+            actions = actions,
+            typography = typography,
+            activePillContainer = activePillContainer,
+            activePillContent = activePillContent,
+            bottomDeckOverlayPadding = bottomDeckOverlayPadding,
+            onHidePlayer = onHidePlayer,
+            onRevealPlayer = onRevealPlayer,
+            onAtTopChanged = onAtTopChanged,
+            extraNestedScrollConnection = extraNestedScrollConnection,
+            dataStoreManager = dataStoreManager,
+            musicServiceHandler = musicServiceHandler,
+            modifier = Modifier.weight(1f),
+        )
+
+        if (showBottomCluster) {
+            AppleMusicBottomCluster(
+                state = state,
+                actions = actions,
+                typography = typography,
+                viewState = viewState,
+                onSelectView = onSelectView,
+                activePillContainer = activePillContainer,
+                activePillContent = activePillContent,
+                deviceVolumeController = deviceVolumeController,
+                outputName = outputName,
+                onOpenOutput = onOpenOutput,
+            )
+        }
+    }
+}
+
+/**
+ * Pure queue body (pills + Continue Playing header + LazyColumn) with no compact header and no
+ * bottom cluster, consumed directly by `NowPlayingContentAppleMusic`'s Unified Chrome Shell.
+ */
+@Composable
+internal fun AppleMusicQueueBody(
+    state: NowPlayingContentState,
+    actions: NowPlayingContentActions,
+    typography: AppleMusicTypography,
+    activePillContainer: Color,
+    activePillContent: Color,
+    modifier: Modifier = Modifier,
+    bottomDeckOverlayPadding: Dp = 0.dp,
+    onHidePlayer: () -> Unit = {},
+    onRevealPlayer: () -> Unit = {},
+    onAtTopChanged: (Boolean) -> Unit = {},
+    extraNestedScrollConnection: NestedScrollConnection? = null,
+    dataStoreManager: DataStoreManager = koinInject(),
+    musicServiceHandler: MediaPlayerHandler = koinInject(),
+) {
+    val localDensity = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val offset = state.currentOrderIndex + 1
+    val upcoming =
+        remember(state.artworkQueue, state.currentOrderIndex) {
+            if (state.currentOrderIndex < 0) emptyList() else state.artworkQueue.withIndex().drop(offset)
+        }
+    val rowKeys =
+        remember(state.artworkQueue) {
+            val seen = HashMap<String, Int>(state.artworkQueue.size)
+            state.artworkQueue.map { track ->
+                val occurrence = seen.getOrElse(track.videoId) { 0 }
+                seen[track.videoId] = occurrence + 1
+                "${track.videoId}#$occurrence"
+            }
+        }
+
+    Column(modifier = modifier.fillMaxSize()) {
         AppleMusicQueuePillsRow(
             state = state,
             actions = actions,
@@ -172,27 +222,61 @@ internal fun AppleMusicQueueView(
         )
 
         val lazyListState = rememberLazyListState()
-        // rememberDragDropState stores this lambda in remember(lazyListState), so it is frozen at
-        // FIRST composition — capturing `offset` directly would keep using the offset from the
-        // track that was playing back then and swap the wrong two rows after any track change.
+        val isAtTop by remember(lazyListState) {
+            derivedStateOf {
+                lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
+            }
+        }
+        val latestOnAtTopChanged by rememberUpdatedState(onAtTopChanged)
+        LaunchedEffect(isAtTop) {
+            latestOnAtTopChanged(isAtTop)
+        }
+        val scrollHysteresisPx = with(localDensity) { QUEUE_DECK_SCROLL_HYSTERESIS_DP.toPx() }
+        val latestOnHidePlayer by rememberUpdatedState(onHidePlayer)
+        val latestOnRevealPlayer by rememberUpdatedState(onRevealPlayer)
+        val queueDeckScrollConnection =
+            remember(lazyListState, scrollHysteresisPx) {
+                var scrollAccumPx = 0f
+                object : NestedScrollConnection {
+                    override fun onPostScroll(
+                        consumed: Offset,
+                        available: Offset,
+                        source: NestedScrollSource,
+                    ): Offset {
+                        if (source == NestedScrollSource.UserInput) {
+                            if (lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0) {
+                                scrollAccumPx = 0f
+                                latestOnRevealPlayer()
+                            } else if (consumed.y != 0f) {
+                                if ((consumed.y < 0f && scrollAccumPx > 0f) || (consumed.y > 0f && scrollAccumPx < 0f)) {
+                                    scrollAccumPx = 0f
+                                }
+                                scrollAccumPx += consumed.y
+                                if (scrollAccumPx <= -scrollHysteresisPx) {
+                                    scrollAccumPx = 0f
+                                    latestOnHidePlayer()
+                                } else if (scrollAccumPx >= scrollHysteresisPx) {
+                                    scrollAccumPx = 0f
+                                    latestOnRevealPlayer()
+                                }
+                            }
+                        }
+                        return Offset.Zero
+                    }
+                }
+            }
         val currentOffset by rememberUpdatedState(offset)
         val dragDropState =
             rememberDragDropState(lazyListState) { from, to ->
                 actions.onMoveQueueItem(from + currentOffset, to + currentOffset)
             }
 
-        // Follow the track change. The list holds only what is still to come, so every time the
-        // player advances the row that was at the top leaves it and everything shifts up by one —
-        // but the scroll offset does not move, so a queue the user had scrolled through stays
-        // parked mid-list with the track that is actually next off-screen. Re-anchoring to the top
-        // is what "showing the current position" means for an upcoming-only list.
         LaunchedEffect(state.currentOrderIndex) {
             if (state.currentOrderIndex >= 0) {
                 lazyListState.animateScrollToItem(0)
             }
         }
 
-        // Endless/radio queues page in as you scroll — same trigger QueueBottomSheet uses.
         val loadMoreState by remember {
             derivedStateOf { musicServiceHandler.queueData.value?.queueState ?: QueueData.StateSource.STATE_CREATED }
         }
@@ -213,14 +297,18 @@ internal fun AppleMusicQueueView(
             modifier =
                 Modifier
                     .weight(1f)
+                    .then(
+                        if (extraNestedScrollConnection != null) {
+                            Modifier.nestedScroll(extraNestedScrollConnection)
+                        } else {
+                            Modifier
+                        },
+                    ).nestedScroll(queueDeckScrollConnection)
                     .appleMusicVerticalFadeEdges(topFade = QUEUE_TOP_FADE, bottomFade = QUEUE_BOTTOM_FADE),
         ) {
             LazyColumn(
                 state = lazyListState,
-                // Space at BOTH ends equal to the fade at that end, so each fade lands on blank
-                // space instead of dissolving a real row. Only the bottom had it, which is why the
-                // first upcoming track — the one you most want to read — came up half faded out.
-                contentPadding = PaddingValues(top = QUEUE_TOP_FADE, bottom = QUEUE_BOTTOM_FADE),
+                contentPadding = PaddingValues(top = QUEUE_TOP_FADE, bottom = QUEUE_BOTTOM_FADE + bottomDeckOverlayPadding),
                 modifier =
                     Modifier
                         .fillMaxSize()
@@ -292,22 +380,9 @@ internal fun AppleMusicQueueView(
             }
             VerticalScrollBar(
                 scrollState = lazyListState,
-                modifier = Modifier.padding(top = QUEUE_TOP_FADE, bottom = QUEUE_BOTTOM_FADE),
+                modifier = Modifier.padding(top = QUEUE_TOP_FADE, bottom = QUEUE_BOTTOM_FADE + bottomDeckOverlayPadding),
             )
         }
-
-        AppleMusicBottomCluster(
-            state = state,
-            actions = actions,
-            typography = typography,
-            viewState = viewState,
-            onSelectView = onSelectView,
-            activePillContainer = activePillContainer,
-            activePillContent = activePillContent,
-            deviceVolumeController = deviceVolumeController,
-            outputName = outputName,
-            onOpenOutput = onOpenOutput,
-        )
     }
 }
 
@@ -369,6 +444,17 @@ private fun AppleMusicQueuePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reduceMotion = LocalReduceMotion.current
+    val containerColor by animateColorAsState(
+        targetValue = if (active) activeContainer else AppleMusicPillInactive,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180, easing = FastOutSlowInEasing),
+        label = "appleMusicQueuePillContainer",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (active) activeContent else Color.White,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180, easing = FastOutSlowInEasing),
+        label = "appleMusicQueuePillContent",
+    )
     Box(
         modifier =
             modifier
@@ -377,14 +463,14 @@ private fun AppleMusicQueuePill(
                 .appleMusicPressInflate(pressedScale = 1.08f)
                 .height(40.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(if (active) activeContainer else AppleMusicPillInactive)
+                .background(containerColor)
                 .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = "",
-            tint = if (active) activeContent else Color.White,
+            tint = contentColor,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -400,6 +486,7 @@ private fun AppleMusicContinuePlayingHeader(
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val reduceMotion = LocalReduceMotion.current
     // remember the mapped flow: a bare .map in composition builds a new Flow every recomposition
     // (FlowOperatorInvokedInComposition, promoted to an error here).
     val endlessQueueFlow =
@@ -407,58 +494,70 @@ private fun AppleMusicContinuePlayingHeader(
             dataStoreManager.endlessQueue.map { it == DataStoreManager.TRUE }
         }
     val endlessQueueEnabled by endlessQueueFlow.collectAsStateWithLifecycle(initialValue = false)
+    val baseHeading = stringResource(if (state.screenData.isRadioQueue) Res.string.radio_mix else Res.string.now_playing)
+    val headingText =
+        buildString {
+            append(baseHeading)
+            when (state.controllerState.repeatState) {
+                is RepeatState.One -> append(" · Repeat One")
+                is RepeatState.All -> append(" · Repeat All")
+                else -> Unit
+            }
+            if (state.controllerState.isShuffle) append(" · Shuffle")
+        }
+    val source = state.screenData.playlistName
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Two stacked lines instead of one "Continue Playing": the small label says WHAT this
-            // section is, the line under it says WHERE the queue came from. A queue with no source
-            // name (a bare radio, a restored session) simply drops the second line rather than
-            // printing an empty one.
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(if (state.screenData.isRadioQueue) Res.string.radio_mix else Res.string.now_playing),
-                    style = typography.queueSectionSubtitle,
-                )
-                val source = state.screenData.playlistName
-                if (source.isNotBlank()) {
+        QueueHeadingLayout(
+            modifier = Modifier.fillMaxWidth(),
+            reduceAnimation = reduceMotion,
+            textEndGap = 12.dp,
+            actions = { _ ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = source,
-                        style = typography.queueSectionHeader,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = stringResource(Res.string.endless_queue),
+                        style = typography.queueSectionSubtitle,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                    Switch(
+                        checked = endlessQueueEnabled,
+                        onCheckedChange = { checked ->
+                            coroutineScope.launch { dataStoreManager.setEndlessQueue(checked) }
+                        },
+                        colors =
+                            SwitchDefaults.colors(
+                                checkedTrackColor = activePillContainer,
+                                checkedThumbColor = activePillContent,
+                                checkedBorderColor = Color.Transparent,
+                                uncheckedTrackColor = Color.Transparent,
+                                uncheckedBorderColor = Color.White.copy(alpha = 0.45f),
+                                uncheckedThumbColor = Color.White.copy(alpha = 0.75f),
+                            ),
+                        modifier = Modifier.appleMusicPressInflate(pressedScale = 1.08f),
                     )
                 }
-            }
-            // The switch needs its own label, exactly like the queue sheet's — unlabelled it
-            // reads as a mystery toggle.
-            Text(
-                text = stringResource(Res.string.endless_queue),
-                style = typography.queueSectionSubtitle,
-                modifier = Modifier.padding(end = 8.dp),
-            )
-            Switch(
-                checked = endlessQueueEnabled,
-                onCheckedChange = { checked ->
-                    coroutineScope.launch { dataStoreManager.setEndlessQueue(checked) }
-                },
-                colors =
-                    SwitchDefaults.colors(
-                        // On state takes the artwork-derived pair this style already uses for its
-                        // active pills, instead of the theme's green — on a page painted from the
-                        // cover art, a fixed accent is the one element that does not belong to the
-                        // record playing.
-                        checkedTrackColor = activePillContainer,
-                        checkedThumbColor = activePillContent,
-                        checkedBorderColor = Color.Transparent,
-                        // Transparent when off, so the control reads as an outline sitting on the
-                        // page rather than a grey slab: this row has no surface of its own, and
-                        // Material's default unchecked track paints one.
-                        uncheckedTrackColor = Color.Transparent,
-                        uncheckedBorderColor = Color.White.copy(alpha = 0.45f),
-                        uncheckedThumbColor = Color.White.copy(alpha = 0.75f),
-                    ),
-                modifier = Modifier.appleMusicPressInflate(pressedScale = 1.08f),
-            )
-        }
+            },
+            text = { widths ->
+                Column {
+                    QueueHeadingText(
+                        text = headingText,
+                        width = widths,
+                        style = typography.queueSectionSubtitle,
+                        color = typography.queueSectionSubtitle.color,
+                        reduceAnimation = reduceMotion,
+                    )
+                    if (source.isNotBlank()) {
+                        Box(modifier = Modifier.queueSectionPresence(visible = true, reduceAnimation = reduceMotion)) {
+                            Text(
+                                text = source,
+                                style = typography.queueSectionHeader,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            },
+        )
     }
 }
 
@@ -466,3 +565,4 @@ private fun AppleMusicContinuePlayingHeader(
 // once so the two can never drift apart.
 private val QUEUE_TOP_FADE = 24.dp
 private val QUEUE_BOTTOM_FADE = 48.dp
+private val QUEUE_DECK_SCROLL_HYSTERESIS_DP = 24.dp

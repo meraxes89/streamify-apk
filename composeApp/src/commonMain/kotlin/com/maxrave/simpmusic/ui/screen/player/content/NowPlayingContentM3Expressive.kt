@@ -113,6 +113,7 @@ import com.maxrave.simpmusic.ui.icon.FavoriteBorder
 import com.maxrave.simpmusic.ui.icon.Headphones
 import com.maxrave.simpmusic.ui.icon.Info
 import com.maxrave.simpmusic.ui.icon.MoreVert
+import com.maxrave.simpmusic.ui.component.menu.menuAnchor
 import com.maxrave.simpmusic.ui.icon.PlaylistAdd
 import com.maxrave.simpmusic.ui.icon.QueueMusic
 import com.maxrave.simpmusic.ui.icon.Repeat
@@ -422,7 +423,7 @@ private fun NowPlayingM3ExpressiveLayout(
                                 containerColor = colorScheme.surfaceContainerHigh,
                                 contentColor = colorScheme.onSurface,
                             ),
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(44.dp).menuAnchor(),
                     ) {
                         Icon(
                             imageVector = SimpIcons.MoreVert,

@@ -137,6 +137,9 @@ import com.maxrave.domain.data.model.searchResult.playlists.PlaylistsResult
 import com.maxrave.domain.data.model.searchResult.songs.Artist
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.mediaservice.handler.AddToQueueBlock
+import com.maxrave.domain.mediaservice.version.MediaVersionMode
+import com.maxrave.domain.mediaservice.version.MediaVersionSwitchState
+import com.maxrave.domain.mediaservice.version.SwitchPhase
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.roles.PlaybackStateReader
 import com.maxrave.domain.mediaservice.handler.QueueData
@@ -168,6 +171,7 @@ import com.maxrave.simpmusic.ui.icon.DownloadForOffline
 import com.maxrave.simpmusic.ui.icon.DownloadForOfflineOutlined
 import com.maxrave.simpmusic.ui.icon.Downloading
 import com.maxrave.simpmusic.ui.icon.Edit
+import com.maxrave.simpmusic.ui.icon.Favorite
 import com.maxrave.simpmusic.ui.icon.FavoriteBorder
 import com.maxrave.simpmusic.ui.icon.Info
 import com.maxrave.simpmusic.ui.icon.KeyboardArrowDown
@@ -175,6 +179,8 @@ import com.maxrave.simpmusic.ui.icon.KeyboardDoubleArrowDown
 import com.maxrave.simpmusic.ui.icon.KeyboardDoubleArrowUp
 import com.maxrave.simpmusic.ui.icon.SkipNext
 import com.maxrave.simpmusic.ui.icon.Lyrics
+import com.maxrave.simpmusic.ui.icon.Movie
+import com.maxrave.simpmusic.ui.icon.MusicNote
 import com.maxrave.simpmusic.ui.icon.MusicOff
 import com.maxrave.simpmusic.ui.icon.PeopleAlt
 import com.maxrave.simpmusic.ui.icon.PlayCircle
@@ -204,6 +210,16 @@ import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetUIEvent
 import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetUIState
 import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.maxrave.simpmusic.expect.ui.AppHaptic
+import com.maxrave.simpmusic.expect.ui.rememberAppHaptics
+import com.maxrave.simpmusic.ui.component.menu.IosMenuOverlayEntry
+import com.maxrave.simpmusic.ui.component.menu.IosMenuQuickAction
+import com.maxrave.simpmusic.ui.component.menu.IosMenuQuickActions
+import com.maxrave.simpmusic.ui.component.menu.IosMenuRow
+import com.maxrave.simpmusic.ui.component.menu.IosMenuSeparator
+import com.maxrave.simpmusic.ui.component.menu.LocalMenuOriginRegistry
+import com.maxrave.simpmusic.ui.component.menu.LocalMenuOverlayController
+import com.maxrave.simpmusic.ui.component.menu.iosMenuColors
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.map
@@ -1443,6 +1459,12 @@ fun NowPlayingBottomSheet(
     youTubeDislike: YouTubeDislikeState? = null,
     /** Called with the videoId of the track this sheet shows. */
     onYouTubeDislike: (videoId: String) -> Unit = {},
+    /** Avoids live backdrop blur over active video/Canvas surfaces to prevent HWUI/decoder artifacts. */
+    preferOpaqueOverVideo: Boolean = false,
+    /** Epoch-fenced per-track audio↔video switch state (ADR-040). Null hides the toggle row. */
+    mediaVersionSwitchState: MediaVersionSwitchState? = null,
+    /** Invoked when tapping "Switch to video" / "Switch to audio" in the 3-dots menu (ADR-040). */
+    onToggleMediaVersion: (() -> Unit)? = null,
     dataStoreManager: DataStoreManager = koinInject<DataStoreManager>(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -1575,7 +1597,408 @@ fun NowPlayingBottomSheet(
 
     val hasChildSheetOpen =
         addToAPlaylist || artist || sleepTimer || sleepTimerWarning || changePlaybackSpeedPitch || showTrackCredits
-    if (isBottomSheetVisible && !hasChildSheetOpen) {
+    val overlayController = LocalMenuOverlayController.current
+    val originRegistry = LocalMenuOriginRegistry.current
+    val appHaptics = rememberAppHaptics()
+
+    if (overlayController != null) {
+        val entryId = remember { Any() }
+        val menuActive = isBottomSheetVisible && !hasChildSheetOpen
+        val consumedOrigin = remember(menuActive) { if (menuActive) originRegistry.consume() else null }
+        val dismissOverlay: () -> Unit = {
+            overlayController.dismiss(entryId)
+            onDismiss()
+        }
+        val closeForSubSheet: () -> Unit = {
+            overlayController.dismiss(entryId)
+        }
+        androidx.compose.runtime.DisposableEffect(overlayController, menuActive, consumedOrigin, preferOpaqueOverVideo) {
+            if (menuActive) {
+                overlayController.show(
+                    IosMenuOverlayEntry(
+                        id = entryId,
+                        origin = consumedOrigin,
+                        preferOpaqueOverVideo = preferOpaqueOverVideo,
+                        forceDark = true,
+                        onDismiss = dismissOverlay,
+                        content = {
+                            val menuColors = iosMenuColors(forceDark = true)
+                            var drawnAny = false
+                            fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
+
+                            val liked = uiState.songUIState.liked
+                            val artistSubtitle = uiState.songUIState.listArtists
+                                .toListName()
+                                .connectArtists()
+                                .takeIf { it.isNotBlank() }
+
+                            // Quick-actions strip (Like / Dislike / Share)
+                            if (startsGroup()) IosMenuSeparator(menuColors)
+                            IosMenuQuickActions {
+                                IosMenuQuickAction(
+                                    icon = if (liked) SimpIcons.Favorite else SimpIcons.FavoriteBorder,
+                                    label = stringResource(if (liked) Res.string.liked else Res.string.like),
+                                    tint = if (liked) seed else null,
+                                    colors = menuColors,
+                                    onClick = {
+                                        appHaptics.play(if (liked) AppHaptic.ToggleOff else AppHaptic.ToggleOn)
+                                        viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.ToggleLike)
+                                    },
+                                )
+                                if (youTubeDislike != null) {
+                                    IosMenuQuickAction(
+                                        icon = SimpIcons.ThumbDownOutline,
+                                        label = stringResource(
+                                            when (youTubeDislike) {
+                                                YouTubeDislikeState.DISLIKE -> Res.string.dislike_on_youtube
+                                                YouTubeDislikeState.DISLIKING -> Res.string.disliking
+                                                YouTubeDislikeState.DISLIKED -> Res.string.disliked
+                                            },
+                                        ),
+                                        enabled = youTubeDislike == YouTubeDislikeState.DISLIKE,
+                                        colors = menuColors,
+                                        onClick = { onYouTubeDislike(uiState.songUIState.videoId) },
+                                    )
+                                }
+                                IosMenuQuickAction(
+                                    icon = SimpIcons.Share,
+                                    label = stringResource(Res.string.share),
+                                    colors = menuColors,
+                                    onClick = {
+                                        viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.Share)
+                                        dismissOverlay()
+                                    },
+                                )
+                            }
+
+                            // Group 1: Contextual Queue / Removal
+                            val hasContextual =
+                                queuePosition != null ||
+                                    onDelete != null ||
+                                    onHideFromBlend != null ||
+                                    onLibraryDelete != null ||
+                                    onRemoveFromCache != null
+                            if (hasContextual) {
+                                if (startsGroup()) IosMenuSeparator(menuColors)
+                                if (queuePosition != null) {
+                                    QueueItemActions(position = queuePosition, onDone = dismissOverlay)
+                                }
+                                if (onDelete != null) {
+                                    IosMenuRow(
+                                        label = stringResource(Res.string.delete_song_from_playlist),
+                                        icon = SimpIcons.Delete,
+                                        colors = menuColors,
+                                        onClick = {
+                                            dismissOverlay()
+                                            onDelete()
+                                        },
+                                    )
+                                }
+                                if (onHideFromBlend != null) {
+                                    IosMenuRow(
+                                        label = "Hide from Blend",
+                                        icon = SimpIcons.VisibilityOff,
+                                        colors = menuColors,
+                                        onClick = {
+                                            dismissOverlay()
+                                            onHideFromBlend()
+                                        },
+                                    )
+                                }
+                                if (onLibraryDelete != null) {
+                                    IosMenuRow(
+                                        label = stringResource(Res.string.delete),
+                                        icon = SimpIcons.Delete,
+                                        colors = menuColors,
+                                        onClick = {
+                                            dismissOverlay()
+                                            onLibraryDelete()
+                                        },
+                                    )
+                                }
+                                if (onRemoveFromCache != null) {
+                                    IosMenuRow(
+                                        label = stringResource(Res.string.remove_from_cache),
+                                        icon = SimpIcons.Delete,
+                                        colors = menuColors,
+                                        onClick = {
+                                            dismissOverlay()
+                                            onRemoveFromCache()
+                                        },
+                                    )
+                                }
+                            }
+
+                            // Group 2: Playback & Library
+                            if (startsGroup()) IosMenuSeparator(menuColors)
+                            if (
+                                onToggleMediaVersion != null &&
+                                mediaVersionSwitchState != null &&
+                                mediaVersionSwitchState.isVideoAvailableForCurrentTrack
+                            ) {
+                                val isSwitching =
+                                    mediaVersionSwitchState.phase == SwitchPhase.RESOLVING_STREAM ||
+                                        mediaVersionSwitchState.phase == SwitchPhase.SWAPPING_PLAYER
+                                val isVideoMode = mediaVersionSwitchState.targetMode == MediaVersionMode.VIDEO
+                                IosMenuRow(
+                                    label =
+                                        when {
+                                            isSwitching -> "Switching…"
+                                            isVideoMode -> "Switch to audio"
+                                            else -> "Switch to video"
+                                        },
+                                    icon = if (isVideoMode) SimpIcons.MusicNote else SimpIcons.Movie,
+                                    enabled = !isSwitching,
+                                    colors = menuColors,
+                                    trailing =
+                                        if (isSwitching) {
+                                            {
+                                                CircularProgressIndicator(
+                                                    color = menuColors.label,
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                    onClick = {
+                                        onToggleMediaVersion()
+                                        dismissOverlay()
+                                    },
+                                )
+                            }
+                            IosMenuRow(
+                                label = stringResource(Res.string.start_radio),
+                                icon = SimpIcons.Sensors,
+                                colors = menuColors,
+                                onClick = {
+                                    viewModel.onUIEvent(
+                                        NowPlayingBottomSheetUIEvent.StartRadio(
+                                            videoId = uiState.songUIState.videoId,
+                                            name = "\"${uiState.songUIState.title}\" ${runBlocking { getString(Res.string.radio) }}",
+                                        ),
+                                    )
+                                    dismissOverlay()
+                                },
+                            )
+                            if (queuePosition == null) {
+                                val addToQueueBlock = rememberAddToQueueBlock()
+                                if (addToQueueBlock == null) {
+                                    IosMenuRow(
+                                        label = stringResource(Res.string.play_next),
+                                        icon = SimpIcons.PlayCircle,
+                                        colors = menuColors,
+                                        onClick = {
+                                            viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.PlayNext)
+                                            dismissOverlay()
+                                        },
+                                    )
+                                }
+                                IosMenuRow(
+                                    label = stringResource(
+                                        if (addToQueueBlock != null) Res.string.play_next else addToQueueBlock.addToQueueLabel(),
+                                    ),
+                                    icon = if (addToQueueBlock != null) SimpIcons.PlayCircle else SimpIcons.QueueMusic,
+                                    colors = menuColors,
+                                    onClick = {
+                                        viewModel.onUIEvent(
+                                            if (addToQueueBlock != null) {
+                                                NowPlayingBottomSheetUIEvent.PlayNext
+                                            } else {
+                                                NowPlayingBottomSheetUIEvent.AddToQueue
+                                            },
+                                        )
+                                        dismissOverlay()
+                                    },
+                                )
+                            }
+                            IosMenuRow(
+                                label = stringResource(Res.string.add_to_a_playlist),
+                                icon = SimpIcons.PlaylistAdd,
+                                colors = menuColors,
+                                onClick = {
+                                    viewModel.resetPlaylists()
+                                    closeForSubSheet()
+                                    addToAPlaylist = true
+                                },
+                            )
+                            val downloadBlockedAsLive =
+                                uiState.songUIState.isLive &&
+                                    uiState.songUIState.downloadState == DownloadState.STATE_NOT_DOWNLOADED
+                            IosMenuRow(
+                                label = stringResource(
+                                    if (downloadBlockedAsLive) {
+                                        Res.string.download_disabled_live
+                                    } else {
+                                        when (uiState.songUIState.downloadState) {
+                                            DownloadState.STATE_NOT_DOWNLOADED -> Res.string.download
+                                            DownloadState.STATE_DOWNLOADING -> Res.string.cancel_download
+                                            DownloadState.STATE_DOWNLOADED -> Res.string.remove_download
+                                            DownloadState.STATE_PREPARING -> Res.string.cancel_download
+                                            else -> Res.string.download
+                                        }
+                                    },
+                                ),
+                                icon = when (uiState.songUIState.downloadState) {
+                                    DownloadState.STATE_NOT_DOWNLOADED -> SimpIcons.DownloadForOfflineOutlined
+                                    DownloadState.STATE_DOWNLOADING -> SimpIcons.Downloading
+                                    DownloadState.STATE_DOWNLOADED -> SimpIcons.DownloadForOffline
+                                    DownloadState.STATE_PREPARING -> SimpIcons.Downloading
+                                    else -> SimpIcons.DownloadForOfflineOutlined
+                                },
+                                iconTint = if (uiState.songUIState.downloadState == DownloadState.STATE_DOWNLOADED) {
+                                    Color(0xFF00A0CB)
+                                } else {
+                                    null
+                                },
+                                enabled = !downloadBlockedAsLive,
+                                colors = menuColors,
+                                onClick = {
+                                    viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.Download)
+                                    dismissOverlay()
+                                },
+                            )
+
+                            // Group 3: Navigate & Info
+                            if (startsGroup()) IosMenuSeparator(menuColors)
+                            val album = uiState.songUIState.album
+                            val albumSubtitle = album?.name?.takeIf { it.isNotBlank() }
+                            IosMenuRow(
+                                label = stringResource(
+                                    when {
+                                        album == null -> Res.string.no_album
+                                        else -> Res.string.album
+                                    },
+                                ),
+                                description = albumSubtitle,
+                                icon = SimpIcons.Album,
+                                enabled = album != null,
+                                colors = menuColors,
+                                onClick = {
+                                    album?.id?.let { id ->
+                                        dismissOverlay()
+                                        onNavigateToOtherScreen()
+                                        navController.navigate(AlbumDestination(browseId = id))
+                                    }
+                                },
+                            )
+                            IosMenuRow(
+                                label = stringResource(Res.string.artists),
+                                description = artistSubtitle,
+                                icon = SimpIcons.PeopleAlt,
+                                colors = menuColors,
+                                onClick = {
+                                    closeForSubSheet()
+                                    artist = true
+                                },
+                            )
+                            if (onAddLyrics != null) {
+                                IosMenuRow(
+                                    label = stringResource(Res.string.add_lyrics),
+                                    icon = SimpIcons.Edit,
+                                    colors = menuColors,
+                                    onClick = {
+                                        dismissOverlay()
+                                        onAddLyrics()
+                                    },
+                                )
+                            }
+                            IosMenuRow(
+                                label = "Track Credits",
+                                icon = SimpIcons.Info,
+                                colors = menuColors,
+                                onClick = {
+                                    viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.LoadTrackCredits)
+                                    closeForSubSheet()
+                                    showTrackCredits = true
+                                },
+                            )
+
+                            // Group 4: Player Extras (Sleep timer & Speed/Pitch)
+                            if (setSleepTimerEnable) {
+                                if (startsGroup()) IosMenuSeparator(menuColors)
+                                val sleepTimerState = uiState.sleepTimer
+                                val isEndOfSong = sleepTimerState.timeRemaining == -1
+                                val isRunning = sleepTimerState.timeRemaining > 0 || isEndOfSong
+                                IosMenuRow(
+                                    label = if (isRunning) {
+                                        if (isEndOfSong) {
+                                            stringResource(Res.string.sleep_timer_end_of_song)
+                                        } else {
+                                            stringResource(Res.string.sleep_timer, sleepTimerState.timeRemaining.toString())
+                                        }
+                                    } else {
+                                        stringResource(Res.string.sleep_timer_off)
+                                    },
+                                    icon = SimpIcons.AccessAlarm,
+                                    iconTint = if (isRunning) seed else null,
+                                    labelColor = if (isRunning) seed else null,
+                                    colors = menuColors,
+                                    onClick = {
+                                        closeForSubSheet()
+                                        if (isRunning) sleepTimerWarning = true else sleepTimer = true
+                                    },
+                                )
+                                IosMenuRow(
+                                    label = stringResource(
+                                        if (crossfadeEnabled != DataStoreManager.TRUE) {
+                                            Res.string.playback_speed_pitch
+                                        } else {
+                                            Res.string.playback_speed_pitch_disabled
+                                        },
+                                    ),
+                                    icon = SimpIcons.Speed,
+                                    enabled = crossfadeEnabled != DataStoreManager.TRUE,
+                                    colors = menuColors,
+                                    onClick = {
+                                        closeForSubSheet()
+                                        changePlaybackSpeedPitch = true
+                                    },
+                                )
+                            }
+
+                            // Group 5: Taste / Feedback
+                            if (uiState.songUIState.videoId.isNotBlank()) {
+                                if (startsGroup()) IosMenuSeparator(menuColors)
+                                IosMenuRow(
+                                    label = stringResource(Res.string.brain_not_interested_song),
+                                    icon = SimpIcons.ThumbDownOutline,
+                                    colors = menuColors,
+                                    onClick = {
+                                        viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.NotInterestedTrack)
+                                        dismissOverlay()
+                                    },
+                                )
+                                val vetoArtist = uiState.songUIState.listArtists.firstOrNull { !it.id.isNullOrBlank() }
+                                if (vetoArtist != null) {
+                                    IosMenuRow(
+                                        label = stringResource(Res.string.brain_hide_artist_from_home, vetoArtist.name),
+                                        icon = SimpIcons.MusicOff,
+                                        colors = menuColors,
+                                        onClick = {
+                                            viewModel.onUIEvent(
+                                                NowPlayingBottomSheetUIEvent.NotInterestedArtist(
+                                                    artistId = vetoArtist.id.orEmpty(),
+                                                    artistName = vetoArtist.name,
+                                                ),
+                                            )
+                                            dismissOverlay()
+                                        },
+                                    )
+                                }
+                            }
+                        },
+                    ),
+                )
+            } else {
+                overlayController.dismiss(entryId)
+            }
+            onDispose {
+                overlayController.dismiss(entryId)
+            }
+        }
+    } else if (isBottomSheetVisible && !hasChildSheetOpen) {
         ModalBottomSheet(
             onDismissRequest = onDismiss,
             sheetState = modelBottomSheetState,

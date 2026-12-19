@@ -50,6 +50,8 @@ actual fun MediaPlayerViewWithSubtitle(
     translatedLyricsData: Lyrics?,
     mainTextStyle: TextStyle,
     translatedTextStyle: TextStyle,
+    useTextureView: Boolean,
+    onFirstFrame: () -> Unit,
 ) {
     MediaPlayerViewWithSubtitle(
         playerName = playerName,
@@ -65,5 +67,7 @@ actual fun MediaPlayerViewWithSubtitle(
         isInPipMode = isInPipMode,
         mainTextStyle = typo().bodyLarge,
         translatedTextStyle = typo().bodyMedium,
+        useTextureView = useTextureView,
+        onFirstFrame = onFirstFrame,
     )
 }

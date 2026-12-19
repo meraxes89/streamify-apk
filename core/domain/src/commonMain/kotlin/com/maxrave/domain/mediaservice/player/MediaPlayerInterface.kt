@@ -70,6 +70,18 @@ interface MediaPlayerInterface {
         }
     }
 
+    /**
+     * Atomically replaces ONLY the active queue slot with [mediaItem] starting at
+     * [startPositionMs] with [playWhenReady], preserving the rest of the queue and order.
+     */
+    fun replaceCurrentMediaItem(
+        mediaItem: GenericMediaItem,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+    ) {
+        setMediaItem(mediaItem, startPositionMs, playWhenReady)
+    }
+
     fun addMediaItem(mediaItem: GenericMediaItem)
 
     fun addMediaItem(
