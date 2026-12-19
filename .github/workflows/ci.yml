@@ -217,7 +217,7 @@ jobs:
       needs.preflight.outputs.run_desktop == 'true'
     uses: ./.github/workflows/_ci-desktop.yml
     with:
-      package_installers: ${{ needs.preflight.outputs.run_installers == 'true' }}
+      package_installers: ${{ needs.preflight.outputs.run_installers == 'true' || github.event_name != 'pull_request' }}
       full_matrix: ${{ needs.preflight.outputs.full_matrix == 'true' }}
 
   wasm:

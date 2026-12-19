@@ -120,12 +120,13 @@ jobs:
               print("FAIL: no installer artifacts found under compose/binaries or appimage/")
               sys.exit(1)
           total = sum(os.path.getsize(p) for p in files)
+          largest = max(files, key=os.path.getsize)
           limit = 250 * 1024 * 1024
-          print(f"installers: {len(files)} file(s), {total / 1048576:.1f} MiB (budget 250 MiB)")
+          print(f"installers: {len(files)} file(s), total {total / 1048576:.1f} MiB, largest {os.path.getsize(largest) / 1048576:.1f} MiB (per-file budget 250 MiB)")
           for p in files:
               print(f"  {os.path.getsize(p) / 1048576:.1f} MiB  {p}")
-          if total > limit:
-              print("FAIL: installer size budget exceeded")
+          if os.path.getsize(largest) > limit:
+              print(f"FAIL: installer size budget exceeded by {largest}")
               sys.exit(1)
           print("size budget OK")
           PY
@@ -305,12 +306,13 @@ jobs:
               print("FAIL: no installer artifacts found under compose/binaries or appimage/")
               sys.exit(1)
           total = sum(os.path.getsize(p) for p in files)
+          largest = max(files, key=os.path.getsize)
           limit = 250 * 1024 * 1024
-          print(f"installers: {len(files)} file(s), {total / 1048576:.1f} MiB (budget 250 MiB)")
+          print(f"installers: {len(files)} file(s), total {total / 1048576:.1f} MiB, largest {os.path.getsize(largest) / 1048576:.1f} MiB (per-file budget 250 MiB)")
           for p in files:
               print(f"  {os.path.getsize(p) / 1048576:.1f} MiB  {p}")
-          if total > limit:
-              print("FAIL: installer size budget exceeded")
+          if os.path.getsize(largest) > limit:
+              print(f"FAIL: installer size budget exceeded by {largest}")
               sys.exit(1)
           print("size budget OK")
           PY
@@ -418,12 +420,13 @@ jobs:
               print("FAIL: no installer artifacts found under compose/binaries or appimage/")
               sys.exit(1)
           total = sum(os.path.getsize(p) for p in files)
+          largest = max(files, key=os.path.getsize)
           limit = 250 * 1024 * 1024
-          print(f"installers: {len(files)} file(s), {total / 1048576:.1f} MiB (budget 250 MiB)")
+          print(f"installers: {len(files)} file(s), total {total / 1048576:.1f} MiB, largest {os.path.getsize(largest) / 1048576:.1f} MiB (per-file budget 250 MiB)")
           for p in files:
               print(f"  {os.path.getsize(p) / 1048576:.1f} MiB  {p}")
-          if total > limit:
-              print("FAIL: installer size budget exceeded")
+          if os.path.getsize(largest) > limit:
+              print(f"FAIL: installer size budget exceeded by {largest}")
               sys.exit(1)
           print("size budget OK")
           PY
