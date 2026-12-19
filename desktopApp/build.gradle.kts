@@ -145,8 +145,7 @@ abstract class CopySqliteJdbcJarTask : DefaultTask() {
                     componentId is org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
                         componentId.group == "org.xerial" &&
                         componentId.module == "sqlite-jdbc"
-                }
-                .file
+                }.file
         jar.copyTo(File(outputDir.get().asFile, jar.name), overwrite = true)
     }
 }
