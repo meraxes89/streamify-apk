@@ -55,18 +55,18 @@ subprojects {
     afterEvaluate {
         tasks
             .matching { it.name.startsWith("merge") && it.name.endsWith("ComposeMapping") }
-            .configureEach { mergeTask ->
+            .configureEach {
                 val keep =
-                    mergeTask.finalizedBy
-                        .getDependencies(mergeTask)
+                    getFinalizedBy()
+                        .getDependencies(this)
                         .filterNot { it.name.startsWith("generateSentryProguardUuid") }
-                mergeTask.setFinalizedBy(keep)
+                setFinalizedBy(keep)
             }
         tasks
             .matching { it.name.startsWith("generateSentryProguardUuid") }
-            .configureEach { uuidTask ->
-                uuidTask.mustRunAfter(
-                    "merge${uuidTask.name.removePrefix("generateSentryProguardUuid")}ComposeMapping",
+            .configureEach {
+                mustRunAfter(
+                    "merge${name.removePrefix("generateSentryProguardUuid")}ComposeMapping",
                 )
             }
     }
