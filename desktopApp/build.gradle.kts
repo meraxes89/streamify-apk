@@ -136,15 +136,17 @@ abstract class CopySqliteJdbcJarTask : DefaultTask() {
     fun copy() {
         val jar =
             project.configurations
-                .runtimeClasspath
-                .get()
-                .resolvedConfiguration
-                .lenientConfiguration
-                .allModuleArtifacts
-                .first {
-                    it.moduleVersion.id.group == "org.xerial" &&
-                        it.moduleVersion.id.name == "sqlite-jdbc"
-                }.file
+                .getByName("runtimeClasspath")
+                .incoming
+                .artifacts
+                .artifacts
+                .first { artifact ->
+                    val componentId = artifact.id.componentIdentifier
+                    componentId is org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
+                        componentId.group == "org.xerial" &&
+                        componentId.module == "sqlite-jdbc"
+                }
+                .file
         jar.copyTo(File(outputDir.get().asFile, jar.name), overwrite = true)
     }
 }
