@@ -12,7 +12,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.combinedClickable
+import com.maxrave.simpmusic.ui.component.menu.longPressMenuOrigin
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -1057,9 +1057,10 @@ fun QuickPicksItem(
                 .then(hoverModifier)
                 .focusable(true)
                 .clip(RoundedCornerShape(14.dp))
-                .combinedClickable(
+                .longPressMenuOrigin(
                     onClick = onClick,
                     onLongClick = onLongClick,
+                    cornerRadiusDp = 14f,
                 ),
     ) {
         Row(
@@ -1164,9 +1165,10 @@ fun HomeItemSong(
                 .fillMaxSize()
                 .focusable(true)
                 .clip(RoundedCornerShape(14.dp))
-                .combinedClickable(
+                .longPressMenuOrigin(
                     onClick = onClick,
                     onLongClick = onLongClick,
+                    cornerRadiusDp = 14f,
                 ),
     ) {
         Column(
@@ -1274,9 +1276,10 @@ fun HomeItemVideo(
             .fillMaxSize()
             .focusable(true)
             .clip(RoundedCornerShape(14.dp))
-            .combinedClickable(
+            .longPressMenuOrigin(
                 onClick = onClick,
                 onLongClick = onLongClick,
+                cornerRadiusDp = 14f,
             ),
     ) {
         Column(

@@ -56,6 +56,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPresentationState
 import coil3.compose.AsyncImage
@@ -253,6 +254,8 @@ fun MediaPlayerViewWithSubtitle(
     translatedLyricsData: Lyrics? = null,
     mainTextStyle: TextStyle,
     translatedTextStyle: TextStyle,
+    useTextureView: Boolean = false,
+    onFirstFrame: () -> Unit = {},
 ) {
     val player: Player = koinInject(named(playerName))
 
@@ -468,9 +471,18 @@ fun MediaPlayerViewWithSubtitle(
                             .align(Alignment.Center),
                 )
             } else {
+                var sawCoverSurface by remember(player) { mutableStateOf(presentationState.coverSurface) }
+                LaunchedEffect(presentationState.coverSurface) {
+                    if (presentationState.coverSurface) {
+                        sawCoverSurface = true
+                    } else if (sawCoverSurface) {
+                        sawCoverSurface = false
+                        onFirstFrame()
+                    }
+                }
                 PlayerSurface(
                     player = player,
-                    surfaceType = SURFACE_TYPE_SURFACE_VIEW,
+                    surfaceType = if (useTextureView) SURFACE_TYPE_TEXTURE_VIEW else SURFACE_TYPE_SURFACE_VIEW,
                     modifier =
                         Modifier
                             .wrapContentSize()

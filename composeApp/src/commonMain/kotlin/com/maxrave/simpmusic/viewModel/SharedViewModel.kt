@@ -42,7 +42,14 @@ import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.data.model.lyrics.RomanizationLanguage
 import com.maxrave.domain.manager.DataStoreManager.Values.FALSE
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+import com.maxrave.common.MERGING_DATA_TYPE
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
 import com.maxrave.domain.mediaservice.handler.ControlState
+import com.maxrave.domain.mediaservice.version.LivePlaybackSnapshot
+import com.maxrave.domain.mediaservice.version.MediaVersionMode
+import com.maxrave.domain.mediaservice.version.MediaVersionSwitchCoordinator
+import com.maxrave.domain.mediaservice.version.MediaVersionSwitchState
+import com.maxrave.domain.mediaservice.version.TrackMediaModeOverride
 import com.maxrave.domain.mediaservice.handler.DownloadHandler
 import com.maxrave.domain.mediaservice.handler.NowPlayingTrackState
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
@@ -192,6 +199,68 @@ class SharedViewModel(
     }
     private val vaultApi: com.streamify.vault.api.VaultApi? by lazy {
         getKoin().getOrNull()
+    }
+    private val commandArbiter: PlaybackCommandArbiter by inject()
+    val mediaVersionSwitchCoordinator: MediaVersionSwitchCoordinator by lazy {
+        MediaVersionSwitchCoordinator(
+            scope = viewModelScope,
+            arbiter = commandArbiter,
+            resolveMediaItem = { queueItemId, targetMode ->
+                val currentItem = mediaPlayerHandler.nowPlayingState.value.mediaItem
+                val cleanId = currentItem.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+                val isLocalUri =
+                    currentItem.uri?.startsWith("file://") == true ||
+                        currentItem.uri?.startsWith("content://") == true
+                if (cleanId.isBlank() || cleanId != queueItemId || isLocalUri) {
+                    null
+                } else {
+                    currentItem.copy(
+                        mediaId = cleanId,
+                        uri = null,
+                        metadata =
+                            currentItem.metadata.copy(
+                                description =
+                                    if (targetMode == MediaVersionMode.VIDEO) {
+                                        MERGING_DATA_TYPE.VIDEO
+                                    } else {
+                                        MERGING_DATA_TYPE.SONG
+                                    },
+                            ),
+                    )
+                }
+            },
+            sampleLivePlayback = {
+                LivePlaybackSnapshot(
+                    positionMs = mediaPlayerHandler.player.currentPosition.coerceAtLeast(0L),
+                    playWhenReady = mediaPlayerHandler.player.playWhenReady,
+                )
+            },
+            commitSwap = { command ->
+                mediaPlayerHandler.player.replaceCurrentMediaItem(
+                    mediaItem = command.mediaItem,
+                    startPositionMs = command.startPositionMs,
+                    playWhenReady = command.playWhenReady,
+                )
+            },
+            onToast = { message -> makeToast(message) },
+        )
+    }
+    val mediaVersionSwitchState: StateFlow<MediaVersionSwitchState>
+        get() = mediaVersionSwitchCoordinator.state
+    val mediaVersionOverride: StateFlow<TrackMediaModeOverride?>
+        get() = mediaVersionSwitchCoordinator.override
+
+    fun toggleCurrentTrackMediaVersion() {
+        mediaVersionSwitchCoordinator.toggleForCurrentTrack(globalWatchVideo = _getVideo.value)
+    }
+
+    fun onVideoFirstFrameRendered() {
+        val currentId =
+            mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId
+                .removePrefix(MERGING_DATA_TYPE.VIDEO)
+                .takeIf { it.isNotBlank() }
+                ?: return
+        mediaVersionSwitchCoordinator.onVideoFirstFrameRendered(currentId)
     }
     private val vaultQuarantineCoordinator: com.streamify.vault.bridge.VaultPlaybackQuarantineCoordinator? by lazy {
         getKoin().getOrNull()
@@ -722,6 +791,18 @@ class SharedViewModel(
                 }.collectLatest { state ->
                     canvasJob?.cancel()
                     _nowPlayingState.value = state
+                    val cleanTrackId =
+                        state.mediaItem.mediaId
+                            .removePrefix(MERGING_DATA_TYPE.VIDEO)
+                            .takeIf { it.isNotBlank() }
+                    val isLocalTrack =
+                        state.mediaItem.uri?.startsWith("file://") == true ||
+                            state.mediaItem.uri?.startsWith("content://") == true
+                    mediaVersionSwitchCoordinator.onQueueItemChanged(
+                        newQueueItemId = cleanTrackId,
+                        globalWatchVideo = _getVideo.value,
+                        isVideoAvailable = cleanTrackId != null && !isLocalTrack,
+                    )
 
                     // Seed the timeline from METADATA as soon as the track is known, instead of
                     // waiting for the player. SimpleMediaState.Ready carries a duration and only
@@ -3036,13 +3117,8 @@ class SharedViewModel(
         }
     }
 
-    val killServiceOnExit =
-        dataStoreManager
-            .killServiceOnExit
-            .map { it == TRUE }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    fun shouldStopMusicService(): Boolean = killServiceOnExit.value
+    // killServiceOnExit has exactly one persisted owner (DataStore) and one hot mirror
+    // (PlaybackPreferencesCache); no UI-side copy is kept here.
 
     // Flow-based variant of [isUserLoggedIn] so composables can collect login state once
     // instead of calling runBlocking inside composition (used by NowPlayingScreenContent).

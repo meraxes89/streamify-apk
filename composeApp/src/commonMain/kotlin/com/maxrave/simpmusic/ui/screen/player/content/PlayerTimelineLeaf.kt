@@ -301,6 +301,8 @@ internal fun TimelineMediaPlayerViewWithSubtitle(
     isInPipMode: Boolean,
     mainTextStyle: TextStyle,
     translatedTextStyle: TextStyle,
+    useTextureView: Boolean = false,
+    onFirstFrame: () -> Unit = {},
 ) {
     val gatedFlow =
         remember(timelineFlow, isSheetCollapsed) { timelineFlow.skipWhenCollapsed(isSheetCollapsed) }
@@ -317,6 +319,8 @@ internal fun TimelineMediaPlayerViewWithSubtitle(
         isInPipMode = isInPipMode,
         mainTextStyle = mainTextStyle,
         translatedTextStyle = translatedTextStyle,
+        useTextureView = useTextureView,
+        onFirstFrame = onFirstFrame,
     )
 }
 

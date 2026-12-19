@@ -32,6 +32,8 @@ expect fun MediaPlayerViewWithSubtitle(
     translatedLyricsData: Lyrics? = null,
     mainTextStyle: TextStyle,
     translatedTextStyle: TextStyle,
+    useTextureView: Boolean = false,
+    onFirstFrame: () -> Unit = {},
 )
 
 /**

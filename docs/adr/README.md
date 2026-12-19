@@ -45,6 +45,7 @@ decision requires a new ADR that links back.
 | [ADR-035](ADR-035-vault-ui-foundation.md) | Vault UI foundation — TeleDrive `:ui` transplant into `:streamify-vault-ui` | Accepted |
 | [ADR-036](ADR-036-plane-g-playlist-collaboration.md) | Plane G unified per-playlist aggregate sync & collaboration | Accepted |
 | [ADR-037](ADR-037-s29-realtime-continuity-protocol.md) | S29 Real-Time Continuity Protocol & Sync v5 Watermarks | Accepted |
+| [ADR-040](ADR-040-media-version-switch-coordinator.md) | Epoch-fenced per-track audio↔video switching (`MediaVersionSwitchCoordinator`) | Accepted |
 
 ## Format
 
@@ -66,7 +67,7 @@ Every authoritative document (each ADR, each directory README,
 `docs/architecture/ARCHITECTURE.md`) carries an HTML comment pin:
 
 ```
-<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->
+<!-- doc-verified-against: b1db91342c10b695de01c59990f0aea2e88669df -->
 ```
 
 `scripts/verify_docs.py` enforces two rules with
@@ -82,4 +83,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->
+<!-- doc-verified-against: b1db91342c10b695de01c59990f0aea2e88669df -->

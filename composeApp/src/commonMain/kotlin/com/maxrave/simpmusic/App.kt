@@ -197,6 +197,12 @@ import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import com.maxrave.simpmusic.ui.component.menu.IosMenuOverlayController
+import com.maxrave.simpmusic.ui.component.menu.IosMenuOverlayHost
+import com.maxrave.simpmusic.ui.component.menu.LocalHazeState
+import com.maxrave.simpmusic.ui.component.menu.LocalMenuOriginRegistry
+import com.maxrave.simpmusic.ui.component.menu.LocalMenuOverlayController
+import com.maxrave.simpmusic.ui.component.menu.MenuOriginRegistry
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -606,6 +612,8 @@ private fun MainAppContent(
 
     val hazeState =
         rememberHazeState()
+    val menuOriginRegistry = remember { MenuOriginRegistry() }
+    val menuOverlayController = remember { IosMenuOverlayController() }
 
     LaunchedEffect(intent, intentSeq, streamifyAuthState) {
         val intent = intent ?: return@LaunchedEffect
@@ -973,6 +981,9 @@ private fun MainAppContent(
             // Decoupled from AppTheme so toggling liquid glass never rebuilds MaterialTheme color schemes.
             LocalLiquidGlassEnabled provides (isLiquidGlassEnabled == TRUE),
             LocalColdStartInteractiveReady provides (bootStage == BootStage.INTERACTIVE_READY),
+            LocalHazeState provides hazeState,
+            LocalMenuOriginRegistry provides menuOriginRegistry,
+            LocalMenuOverlayController provides menuOverlayController,
         ) {
         LaunchedEffect(isEntranceBlocking) {
             if (!isEntranceBlocking) {
@@ -1987,6 +1998,7 @@ private fun MainAppContent(
                             )
                         }
                     }
+                    IosMenuOverlayHost(controller = menuOverlayController)
                 }
             }
         }
