@@ -855,7 +855,7 @@ class ConnectPlaybackBridge(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
-    private val mutationGate = RemoteMutationGate {
+    private val mutationGate: RemoteMutationGate = RemoteMutationGate {
         if (!started) return@RemoteMutationGate
         val session = coordinator.state.value
         val handler = mediaPlayerHandler
