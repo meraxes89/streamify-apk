@@ -133,8 +133,9 @@ class PlaybackGateway(
             }
         }
 
-        // Only apply stagedEntry locally if its epoch still matches the current handoff epoch.
-        stagedEntry?.takeIf { it.handoffEpoch == surfaceRouter.currentHandoffEpoch }?.data?.let {
+        // When falling back locally (role flipped away from CONTROLLER), preserve the staged
+        // queue so local playback keeps its full playlist context.
+        stagedEntry?.takeIf { !wasRemote || it.handoffEpoch == surfaceRouter.currentHandoffEpoch }?.data?.let {
             localHandler.reset()
             localHandler.setQueueData(it)
         }
