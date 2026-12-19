@@ -208,7 +208,7 @@ class AdaptiveLoadControl(
         allocator.reset()
     }
 
-    override fun getAllocator(): Allocator = allocator
+    override fun getAllocator(playerId: PlayerId): Allocator = allocator
 
     override fun getBackBufferDurationUs(playerId: PlayerId): Long = 0L
 
