@@ -1,6 +1,7 @@
 @file:Suppress("UnstableApiUsage")
 
 import org.apache.commons.io.FileUtils
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import java.net.URI
@@ -126,26 +127,20 @@ dependencies {
 // native libraries (org/sqlite/native/**) are resources and are never copied
 // into the shrunk jar, so the packaged app dies at vault init with
 // UnsatisfiedLinkError. Copy the original jar next to the shrunk jars so the
-// packaged classpath carries the natives. Resolution happens at execution
-// time; the task never reports up-to-date so the copy always lands.
+// packaged classpath carries the natives. The jar is wired in as a plain file
+// input via the configuration-cache-compatible resolvedArtifacts provider
+// (Task.project at execution time is rejected with the configuration cache);
+// the task never reports up-to-date so the copy always lands.
 abstract class CopySqliteJdbcJarTask : DefaultTask() {
+    @get:InputFiles
+    abstract val sqliteJar: ConfigurableFileCollection
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
     @TaskAction
     fun copy() {
-        val jar =
-            project.configurations
-                .getByName("runtimeClasspath")
-                .incoming
-                .artifacts
-                .artifacts
-                .first { artifact ->
-                    val componentId = artifact.id.componentIdentifier
-                    componentId is org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
-                        componentId.group == "org.xerial" &&
-                        componentId.module == "sqlite-jdbc"
-                }.file
+        val jar = sqliteJar.singleFile
         jar.copyTo(File(outputDir.get().asFile, jar.name), overwrite = true)
     }
 }
@@ -153,6 +148,24 @@ abstract class CopySqliteJdbcJarTask : DefaultTask() {
 val copySqliteJdbcJar =
     tasks.register<CopySqliteJdbcJarTask>("copySqliteJdbcJarForPackaging") {
         outputDir.set(layout.buildDirectory.dir("compose/tmp/main-release/proguard"))
+        sqliteJar.from(
+            configurations
+                .getByName("runtimeClasspath")
+                .incoming
+                .artifacts
+                .resolvedArtifacts
+                .map { artifacts ->
+                    listOf(
+                        artifacts
+                            .first { artifact ->
+                                val componentId = artifact.id.componentIdentifier
+                                componentId is ModuleComponentIdentifier &&
+                                    componentId.group == "org.xerial" &&
+                                    componentId.module == "sqlite-jdbc"
+                            }.file,
+                    )
+                },
+        )
         outputs.upToDateWhen { false }
     }
 
