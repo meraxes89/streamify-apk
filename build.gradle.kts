@@ -52,8 +52,8 @@ subprojects {
     // UUID finalizer (keep any future finalizers) and restore the ordering with mustRunAfter;
     // uploadSentryProguardMappings<Variant> already depends on both tasks. Delete this block once
     // upstream ships its fix (their #1512). No-op in modules without the Sentry plugin.
-    afterEvaluate { subproject ->
-        subproject.tasks
+    afterEvaluate {
+        tasks
             .matching { it.name.startsWith("merge") && it.name.endsWith("ComposeMapping") }
             .configureEach { mergeTask ->
                 val keep =
@@ -62,7 +62,7 @@ subprojects {
                         .filterNot { it.name.startsWith("generateSentryProguardUuid") }
                 mergeTask.setFinalizedBy(keep)
             }
-        subproject.tasks
+        tasks
             .matching { it.name.startsWith("generateSentryProguardUuid") }
             .configureEach { uuidTask ->
                 uuidTask.mustRunAfter(
