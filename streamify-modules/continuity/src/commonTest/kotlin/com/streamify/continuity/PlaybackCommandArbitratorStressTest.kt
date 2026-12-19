@@ -28,9 +28,10 @@ import kotlin.test.assertTrue
  * Deadlock/explosion is bounded by runTest's default timeout.
  */
 class PlaybackCommandArbitratorStressTest {
-
     /** Independent mirror of the arbitrator contract. */
-    private class Mirror(private val ringCapacity: Int = 128) {
+    private class Mirror(
+        private val ringCapacity: Int = 128,
+    ) {
         private val seen = HashMap<String, ArrayDeque<String>>()
         private val highestVolume = HashMap<String, Long>()
         private val highestSeek = HashMap<String, Long>()
@@ -41,7 +42,10 @@ class PlaybackCommandArbitratorStressTest {
             highestSeek.clear()
         }
 
-        fun expect(cmd: ConnectCommand, currentEpoch: Long): Boolean {
+        fun expect(
+            cmd: ConnectCommand,
+            currentEpoch: Long,
+        ): Boolean {
             if (cmd.expectedEpoch != currentEpoch) return false
             return when (cmd.type) {
                 ConnectCommandType.SET_VOLUME -> {
@@ -83,7 +87,10 @@ class PlaybackCommandArbitratorStressTest {
         }
     }
 
-    private fun runSeed(seed: Long, steps: Int) {
+    private fun runSeed(
+        seed: Long,
+        steps: Int,
+    ) {
         val rng = Random(seed)
         val arbitrator = PlaybackCommandArbitrator(ringCapacity = 128, scrubThrottleMs = 40L)
         val mirror = Mirror(ringCapacity = 128)

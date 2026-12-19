@@ -22,7 +22,6 @@ import org.junit.Test
  * running this, so a skip there means staging broke, not a pass.
  */
 class MpvJnaContractTest {
-
     @Test
     fun libmpvLoadsInitializesAndAnswersHeadlessly() {
         val lib = MpvLibrary.INSTANCE

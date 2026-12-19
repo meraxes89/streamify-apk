@@ -1,7 +1,7 @@
 package com.maxrave.simpmusic.di
 
-import com.streamify.analytics.di.analyticsModule
 import com.streamify.amazon.catalog.di.amazonCatalogModule
+import com.streamify.analytics.di.analyticsModule
 import com.streamify.brain.di.homeBrainModule
 import com.streamify.continuity.di.continuityModule
 import com.streamify.graphics.di.streamifyGraphicsModule

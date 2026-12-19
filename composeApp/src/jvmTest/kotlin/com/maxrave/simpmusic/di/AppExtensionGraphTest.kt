@@ -27,17 +27,17 @@ import com.maxrave.domain.repository.LoginSyncHostRepository
 import com.maxrave.domain.repository.LoginSyncSenderRepository
 import com.maxrave.domain.repository.LyricsCanvasRepository
 import com.maxrave.domain.repository.LyricsRomanizerRepository
-import com.maxrave.domain.repository.PodcastRepository
 import com.maxrave.domain.repository.PlaylistRepository
+import com.maxrave.domain.repository.PodcastRepository
 import com.maxrave.domain.repository.SearchRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.repository.StreamRepository
 import com.maxrave.domain.repository.TasteRepository
 import com.maxrave.domain.repository.UpdateRepository
+import com.streamify.amazon.catalog.AmazonCatalogApi
 import com.streamify.analytics.AnalyticsEventLedger
 import com.streamify.analytics.PlaybackAnalyticsRecorder
 import com.streamify.analytics.StreamifyAnalyticsEngine
-import com.streamify.amazon.catalog.AmazonCatalogApi
 import com.streamify.brain.adapter.BrainSegmentWriter
 import com.streamify.brain.adapter.DataStoreBrainConfigSource
 import com.streamify.brain.adapter.HomeSingleFlightCache
@@ -48,9 +48,9 @@ import com.streamify.brain.spi.LibraryPort
 import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.notifications.KeyRing
 import com.streamify.playback.PlaybackOriginGate
-import com.streamify.search.LocalSearchEngine
 import com.streamify.sdui.SduiScreenCoordinator
 import com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector
+import com.streamify.search.LocalSearchEngine
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.realtime.SupabaseRealtimeClient
 import com.streamify.supabase.v5.PlaneBEventClient
@@ -70,14 +70,14 @@ import com.streamify.wrapped.audio.WrappedSoundtrackBackend
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
-import kotlin.coroutines.SuspendFunction1
-import kotlin.reflect.KClass
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import org.koin.core.annotation.KoinInternalApi
 import org.koin.core.module.flatten
 import org.koin.test.verify.verify
+import kotlin.coroutines.SuspendFunction1
+import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -99,7 +99,6 @@ import kotlin.test.assertTrue
  */
 @OptIn(KoinInternalApi::class)
 class AppExtensionGraphTest {
-
     @Test
     fun everyAppModuleClosesAgainstTheExternalSurface() {
         assertTrue(streamifyExtensionModules.isNotEmpty(), "shared module list must not be empty")

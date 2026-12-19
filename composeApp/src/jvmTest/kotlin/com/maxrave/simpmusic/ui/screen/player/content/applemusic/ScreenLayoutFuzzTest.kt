@@ -37,7 +37,6 @@ import kotlin.test.Test
  */
 @OptIn(ExperimentalTestApi::class)
 class ScreenLayoutFuzzTest {
-
     @Test
     fun artworkMorphSurvivesViewportRectProgressDirectionFontScaleMatrix() =
         runComposeUiTest {

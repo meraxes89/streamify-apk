@@ -26,7 +26,6 @@ import java.util.concurrent.atomic.AtomicReference
  */
 @RunWith(AndroidJUnit4::class)
 class Tier1JourneysTest {
-
     private fun launcherIntent(): Intent {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
@@ -66,7 +65,11 @@ class Tier1JourneysTest {
             val failure = AtomicReference<Throwable?>()
             scenario.onActivity { _ ->
                 try {
-                    resolved.set(org.koin.mp.KoinPlatform.getKoin().get<MediaPlayerInterface>())
+                    resolved.set(
+                        org.koin.mp.KoinPlatform
+                            .getKoin()
+                            .get<MediaPlayerInterface>(),
+                    )
                 } catch (t: Throwable) {
                     failure.set(t)
                 }
