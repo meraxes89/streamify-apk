@@ -51,6 +51,26 @@ internal class PendingLoadTargetTracker {
     }
 
     /**
+     * Returns the coalesced target iff [epoch] is still the latest load epoch, WITHOUT
+     * clearing it so mid-resolve `seekTo` / `play` / `pause` updates keep coalescing.
+     */
+    fun peekIfCurrent(epoch: Long): PendingLoadTarget? {
+        val prev = current.get() ?: return null
+        return if (prev.epoch == epoch) prev else null
+    }
+
+    /**
+     * Clears the active target iff [epoch] is still the latest load epoch.
+     */
+    fun clearIfCurrent(epoch: Long) {
+        while (true) {
+            val prev = current.get() ?: return
+            if (prev.epoch != epoch) return
+            if (current.compareAndSet(prev, null)) return
+        }
+    }
+
+    /**
      * Returns and clears the coalesced target iff [epoch] is still the latest load epoch.
      */
     fun consumeIfCurrent(epoch: Long): PendingLoadTarget? {

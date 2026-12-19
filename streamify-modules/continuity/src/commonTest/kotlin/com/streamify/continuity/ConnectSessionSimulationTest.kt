@@ -1205,4 +1205,95 @@ class ConnectSessionSimulationTest {
         nowMs += 2_000L
         assertEquals(12_000L, coord.state.value.computePlayheadMs(nowMs))
     }
+
+    @Test
+    fun smallFullyHydratedQueueDoesNotSpamQueueFullRequest() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var nowMs = 10_000L
+        val broadcasts = mutableListOf<Pair<String, JsonObject>>()
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcasts.add(eventName to payload)
+                return true
+            }
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { nowMs }, dispatcher = dispatcher)
+        coord.initialize("dev-ctrl")
+
+        val items = (0 until 5).map { i ->
+            ConnectQueueWindowItem("q-$i", ('A' + i).toString(), "vid-$i", title = "Track $i")
+        }
+        val hash = FractionalQueueEngine.computeQueueHash(items)
+
+        // Hydrate full 5-track queue (<= LOOKAHEAD_WATERMARK)
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-spk",
+                        handoffEpoch = 1L,
+                        stateSeq = 1L,
+                        isPlaying = true,
+                        anchorPosMs = 0L,
+                        anchorServerMs = nowMs,
+                        currentQueueItemId = "q-0",
+                        queueVersion = 3L,
+                        queueHash = hash,
+                        windowTracks = items,
+                    ),
+                ),
+            ).jsonObject,
+        )
+        coord.onBroadcastReceived(
+            ConnectEventNames.QUEUE_FULL_RESPONSE,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectQueueFullResponse(
+                        targetDeviceId = "dev-ctrl",
+                        handoffEpoch = 1L,
+                        queueVersion = 3L,
+                        queueHash = hash,
+                        items = items,
+                    ),
+                ),
+            ).jsonObject,
+        )
+        broadcasts.clear()
+
+        // Subsequent heartbeats with matching hash must emit ZERO QUEUE_FULL_REQUESTs
+        nowMs += 10_000L
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-spk",
+                        handoffEpoch = 1L,
+                        stateSeq = 2L,
+                        isPlaying = true,
+                        anchorPosMs = 10_000L,
+                        anchorServerMs = nowMs,
+                        currentQueueItemId = "q-3",
+                        queueVersion = 3L,
+                        queueHash = hash,
+                        windowTracks = items.subList(2, 5),
+                    ),
+                ),
+            ).jsonObject,
+        )
+        assertEquals(0, broadcasts.count { it.first == ConnectEventNames.QUEUE_FULL_REQUEST })
+    }
 }

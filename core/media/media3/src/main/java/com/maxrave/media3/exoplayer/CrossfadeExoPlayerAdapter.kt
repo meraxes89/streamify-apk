@@ -1492,7 +1492,7 @@ internal class CrossfadeExoPlayerAdapter(
         val capturedEpoch = commandEpoch.incrementAndGet()
         castRemotePlayer?.let { remote ->
             internalPlayWhenReady = true
-        pendingLoadTracker.updatePlayWhenReady(true)
+            pendingLoadTracker.updatePlayWhenReady(true)
             remote.play()
             return
         }
@@ -1877,25 +1877,30 @@ internal class CrossfadeExoPlayerAdapter(
         internalPlayWhenReady = playWhenReady
         val loadEpoch = pendingLoadTracker.begin(startPositionMs, playWhenReady)
         activeSessionScopeOrNull()?.launch {
-            val target = pendingLoadTracker.consumeIfCurrent(loadEpoch) ?: return@launch
-            cancelSaavnHotSwap()
-            autoAdvance.clearAll()
-            cancelCrossfadeMessage()
-            // Cancel ongoing operations
-            currentLoadJob?.cancel()
-            cancelPrecaching()
+            val target = pendingLoadTracker.peekIfCurrent(loadEpoch) ?: return@launch
+            try {
+                cancelSaavnHotSwap()
+                autoAdvance.clearAll()
+                cancelCrossfadeMessage()
+                // Cancel ongoing operations
+                currentLoadJob?.cancel()
+                cancelPrecaching()
 
-            playlist.clear()
-            clearAllPrecacheInternal()
-            playlist.add(mediaItem)
-            localCurrentMediaItemIndex = 0
+                playlist.clear()
+                clearAllPrecacheInternal()
+                playlist.add(mediaItem)
+                localCurrentMediaItemIndex = 0
 
-            if (internalShuffleModeEnabled) {
-                createShuffleOrder()
+                if (internalShuffleModeEnabled) {
+                    createShuffleOrder()
+                }
+
+                notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
+                val latest = pendingLoadTracker.peekIfCurrent(loadEpoch) ?: target
+                loadAndPlayTrackInternal(0, latest.startPositionMs, latest.playWhenReady)
+            } finally {
+                pendingLoadTracker.clearIfCurrent(loadEpoch)
             }
-
-            notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
-            loadAndPlayTrackInternal(0, target.startPositionMs, target.playWhenReady)
         }
     }
 

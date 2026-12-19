@@ -139,6 +139,16 @@ class PlaybackPhase1SeamsTest {
         val fresh = tracker.begin(startPositionMs = 60_000L, playWhenReady = true)
         assertEquals(null, tracker.consumeIfCurrent(stale))
         assertEquals(60_000L, tracker.consumeIfCurrent(fresh)?.startPositionMs)
+
+        // peekIfCurrent stays live during URL resolution so mid-resolve updates keep coalescing
+        val eResolve = tracker.begin(startPositionMs = 30_000L, playWhenReady = false)
+        assertEquals(30_000L, tracker.peekIfCurrent(eResolve)?.startPositionMs)
+        tracker.updateStartPosition(33_500L)
+        tracker.updatePlayWhenReady(true)
+        assertEquals(33_500L, tracker.peekIfCurrent(eResolve)?.startPositionMs)
+        assertEquals(true, tracker.peekIfCurrent(eResolve)?.playWhenReady)
+        tracker.clearIfCurrent(eResolve)
+        assertEquals(null, tracker.peekIfCurrent(eResolve))
     }
 
     @Test

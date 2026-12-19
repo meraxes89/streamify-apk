@@ -643,9 +643,12 @@ class ConnectSessionCoordinator(
                 when (outcome) {
                     is HandoffClaimOutcome.Won -> {
                         val nowWon = nowServerMs()
-                        val resumePos = _state.value.computePlayheadMs(nowWon)
-                        val shouldPlayOnCutover = cur.isPlaying || cur.role == ConnectRole.DORMANT || cur.role == ConnectRole.IDLE
-                        val won = _state.value.copy(
+                        val latest = _state.value
+                        val resumePos = latest.computePlayheadMs(nowWon)
+                        // Read post-RPC state so a pause arriving while claimEpoch was in flight is honoured.
+                        val shouldPlayOnCutover = latest.isPlaying ||
+                            (cur.role == ConnectRole.DORMANT || cur.role == ConnectRole.IDLE)
+                        val won = latest.copy(
                             role = ConnectRole.ACTIVE_SPEAKER,
                             activeDeviceId = cur.selfDeviceId,
                             handoffEpoch = outcome.newEpoch,
@@ -1222,7 +1225,10 @@ class ConnectSessionCoordinator(
             mergedHydration = QueueWindowHydration.FULL
             val remainingLookahead = confirmedRemoteState.windowTracks.lastIndex - cursorIdxInLocal
             val hashMismatch = sync.queueHash != "0" && sync.queueHash != queueEngine.queueHash()
-            needsFullQueueRefresh = remainingLookahead < LOOKAHEAD_WATERMARK || hashMismatch
+            // Only slide the window at LOOKAHEAD_WATERMARK when the cached window is actually truncated
+            // (a small queue with <= LOOKAHEAD_WATERMARK total tracks already fits completely).
+            val likelyHasMoreTail = confirmedRemoteState.windowTracks.size >= QueueWindowProfile.FULL_UI.nextCount + 1
+            needsFullQueueRefresh = (remainingLookahead < LOOKAHEAD_WATERMARK && likelyHasMoreTail) || hashMismatch
         } else {
             mergedWindowTracks = sync.windowTracks
             mergedHydration = if (sync.windowTracks.isNotEmpty()) {
@@ -1232,7 +1238,7 @@ class ConnectSessionCoordinator(
             }
             val hashMismatch = sync.queueHash != "0" && sync.queueHash != queueEngine.queueHash()
             val versionMismatch = sync.queueVersion > 0L && sync.queueVersion != confirmedRemoteState.queueVersion
-            needsFullQueueRefresh = hashMismatch || versionMismatch
+            needsFullQueueRefresh = hashMismatch || versionMismatch || mergedHydration == QueueWindowHydration.PREVIEW_ONLY
         }
 
         confirmedRemoteState = confirmedRemoteState.copy(

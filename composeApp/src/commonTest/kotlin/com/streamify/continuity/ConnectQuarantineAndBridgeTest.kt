@@ -1706,4 +1706,25 @@ class ConnectQuarantineAndBridgeTest {
         assertFalse(coord.state.value.isPlaying)
         bridge.stop()
     }
+
+    @Test
+    fun remoteMutationGateResetNeverUnderflowsInFlightUnwind() = runTest {
+        var resyncCalls = 0
+        val gate = RemoteMutationGate { resyncCalls++ }
+
+        val capturedGen = gate.begin()
+        gate.markResyncPending()
+        // Simulate bridge.stop() while a guarded mutation is still unwinding
+        gate.reset()
+        gate.end(capturedGen)
+
+        assertEquals(0, resyncCalls)
+        assertFalse(gate.isActive)
+
+        // Fresh generation after restart still drains normally
+        gate.runGuarded {
+            gate.markResyncPending()
+        }
+        assertEquals(1, resyncCalls)
+    }
 }
