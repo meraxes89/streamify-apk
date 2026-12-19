@@ -103,4 +103,23 @@ class AdaptiveLoadControlTest {
         control.recordCleanPlaybackTick()
         assertEquals(2_500L, control.currentDurations().bufferForPlaybackAfterRebufferMs)
     }
+
+    @Test
+    fun adaptiveLoadControlDoesNotInvokeTierProviderDuringConstruction() {
+        var calls = 0
+        var lateValue: NetworkTier? = null
+        val control =
+            AdaptiveLoadControl(
+                role = PlayerRole.ACTIVE,
+                tierProvider = {
+                    calls += 1
+                    checkNotNull(lateValue) { "tierProvider invoked before caller finished init" }
+                },
+            )
+        assertEquals(0, calls)
+
+        lateValue = NetworkTier.FAST_UNMETERED
+        assertEquals(30_000L, control.currentDurations().minBufferMs)
+        assertEquals(1, calls)
+    }
 }
