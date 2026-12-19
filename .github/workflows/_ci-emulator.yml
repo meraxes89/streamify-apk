@@ -94,18 +94,14 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
+            # NOTE: android-emulator-runner executes this script line-by-line (one sh -c per
+            # line), so compound commands (if/for) must fit on a single line with semicolons.
             set -x
             APP_APK=$(find androidApp/build/outputs/apk/ciMinified -name "*universal*.apk" | head -n 1)
-            if [ -z "$APP_APK" ]; then
-              APP_APK=$(find androidApp/build/outputs/apk/ciMinified -name "*x86_64*.apk" | head -n 1)
-            fi
-            if [ -z "$APP_APK" ]; then
-              APP_APK=$(find androidApp/build/outputs/apk/ciMinified -name "*.apk" | head -n 1)
-            fi
+            if [ -z "$APP_APK" ]; then APP_APK=$(find androidApp/build/outputs/apk/ciMinified -name "*x86_64*.apk" | head -n 1); fi
+            if [ -z "$APP_APK" ]; then APP_APK=$(find androidApp/build/outputs/apk/ciMinified -name "*.apk" | head -n 1); fi
             TEST_APK=$(find androidApp/build/outputs/apk/androidTest/ciMinified -name "*.apk" | head -n 1)
-            if [ -z "$TEST_APK" ]; then
-              TEST_APK=$(find androidApp/build/outputs/androidTest/ciMinified -name "*.apk" | head -n 1)
-            fi
+            if [ -z "$TEST_APK" ]; then TEST_APK=$(find androidApp/build/outputs/androidTest/ciMinified -name "*.apk" | head -n 1); fi
             echo "app=$APP_APK test=$TEST_APK"
             test -n "$APP_APK" && test -n "$TEST_APK"
             adb install -r -t "$APP_APK"
@@ -122,15 +118,9 @@ jobs:
             sleep 2
             adb logcat -d > logcat.txt
             python3 scripts/check_logcat.py logcat.txt
-            if [ "$INSTR_RC" -ne 0 ] || grep -q "FAILURES!!!" instrument.log; then
-              echo "FAIL: instrumentation failures in ciMinified journeys (rc=$INSTR_RC)"
-              exit 1
-            fi
+            if [ "$INSTR_RC" -ne 0 ] || grep -q "FAILURES!!!" instrument.log; then echo "FAIL: instrumentation failures in ciMinified journeys (rc=$INSTR_RC)"; exit 1; fi
             grep -q "^OK (" instrument.log || { echo "FAIL: no OK summary from instrumentation"; exit 1; }
-            if [ "$START_RC" -ne 0 ] || grep -q "^Error:" deep-link.log; then
-              echo "FAIL: deep-link am start failed (rc=$START_RC)"
-              exit 1
-            fi
+            if [ "$START_RC" -ne 0 ] || grep -q "^Error:" deep-link.log; then echo "FAIL: deep-link am start failed (rc=$START_RC)"; exit 1; fi
 
       - name: Upload Tier 1 diagnostics on failure
         if: failure()

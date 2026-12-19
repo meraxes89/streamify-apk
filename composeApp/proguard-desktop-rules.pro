@@ -353,7 +353,6 @@
 # which ProGuard shrinks away otherwise — the packaged app dies at vault init with
 # "No suitable driver found for jdbc:sqlite:...".
 -keep class org.sqlite.JDBC { *; }
--keepdrivers
 -dontwarn org.sqlite.**
 
 -keep class com.google.re2j.** { *; }
