@@ -42,4 +42,4 @@
    - `pullSnapshot`: Immediately triggers `CatalogHydrationCoordinator` for missing track metadata + refreshes `BlendOverlayStore` when `playlist_kind == "blend"`.
    - Outbox Guard: Drops local outbox mutations targeting Blend playlists.
 
-<!-- doc-verified-against: d4dc90d3c4b6882600e6509eb50c62cbf4a0c6b4 -->
+<!-- doc-verified-against: 4dfffcbadbc26b0240b56142863d7636d19ebeba -->
