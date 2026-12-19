@@ -713,4 +713,105 @@ class PlaybackGatewayAndWatchdogTest {
             rt.stop()
         }
     }
+
+    @Test
+    fun gateway_tracks_staged_queue_epoch_and_clears_after_load() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val transport = RecordingTransport()
+        val coordinator = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { 10_000L },
+            dispatcher = dispatcher,
+        )
+        coordinator.initialize("tab-1")
+        coordinator.hydrateFromRemoteSnapshot(
+            activeDeviceId = "phone-1",
+            handoffEpoch = 5L,
+            trackId = "t0",
+            trackTitle = "Track t0",
+            artistName = "Artist",
+            artworkUrl = null,
+            positionMs = 1_000L,
+            durationMs = 180_000L,
+            isPlaying = true,
+            capturedServerMs = 10_000L,
+        )
+        val recorder = LocalHandlerRecorder()
+        val port = object : ConnectPlayerPort {
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val rt = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = null
+                    override suspend fun close(reason: String) = Unit
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coordinator,
+            realtimeClient = rt,
+            playerPort = port,
+            deviceInfo = PlatformDeviceInfo("desktop", "Desktop", "macOS", "arm64", "prod"),
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        val router = PlaybackSurfaceRouter(
+            bridge = bridge,
+            realtimeClient = rt,
+            nowLocalMs = { 10_000L },
+            dispatcher = dispatcher,
+        )
+        val gateway = PlaybackGateway(recorder.handler, router)
+        try {
+            val tracks = ArrayList(listOf(track("t0"), track("t1")))
+            gateway.setQueueData(
+                QueueData.Data(
+                    listTracks = tracks,
+                    firstPlayedTrack = tracks.first(),
+                    playlistId = "PL_EPOCH",
+                    playlistName = "Epoch",
+                    playlistType = PlaylistType.PLAYLIST,
+                    continuation = null,
+                ),
+            )
+            assertEquals(5L, gateway.state.value.pendingQueue?.handoffEpoch)
+            assertEquals("phone-1", gateway.state.value.pendingQueue?.activeDeviceId)
+
+            // Flip remote handoff epoch to 6 before loadMediaItem; staged queue at epoch 5 must not be sent as SET_QUEUE.
+            coordinator.hydrateFromRemoteSnapshot(
+                activeDeviceId = "phone-2",
+                handoffEpoch = 6L,
+                trackId = "t9",
+                trackTitle = "Track t9",
+                artistName = "Artist",
+                artworkUrl = null,
+                positionMs = 0L,
+                durationMs = 180_000L,
+                isPlaying = true,
+                capturedServerMs = 10_500L,
+            )
+            gateway.loadMediaItem(track("t1"), "PLAYLIST_CLICK", index = 1)
+            runCurrent()
+
+            assertEquals(null, gateway.state.value.pendingQueue)
+            val cmds = decodeCommands(transport)
+            assertTrue(cmds.none { it.type == ConnectCommandType.SET_QUEUE })
+            assertTrue(cmds.any { it.type == ConnectCommandType.PLAY_TRACK && it.trackId == "t1" })
+            assertTrue(recorder.calls.isEmpty())
+        } finally {
+            router.close()
+            bridge.stop()
+            rt.stop()
+        }
+    }
 }

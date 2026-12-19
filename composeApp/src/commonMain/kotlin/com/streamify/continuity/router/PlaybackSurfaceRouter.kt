@@ -95,6 +95,9 @@ class PlaybackSurfaceRouter(
     val currentActiveDeviceId: String?
         get() = coordinator.state.value.activeDeviceId
 
+    val currentHandoffEpoch: Long
+        get() = coordinator.state.value.handoffEpoch
+
     init {
         scope.launch {
             combine(coordinator.state, bridge.onlineDevices) { session, devices ->

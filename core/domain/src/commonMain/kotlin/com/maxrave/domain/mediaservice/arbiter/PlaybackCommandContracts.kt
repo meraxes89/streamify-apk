@@ -14,13 +14,24 @@ enum class CommandSource {
     SYSTEM_INTERNAL,
 }
 
+/**
+ * Connect visibility policy attached exhaustively to every [PlaybackLease].
+ * Any new lease must declare whether Connect may observe and control it.
+ */
+enum class ConnectVisibility {
+    SHARED,
+    QUARANTINED_LOCAL,
+}
+
 /** Exclusive ownership lease governing which writers may mutate local playback. */
-enum class PlaybackLease {
-    NONE,
-    VAULT_QUARANTINE,
-    WRAPPED_SOUNDTRACK,
-    LISTEN_TOGETHER_GUEST,
-    CONNECT_REMOTE_CONTROLLER,
+enum class PlaybackLease(
+    val connectVisibility: ConnectVisibility,
+) {
+    NONE(ConnectVisibility.SHARED),
+    VAULT_QUARANTINE(ConnectVisibility.QUARANTINED_LOCAL),
+    WRAPPED_SOUNDTRACK(ConnectVisibility.QUARANTINED_LOCAL),
+    LISTEN_TOGETHER_GUEST(ConnectVisibility.QUARANTINED_LOCAL),
+    CONNECT_REMOTE_CONTROLLER(ConnectVisibility.SHARED),
 }
 
 /**

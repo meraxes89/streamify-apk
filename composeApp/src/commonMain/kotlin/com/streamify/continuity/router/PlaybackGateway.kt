@@ -8,7 +8,11 @@ import com.maxrave.domain.mediaservice.handler.PlaylistType
 import com.maxrave.domain.mediaservice.handler.QueueData
 import com.streamify.continuity.protocol.ConnectQueueWindowItem
 import com.streamify.continuity.queue.FractionalQueueEngine
-import kotlin.concurrent.Volatile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlin.time.Clock
 
 /**
@@ -26,21 +30,62 @@ class PlaybackGateway(
 ) {
     private data class StagedQueue(
         val activeDeviceId: String?,
+        val handoffEpoch: Long,
         val data: QueueData.Data,
     )
 
-    @Volatile
-    private var pendingQueueData: StagedQueue? = null
+    data class GatewayState(
+        val pendingQueue: StagedQueueSnapshot? = null,
+        val staleEpochDiscardedCount: Long = 0L,
+    )
+
+    data class StagedQueueSnapshot(
+        val activeDeviceId: String?,
+        val handoffEpoch: Long,
+    )
+
+    private val _state = MutableStateFlow(GatewayState())
+    val state: StateFlow<GatewayState> = _state.asStateFlow()
+
+    // Kept strictly synchronized with _state via CAS update blocks (never naked @Volatile).
+    private val pendingQueueRef = MutableStateFlow<StagedQueue?>(null)
 
     private val isRemoteControlling: Boolean
         get() = surfaceRouter.isControllingNow
 
+    private fun stageQueue(entry: StagedQueue?) {
+        pendingQueueRef.update { entry }
+        _state.update {
+            it.copy(
+                pendingQueue = entry?.let { e -> StagedQueueSnapshot(e.activeDeviceId, e.handoffEpoch) },
+            )
+        }
+    }
+
+    private fun takePendingQueue(): StagedQueue? {
+        val taken = pendingQueueRef.getAndUpdate { null }
+        if (taken != null) {
+            _state.update { it.copy(pendingQueue = null) }
+        }
+        return taken
+    }
+
+    private fun recordStaleEpochDiscard() {
+        _state.update { it.copy(staleEpochDiscardedCount = it.staleEpochDiscardedCount + 1L) }
+    }
+
     fun setQueueData(queueData: QueueData.Data) {
         if (isRemoteControlling) {
-            pendingQueueData = StagedQueue(surfaceRouter.currentActiveDeviceId, queueData)
+            stageQueue(
+                StagedQueue(
+                    activeDeviceId = surfaceRouter.currentActiveDeviceId,
+                    handoffEpoch = surfaceRouter.currentHandoffEpoch,
+                    data = queueData,
+                ),
+            )
             return
         }
-        pendingQueueData = null
+        stageQueue(null)
         localHandler.reset()
         localHandler.setQueueData(queueData)
     }
@@ -50,13 +95,17 @@ class PlaybackGateway(
         type: String,
         index: Int? = null,
     ) {
-        val stagedEntry = pendingQueueData
-        pendingQueueData = null
+        val startEpoch = surfaceRouter.currentHandoffEpoch
+        val startDeviceId = surfaceRouter.currentActiveDeviceId
+        val wasRemote = isRemoteControlling
+        val stagedEntry = takePendingQueue()
         val staged = stagedEntry?.takeIf {
-            isRemoteControlling && it.activeDeviceId == surfaceRouter.currentActiveDeviceId
+            wasRemote &&
+                it.activeDeviceId == startDeviceId &&
+                it.handoffEpoch == startEpoch
         }?.data
 
-        if (isRemoteControlling) {
+        if (wasRemote) {
             val track = extractTrack(anyTrack) ?: return
             val routed = if (staged != null && staged.listTracks.isNotEmpty()) {
                 val items = buildConnectQueueItems(staged.listTracks)
@@ -74,11 +123,18 @@ class PlaybackGateway(
                 )
             }
             if (routed) return
+
+            // Re-validate epoch after suspension: if control ownership flipped while awaiting
+            // the remote RPC, drop the stale staged queue rather than starting local audio on
+            // the wrong epoch.
+            if (surfaceRouter.currentHandoffEpoch != startEpoch) {
+                recordStaleEpochDiscard()
+                return
+            }
         }
 
-        // If role flipped away from CONTROLLER after setQueueData(), apply the staged queue locally
-        // before loading so the user's play tap is not dropped or played without its queue.
-        stagedEntry?.data?.let {
+        // Only apply stagedEntry locally if its epoch still matches the current handoff epoch.
+        stagedEntry?.takeIf { it.handoffEpoch == surfaceRouter.currentHandoffEpoch }?.data?.let {
             localHandler.reset()
             localHandler.setQueueData(it)
         }
@@ -146,13 +202,17 @@ class PlaybackGateway(
     }
 
     fun shufflePlaylist(firstPlayIndex: Int = 0) {
-        val stagedEntry = pendingQueueData
-        pendingQueueData = null
+        val startEpoch = surfaceRouter.currentHandoffEpoch
+        val startDeviceId = surfaceRouter.currentActiveDeviceId
+        val wasRemote = isRemoteControlling
+        val stagedEntry = takePendingQueue()
         val staged = stagedEntry?.takeIf {
-            isRemoteControlling && it.activeDeviceId == surfaceRouter.currentActiveDeviceId
+            wasRemote &&
+                it.activeDeviceId == startDeviceId &&
+                it.handoffEpoch == startEpoch
         }?.data
 
-        if (isRemoteControlling) {
+        if (wasRemote) {
             val routed = if (staged != null && staged.listTracks.isNotEmpty()) {
                 val shuffled = staged.listTracks.shuffled()
                 val startIdx = firstPlayIndex.coerceIn(0, shuffled.lastIndex)
@@ -169,9 +229,13 @@ class PlaybackGateway(
                 surfaceRouter.onToggleShuffle()
             }
             if (routed) return
+            if (surfaceRouter.currentHandoffEpoch != startEpoch) {
+                recordStaleEpochDiscard()
+                return
+            }
         }
 
-        stagedEntry?.data?.let {
+        stagedEntry?.takeIf { it.handoffEpoch == surfaceRouter.currentHandoffEpoch }?.data?.let {
             localHandler.reset()
             localHandler.setQueueData(it)
         }

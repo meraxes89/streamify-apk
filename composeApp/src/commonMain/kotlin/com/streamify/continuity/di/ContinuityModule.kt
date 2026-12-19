@@ -60,6 +60,7 @@ val continuityModule = module {
             mediaPlayerHandler = getOrNull(),
             rpcExecutor = getOrNull(),
             presenceClient = getOrNull(),
+            commandArbiter = getOrNull(),
         )
     }
 
