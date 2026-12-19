@@ -149,7 +149,7 @@ android {
         }
         // Kept in step with androidApp: Tier 1 CI gate only (assembleRelease parity
         // is checked on ARM; vivo has no x86_64 ABI for emulators).
-        ciMinified {
+        create("ciMinified") {
             initWith(getByName("release"))
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")

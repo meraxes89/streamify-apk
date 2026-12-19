@@ -138,7 +138,7 @@ android {
         // Tier 1 gate (see S23): release-identical R8/shrink/splits,
         // debug-signed and debuggable so it can be instrumented on an emulator.
         // Never shipped: assembleCiMinified is CI-only.
-        ciMinified {
+        create("ciMinified") {
             initWith(getByName("release"))
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
