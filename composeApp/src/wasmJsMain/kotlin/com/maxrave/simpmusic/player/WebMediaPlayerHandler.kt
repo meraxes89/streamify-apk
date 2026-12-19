@@ -91,10 +91,6 @@ class WebMediaPlayerHandler : MediaPlayerHandler {
     private val _castState = MutableStateFlow(GenericCastState(isRemote = false, deviceName = null))
     override val castState: StateFlow<GenericCastState> = _castState.asStateFlow()
 
-    override var onUpdateNotification: (List<GenericCommandButton>) -> Unit = {}
-    override var pushPlayerError: (PlayerError) -> Unit = {}
-    override var showToast: (ToastType) -> Unit = {}
-
     fun getResolvedDuration(): Long {
         val audioDur = audioElement.duration
         if (!audioDur.isNaN() && audioDur > 0.0 && audioDur < 1e9) {
@@ -247,13 +243,7 @@ class WebMediaPlayerHandler : MediaPlayerHandler {
                 4 -> "MEDIA_ERR_SRC_NOT_SUPPORTED"
                 else -> "UNKNOWN_MEDIA_ERROR"
             }
-            pushPlayerError(
-                PlayerError(
-                    errorCode = 404,
-                    errorCodeName = errName,
-                    message = "Audio playback failed: $errName (code $errCode)",
-                ),
-            )
+            Logger.e("WebMediaPlayerHandler", "Audio playback failed: $errName (code $errCode)")
             _simpleMediaState.value = SimpleMediaState.Initial
             null
         }

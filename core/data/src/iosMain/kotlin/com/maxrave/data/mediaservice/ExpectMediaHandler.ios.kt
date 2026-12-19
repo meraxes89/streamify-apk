@@ -144,10 +144,6 @@ class NoOpMediaPlayerHandler : MediaPlayerHandler {
     private val _castState = MutableStateFlow(GenericCastState(isRemote = false, deviceName = null))
     override val castState: StateFlow<GenericCastState> = _castState.asStateFlow()
 
-    override var onUpdateNotification: (List<GenericCommandButton>) -> Unit = {}
-    override var pushPlayerError: (PlayerError) -> Unit = {}
-    override var showToast: (ToastType) -> Unit = {}
-
     override suspend fun onPlayerEvent(playerEvent: PlayerEvent) {}
     override fun toggleRadio() {}
     override fun toggleLike() {}

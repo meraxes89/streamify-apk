@@ -164,6 +164,47 @@ class PlaybackPhase1SeamsTest {
     }
 
     @Test
+    fun preferencesCacheMirrorsNormalizeVolumeAndEndlessQueueWithoutBlocking() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val normalizeFlow = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 1)
+            val endlessFlow = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 1)
+            val cache =
+                PlaybackPreferencesCache(
+                    killServiceOnExitFlow = MutableSharedFlow(),
+                    crossfadeEnabledFlow = MutableSharedFlow(),
+                    crossfadeDurationMsFlow = MutableSharedFlow(),
+                    crossfadeDjModeFlow = MutableSharedFlow(),
+                    watchVideoInsteadOfPlayingAudioFlow = MutableSharedFlow(),
+                    crossfadeSkipAlbumFlow = MutableSharedFlow(),
+                    scope = scope,
+                    collectionDispatcher = Dispatchers.Unconfined,
+                    normalizeVolumeFlow = normalizeFlow,
+                    endlessQueueFlow = endlessFlow,
+                )
+
+            assertFalse(cache.normalizeVolume)
+            assertFalse(cache.normalizeVolumeState.value)
+            assertFalse(cache.endlessQueue)
+            assertFalse(cache.endlessQueueState.value)
+
+            assertTrue(normalizeFlow.tryEmit(DataStoreManager.TRUE))
+            assertTrue(endlessFlow.tryEmit(DataStoreManager.TRUE))
+            assertTrue(cache.normalizeVolume)
+            assertTrue(cache.normalizeVolumeState.value)
+            assertTrue(cache.endlessQueue)
+            assertTrue(cache.endlessQueueState.value)
+
+            assertTrue(normalizeFlow.tryEmit(DataStoreManager.FALSE))
+            assertTrue(endlessFlow.tryEmit(DataStoreManager.FALSE))
+            assertFalse(cache.normalizeVolume)
+            assertFalse(cache.endlessQueue)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun fakeTransportRecordsFifoCallsAndInjectsReleaseFault() {
         val factory =
             FakePlayerTransportFactory { slotId ->

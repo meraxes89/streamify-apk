@@ -138,6 +138,7 @@ import com.maxrave.domain.data.model.searchResult.songs.Artist
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.mediaservice.handler.AddToQueueBlock
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+import com.maxrave.domain.mediaservice.roles.PlaybackStateReader
 import com.maxrave.domain.mediaservice.handler.QueueData
 import com.maxrave.domain.mediaservice.handler.addToQueueBlock
 import com.maxrave.domain.repository.LocalPlaylistRepository
@@ -1987,15 +1988,15 @@ fun NowPlayingBottomSheet(
  */
 @Composable
 fun rememberAddToQueueBlock(): AddToQueueBlock? {
-    val handler = koinInject<MediaPlayerHandler>()
+    val stateReader = koinInject<PlaybackStateReader>()
     val dataStoreManager = koinInject<DataStoreManager>()
-    val queueData by handler.queueData.collectAsStateWithLifecycle()
+    val queueState by stateReader.queueState.collectAsStateWithLifecycle()
     val endlessQueueFlow =
         remember(dataStoreManager) {
             dataStoreManager.endlessQueue.map { it == DataStoreManager.TRUE }
         }
     val endlessQueue by endlessQueueFlow.collectAsStateWithLifecycle(false)
-    return queueData.addToQueueBlock(endlessQueue)
+    return queueState.queueData.addToQueueBlock(endlessQueue)
 }
 
 /**
@@ -2004,9 +2005,9 @@ fun rememberAddToQueueBlock(): AddToQueueBlock? {
  */
 @Composable
 fun AddToQueueBlock?.addToQueueLabel(): StringResource {
-    val queueData by koinInject<MediaPlayerHandler>().queueData.collectAsStateWithLifecycle()
+    val queueState by koinInject<PlaybackStateReader>().queueState.collectAsStateWithLifecycle()
     return when (this) {
-        null -> if (queueData?.data?.listTracks.isNullOrEmpty()) Res.string.create_new_queue_and_play else Res.string.add_to_queue
+        null -> if (queueState.queueData?.data?.listTracks.isNullOrEmpty()) Res.string.create_new_queue_and_play else Res.string.add_to_queue
         AddToQueueBlock.RADIO -> Res.string.add_to_queue_disabled_radio
         AddToQueueBlock.ENDLESS_QUEUE -> Res.string.add_to_queue_disabled_endless
     }

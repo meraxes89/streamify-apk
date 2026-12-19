@@ -38,7 +38,6 @@ import com.maxrave.common.SUPPORTED_LANGUAGE
 import com.maxrave.common.SUPPORTED_LOCATION
 import com.maxrave.domain.data.model.intent.GenericIntent
 import com.maxrave.domain.manager.DataStoreManager
-import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.ToastType
 import com.maxrave.domain.mediaservice.roles.PlaybackEventBus
 import com.maxrave.domain.mediaservice.roles.PlaybackUiEvent
@@ -68,7 +67,6 @@ private var lastLibrarySyncAt = 0L
 @Suppress("DEPRECATION")
 class MainActivity : AppCompatActivity() {
     val viewModel: SharedViewModel by inject()
-    val mediaPlayerHandler by inject<MediaPlayerHandler>()
     private val playbackEventBus: PlaybackEventBus by inject()
     private var eventBusSubscribed = false
     val dataStoreManager: DataStoreManager by inject()

@@ -254,9 +254,6 @@ class JvmMediaPlayerHandlerImpl(
      * and all three actuals for one dependency.
      */
     private val lastfmScrobbler = LastfmScrobbler(dataStoreManager)
-    override var onUpdateNotification: (List<GenericCommandButton>) -> Unit = {}
-    override var showToast: (ToastType) -> Unit = {}
-    override var pushPlayerError: (PlayerError) -> Unit = {}
     private val _simpleMediaState = MutableStateFlow<SimpleMediaState>(SimpleMediaState.Initial)
     override val simpleMediaState: StateFlow<SimpleMediaState> = _simpleMediaState.asStateFlow()
 
@@ -631,7 +628,6 @@ class JvmMediaPlayerHandlerImpl(
                                                 (secondPart * player.duration).toLong() / 100 + SPONSOR_BLOCK_SKIP_MARGIN_MS,
                                             )
                                             eventBus.emit(PlaybackUiEvent.Toast(ToastType.SponsorBlockSkip(skip.category)))
-                                            showToast(ToastType.SponsorBlockSkip(skip.category))
                                         }
                                     }
                                 }
@@ -860,7 +856,6 @@ class JvmMediaPlayerHandlerImpl(
                         songRepository.getSongAsFlow(videoId).cancellable().filterNotNull().collectLatest { songEntity ->
                             if (dataStoreManager.explicitContentEnabled.first() == FALSE && songEntity.isExplicit) {
                                 eventBus.emit(PlaybackUiEvent.Toast(ToastType.ExplicitContent))
-                                showToast(ToastType.ExplicitContent)
                                 if (player.hasNextMediaItem()) {
                                     player.seekToNext()
                                 } else if (player.hasPreviousMediaItem()) {
@@ -1080,14 +1075,6 @@ class JvmMediaPlayerHandlerImpl(
                         ?.liked ?: false
                 Logger.w("Check liked", liked.toString())
                 _controlState.value = _controlState.value.copy(isLiked = liked)
-                onUpdateNotification.invoke(
-                    listOf(
-                        GenericCommandButton.Like(liked),
-                        GenericCommandButton.Repeat(repeatState = _controlState.value.repeatState),
-                        GenericCommandButton.Radio,
-                        GenericCommandButton.Shuffle(isShuffled = _controlState.value.isShuffle),
-                    ),
-                )
             }
     }
 
@@ -2482,7 +2469,6 @@ class JvmMediaPlayerHandlerImpl(
             }
         if (track.isExplicit && runBlocking { dataStoreManager.explicitContentEnabled.first() } == FALSE) {
             eventBus.emit(PlaybackUiEvent.Toast(ToastType.ExplicitContent))
-            showToast(ToastType.ExplicitContent)
             return
         }
         songRepository.insertSong(track.toSongEntity()).singleOrNull()?.let {
@@ -2990,7 +2976,6 @@ class JvmMediaPlayerHandlerImpl(
                 Logger.e("Player Error", "onPlayerError (${error.errorCode}): ${error.message}")
 //                if (isAppInForeground()) {
                 eventBus.emit(PlaybackUiEvent.Toast(ToastType.PlayerError(error.errorCodeName)))
-                showToast(ToastType.PlayerError(error.errorCodeName))
 //                } else {
 //                    Logger.w("Player Error", "App is not in foreground, skipping toast")
 //                }
@@ -3000,10 +2985,8 @@ class JvmMediaPlayerHandlerImpl(
             else -> {
                 Logger.e("Player Error", "onPlayerError (${error.errorCode}): ${error.message}")
                 eventBus.emit(PlaybackUiEvent.Error(error))
-                pushPlayerError(error)
 //                if (isAppInForeground()) {
                 eventBus.emit(PlaybackUiEvent.Toast(ToastType.PlayerError(error.errorCodeName)))
-                showToast(ToastType.PlayerError(error.errorCodeName))
 //                } else {
 //                    Logger.w("Player Error", "App is not in foreground, skipping toast")
 //                }
