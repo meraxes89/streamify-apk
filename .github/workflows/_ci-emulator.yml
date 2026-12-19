@@ -45,6 +45,24 @@ jobs:
             -PskipExternalNativeBuild=true \
             --parallel --build-cache --configuration-cache --stacktrace
 
+      # Crash-only Lint (Trap 6). STAGED non-blocking until lint-baseline.xml
+      # is populated from the first report via :androidApp:updateLintCiMinifiedBaseline
+      # — then remove continue-on-error so fatal crash checks block the queue.
+      - name: Crash-only Android Lint on ciMinified
+        continue-on-error: true
+        run: |
+          ./gradlew :androidApp:lintCiMinified \
+            -PskipExternalNativeBuild=true \
+            --parallel --build-cache --configuration-cache --stacktrace
+
+      - name: Upload lint reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tier1-lint-reports
+          path: androidApp/build/reports/lint-results-ciMinified.*
+          if-no-files-found: ignore
+
       - name: Assemble + verify vivo release APK parity (no x86_64 ABI)
         run: |
           ./gradlew :vivoAndroidApp:assembleRelease \

@@ -165,8 +165,21 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
     lint {
+        // Kept in step with androidApp (crash-only gate, Trap 6).
+        baseline = file("lint-baseline.xml")
+        abortOnError = true
         checkReleaseBuilds = false
-        abortOnError = false
+        fatal +=
+            listOf(
+                "NewApi",
+                "InlinedApi",
+                "MissingPermission",
+                "ForegroundServiceType",
+                "WrongThread",
+                "CallSuper",
+                "MissingSuperCall",
+                "InvalidPackage",
+            )
     }
     buildFeatures {
         viewBinding = true

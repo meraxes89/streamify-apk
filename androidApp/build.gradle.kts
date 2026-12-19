@@ -201,8 +201,26 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
     lint {
+        // Crash-only gate (Trap 6): fatal solely for crash-causing checks;
+        // everything else stays warning-level. Pre-existing findings are
+        // suppressed by lint-baseline.xml — populate it after the first
+        // Tier 1 lint report with:
+        //   ./gradlew :androidApp:updateLintCiMinifiedBaseline
+        // then drop `continue-on-error` from the Tier 1 lint step.
+        baseline = file("lint-baseline.xml")
+        abortOnError = true
         checkReleaseBuilds = false
-        abortOnError = false
+        fatal +=
+            listOf(
+                "NewApi",
+                "InlinedApi",
+                "MissingPermission",
+                "ForegroundServiceType",
+                "WrongThread",
+                "CallSuper",
+                "MissingSuperCall",
+                "InvalidPackage",
+            )
     }
 }
 
