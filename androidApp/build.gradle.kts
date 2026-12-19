@@ -70,6 +70,10 @@ android {
                 )
         }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // CI crash-gate flags (Trap 1): default false everywhere; the ciMinified
+        // buildType below flips them true so minified code fails fast in emulation.
+        buildConfigField("Boolean", "CI_FAIL_FAST", "false")
+        buildConfigField("Boolean", "CI_OFFLINE_SEED", "false")
 
         ndk {
             abiFilters.add("x86_64")
@@ -129,6 +133,16 @@ android {
         debug {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
+        }
+        // Tier 1 gate (see docs/systems S33): release-identical R8/shrink/splits,
+        // debug-signed and debuggable so it can be instrumented on an emulator.
+        // Never shipped: assembleCiMinified is CI-only.
+        ciMinified {
+            initWith(getByName("release"))
+            isDebuggable = true
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("Boolean", "CI_FAIL_FAST", "true")
+            buildConfigField("Boolean", "CI_OFFLINE_SEED", "true")
         }
     }
     compileOptions {

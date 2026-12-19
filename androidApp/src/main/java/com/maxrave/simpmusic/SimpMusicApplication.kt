@@ -3,6 +3,7 @@ package com.maxrave.simpmusic
 import android.annotation.SuppressLint
 import android.app.Application
 import android.os.Build
+import android.os.StrictMode
 import android.util.Log
 import androidx.work.Configuration
 import androidx.work.WorkManager
@@ -128,6 +129,23 @@ class SimpMusicApplication :
 
     override fun onCreate() {
         super.onCreate()
+        // Tier 1 CI gate (ciMinified): surface main-thread disk/network and leaked
+        // Closeables into logcat instead of letting them pass as silent jank/ANRs.
+        // penaltyLog, not penaltyDeath, on the PR/merge path — death is nightly-only.
+        if (BuildConfig.CI_FAIL_FAST) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder()
+                    .detectAll()
+                    .penaltyLog()
+                    .build(),
+            )
+            StrictMode.setVmPolicy(
+                StrictMode.VmPolicy.Builder()
+                    .detectAll()
+                    .penaltyLog()
+                    .build(),
+            )
+        }
         // First, so the rest of startup reaches the App log too (Settings → Developer option).
         // Capture stays off until the user turns it on in the App log screen (#527 follow-up).
         com.maxrave.simpmusic.ui.screen.other.AppLogCapture.install(File(filesDir, "logs").path)
@@ -188,7 +206,10 @@ class SimpMusicApplication :
         )
         registerVaultLifecycleObserver()
 
-        CaocConfig.Builder
+        // CI_FAIL_FAST (ciMinified): silent crash-restart would mask FATAL EXCEPTIONs
+        // from instrumentation/logcat scans (ANDROID-1 was hidden this way). Skip it.
+        if (!BuildConfig.CI_FAIL_FAST) {
+            CaocConfig.Builder
             .create()
             .backgroundMode(CaocConfig.BACKGROUND_MODE_SILENT) // default: CaocConfig.BACKGROUND_MODE_SHOW_CUSTOM
             .enabled(true) // default: true
@@ -200,6 +221,7 @@ class SimpMusicApplication :
             .minTimeBetweenCrashesMs(2000) // default: 3000 //default: bug image
             .restartActivity(MainActivity::class.java) // default: null (your app's launch activity)
             .apply()
+        }
 
         AppContext.apply {
             set(applicationContext)

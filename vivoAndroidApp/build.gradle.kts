@@ -78,6 +78,10 @@ android {
                 )
         }
 
+        // Kept in step with androidApp (CI crash-gate flags, Trap 1).
+        buildConfigField("Boolean", "CI_FAIL_FAST", "false")
+        buildConfigField("Boolean", "CI_OFFLINE_SEED", "false")
+
         ndk {
             abiFilters.add("arm64-v8a")
             abiFilters.add("armeabi-v7a")
@@ -141,6 +145,15 @@ android {
             // No ".dev" suffix: vivo matches the exact package, and a debug build is how this is tried on a vivo phone.
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
+        }
+        // Kept in step with androidApp: Tier 1 CI gate only (assembleRelease parity
+        // is checked on ARM; vivo has no x86_64 ABI for emulators).
+        ciMinified {
+            initWith(getByName("release"))
+            isDebuggable = true
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("Boolean", "CI_FAIL_FAST", "true")
+            buildConfigField("Boolean", "CI_OFFLINE_SEED", "true")
         }
     }
     compileOptions {
