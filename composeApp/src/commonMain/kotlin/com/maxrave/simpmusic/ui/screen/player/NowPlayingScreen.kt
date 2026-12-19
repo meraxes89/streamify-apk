@@ -88,6 +88,8 @@ import com.maxrave.domain.mediaservice.arbiter.CommandSource
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.roles.PlaybackStateReader
 import com.maxrave.domain.mediaservice.roles.QueueController
+import com.maxrave.domain.mediaservice.version.MediaVersionMode
+import com.maxrave.domain.mediaservice.version.resolveEffectiveMediaMode
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.data.bestpart.BestPartRepository
@@ -292,6 +294,8 @@ fun NowPlayingScreenContent(
     val activePlaybackQuality by sharedViewModel.activePlaybackQuality.collectAsStateWithLifecycle(initialValue = null)
 
     val shouldShowVideo by sharedViewModel.getVideo.collectAsStateWithLifecycle()
+    val mediaVersionSwitchState by sharedViewModel.mediaVersionSwitchState.collectAsStateWithLifecycle()
+    val mediaVersionOverride by sharedViewModel.mediaVersionOverride.collectAsStateWithLifecycle()
     val translatedVoteState by sharedViewModel.translatedVoteState.collectAsStateWithLifecycle()
     val lyricsVoteState by sharedViewModel.lyricsVoteState.collectAsStateWithLifecycle()
     val isUserLoggedIn by sharedViewModel
@@ -690,6 +694,12 @@ fun NowPlayingScreenContent(
                 }.getOrNull()
         }
 
+    val effectiveShouldShowVideo =
+        resolveEffectiveMediaMode(
+            queueItemId = commentsVideoId,
+            globalWatchVideo = shouldShowVideo,
+            override = mediaVersionOverride,
+        ) == MediaVersionMode.VIDEO
     val state =
         NowPlayingContentState(
             screenData = screenDataState,
@@ -702,7 +712,7 @@ fun NowPlayingScreenContent(
                 likeStatus == YouTubeLikeStatus.LIKE
             },
             castState = castState,
-            shouldShowVideo = shouldShowVideo,
+            shouldShowVideo = effectiveShouldShowVideo,
             isUserLoggedIn = isUserLoggedIn,
             artworkQueue = artworkQueue,
             currentOrderIndex = currentOrderIndex,
@@ -729,6 +739,7 @@ fun NowPlayingScreenContent(
             showBestPartPill = showBestPartPill,
             lyricsCaptionLabel = captionLabel,
             activeOutput = activeOutput,
+            mediaVersionSwitchState = mediaVersionSwitchState,
         )
     val currentScreenDataState by rememberUpdatedState(screenDataState)
     val currentBestPartStartMs by rememberUpdatedState(bestPartStartMs)
@@ -781,6 +792,7 @@ fun NowPlayingScreenContent(
                 onShowVoteDialog = { showVoteDialog = true },
                 onLyricsOffsetChange = { sharedViewModel.setLyricsOffsetMs(it) },
                 onOpenOutputSheet = { sharedViewModel.openConnectSheet() },
+                onVideoFirstFrameRendered = { sharedViewModel.onVideoFirstFrameRendered() },
                 onEnterFullscreenVideo = {
                     onDismiss()
                     navController.navigate(FullscreenDestination)
@@ -923,8 +935,10 @@ fun NowPlayingScreenContent(
                 },
             onYouTubeDislike = { videoId -> sharedViewModel.addToYouTubeDisliked(videoId) },
             preferOpaqueOverVideo =
-                (nowPlayingState?.mediaItem?.isVideo() == true && shouldShowVideo) ||
+                (nowPlayingState?.mediaItem?.isVideo() == true && effectiveShouldShowVideo) ||
                     !screenDataState.canvasData?.url.isNullOrBlank(),
+            mediaVersionSwitchState = mediaVersionSwitchState,
+            onToggleMediaVersion = { sharedViewModel.toggleCurrentTrackMediaVersion() },
         )
     }
 
