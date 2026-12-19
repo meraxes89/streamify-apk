@@ -1,5 +1,8 @@
 package com.maxrave.simpmusic.di
 
+import com.maxrave.domain.data.model.network.NetworkArbitrator
+import com.maxrave.domain.data.model.network.TrafficClass
+import com.maxrave.media3.network.ArbitrationInterceptor
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -19,6 +22,13 @@ private fun createRootOkHttpClient(): OkHttpClient {
     return OkHttpClient.Builder()
         .dispatcher(dispatcher)
         .connectionPool(ConnectionPool(8, 5L, TimeUnit.MINUTES))
+        .addInterceptor { chain ->
+            val arbitrator =
+                runCatching { KoinPlatform.getKoin().getOrNull<NetworkArbitrator>() }
+                    .getOrNull()
+                    ?: return@addInterceptor chain.proceed(chain.request())
+            ArbitrationInterceptor(arbitrator, defaultClass = TrafficClass.P4_BACKGROUND).intercept(chain)
+        }
         .retryOnConnectionFailure(true)
         .build()
 }
