@@ -76,4 +76,4 @@ tests: [core/media/media3/src/test/, composeApp/src/commonTest/kotlin/com/stream
 
 - Add an attention-matrix test and an explicit limiter stage to the processor chain.
 
-<!-- doc-verified-against: 50285502afa63a5e230214ccce9d81304c79ee59 -->
+<!-- doc-verified-against: 29e41cd1455d86e6f8fc36b55a75bfbc6cb0e600 -->
