@@ -39,6 +39,7 @@ import com.streamify.analytics.AnalyticsEventLedger
 import com.streamify.analytics.PlaybackAnalyticsRecorder
 import com.streamify.analytics.StreamifyAnalyticsEngine
 import com.streamify.brain.adapter.BrainSegmentWriter
+import com.streamify.brain.adapter.CapsuleExportCoordinator
 import com.streamify.brain.adapter.DataStoreBrainConfigSource
 import com.streamify.brain.adapter.HomeSingleFlightCache
 import com.streamify.brain.api.HomeBrain
@@ -56,6 +57,9 @@ import com.streamify.supabase.realtime.SupabaseRealtimeClient
 import com.streamify.supabase.v5.PlaneBEventClient
 import com.streamify.supabase.v5.PlaneFCompanionClient
 import com.streamify.supabase.v5.PlaneGPlaylistClient
+import com.streamify.supabase.v5.PlaneHBlendClient
+import com.streamify.sync.blend.BlendBridgeFetcher
+import com.streamify.sync.blend.BlendOverlayStore
 import com.streamify.sync.playlist.PlaylistSyncEngine
 import com.streamify.telemetry.FrozenCatalogStore
 import com.streamify.telemetry.MonthlyTelemetryLedger
@@ -177,6 +181,7 @@ class AppExtensionGraphTest {
                 DownloadHandler::class,
                 // brain / search / telemetry / SDUI / sync ports
                 HomeBrain::class,
+                CapsuleExportCoordinator::class,
                 ExposureStorePort::class,
                 BrainSegmentWriter::class,
                 DataStoreBrainConfigSource::class,
@@ -188,6 +193,10 @@ class AppExtensionGraphTest {
                 PlaneFCompanionClient::class,
                 PlaneBEventClient::class,
                 PlaneGPlaylistClient::class,
+                PlaneHBlendClient::class,
+                BlendOverlayStore::class,
+                BlendBridgeFetcher::class,
+                kotlin.jvm.Function1::class,
                 StreamifyAnalyticsEngine::class,
                 AnalyticsEventLedger::class,
                 MonthlyTelemetryLedger::class,
