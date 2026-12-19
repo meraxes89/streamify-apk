@@ -45,11 +45,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.manager.DataStoreManager
@@ -102,6 +107,10 @@ internal fun AppleMusicQueueView(
     outputName: String?,
     onOpenOutput: () -> Unit,
     modifier: Modifier = Modifier,
+    showBottomCluster: Boolean = true,
+    bottomDeckOverlayPadding: Dp = 0.dp,
+    onHidePlayer: () -> Unit = {},
+    onRevealPlayer: () -> Unit = {},
     dataStoreManager: DataStoreManager = koinInject(),
     musicServiceHandler: MediaPlayerHandler = koinInject(),
 ) {
@@ -172,6 +181,40 @@ internal fun AppleMusicQueueView(
         )
 
         val lazyListState = rememberLazyListState()
+        val scrollHysteresisPx = with(localDensity) { QUEUE_DECK_SCROLL_HYSTERESIS_DP.toPx() }
+        val latestOnHidePlayer by rememberUpdatedState(onHidePlayer)
+        val latestOnRevealPlayer by rememberUpdatedState(onRevealPlayer)
+        val queueDeckScrollConnection =
+            remember(lazyListState, scrollHysteresisPx) {
+                var scrollAccumPx = 0f
+                object : NestedScrollConnection {
+                    override fun onPostScroll(
+                        consumed: Offset,
+                        available: Offset,
+                        source: NestedScrollSource,
+                    ): Offset {
+                        if (source == NestedScrollSource.UserInput) {
+                            if (lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0) {
+                                scrollAccumPx = 0f
+                                latestOnRevealPlayer()
+                            } else if (consumed.y != 0f) {
+                                if ((consumed.y < 0f && scrollAccumPx > 0f) || (consumed.y > 0f && scrollAccumPx < 0f)) {
+                                    scrollAccumPx = 0f
+                                }
+                                scrollAccumPx += consumed.y
+                                if (scrollAccumPx <= -scrollHysteresisPx) {
+                                    scrollAccumPx = 0f
+                                    latestOnHidePlayer()
+                                } else if (scrollAccumPx >= scrollHysteresisPx) {
+                                    scrollAccumPx = 0f
+                                    latestOnRevealPlayer()
+                                }
+                            }
+                        }
+                        return Offset.Zero
+                    }
+                }
+            }
         // rememberDragDropState stores this lambda in remember(lazyListState), so it is frozen at
         // FIRST composition — capturing `offset` directly would keep using the offset from the
         // track that was playing back then and swap the wrong two rows after any track change.
@@ -213,6 +256,7 @@ internal fun AppleMusicQueueView(
             modifier =
                 Modifier
                     .weight(1f)
+                    .nestedScroll(queueDeckScrollConnection)
                     .appleMusicVerticalFadeEdges(topFade = QUEUE_TOP_FADE, bottomFade = QUEUE_BOTTOM_FADE),
         ) {
             LazyColumn(
@@ -220,7 +264,9 @@ internal fun AppleMusicQueueView(
                 // Space at BOTH ends equal to the fade at that end, so each fade lands on blank
                 // space instead of dissolving a real row. Only the bottom had it, which is why the
                 // first upcoming track — the one you most want to read — came up half faded out.
-                contentPadding = PaddingValues(top = QUEUE_TOP_FADE, bottom = QUEUE_BOTTOM_FADE),
+                // Frozen bottomDeckOverlayPadding keeps the viewport & contentPadding constant
+                // when the overlay SlidingPlayerDeck slides away — zero scroll jump mid-fling.
+                contentPadding = PaddingValues(top = QUEUE_TOP_FADE, bottom = QUEUE_BOTTOM_FADE + bottomDeckOverlayPadding),
                 modifier =
                     Modifier
                         .fillMaxSize()
@@ -292,22 +338,24 @@ internal fun AppleMusicQueueView(
             }
             VerticalScrollBar(
                 scrollState = lazyListState,
-                modifier = Modifier.padding(top = QUEUE_TOP_FADE, bottom = QUEUE_BOTTOM_FADE),
+                modifier = Modifier.padding(top = QUEUE_TOP_FADE, bottom = QUEUE_BOTTOM_FADE + bottomDeckOverlayPadding),
             )
         }
 
-        AppleMusicBottomCluster(
-            state = state,
-            actions = actions,
-            typography = typography,
-            viewState = viewState,
-            onSelectView = onSelectView,
-            activePillContainer = activePillContainer,
-            activePillContent = activePillContent,
-            deviceVolumeController = deviceVolumeController,
-            outputName = outputName,
-            onOpenOutput = onOpenOutput,
-        )
+        if (showBottomCluster) {
+            AppleMusicBottomCluster(
+                state = state,
+                actions = actions,
+                typography = typography,
+                viewState = viewState,
+                onSelectView = onSelectView,
+                activePillContainer = activePillContainer,
+                activePillContent = activePillContent,
+                deviceVolumeController = deviceVolumeController,
+                outputName = outputName,
+                onOpenOutput = onOpenOutput,
+            )
+        }
     }
 }
 
@@ -466,3 +514,4 @@ private fun AppleMusicContinuePlayingHeader(
 // once so the two can never drift apart.
 private val QUEUE_TOP_FADE = 24.dp
 private val QUEUE_BOTTOM_FADE = 48.dp
+private val QUEUE_DECK_SCROLL_HYSTERESIS_DP = 24.dp

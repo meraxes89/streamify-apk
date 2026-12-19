@@ -2,6 +2,7 @@ package com.maxrave.simpmusic.ui.screen.player.content
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -71,11 +72,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -87,6 +91,7 @@ import coil3.request.crossfade
 import coil3.size.Precision
 import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.common.Config.MAIN_PLAYER
+import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.RepeatState
 import com.maxrave.simpmusic.Platform
@@ -153,6 +158,7 @@ import com.maxrave.simpmusic.viewModel.NowPlayingScreenData
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.UIEvent
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
 import kotlin.math.pow
 
@@ -173,6 +179,12 @@ fun NowPlayingContentAppleMusic(
     // the right holder WITHIN a session (it survives rotation without a round trip), the view model
     // just supplies where the user was last.
     val sharedViewModel: SharedViewModel = koinInject()
+    val dataStoreManager: DataStoreManager = koinInject()
+    val endlessQueueFlow =
+        remember(dataStoreManager) {
+            dataStoreManager.endlessQueue.map { it == DataStoreManager.TRUE }
+        }
+    val endlessQueueEnabled by endlessQueueFlow.collectAsStateWithLifecycle(initialValue = false)
     var viewState by rememberSaveable {
         mutableStateOf(
             sharedViewModel.lastPlayerViewTab.value
@@ -254,6 +266,43 @@ fun NowPlayingContentAppleMusic(
     var showOutputSheet by rememberSaveable { mutableStateOf(false) }
     val openOutput = { showOutputSheet = true }
 
+    // Hoisted single-deck state (SlidingPlayerDeck): stays pinned at 1f in MAIN, auto-hides after
+    // 5s idle in LYRICS (paused while scrubbing/dragging volume), and hides/reveals on 24dp scroll
+    // hysteresis in QUEUE.
+    var deckVisible by remember { mutableStateOf(true) }
+    val deckVisibility = remember { Animatable(1f) }
+    var isScrubbingSeekBar by remember { mutableStateOf(false) }
+    var isDraggingVolume by remember { mutableStateOf(false) }
+    var lyricsInteractionNonce by remember { mutableIntStateOf(0) }
+    var measuredDeckHeightDp by remember { mutableStateOf(260.dp) }
+    val isDeckInteracting = isScrubbingSeekBar || isDraggingVolume || showOutputSheet
+
+    LaunchedEffect(viewState) {
+        deckVisible = true
+        lyricsInteractionNonce++
+    }
+    LaunchedEffect(deckVisible, reduceMotion) {
+        val target = if (deckVisible) 1f else 0f
+        if (reduceMotion) {
+            deckVisibility.snapTo(target)
+        } else {
+            deckVisibility.animateTo(
+                targetValue = target,
+                animationSpec =
+                    tween(
+                        durationMillis = if (deckVisible) 220 else 260,
+                        easing = FastOutSlowInEasing,
+                    ),
+            )
+        }
+    }
+    LaunchedEffect(viewState, deckVisible, isDeckInteracting, lyricsInteractionNonce) {
+        if (viewState == AppleMusicView.LYRICS && deckVisible && !isDeckInteracting) {
+            delay(LYRICS_CONTROLS_IDLE_MS)
+            deckVisible = false
+        }
+    }
+
     // Backdrop source for the Desktop dismiss button below. The glass layers MUST be a sibling of
     // the button, never its parent: nesting the button inside the source is the render-feedback
     // loop that crashes the RuntimeShader.
@@ -333,6 +382,8 @@ fun NowPlayingContentAppleMusic(
                         deviceVolumeController = deviceVolumeController,
                         outputName = outputName,
                         onOpenOutput = openOutput,
+                        showBottomCluster = false,
+                        bottomDeckOverlayPadding = measuredDeckHeightDp,
                         modifier = Modifier.graphicsLayer { alpha = 1f - artworkMorph.progress.value },
                     )
                 }
@@ -357,6 +408,18 @@ fun NowPlayingContentAppleMusic(
                                         deviceVolumeController = deviceVolumeController,
                                         outputName = outputName,
                                         onOpenOutput = openOutput,
+                                        showBottomCluster = false,
+                                        bottomDeckOverlayPadding = measuredDeckHeightDp,
+                                        externalControlsVisible = deckVisible,
+                                        onExternalControlsToggle = {
+                                            deckVisible = !deckVisible
+                                            lyricsInteractionNonce++
+                                        },
+                                        onExternalControlsReveal = {
+                                            deckVisible = true
+                                            lyricsInteractionNonce++
+                                        },
+                                        onExternalControlsHide = { deckVisible = false },
                                     )
 
                                 AppleMusicView.QUEUE ->
@@ -371,12 +434,54 @@ fun NowPlayingContentAppleMusic(
                                         deviceVolumeController = deviceVolumeController,
                                         outputName = outputName,
                                         onOpenOutput = openOutput,
+                                        showBottomCluster = false,
+                                        bottomDeckOverlayPadding = measuredDeckHeightDp + 16.dp,
+                                        onHidePlayer = { deckVisible = false },
+                                        onRevealPlayer = { deckVisible = true },
                                     )
 
                                 AppleMusicView.MAIN -> Unit
                             }
                         }
                     }
+                }
+                // Single pinned overlay SlidingPlayerDeck — never duplicated per view, and hidden
+                // via GPU translationY + alpha + offscreen offset so the mid-panel LazyColumn
+                // viewport never resizes mid-fling and taps pass through cleanly when hidden.
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .onSizeChanged { size ->
+                                if (deckVisibility.value == 1f && size.height > 0) {
+                                    measuredDeckHeightDp = with(localDensity) { size.height.toDp() }
+                                }
+                            }.offset {
+                                if (deckVisibility.value < 0.05f) IntOffset(0, 100_000) else IntOffset.Zero
+                            }.graphicsLayer {
+                                val v = deckVisibility.value
+                                translationY = (1f - v) * size.height
+                                alpha = v
+                            },
+                ) {
+                    AppleMusicBottomCluster(
+                        state = state,
+                        actions = actions,
+                        typography = typography,
+                        viewState = viewState,
+                        onSelectView = { viewState = it },
+                        activePillContainer = activePillContainer,
+                        activePillContent = activePillContent,
+                        deviceVolumeController = deviceVolumeController,
+                        outputName = outputName,
+                        onOpenOutput = openOutput,
+                        topPadding = if (viewState == AppleMusicView.MAIN) 2.dp else 8.dp,
+                        autoplayEnabled = endlessQueueEnabled,
+                        queueBadgesVisible = viewState != AppleMusicView.QUEUE,
+                        onScrubActiveChanged = { isScrubbingSeekBar = it },
+                        onVolumeDraggingChanged = { isDraggingVolume = it },
+                    )
                 }
                 // Single GPU-transformed flying artwork overlay strictly during Main <-> Lyrics/Queue flight.
                 if (artworkMorph.hidesRestingArtwork()) {
@@ -528,6 +633,8 @@ private fun AppleMusicMainView(
     outputName: String?,
     onOpenOutput: () -> Unit,
     modifier: Modifier = Modifier,
+    showBottomCluster: Boolean = true,
+    bottomDeckOverlayPadding: Dp = 0.dp,
 ) {
     val localDensity = LocalDensity.current
     val isRepeatOne = state.controllerState.repeatState is RepeatState.One
@@ -779,20 +886,24 @@ private fun AppleMusicMainView(
                 // Best Part pill: under the lyric strip, above the bottom cluster,
                 // only while the best part is still ahead. See BestPartPill.
                 BestPartPill(state = state, actions = actions)
-                AppleMusicBottomCluster(
-                    state = state,
-                    actions = actions,
-                    typography = typography,
-                    viewState = viewState,
-                    onSelectView = onSelectView,
-                    activePillContainer = activePillContainer,
-                    activePillContent = activePillContent,
-                    deviceVolumeController = deviceVolumeController,
-                    outputName = outputName,
-                    onOpenOutput = onOpenOutput,
-                    // The lyric sits right on the progress bar: it is read with the bar, not the title.
-                    topPadding = 2.dp,
-                )
+                if (showBottomCluster) {
+                    AppleMusicBottomCluster(
+                        state = state,
+                        actions = actions,
+                        typography = typography,
+                        viewState = viewState,
+                        onSelectView = onSelectView,
+                        activePillContainer = activePillContainer,
+                        activePillContent = activePillContent,
+                        deviceVolumeController = deviceVolumeController,
+                        outputName = outputName,
+                        onOpenOutput = onOpenOutput,
+                        // The lyric sits right on the progress bar: it is read with the bar, not the title.
+                        topPadding = 2.dp,
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(bottomDeckOverlayPadding))
+                }
             }
             // Idle overlay — replaces the (now invisible) title row + cluster while a fullscreen
             // canvas has auto-hidden them, mirroring M3E's canvas-unfocused overlay verbatim.
@@ -1868,3 +1979,6 @@ private const val PAGE_COLOR_FADE_START = 0.92f
 // does not leave the user staring at an empty page. Not a fixed budget for the request itself:
 // lyrics arriving at any point cancel the wait outright.
 private const val LYRICS_ABSENCE_GRACE_MS = 2_500L
+
+// BitChord's idle delay before SlidingPlayerDeck stands down while reading lyrics.
+private const val LYRICS_CONTROLS_IDLE_MS = 5_000L

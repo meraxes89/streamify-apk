@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.manager.DataStoreManager
@@ -102,6 +103,11 @@ internal fun AppleMusicLyricsView(
     // the Lyrics pill.
     showBottomCluster: Boolean = true,
     onBack: (() -> Unit)? = null,
+    bottomDeckOverlayPadding: Dp = 0.dp,
+    externalControlsVisible: Boolean? = null,
+    onExternalControlsToggle: (() -> Unit)? = null,
+    onExternalControlsReveal: (() -> Unit)? = null,
+    onExternalControlsHide: (() -> Unit)? = null,
     dataStoreManager: DataStoreManager = koinInject(),
 ) {
     val localDensity = LocalDensity.current
@@ -127,8 +133,10 @@ internal fun AppleMusicLyricsView(
     // countdown. Without it a scroll while the cluster is already shown leaves showCluster
     // unchanged, the LaunchedEffect never restarts, and the controls vanish mid-gesture.
     var interactionTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(showCluster, interactionTick) {
-        if (showCluster) {
+    val usesExternalControls = externalControlsVisible != null
+    val controlsVisible = externalControlsVisible ?: showCluster
+    LaunchedEffect(showCluster, interactionTick, usesExternalControls) {
+        if (!usesExternalControls && showCluster) {
             delay(CLUSTER_AUTO_HIDE_MS)
             showCluster = false
         }
@@ -137,16 +145,24 @@ internal fun AppleMusicLyricsView(
     // Scrolling the lyrics hides/reveals the cluster by direction (#538 P3,
     // BitChord's controls-on-scroll): forward travel past the slop hides,
     // backward reveals and restarts the auto-hide countdown. The panel owns
-    // the connection; this host only supplies the show/hide intents. The
-    // tap toggle below still works on gutter/gaps, and the 8s auto-hide
-    // still applies after a reveal.
+    // the connection; this host only supplies the show/hide intents.
     val controlsScroll =
         rememberLyricsControlsOnScroll(
             onReveal = {
-                showCluster = true
-                interactionTick++
+                if (usesExternalControls) {
+                    onExternalControlsReveal?.invoke()
+                } else {
+                    showCluster = true
+                    interactionTick++
+                }
             },
-            onHide = { showCluster = false },
+            onHide = {
+                if (usesExternalControls) {
+                    onExternalControlsHide?.invoke()
+                } else {
+                    showCluster = false
+                }
+            },
         )
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -172,8 +188,12 @@ internal fun AppleMusicLyricsView(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() },
                     ) {
-                        showCluster = !showCluster
-                        interactionTick++
+                        if (usesExternalControls) {
+                            onExternalControlsToggle?.invoke()
+                        } else {
+                            showCluster = !showCluster
+                            interactionTick++
+                        }
                     },
         ) {
             val looking = lyricsData == null && !state.screenData.lyricsNotFound
@@ -260,7 +280,7 @@ internal fun AppleMusicLyricsView(
                 // Bottom-start, beside the floating buttons and in their flat style, coming and going
                 // with them. Shows only what the remote config places under the lyrics.
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = showCluster,
+                    visible = controlsVisible,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.BottomStart),
@@ -268,19 +288,24 @@ internal fun AppleMusicLyricsView(
                     LyricsPromoLine(
                         backdrop = null,
                         height = 38.dp,
-                        modifier = Modifier.padding(start = 20.dp, end = 70.dp, bottom = 16.dp),
+                        modifier =
+                            Modifier.padding(
+                                start = 20.dp,
+                                end = 70.dp,
+                                bottom = bottomDeckOverlayPadding + 16.dp,
+                            ),
                     )
                 }
                 // Bottom-end, inside the list's own bottom fade so they sit over the dimmest
                 // lyrics rather than over a bright active line.
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = showCluster,
+                    visible = controlsVisible,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.BottomEnd),
                 ) {
                     Column(
-                        modifier = Modifier.padding(end = 20.dp, bottom = 16.dp),
+                        modifier = Modifier.padding(end = 20.dp, bottom = bottomDeckOverlayPadding + 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         // End: the timing bar opens to the left of its button and widens this
                         // column, which must not drag the buttons below it off the edge.
@@ -292,7 +317,13 @@ internal fun AppleMusicLyricsView(
                                 onOffsetChange = actions.onLyricsOffsetChange,
                                 backdrop = null,
                                 // Adjusting counts as touching the page, or the cluster hides mid-tap.
-                                onInteraction = { interactionTick++ },
+                                onInteraction = {
+                                    if (usesExternalControls) {
+                                        onExternalControlsReveal?.invoke()
+                                    } else {
+                                        interactionTick++
+                                    }
+                                },
                             ) { onClick ->
                                 AppleMusicFloatingCircleButton(icon = SimpIcons.AvTimer, onClick = onClick)
                             }
@@ -325,8 +356,9 @@ internal fun AppleMusicLyricsView(
             )
         }
 
-        // Without the cluster, only the gesture bar's room is kept under the lyrics.
-        if (!showBottomCluster) {
+        // Without the internal cluster, keep only the gesture bar's room (the overlay deck owns
+        // its own padding via bottomDeckOverlayPadding when hosted inside the unified shell).
+        if (!showBottomCluster && !usesExternalControls) {
             Spacer(modifier = Modifier.height(with(localDensity) { WindowInsets.systemBars.getBottom(localDensity).toDp() }))
         }
         // expand/shrink, not just fade: the Box above holds weight(1f), so removing the cluster
