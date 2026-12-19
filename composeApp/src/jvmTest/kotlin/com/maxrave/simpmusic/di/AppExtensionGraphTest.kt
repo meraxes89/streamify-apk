@@ -80,6 +80,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import org.koin.core.annotation.KoinInternalApi
@@ -202,6 +203,14 @@ class AppExtensionGraphTest {
                 BlendOverlayStore::class,
                 BlendBridgeFetcher::class,
                 Function1::class,
+                // Suspend lambdas in analytics constructors surface on the JVM
+                // as Function{n+1} (continuation last): (String)->X is Function2,
+                // (Int,Int,LocalDateTime) is Function4, 6-arg insertEvent is Function7.
+                Function2::class,
+                Function3::class,
+                Function4::class,
+                Function7::class,
+                CoroutineScope::class,
                 StreamifyAnalyticsEngine::class,
                 AnalyticsEventLedger::class,
                 MonthlyTelemetryLedger::class,
