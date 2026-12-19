@@ -101,7 +101,7 @@ class Float32BridgeTest {
 
     @Test
     fun tailBridgePassesPcm16ThroughWhenStandalone() {
-        val processor = Float32TailBridgeAudioProcessor { true }
+        val processor = Float32TailBridgeAudioProcessor(ditherEnabled = { true })
         val configured = processor.configure(AudioProcessor.AudioFormat(SAMPLE_RATE, CHANNELS, C.ENCODING_PCM_16BIT))
         assertEquals(C.ENCODING_PCM_16BIT, configured.encoding)
         processor.flush()
