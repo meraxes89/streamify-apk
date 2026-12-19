@@ -1500,6 +1500,15 @@ internal class MediaServiceHandlerImpl(
         player.setMediaItem(mediaItem)
     }
 
+    override fun addMediaItem(
+        mediaItem: GenericMediaItem,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+    ) {
+        ensureServiceActiveForPlayback()
+        player.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L), playWhenReady)
+    }
+
     override fun clearMediaItems() {
         player.clearMediaItems()
     }

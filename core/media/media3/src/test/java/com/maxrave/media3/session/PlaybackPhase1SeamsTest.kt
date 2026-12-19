@@ -120,6 +120,28 @@ class PlaybackPhase1SeamsTest {
     }
 
     @Test
+    fun h3PendingLoadTargetCoalescesMidResolveSeekAndPlayIntent() {
+        val tracker = PendingLoadTargetTracker()
+
+        val e1 = tracker.begin(startPositionMs = 92_000L, playWhenReady = false)
+        tracker.updateStartPosition(94_500L)
+        tracker.updatePlayWhenReady(true)
+
+        val consumed = tracker.consumeIfCurrent(e1)
+        assertEquals(94_500L, consumed?.startPositionMs)
+        assertEquals(true, consumed?.playWhenReady)
+
+        // Second consume returns null (consumed once)
+        assertEquals(null, tracker.consumeIfCurrent(e1))
+
+        // Superseding load fences out stale epoch
+        val stale = tracker.begin(startPositionMs = 10_000L, playWhenReady = false)
+        val fresh = tracker.begin(startPositionMs = 60_000L, playWhenReady = true)
+        assertEquals(null, tracker.consumeIfCurrent(stale))
+        assertEquals(60_000L, tracker.consumeIfCurrent(fresh)?.startPositionMs)
+    }
+
+    @Test
     fun preferencesCacheDefaultsSafelyBeforeUpstreamEmitsAndUpdatesHotValues() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {

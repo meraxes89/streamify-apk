@@ -54,6 +54,22 @@ interface MediaPlayerInterface {
     // Media item management
     fun setMediaItem(mediaItem: GenericMediaItem)
 
+    /**
+     * Atomically replaces the queue with [mediaItem] starting at [startPositionMs]
+     * with [playWhenReady], eliminating the async `setMediaItem` vs `seekTo` race.
+     */
+    fun setMediaItem(
+        mediaItem: GenericMediaItem,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+    ) {
+        this.playWhenReady = playWhenReady
+        setMediaItem(mediaItem)
+        if (startPositionMs > 0L) {
+            seekTo(startPositionMs)
+        }
+    }
+
     fun addMediaItem(mediaItem: GenericMediaItem)
 
     fun addMediaItem(

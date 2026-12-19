@@ -1421,4 +1421,29 @@ class ConnectQuarantineAndBridgeTest {
         assertTrue(events.contains("unmute:5"))
         bridge.stop()
     }
+
+    @Test
+    fun h4AtomicLoadTrackAtPositionForHandoffDelegatesExactStartPosition() = runTest {
+        val calls = mutableListOf<String>()
+        val port = object : ConnectPlayerPort {
+            override suspend fun play() { calls.add("play") }
+            override suspend fun pause() { calls.add("pause") }
+            override suspend fun seekTo(positionMs: Long) { calls.add("seek:$positionMs") }
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) { calls.add("vol:$volumePct") }
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) {
+                calls.add("load:$trackId:$positionMs:muted=$mutedPreBuffer")
+            }
+        }
+        val summary = ConnectQueueWindowItem("q-42", "V", "vid-42", title = "Answer", durationMs = 200_000L)
+        val ok = port.loadTrackAtPositionForHandoff(
+            trackId = "vid-42",
+            summary = summary,
+            startPositionMs = 92_000L,
+            playWhenReady = true,
+        )
+        assertTrue(ok)
+        assertEquals(listOf("load:vid-42:92000:muted=false"), calls)
+    }
 }

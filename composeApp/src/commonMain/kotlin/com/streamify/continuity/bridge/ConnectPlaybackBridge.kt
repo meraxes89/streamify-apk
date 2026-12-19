@@ -272,6 +272,24 @@ interface ConnectPlayerPort {
     ) {
         loadTrackAndPlay(summary.trackId, positionMs, mutedPreBuffer)
     }
+
+    /**
+     * Atomically wakes the playback service (if cold) and loads the track directly at
+     * [startPositionMs] with [playWhenReady], eliminating the `setMediaItem` + `seekTo` race.
+     */
+    suspend fun loadTrackAtPositionForHandoff(
+        trackId: String,
+        summary: ConnectQueueWindowItem?,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+    ): Boolean {
+        if (summary != null) {
+            loadTrackWithSummary(summary, startPositionMs, mutedPreBuffer = !playWhenReady)
+        } else {
+            loadTrackAndPlay(trackId, startPositionMs, mutedPreBuffer = !playWhenReady)
+        }
+        return true
+    }
     suspend fun applyQueueCommand(cmd: ConnectCommand) = Unit
     suspend fun moveQueueItemAfter(trackId: String, afterTrackId: String?) = Unit
     suspend fun setShuffle(enabled: Boolean) = Unit
@@ -632,6 +650,32 @@ class MediaPlayerHandlerConnectPort(
         }
     }
 
+    override suspend fun loadTrackAtPositionForHandoff(
+        trackId: String,
+        summary: ConnectQueueWindowItem?,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+    ): Boolean {
+        val track = summary?.toCatalogTrack() ?: Track(
+            album = null,
+            artists = null,
+            duration = null,
+            durationSeconds = null,
+            isAvailable = true,
+            isExplicit = false,
+            likeStatus = null,
+            thumbnails = null,
+            title = trackId,
+            videoId = trackId,
+            videoType = null,
+            category = null,
+            feedbackTokens = null,
+            resultType = null,
+        )
+        loadTrackInternal(track, startPositionMs.coerceAtLeast(0L), mutedPreBuffer = !playWhenReady)
+        return true
+    }
+
     private suspend fun loadTrackInternal(
         track: Track,
         positionMs: Long,
@@ -653,12 +697,9 @@ class MediaPlayerHandlerConnectPort(
                 }
             } else {
                 val item = track.toGenericMediaItem()
+                val targetPos = positionMs.coerceAtLeast(0L)
                 dispatchConnect(PlaybackCommand.ReplaceQueue(listOf(item), startIndex = 0, playWhenReady = !mutedPreBuffer)) {
-                    handler.clearMediaItems()
-                    handler.addMediaItem(item, playWhenReady = !mutedPreBuffer)
-                    if (positionMs > 0L) {
-                        handler.player.seekTo(positionMs)
-                    }
+                    handler.addMediaItem(item, startPositionMs = targetPos, playWhenReady = !mutedPreBuffer)
                 }
             }
         }
