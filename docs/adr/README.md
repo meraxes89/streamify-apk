@@ -45,6 +45,7 @@ decision requires a new ADR that links back.
 | [ADR-035](ADR-035-vault-ui-foundation.md) | Vault UI foundation — TeleDrive `:ui` transplant into `:streamify-vault-ui` | Accepted |
 | [ADR-036](ADR-036-plane-g-playlist-collaboration.md) | Plane G unified per-playlist aggregate sync & collaboration | Accepted |
 | [ADR-037](ADR-037-s29-realtime-continuity-protocol.md) | S29 Real-Time Continuity Protocol & Sync v5 Watermarks | Accepted |
+| [ADR-040](ADR-040-media-version-switch-coordinator.md) | Epoch-fenced per-track audio↔video switching (`MediaVersionSwitchCoordinator`) | Accepted |
 
 ## Format
 

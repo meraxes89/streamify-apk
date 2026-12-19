@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.player.content.applemusic
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -10,8 +11,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
@@ -65,7 +71,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -74,6 +82,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -142,6 +151,9 @@ import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.UIEvent
+import kotlinx.coroutines.delay
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.crossfading
@@ -529,6 +541,19 @@ internal fun AppleMusicCompactHeader(
     }
 }
 
+internal const val APPLE_MUSIC_SLIDER_LOADING_MIN_MS = 600L
+private const val APPLE_MUSIC_SLIDER_RETRACT_MS = 450
+private const val APPLE_MUSIC_SLIDER_EXIT_MS = 240
+private const val APPLE_MUSIC_SLIDER_SWEEP_MS = 1_000
+private const val APPLE_MUSIC_SLIDER_SHEEN_BAND_FRACTION = 0.34f
+private const val APPLE_MUSIC_SLIDER_REDUCE_MOTION_TINT_ALPHA = 0.55f
+
+/** Returns how many milliseconds remain to satisfy the minimum sheen hold window. */
+internal fun remainingSliderLoadingHoldMs(
+    elapsedMs: Long,
+    minHoldMs: Long = APPLE_MUSIC_SLIDER_LOADING_MIN_MS,
+): Long = (minHoldMs - elapsedMs).coerceAtLeast(0L)
+
 /** 8.4dp track shared by the progress bar and the volume row — same visual language, only the color and callbacks differ. */
 @Composable
 internal fun AppleMusicThinSlider(
@@ -538,6 +563,7 @@ internal fun AppleMusicThinSlider(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     vibrant: Boolean = false,
+    loading: Boolean = false,
     onValueChangeFinished: (() -> Unit)? = null,
     onActiveChanged: (Boolean) -> Unit = {},
 ) {
@@ -551,6 +577,35 @@ internal fun AppleMusicThinSlider(
     LaunchedEffect(isActive) {
         latestOnActiveChanged(isActive)
     }
+
+    val reduceMotion = LocalReduceMotion.current
+    var shownLoading by remember { mutableStateOf(loading) }
+    var loadingStartedAt by remember { mutableStateOf<TimeMark?>(null) }
+    LaunchedEffect(loading) {
+        if (loading) {
+            if (!shownLoading) loadingStartedAt = TimeSource.Monotonic.markNow()
+            shownLoading = true
+        } else if (shownLoading) {
+            val elapsedMs = loadingStartedAt?.elapsedNow()?.inWholeMilliseconds ?: APPLE_MUSIC_SLIDER_LOADING_MIN_MS
+            val remainingMs = remainingSliderLoadingHoldMs(elapsedMs)
+            if (remainingMs > 0L) delay(remainingMs)
+            shownLoading = false
+            loadingStartedAt = null
+        }
+    }
+
+    val sheenVisible = shownLoading && !isActive
+    val fillFactor by animateFloatAsState(
+        targetValue = if (sheenVisible) 0f else 1f,
+        animationSpec =
+            if (reduceMotion) {
+                snap()
+            } else {
+                tween(durationMillis = APPLE_MUSIC_SLIDER_RETRACT_MS, easing = FastOutSlowInEasing)
+            },
+        label = "appleMusicSliderFillFactor",
+    )
+
     // 20% thicker than the original 7dp/14dp at the owner's request, so the bar is easier to hit.
     // The swollen height still fits the 18dp shells both callers wrap it in.
     val trackHeight by animateDpAsState(
@@ -568,31 +623,65 @@ internal fun AppleMusicThinSlider(
             modifier = modifier,
             interactionSource = interactionSource,
             track = {
-                // Hand-drawn instead of SliderDefaults.Track. M3 rounds each half of the track with
-                // TWO different radii: the OUTER end with trackCornerSize (height/2 — fully round)
-                // and the INNER end, where the two halves meet, with trackInsideCornerSize (2dp —
-                // reads as square). At value 0 the inactive half owns the entire bar, so its square
-                // inner end lands on the LEFT while its round outer end sits on the right — the
-                // mismatched bar. Clipping ONE container and drawing the played portion inside it
-                // keeps both ends of the bar equally round, and gives the played portion the flat
-                // right edge Apple's own bar has.
+                // Hand-drawn instead of SliderDefaults.Track so both ends of the capsule share
+                // the same fully-rounded corner radius, and scaling the played width by
+                // fillFactor happens strictly in the draw phase (zero per-frame recompositions).
                 val fraction = value.coerceIn(0f, 1f)
                 Box(
                     modifier =
                         Modifier
                             .fillMaxWidth()
                             .height(trackHeight)
-                            .vibrantChrome(vibrant)
-                            .clip(RoundedCornerShape(percent = 50))
-                            .background(inactiveColor),
+                            .clip(RoundedCornerShape(percent = 50)),
                 ) {
-                    Box(
+                    Canvas(
                         modifier =
                             Modifier
+                                .fillMaxWidth()
                                 .fillMaxHeight()
-                                .fillMaxWidth(fraction)
-                                .background(activeColor),
-                    )
+                                .vibrantChrome(vibrant),
+                    ) {
+                        val radius = CornerRadius(size.height / 2f)
+                        drawRoundRect(color = inactiveColor, cornerRadius = radius)
+                        val filledWidth = size.width * fraction * fillFactor
+                        if (filledWidth > 0f) {
+                            drawRect(
+                                color = activeColor,
+                                size = Size(width = filledWidth.coerceAtMost(size.width), height = size.height),
+                            )
+                        }
+                    }
+                    // Mounted strictly while loading so rememberInfiniteTransition costs zero
+                    // frames during normal playback.
+                    AnimatedVisibility(
+                        visible = sheenVisible,
+                        enter =
+                            if (reduceMotion) {
+                                fadeIn(snap())
+                            } else {
+                                fadeIn(tween(durationMillis = APPLE_MUSIC_SLIDER_RETRACT_MS, easing = FastOutSlowInEasing)) +
+                                    scaleIn(
+                                        animationSpec =
+                                            tween(
+                                                durationMillis = APPLE_MUSIC_SLIDER_RETRACT_MS,
+                                                easing = FastOutSlowInEasing,
+                                            ),
+                                        initialScale = 0.01f,
+                                        transformOrigin = TransformOrigin(0f, 0.5f),
+                                    )
+                            },
+                        exit =
+                            if (reduceMotion) {
+                                fadeOut(snap())
+                            } else {
+                                fadeOut(tween(durationMillis = APPLE_MUSIC_SLIDER_EXIT_MS, easing = FastOutSlowInEasing))
+                            },
+                    ) {
+                        AppleMusicMixSheen(
+                            color = if (vibrant) Color.White.copy(alpha = 0.92f) else activeColor,
+                            reduceMotion = reduceMotion,
+                        )
+                    }
                 }
             },
             thumb = {
@@ -600,6 +689,62 @@ internal fun AppleMusicThinSlider(
                 // active/inactive split marks the position (same call the MiniPlayer makes).
                 Spacer(Modifier.size(0.dp))
             },
+        )
+    }
+}
+
+@Composable
+private fun AppleMusicMixSheen(
+    color: Color,
+    reduceMotion: Boolean,
+) {
+    if (reduceMotion) {
+        Canvas(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(),
+        ) {
+            drawRoundRect(
+                color = color.copy(alpha = color.alpha * APPLE_MUSIC_SLIDER_REDUCE_MOTION_TINT_ALPHA),
+                cornerRadius = CornerRadius(size.height / 2f),
+            )
+        }
+        return
+    }
+    val transition = rememberInfiniteTransition(label = "appleMusicMixSheen")
+    val sheenCenter by transition.animateFloat(
+        initialValue = -APPLE_MUSIC_SLIDER_SHEEN_BAND_FRACTION / 2f,
+        targetValue = 1f + APPLE_MUSIC_SLIDER_SHEEN_BAND_FRACTION / 2f,
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(durationMillis = APPLE_MUSIC_SLIDER_SWEEP_MS, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+        label = "appleMusicMixSheenCenter",
+    )
+    Canvas(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(),
+    ) {
+        val bandWidth = size.width * APPLE_MUSIC_SLIDER_SHEEN_BAND_FRACTION
+        val startX = sheenCenter * size.width - bandWidth / 2f
+        drawRoundRect(
+            brush =
+                Brush.horizontalGradient(
+                    colorStops =
+                        arrayOf(
+                            0f to Color.Transparent,
+                            0.5f to color,
+                            1f to Color.Transparent,
+                        ),
+                    startX = startX,
+                    endX = startX + bandWidth,
+                ),
+            size = Size(size.width, size.height),
+            cornerRadius = CornerRadius(size.height / 2f),
         )
     }
 }
