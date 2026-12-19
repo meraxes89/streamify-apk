@@ -194,7 +194,11 @@ internal fun QueueHeadingText(
                 }
             }
             if (opacity.value < 1f) {
-                snapshotFlow { available >= target.layout.size.width }.first { it }
+                if (available > 0 && available < target.layout.size.width) {
+                    kotlinx.coroutines.withTimeoutOrNull(QUEUE_HANDOFF_IN_MS.toLong()) {
+                        snapshotFlow { available >= target.layout.size.width || available <= 0 }.first { it }
+                    }
+                }
                 opacity.animateTo(1f, tween(QUEUE_HANDOFF_IN_MS, easing = LinearOutSlowInEasing))
             }
         }
@@ -207,7 +211,7 @@ internal fun QueueHeadingText(
             .drawBehind {
                 val alpha = opacity.value
                 val glyphSize = frame.layout.size
-                if (alpha > 0f && glyphSize.width <= available && glyphSize.width <= size.width && glyphSize.height <= size.height) {
+                if (alpha > 0f && glyphSize.width <= size.width && glyphSize.height <= size.height) {
                     drawText(frame.layout, color = color, alpha = alpha)
                 }
             },

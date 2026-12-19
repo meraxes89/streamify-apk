@@ -471,8 +471,12 @@ fun MediaPlayerViewWithSubtitle(
                             .align(Alignment.Center),
                 )
             } else {
+                var sawCoverSurface by remember(player) { mutableStateOf(presentationState.coverSurface) }
                 LaunchedEffect(presentationState.coverSurface) {
-                    if (!presentationState.coverSurface) {
+                    if (presentationState.coverSurface) {
+                        sawCoverSurface = true
+                    } else if (sawCoverSurface) {
+                        sawCoverSurface = false
                         onFirstFrame()
                     }
                 }

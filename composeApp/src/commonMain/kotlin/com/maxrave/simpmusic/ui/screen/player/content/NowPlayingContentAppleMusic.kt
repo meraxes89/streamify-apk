@@ -383,7 +383,7 @@ fun NowPlayingContentAppleMusic(
                             artTitleGapPx = 16.dp.toPx(),
                             compactArtSizePx = APPLE_MUSIC_COMPACT_ART_SIZE.toPx(),
                             compactTitleGapPx = APPLE_MUSIC_COMPACT_ART_GAP.toPx(),
-                            actionsWidthPx = 84.dp.toPx(),
+                            actionsWidthPx = if (state.isUserLoggedIn) 116.dp.toPx() else 84.dp.toPx(),
                             fullArtSizePx = artworkHeight.toPx(),
                             fullArtTopPx = topInset.toPx(),
                             fullArtLeftPx = fullArtLeftDp.toPx(),
@@ -1856,10 +1856,15 @@ private fun AppleMusicArtworkPage(
                             )
 
                             AnimatedVisibility(
-                                visible = state.mediaVersionSwitchState.showVideoLoadingShutter && morphProgress() < 0.5f,
+                                visible = state.mediaVersionSwitchState.showVideoLoadingShutter,
                                 enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(180, easing = FastOutSlowInEasing)),
                                 exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(280, easing = FastOutSlowInEasing)),
-                                modifier = Modifier.fillMaxSize(),
+                                modifier =
+                                    Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            alpha = if (morphProgress() < 0.5f) 1f else 0f
+                                        },
                             ) {
                                 VideoLoadingBackdrop(modifier = Modifier.fillMaxSize())
                             }

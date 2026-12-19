@@ -67,7 +67,7 @@ Every authoritative document (each ADR, each directory README,
 `docs/architecture/ARCHITECTURE.md`) carries an HTML comment pin:
 
 ```
-<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->
+<!-- doc-verified-against: b1db91342c10b695de01c59990f0aea2e88669df -->
 ```
 
 `scripts/verify_docs.py` enforces two rules with
@@ -83,4 +83,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: 74e9b70440805d2b725cec64e88dd27cbe33952d -->
+<!-- doc-verified-against: b1db91342c10b695de01c59990f0aea2e88669df -->

@@ -201,7 +201,10 @@ class SharedViewModel(
         getKoin().getOrNull()
     }
     private val commandArbiter: PlaybackCommandArbiter by lazy {
-        getKoin().getOrNull() ?: PlaybackCommandArbiter()
+        getKoin().getOrNull() ?: run {
+            Logger.w(tag, "Shared PlaybackCommandArbiter missing from Koin; using isolated fallback")
+            PlaybackCommandArbiter()
+        }
     }
     val mediaVersionSwitchCoordinator: MediaVersionSwitchCoordinator by lazy {
         MediaVersionSwitchCoordinator(
@@ -218,6 +221,7 @@ class SharedViewModel(
                 } else {
                     currentItem.copy(
                         mediaId = cleanId,
+                        uri = null,
                         metadata =
                             currentItem.metadata.copy(
                                 description =
@@ -233,11 +237,11 @@ class SharedViewModel(
             sampleLivePlayback = {
                 LivePlaybackSnapshot(
                     positionMs = mediaPlayerHandler.player.currentPosition.coerceAtLeast(0L),
-                    playWhenReady = _controllerState.value.isPlaying,
+                    playWhenReady = mediaPlayerHandler.player.playWhenReady,
                 )
             },
             commitSwap = { command ->
-                mediaPlayerHandler.player.setMediaItem(
+                mediaPlayerHandler.player.replaceCurrentMediaItem(
                     mediaItem = command.mediaItem,
                     startPositionMs = command.startPositionMs,
                     playWhenReady = command.playWhenReady,

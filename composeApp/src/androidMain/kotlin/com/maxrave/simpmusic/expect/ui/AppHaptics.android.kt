@@ -56,13 +56,26 @@ private fun playCompositionIfSupported(
     haptic: AppHaptic,
 ): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-    val supported = runCatching {
-        vibrator.areAllPrimitivesSupported(
-            VibrationEffect.Composition.PRIMITIVE_TICK,
-            VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
-            VibrationEffect.Composition.PRIMITIVE_CLICK,
-        )
-    }.getOrDefault(false)
+    val requiredPrimitives =
+        when (haptic) {
+            AppHaptic.Tick, AppHaptic.Tap -> intArrayOf(VibrationEffect.Composition.PRIMITIVE_TICK)
+            AppHaptic.Select -> intArrayOf(VibrationEffect.Composition.PRIMITIVE_CLICK)
+            AppHaptic.ToggleOn ->
+                intArrayOf(
+                    VibrationEffect.Composition.PRIMITIVE_TICK,
+                    VibrationEffect.Composition.PRIMITIVE_CLICK,
+                )
+            AppHaptic.ToggleOff -> intArrayOf(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)
+            AppHaptic.Expand ->
+                intArrayOf(
+                    VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                    VibrationEffect.Composition.PRIMITIVE_CLICK,
+                )
+        }
+    val supported =
+        runCatching {
+            vibrator.areAllPrimitivesSupported(*requiredPrimitives)
+        }.getOrDefault(false)
     if (!supported) return false
 
     val composition = VibrationEffect.startComposition()

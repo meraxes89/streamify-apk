@@ -1909,6 +1909,37 @@ internal class CrossfadeExoPlayerAdapter(
         }
     }
 
+    override fun replaceCurrentMediaItem(
+        mediaItem: GenericMediaItem,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+    ) {
+        ensureInitialized()
+        if (playlist.isEmpty()) {
+            setMediaItem(mediaItem, startPositionMs, playWhenReady)
+            return
+        }
+        val activeIndex = localCurrentMediaItemIndex.coerceIn(0, playlist.lastIndex)
+        internalPlayWhenReady = playWhenReady
+        val loadEpoch = pendingLoadTracker.begin(startPositionMs, playWhenReady)
+        activeSessionScopeOrNull()?.launch {
+            val target = pendingLoadTracker.peekIfCurrent(loadEpoch) ?: return@launch
+            try {
+                cancelSaavnHotSwap()
+                autoAdvance.clearAll()
+                cancelCrossfadeMessage()
+                currentLoadJob?.cancel()
+                playlist[activeIndex] = mediaItem
+                localCurrentMediaItemIndex = activeIndex
+                notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
+                val latest = pendingLoadTracker.peekIfCurrent(loadEpoch) ?: target
+                loadAndPlayTrackInternal(activeIndex, latest.startPositionMs, latest.playWhenReady)
+            } finally {
+                pendingLoadTracker.clearIfCurrent(loadEpoch)
+            }
+        }
+    }
+
     override fun addMediaItem(mediaItem: GenericMediaItem) {
         val previousSize = playlist.size
         playlist.add(mediaItem)

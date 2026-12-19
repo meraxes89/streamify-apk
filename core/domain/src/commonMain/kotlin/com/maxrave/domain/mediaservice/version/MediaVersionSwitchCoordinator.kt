@@ -6,6 +6,7 @@ import com.maxrave.domain.mediaservice.arbiter.CommandResult
 import com.maxrave.domain.mediaservice.arbiter.CommandSource
 import com.maxrave.domain.mediaservice.arbiter.PlaybackCommand
 import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -172,6 +173,9 @@ class MediaVersionSwitchCoordinator(
         val queueItemId = currentQueueItemId ?: return
         val currentMode = resolveEffectiveMediaMode(queueItemId, globalWatchVideo, _override.value)
         val requested = if (currentMode == MediaVersionMode.VIDEO) MediaVersionMode.AUDIO else MediaVersionMode.VIDEO
+        if (requested == MediaVersionMode.VIDEO && !_state.value.isVideoAvailableForCurrentTrack) {
+            return
+        }
         switchTo(queueItemId = queueItemId, requestedMode = requested, globalWatchVideo = globalWatchVideo)
     }
 
@@ -207,11 +211,15 @@ class MediaVersionSwitchCoordinator(
         resolveJob =
             scope.launch {
                 val resolved =
-                    runCatching {
+                    try {
                         withContext(resolveDispatcher) {
                             resolveMediaItem(queueItemId, requestedMode)
                         }
-                    }.getOrNull()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
 
                 if (epoch != switchEpoch || currentQueueItemId != queueItemId) {
                     telemetry.onStaleDrop(

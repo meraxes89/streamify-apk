@@ -267,11 +267,22 @@ fun Modifier.longPressMenuOrigin(
             val trimLeft = capture.trimLeft
             val width = (size.width - trimLeft - capture.trimRight).roundToInt().coerceAtLeast(1)
             val height = size.height.roundToInt().coerceAtLeast(1)
-            layer.record(size = IntSize(width, height)) {
-                translate(left = -trimLeft) {
-                    this@drawWithContent.drawContent()
+            val recorded =
+                try {
+                    layer.record(size = IntSize(width, height)) {
+                        translate(left = -trimLeft) {
+                            this@drawWithContent.drawContent()
+                        }
+                    }
+                    true
+                } catch (_: Throwable) {
+                    graphicsContext.releaseGraphicsLayer(layer)
+                    if (registry.capturingBounds == item.anchorBoundsInWindow) {
+                        registry.capturingBounds = null
+                    }
+                    false
                 }
-            }
+            if (!recorded) return@drawWithContent
             scope.launch {
                 try {
                     item.snapshot = layer.toImageBitmap()
@@ -371,11 +382,22 @@ fun Modifier.captureHeldOrigin(holdCapture: MenuHoldCapture): Modifier {
             val trimLeft = capture.trimLeft
             val width = (size.width - trimLeft - capture.trimRight).roundToInt().coerceAtLeast(1)
             val height = size.height.roundToInt().coerceAtLeast(1)
-            layer.record(size = IntSize(width, height)) {
-                translate(left = -trimLeft) {
-                    this@drawWithContent.drawContent()
+            val recorded =
+                try {
+                    layer.record(size = IntSize(width, height)) {
+                        translate(left = -trimLeft) {
+                            this@drawWithContent.drawContent()
+                        }
+                    }
+                    true
+                } catch (_: Throwable) {
+                    graphicsContext.releaseGraphicsLayer(layer)
+                    if (registry.capturingBounds == item.anchorBoundsInWindow) {
+                        registry.capturingBounds = null
+                    }
+                    false
                 }
-            }
+            if (!recorded) return@drawWithContent
             scope.launch {
                 try {
                     item.snapshot = layer.toImageBitmap()

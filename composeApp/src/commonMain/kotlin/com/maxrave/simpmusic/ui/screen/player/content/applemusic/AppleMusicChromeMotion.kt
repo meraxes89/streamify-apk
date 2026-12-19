@@ -9,6 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -87,7 +89,7 @@ internal fun computeMorphGeometry(
             .coerceAtLeast(1f)
     // Dynamic scale prevents the collapsed title from ever colliding with Star/More on narrow phones
     // (320–360 dp) while avoiding any per-frame text re-measurement.
-    val safeCompactScale = minOf(0.82f, compactTextWidth / mainTextWidth).coerceIn(0.68f, 0.82f)
+    val safeCompactScale = (compactTextWidth / mainTextWidth).coerceAtMost(0.82f).coerceIn(0.55f, 0.82f)
     val titleMainTop = titleMainTopOverridePx ?: (fullArtTopPx + fullArtSizePx + artTitleGapPx)
     val titleCompactTop = compactArtTopPx + (compactArtSizePx - titleBlockHeightPx) / 2f
     val dragTravel = (fullArtTopPx + fullArtSizePx - compactArtTopPx).coerceAtLeast(minDragTravelPx)
@@ -154,6 +156,7 @@ internal class AppleMusicMotionState(
     val deckVisibility = Animatable(1f)
 
     private var transitionJob: Job? = null
+    private var dragJob: Job? = null
     private var deckJob: Job? = null
 
     /** Single placement/draw-phase lambda driving Artwork, Title/Artist, and Star/More. */
@@ -206,6 +209,7 @@ internal class AppleMusicMotionState(
         if (target != AppleMusicPanel.MAIN) lastPanel = target
         isQueueDragging = false
         transitionJob?.cancel()
+        dragJob?.cancel()
 
         // Deck always returns immediately when navigating to MAIN or switching panels.
         setDeckVisible(visible = true, scope = scope, reduceMotion = reduceMotion)
@@ -266,9 +270,7 @@ internal class AppleMusicMotionState(
                             }
                             launch {
                                 // Wait until the sleeve clears peak velocity before fading the body in.
-                                while (queueSlide.value < APPLE_MUSIC_PANEL_MOUNT_THRESHOLD) {
-                                    kotlinx.coroutines.delay(16L)
-                                }
+                                snapshotFlow { queueSlide.value >= APPLE_MUSIC_PANEL_MOUNT_THRESHOLD }.first { it }
                                 tapPanelReveal.animateTo(
                                     targetValue = 1f,
                                     animationSpec = tween(APPLE_MUSIC_PANEL_REVEAL_MS, easing = FastOutSlowInEasing),
@@ -289,9 +291,7 @@ internal class AppleMusicMotionState(
                                 launch { queueSlide.snapTo(0f) }
                             }
                             launch {
-                                while (lyricsCollapse.value < APPLE_MUSIC_PANEL_MOUNT_THRESHOLD) {
-                                    kotlinx.coroutines.delay(16L)
-                                }
+                                snapshotFlow { lyricsCollapse.value >= APPLE_MUSIC_PANEL_MOUNT_THRESHOLD }.first { it }
                                 tapPanelReveal.animateTo(
                                     targetValue = 1f,
                                     animationSpec = tween(APPLE_MUSIC_PANEL_REVEAL_MS, easing = FastOutSlowInEasing),
@@ -332,6 +332,7 @@ internal class AppleMusicMotionState(
 
     fun beginQueueDrag() {
         transitionJob?.cancel()
+        dragJob?.cancel()
         if (!isQueueDragging) {
             isQueueDragging = true
             lastPanel = AppleMusicPanel.QUEUE
@@ -343,12 +344,14 @@ internal class AppleMusicMotionState(
         scope: CoroutineScope,
     ) {
         val clamped = nextSlide.coerceIn(0f, 1f)
-        scope.launch {
-            queueSlide.snapTo(clamped)
-            if (clamped < 0.85f && !deckRequestedVisible) {
-                setDeckVisible(visible = true, scope = scope, reduceMotion = false)
+        dragJob?.cancel()
+        dragJob =
+            scope.launch {
+                queueSlide.snapTo(clamped)
+                if (clamped < 0.85f && !deckRequestedVisible) {
+                    setDeckVisible(visible = true, scope = scope, reduceMotion = false)
+                }
             }
-        }
     }
 
     fun settleQueueDrag(
@@ -359,6 +362,7 @@ internal class AppleMusicMotionState(
         scope: CoroutineScope,
         reduceMotion: Boolean,
     ) {
+        dragJob?.cancel()
         val open =
             shouldSettleQueueOpen(
                 currentSlide = queueSlide.value,

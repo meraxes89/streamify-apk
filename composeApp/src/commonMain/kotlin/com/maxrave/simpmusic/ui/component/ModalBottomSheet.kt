@@ -1598,12 +1598,12 @@ fun NowPlayingBottomSheet(
         addToAPlaylist || artist || sleepTimer || sleepTimerWarning || changePlaybackSpeedPitch || showTrackCredits
     val overlayController = LocalMenuOverlayController.current
     val originRegistry = LocalMenuOriginRegistry.current
-    val consumedOrigin = remember { originRegistry.consume() }
     val appHaptics = rememberAppHaptics()
 
     if (overlayController != null) {
         val entryId = remember { Any() }
         val menuActive = isBottomSheetVisible && !hasChildSheetOpen
+        val consumedOrigin = remember(menuActive) { if (menuActive) originRegistry.consume() else null }
         val dismissOverlay: () -> Unit = {
             overlayController.dismiss(entryId)
             onDismiss()
@@ -1611,7 +1611,7 @@ fun NowPlayingBottomSheet(
         val closeForSubSheet: () -> Unit = {
             overlayController.dismiss(entryId)
         }
-        androidx.compose.runtime.DisposableEffect(overlayController, menuActive) {
+        androidx.compose.runtime.DisposableEffect(overlayController, menuActive, consumedOrigin, preferOpaqueOverVideo) {
             if (menuActive) {
                 overlayController.show(
                     IosMenuOverlayEntry(

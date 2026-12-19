@@ -234,7 +234,7 @@ fun Modifier.additiveChrome(enabled: Boolean): Modifier =
                 drawContent()
                 drawRect(
                     color = Color.White.copy(alpha = 0.14f),
-                    blendMode = BlendMode.Plus,
+                    blendMode = BlendMode.SrcAtop,
                 )
             }
     }
@@ -609,7 +609,13 @@ fun <T : Any> HeldContextMenu(
     val requested = if (item != null && held != null) item to held else null
     var last by remember { mutableStateOf<Pair<T, MenuOrigin.HeldItem>?>(null) }
     if (requested != null && requested != last) {
-        SideEffect { last = requested }
+        val previousHeld = last?.second
+        SideEffect {
+            if (previousHeld != null && previousHeld !== requested.second) {
+                previousHeld.dispose()
+            }
+            last = requested
+        }
     }
     val shown = requested ?: last ?: return
     val (menuItem, heldItem) = shown
@@ -620,7 +626,7 @@ fun <T : Any> HeldContextMenu(
     val colors = iosMenuColors(forceDark = forceDark)
     val progress = remember { Animatable(0f) }
 
-    LaunchedEffect(open) {
+    LaunchedEffect(open, heldItem) {
         if (open) {
             haptics.play(AppHaptic.Expand)
             progress.animateTo(
@@ -761,12 +767,19 @@ fun <T : Any> HeldContextMenu(
         val plateH = (itemBounds.height.roundToInt() + pad * 2).coerceAtLeast(1)
         val cardPlaceable = measurables[1].measure(Constraints.fixed(plateW, plateH))
 
-        val fitScale = ((width - margin * 2f) / plateW).coerceAtMost(1f)
+        val safeBandHeight = (bottomSafe - topSafe).coerceAtLeast(1)
+        val widthFit = (width - margin * 2f) / plateW
+        val heightFit = (safeBandHeight * 0.42f) / plateH
+        val fitScale = minOf(widthFit, heightFit, 1f).coerceAtLeast(0.25f)
         val visualW = plateW * fitScale
         val visualH = plateH * fitScale
 
         val menuWidth = IosMenuWidth.roundToPx().coerceAtMost((width - margin * 2).coerceAtLeast(0))
-        val menuMaxHeight = (bottomSafe - topSafe - visualH.roundToInt() - gap).coerceAtLeast(0)
+        val menuMinFloor = 160.dp.roundToPx().coerceAtMost(safeBandHeight)
+        val menuMaxHeight =
+            (safeBandHeight - visualH.roundToInt() - gap)
+                .coerceAtLeast(menuMinFloor)
+                .coerceAtMost(safeBandHeight)
         val menuPlaceable = measurables[3].measure(
             Constraints(minWidth = menuWidth, maxWidth = menuWidth, maxHeight = menuMaxHeight),
         )
