@@ -2291,16 +2291,33 @@ object StreamifySyncEngine : KoinComponent {
             val localPos = localPosStr.toLongOrNull() ?: 0L
             val localQueue = songRepository.getSavedQueue().firstOrNull()?.firstOrNull()?.listTrack?.map { it.videoId } ?: emptyList()
 
-            // 1. Send V3 presence heartbeat with HLC guard
+            // 1. Single presence driver (S29 P0-1/P1-3): route through Plane C v2 via
+            //    StreamifySyncCoordinator with the locally observed handoffEpoch instead of
+            //    the legacy V3 heartbeat_presence RPC.
             if (localMediaId.isNotBlank() && !localMediaId.startsWith("trk_")) {
-                SupabaseLibrarySync.heartbeatPresence(
-                    deviceId = deviceId,
-                    trackId = localMediaId,
-                    positionMs = localPos,
-                    isPlaying = isCurrentPlaybackActive,
-                    queueIds = localQueue.take(200),
-                    hlc = hlc
-                )
+                val coordinator = runCatching {
+                    org.koin.mp.KoinPlatform.getKoin()
+                        .getOrNull<com.streamify.sync.v5.StreamifySyncCoordinator>()
+                }.getOrNull()
+                if (coordinator != null) {
+                    val deviceInfo = com.streamify.supabase.resolvePlatformDeviceInfo()
+                    val observedEpoch = runCatching {
+                        org.koin.mp.KoinPlatform.getKoin()
+                            .getOrNull<com.streamify.continuity.bridge.ConnectPlaybackBridge>()
+                            ?.coordinator?.state?.value?.handoffEpoch
+                    }.getOrNull()?.takeIf { it > 0L }
+                    coordinator.sendPresenceHeartbeat(
+                        com.streamify.sync.v5.planec.PlaybackLeaseSnapshot(
+                            deviceId = deviceId,
+                            deviceName = deviceInfo.deviceModel,
+                            platform = deviceInfo.platform,
+                            isPlaying = isCurrentPlaybackActive,
+                            trackId = localMediaId,
+                            positionMs = localPos,
+                            expectedEpoch = observedEpoch,
+                        ),
+                    )
+                }
             }
 
             // 2. Remote presence hand-off if local device is idle

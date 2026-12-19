@@ -7,7 +7,9 @@ import com.maxrave.domain.mediaservice.arbiter.CommandEnvelope
 import com.maxrave.domain.mediaservice.arbiter.CommandResult
 import com.maxrave.domain.mediaservice.arbiter.CommandSource
 import com.maxrave.domain.mediaservice.arbiter.PlaybackCommand
+import com.maxrave.domain.mediaservice.arbiter.ConnectVisibility
 import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
+import com.maxrave.domain.mediaservice.arbiter.PlaybackLease
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
 import com.maxrave.domain.mediaservice.handler.RepeatState
@@ -534,6 +536,7 @@ class ConnectPlaybackBridge(
     private val mediaPlayerHandler: MediaPlayerHandler? = null,
     private val rpcExecutor: SupabaseRpcExecutor? = null,
     private val presenceClient: PlaneCPresenceClient? = null,
+    private val commandArbiter: PlaybackCommandArbiter? = null,
     private val nowLocalMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val monotonicMs: () -> Long = { realtimeClient.clockFilter.nowMonotonicMs() },
     private val hardwareDebounceMs: Long = HARDWARE_DEBOUNCE_MS,
@@ -595,14 +598,17 @@ class ConnectPlaybackBridge(
             }
         }
 
-        // 1. Quarantine air-gap: VAULT_PRIVATE or ListenTogether detaches S29 before serialization.
-        if (originGate != null || listenTogetherRepository != null) {
+        // 1. Quarantine air-gap: policy-driven from PlaybackLease.connectVisibility,
+        //    plus originGate / ListenTogether fallback when no arbiter is attached.
+        if (commandArbiter != null || originGate != null || listenTogetherRepository != null) {
             activeScope.launch {
+                val leaseFlow = commandArbiter?.activeLease ?: MutableStateFlow(PlaybackLease.NONE)
                 val originFlow = originGate?.origin ?: MutableStateFlow(PlaybackOrigin.CATALOG)
                 val roomFlow = listenTogetherRepository?.room?.map { it.inRoom }?.distinctUntilChanged()
                     ?: MutableStateFlow(false)
-                combine(originFlow, roomFlow) { origin, inRoom ->
+                combine(leaseFlow, originFlow, roomFlow) { lease, origin, inRoom ->
                     when {
+                        lease.connectVisibility == ConnectVisibility.QUARANTINED_LOCAL -> lease.name
                         origin == PlaybackOrigin.VAULT_PRIVATE -> "VAULT_PRIVATE"
                         inRoom -> "LISTEN_TOGETHER"
                         else -> null

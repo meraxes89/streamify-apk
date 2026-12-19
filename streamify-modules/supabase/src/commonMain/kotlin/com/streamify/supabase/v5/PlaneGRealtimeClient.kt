@@ -2,6 +2,8 @@ package com.streamify.supabase.v5
 
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.SupabaseConfig
+import com.streamify.supabase.realtime.RealtimeEvent
+import com.streamify.supabase.realtime.SupabaseRealtimeClient
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -111,6 +114,7 @@ class PlaneGRealtimeClient(
     private val supabaseUrl: String = SupabaseConfig.SUPABASE_URL,
     private val anonKey: String = SupabaseConfig.ANON_KEY,
     private val tokenProvider: () -> String? = { SupabaseClient.accessToken.value },
+    private val realtimeClient: SupabaseRealtimeClient? = null,
 ) {
     private var wsClientInitialized = false
     private val wsClient: HttpClient by lazy {
@@ -123,10 +127,16 @@ class PlaneGRealtimeClient(
     @kotlin.concurrent.Volatile
     private var activeSession: DefaultClientWebSocketSession? = null
 
+    private val activeMultiplexedTopics = MutableStateFlow<Set<String>>(emptySet())
     private val disconnectGeneration = MutableStateFlow(0L)
 
     suspend fun disconnect() {
         disconnectGeneration.value += 1L
+        realtimeClient?.let { shared ->
+            val topics = activeMultiplexedTopics.value
+            activeMultiplexedTopics.value = emptySet()
+            topics.forEach { shared.leaveTopic(it) }
+        }
         val session = activeSession
         activeSession = null
         if (session != null) {
@@ -136,6 +146,11 @@ class PlaneGRealtimeClient(
 
     fun close() {
         disconnectGeneration.value += 1L
+        realtimeClient?.let { shared ->
+            val topics = activeMultiplexedTopics.value
+            activeMultiplexedTopics.value = emptySet()
+            topics.forEach { shared.leaveTopic(it) }
+        }
         activeSession = null
         if (wsClientInitialized) {
             runCatching { wsClient.close() }
@@ -144,6 +159,39 @@ class PlaneGRealtimeClient(
 
     fun observeHeadSeqPings(playlistIds: Set<String>): Flow<PlaneGRealtimeDoorbellEvent> {
         if (playlistIds.isEmpty()) return emptyFlow()
+        val shared = realtimeClient
+        if (shared != null) {
+            val topics = playlistIds.map { "realtime:playlist:$it" }.toSet()
+            return flow {
+                activeMultiplexedTopics.value = activeMultiplexedTopics.value + topics
+                topics.forEach { shared.joinPrivateTopic(it) }
+                shared.events.collect { event ->
+                    when (event) {
+                        is RealtimeEvent.TopicBroadcast -> {
+                            if (event.topic in topics && event.event == "head_seq") {
+                                val pid = event.payload["playlist_id"]?.jsonPrimitive?.contentOrNull
+                                    ?.takeIf { it.isNotBlank() } ?: return@collect
+                                val headSeq = event.payload["head_seq"]?.jsonPrimitive?.contentOrNull
+                                    ?.toLongOrNull() ?: return@collect
+                                emit(PlaneGRealtimeDoorbellEvent(playlistId = pid, headSeq = headSeq))
+                            }
+                        }
+                        is RealtimeEvent.Connected -> {
+                            if (event.resumed) {
+                                // Nudge subscribers to delta-pull after reconnect so no edit is missed.
+                                playlistIds.forEach { pid ->
+                                    emit(PlaneGRealtimeDoorbellEvent(playlistId = pid, headSeq = -1L))
+                                }
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            }.onCompletion {
+                activeMultiplexedTopics.value = activeMultiplexedTopics.value - topics
+                topics.forEach { shared.leaveTopic(it) }
+            }
+        }
         val wsUrl = PhoenixFrameCodec.buildWebSocketUrl(supabaseUrl, anonKey)
         return flow {
             val startGen = disconnectGeneration.value

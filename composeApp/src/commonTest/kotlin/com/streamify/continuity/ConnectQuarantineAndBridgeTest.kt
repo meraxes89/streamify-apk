@@ -1,5 +1,11 @@
 package com.streamify.continuity
 
+import com.maxrave.domain.mediaservice.arbiter.CommandEnvelope
+import com.maxrave.domain.mediaservice.arbiter.CommandSource
+import com.maxrave.domain.mediaservice.arbiter.ConnectVisibility
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommand
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
+import com.maxrave.domain.mediaservice.arbiter.PlaybackLease
 import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.continuity.bridge.ConnectPlayerPort
 import com.streamify.continuity.bridge.PreBufferHandle
@@ -1042,5 +1048,105 @@ class ConnectQuarantineAndBridgeTest {
         runCurrent()
         assertEquals<List<Pair<String, String?>>>(listOf("t3" to "t1"), movedCalls)
         bridge.stop()
+    }
+
+    @Test
+    fun leaseVisibilityMatrixDrivesConnectQuarantineForEveryLease() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val arbiter = PlaybackCommandArbiter()
+        val dummySocketFactory = object : RealtimeSocketFactory {
+            override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                override suspend fun sendText(text: String) = Unit
+                override suspend fun receiveTextOrNull(): String? = null
+                override suspend fun close(reason: String) = Unit
+            }
+        }
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = dummySocketFactory,
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(
+            transport = transport,
+            nowServerMs = { 1_000L },
+            dispatcher = dispatcher,
+        )
+        val playerPort = object : ConnectPlayerPort {
+            override suspend fun play() = Unit
+            override suspend fun pause() = Unit
+            override suspend fun seekTo(positionMs: Long) = Unit
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = playerPort,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            commandArbiter = arbiter,
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+
+        try {
+            bridge.start("dev-a")
+            runCurrent()
+
+            for (lease in PlaybackLease.entries) {
+                // Release any prior lease first.
+                val current = arbiter.activeLease.value
+                if (current != PlaybackLease.NONE) {
+                    val releaseSource = when (current) {
+                        PlaybackLease.VAULT_QUARANTINE -> CommandSource.VAULT
+                        PlaybackLease.WRAPPED_SOUNDTRACK -> CommandSource.WRAPPED
+                        PlaybackLease.LISTEN_TOGETHER_GUEST -> CommandSource.LISTEN_TOGETHER
+                        PlaybackLease.CONNECT_REMOTE_CONTROLLER -> CommandSource.CONNECT
+                        PlaybackLease.NONE -> CommandSource.SYSTEM_INTERNAL
+                    }
+                    arbiter.dispatch(CommandEnvelope(releaseSource, PlaybackCommand.ReleaseLease(current)))
+                    runCurrent()
+                }
+
+                if (lease != PlaybackLease.NONE) {
+                    val source = when (lease) {
+                        PlaybackLease.VAULT_QUARANTINE -> CommandSource.VAULT
+                        PlaybackLease.WRAPPED_SOUNDTRACK -> CommandSource.WRAPPED
+                        PlaybackLease.LISTEN_TOGETHER_GUEST -> CommandSource.LISTEN_TOGETHER
+                        PlaybackLease.CONNECT_REMOTE_CONTROLLER -> CommandSource.CONNECT
+                        PlaybackLease.NONE -> CommandSource.SYSTEM_INTERNAL
+                    }
+                    arbiter.dispatch(CommandEnvelope(source, PlaybackCommand.AcquireLease(lease)))
+                    runCurrent()
+                }
+
+                val expectedQuarantined = lease.connectVisibility == ConnectVisibility.QUARANTINED_LOCAL
+                val expectedReason = if (expectedQuarantined) lease.name else null
+                assertEquals(
+                    expectedReason,
+                    coord.state.value.quarantineReason,
+                    "Unexpected Connect quarantine state for PlaybackLease.$lease",
+                )
+            }
+        } finally {
+            bridge.stop()
+            rtClient.stop()
+        }
     }
 }

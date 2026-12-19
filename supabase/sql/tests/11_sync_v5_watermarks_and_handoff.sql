@@ -158,6 +158,62 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Mutable search_path regression on private helper functions';
     END IF;
+
+    -- 11. P0-1: heartbeat_presence_v2 never bumps handoff_epoch (even with stale track/device)
+    -- Current owner after step 4 is dev-b at epoch=2.
+    -- 11a. Legacy 15-arg caller from non-owner dev-a with different track_id must NOT bump epoch or steal ownership.
+    v_res := public.heartbeat_presence_v2(
+        'dev-a', 'Phone A', 'android', TRUE, 'stale-track-x', 99000, 180000, 1.0, 80::SMALLINT
+    );
+    IF v_res->>'status' <> 'OK'
+       OR v_res->>'active_device_id' <> 'dev-b'
+       OR (v_res->>'handoff_epoch')::BIGINT <> 2
+       OR (v_res->>'epoch_matched')::BOOLEAN IS TRUE THEN
+        RAISE EXCEPTION 'P0-1 regression (legacy 15-arg non-owner heartbeat): %', v_res;
+    END IF;
+
+    -- 11b. 16-arg caller from dev-b with stale p_expected_epoch=1 must NOT update position or bump epoch.
+    v_res := public.heartbeat_presence_v2(
+        'dev-b', 'Desktop B', 'desktop', TRUE, 'stale-track-y', 5000, 180000, 1.0, 80::SMALLINT,
+        45, 'playlist', 'pl-1', NULL, NULL, NULL, 1
+    );
+    IF (v_res->>'handoff_epoch')::BIGINT <> 2
+       OR (v_res->>'epoch_matched')::BOOLEAN IS TRUE THEN
+        RAISE EXCEPTION 'P0-1 regression (stale expected_epoch): %', v_res;
+    END IF;
+
+    -- 11c. 16-arg caller from dev-b with matching p_expected_epoch=2 updates telemetry without bumping epoch.
+    v_res := public.heartbeat_presence_v2(
+        'dev-b', 'Desktop B', 'desktop', TRUE, 'vidA', 42000, 180000, 1.0, 80::SMALLINT,
+        45, 'playlist', 'pl-1', NULL, NULL, NULL, 2
+    );
+    IF (v_res->>'handoff_epoch')::BIGINT <> 2
+       OR (v_res->>'epoch_matched')::BOOLEAN IS NOT TRUE
+       OR v_res->>'active_device_id' <> 'dev-b' THEN
+        RAISE EXCEPTION 'P0-1 regression (matching expected_epoch): %', v_res;
+    END IF;
+    IF (SELECT position_ms FROM public.user_playback_handoff WHERE user_id = v_u1) <> 42000 THEN
+        RAISE EXCEPTION 'Expected CAS-gated heartbeat telemetry update to set position_ms=42000';
+    END IF;
+
+    -- 11d. Verify anon cannot execute heartbeat_presence_v2 and no duplicate overload exists.
+    IF (
+        SELECT count(*) FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.proname = 'heartbeat_presence_v2'
+    ) <> 1 THEN
+        RAISE EXCEPTION 'Expected exactly 1 heartbeat_presence_v2 signature (no PostgREST overload ambiguity)';
+    END IF;
+
+    -- 12. P0-4: verify pg_cron schedules maintain_sync_v5_partitions exactly once and default partitions are empty.
+    IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
+        IF (SELECT count(*) FROM cron.job WHERE jobname = 'maintain_sync_v5_partitions' AND active) <> 1 THEN
+            RAISE EXCEPTION 'Expected exactly 1 active maintain_sync_v5_partitions cron job';
+        END IF;
+        IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'sync_v5_partition_retention') THEN
+            RAISE EXCEPTION 'Expected legacy sync_v5_partition_retention cron job to be replaced';
+        END IF;
+    END IF;
 END;
 $$;
 

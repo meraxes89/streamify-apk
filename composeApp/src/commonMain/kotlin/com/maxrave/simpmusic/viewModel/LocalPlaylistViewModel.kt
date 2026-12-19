@@ -1107,7 +1107,13 @@ class LocalPlaylistViewModel(
             showLoadingDialog(resolveString(Res.string.add_to_queue))
             val fullTracks = localPlaylistRepository.getFullPlaylistTracks(id = uiState.value.id)
             if (fullTracks.isNotEmpty()) {
-                mediaPlayerHandler.loadMoreCatalog(fullTracks.toArrayListTrack(), true)
+                val trackList = fullTracks.toArrayListTrack()
+                val gateway = playbackGateway
+                if (gateway != null) {
+                    gateway.addToQueue(trackList)
+                } else {
+                    mediaPlayerHandler.loadMoreCatalog(trackList, true)
+                }
                 makeToast(resolveString(Res.string.added_to_queue))
                 hideLoadingDialog()
             } else {

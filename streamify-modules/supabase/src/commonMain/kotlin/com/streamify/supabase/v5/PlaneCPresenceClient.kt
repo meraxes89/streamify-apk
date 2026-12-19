@@ -25,6 +25,9 @@ data class HeartbeatPresenceV2Response(
     @Serializable(with = LongAsStringSerializer::class)
     @SerialName("state_seq") val stateSeq: Long = 0L,
     @SerialName("expires_at") val expiresAt: String? = null,
+    @SerialName("active_device_id") val activeDeviceId: String? = null,
+    @SerialName("handoff_epoch") val handoffEpoch: Long? = null,
+    @SerialName("epoch_matched") val epochMatched: Boolean = false,
     @SerialName("other_active_devices") val otherActiveDevices: List<OtherActiveDeviceDto> = emptyList(),
 )
 
@@ -172,6 +175,7 @@ class PlaneCPresenceClient(
         trackTitle: String? = null,
         artistName: String? = null,
         artworkUrl: String? = null,
+        expectedEpoch: Long? = null,
     ): RpcResult<HeartbeatPresenceV2Response> {
         val body = buildJsonObject {
             put("p_device_id", deviceId)
@@ -189,6 +193,9 @@ class PlaneCPresenceClient(
             put("p_track_title", trackTitle)
             put("p_artist_name", artistName)
             put("p_artwork_url", artworkUrl)
+            if (expectedEpoch != null) {
+                put("p_expected_epoch", expectedEpoch)
+            }
         }
         return executor.invoke("heartbeat_presence_v2", json.encodeToString(body), deviceId) { root ->
             json.decodeFromJsonElement<HeartbeatPresenceV2Response>(root)
