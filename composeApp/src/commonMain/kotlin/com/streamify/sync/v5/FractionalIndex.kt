@@ -29,22 +29,39 @@ object FractionalIndex {
     }
 
     /**
-     * Generates [count] evenly spaced valid keys in strict ascending order,
+     * Generates [count] evenly spaced valid fixed-width Base-62 keys in strict ascending order,
      * used when a collision run (`prev == next`) or key length > [REBALANCE_THRESHOLD_LENGTH] occurs.
+     *
+     * Uses a 4-character Base-62 space (62^4 = 14,776,336 slots) matching the server's
+     * `private._plane_g_rebalance_keys` so rebalancing 300+ tracks stays at 4 chars instead
+     * of degenerating into a 64-char `zzzz...` chain.
      */
     fun rebalance(
         count: Int,
         jitterRng: () -> Int = { Random.nextInt() },
     ): List<String> {
         if (count <= 0) return emptyList()
+        val totalSlots = 14_000_000L
+        val step = (totalSlots / (count.toLong() + 1L)).coerceAtLeast(1L)
         val keys = ArrayList<String>(count)
-        var prev: String? = null
-        repeat(count) {
-            val k = between(prev, null, jitterRng)
-            keys.add(k)
-            prev = k
+        var lastVal = -1L
+        for (i in 1..count) {
+            var v = (i.toLong() * step).coerceAtLeast(lastVal + 1L)
+            // Keep keys compatible with isValid() (trailing char must not be '0').
+            if (v % BASE == 0L) v += 1L
+            lastVal = v
+            keys.add(encodeBase62Fixed4(v.toInt()))
         }
         return keys
+    }
+
+    private fun encodeBase62Fixed4(value: Int): String {
+        val v = value.coerceIn(0, 14_776_335)
+        val c0 = ALPHABET[(v / (62 * 62 * 62)) % 62]
+        val c1 = ALPHABET[(v / (62 * 62)) % 62]
+        val c2 = ALPHABET[(v / 62) % 62]
+        val c3 = ALPHABET[v % 62]
+        return "$c0$c1$c2$c3"
     }
 
     fun needsRebalance(key: String): Boolean = key.length >= REBALANCE_THRESHOLD_LENGTH

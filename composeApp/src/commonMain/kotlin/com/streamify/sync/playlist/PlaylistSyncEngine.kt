@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -64,6 +65,7 @@ class PlaylistSyncEngine(
     private val registryMutex = Mutex()
     private val playlistMutexes = mutableMapOf<String, Mutex>()
     private val inFlightSyncs = mutableMapOf<String, CompletableDeferred<Boolean>>()
+    private val repairedOwnerCacheIds = mutableSetOf<String>()
 
     fun isCircuitOpen(): Boolean = nowMs() < healthState.value.circuitOpenUntilMs
 
@@ -202,6 +204,20 @@ class PlaylistSyncEngine(
         val localSeq = store.getCursor(playlistSyncId)
         if (localSeq == 0L) {
             return pullSnapshot(playlistSyncId)
+        }
+        // Self-heal devices that hydrated before ownerCache was persisted in playlist_member_cache
+        // (delta ops do not include owner_display_name / owner_avatar_url).
+        if (playlistSyncId !in repairedOwnerCacheIds) {
+            val localState = store.observeCollabState(playlistSyncId).firstOrNull()
+            if (localState != null &&
+                localState.isCollaborative &&
+                !localState.ownerId.isNullOrBlank() &&
+                localState.ownerDisplayName == null &&
+                localState.ownerAvatarUrl == null
+            ) {
+                repairedOwnerCacheIds.add(playlistSyncId)
+                return pullSnapshot(playlistSyncId)
+            }
         }
 
         var cursor = localSeq
@@ -384,6 +400,7 @@ class PlaylistSyncEngine(
     suspend fun resetForAccountSwitch(newUserId: String?) {
         doorbell.unsubscribe()
         store.resetForAccountSwitch(newUserId)
+        repairedOwnerCacheIds.clear()
         healthState.value = EngineHealthState()
     }
 

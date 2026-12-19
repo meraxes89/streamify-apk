@@ -520,13 +520,21 @@ internal class LocalPlaylistRepositoryImpl(
                     .getYouTubePlaylistFullTracksWithSetVideoId(ytId)
                     .onSuccess { list ->
                         Logger.d(TAG, "updateListTrackSynced: onSuccess ${list.map { it.first.title }}")
+                        val existingVideoIds =
+                            tracks.toMutableSet().apply {
+                                list.forEach { (track, _) ->
+                                    if (localDataSource.getPlaylistPairOfSong(track.id, id) != null) {
+                                        add(track.id)
+                                    }
+                                }
+                            }
                         val newTrack =
                             list
                                 .map { it.first }
                                 .toListTrack()
                                 .map { it.videoId }
                                 .toMutableSet()
-                                .subtract(tracks.toMutableSet())
+                                .subtract(existingVideoIds)
                         val newTrackList = list.filter { newTrack.contains(it.first.id) }
                         Logger.w(TAG, "updateListTrackSynced: newTrackList ${newTrackList.map { it.first.title }}")
                         newTrackList.forEach { new ->
@@ -576,6 +584,11 @@ internal class LocalPlaylistRepositoryImpl(
                 localDataSource.insertSong(song)
             }
             val localPlaylist = localDataSource.getLocalPlaylist(id) ?: return@flow
+            val existingPair = runBlocking { localDataSource.getPlaylistPairOfSong(song.videoId, id) }
+            if (existingPair != null) {
+                emit(LocalResource.Success(successMessage))
+                return@flow
+            }
             val nextPosition = localPlaylist.tracks?.size ?: 0
             val nextPair =
                 PairSongLocalPlaylist(

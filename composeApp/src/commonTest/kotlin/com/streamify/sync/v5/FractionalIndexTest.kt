@@ -190,4 +190,21 @@ class FractionalIndexTest {
         assertEquals(null, CoreSyncBridge.mapLegacyEntityType("totally_unknown"))
         assertEquals(null, CoreSyncBridge.mapLegacyEntityType(""))
     }
+
+    @Test
+    fun rebalanceProducesCompactValidStrictlyAscendingKeysForLargePlaylist() {
+        val keys = FractionalIndex.rebalance(312)
+        assertEquals(312, keys.size)
+        assertEquals(312, keys.toSet().size)
+        for (i in keys.indices) {
+            assertEquals(4, keys[i].length, "rebalanced key must stay 4 chars wide: ${keys[i]}")
+            assertTrue(FractionalIndex.isValid(keys[i]), "rebalanced key must be valid: ${keys[i]}")
+            if (i > 0) {
+                assertTrue(keys[i] > keys[i - 1], "keys must be strictly ascending: ${keys[i - 1]} < ${keys[i]}")
+            }
+        }
+
+        val domainKeys = com.maxrave.domain.utils.FractionalIndex.rebalance(312)
+        assertEquals(keys, domainKeys, "domain and composeApp FractionalIndex.rebalance must stay identical")
+    }
 }

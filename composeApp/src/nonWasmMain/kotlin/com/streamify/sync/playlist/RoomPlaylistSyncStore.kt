@@ -1,5 +1,6 @@
 package com.streamify.sync.playlist
 
+import co.touchlab.kermit.Logger
 import com.maxrave.common.Config
 import com.maxrave.data.db.PlaylistCollabDao
 import com.maxrave.domain.data.entities.LocalPlaylistEntity
@@ -22,7 +23,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 /**
  * Room-backed [PlaylistSyncStore] over [PlaylistCollabDao] (`patches/core/0040`).
@@ -218,13 +223,21 @@ class RoomPlaylistSyncStore(
                         )
                     },
             )
+            val existingInPlaylistBySongId =
+                dao.getOrderedPairs(localId).associate { it.songId to it.inPlaylist }
             dao.deleteAllPairsForPlaylist(localId)
+            val fallbackNowUtc = Clock.System.now().toLocalDateTime(TimeZone.UTC)
             validTracks.forEachIndexed { idx, t ->
+                val resolvedInPlaylist =
+                    parseAddedAtOrNull(t.addedAt)
+                        ?: existingInPlaylistBySongId[t.trackId]
+                        ?: fallbackNowUtc
                 dao.insertPair(
                     PairSongLocalPlaylist(
                         playlistId = localId,
                         songId = t.trackId,
                         position = idx,
+                        inPlaylist = resolvedInPlaylist,
                         sortKey = t.sortKey,
                         addedByUserId = t.addedBy,
                         entryEpoch = t.entryEpoch,
@@ -233,16 +246,21 @@ class RoomPlaylistSyncStore(
                     ),
                 )
             }
+            val lastServerKey = validTracks.lastOrNull()?.sortKey
+            var pendingTailKey = lastServerKey
             pendingAdds.forEachIndexed { offset, op ->
                 val payloadObj = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(op.payloadJson).jsonObject }.getOrNull()
-                val sortKey = payloadObj?.get("sort_key")?.jsonPrimitive?.contentOrNull ?: "V"
+                val sortKey =
+                    payloadObj?.get("sort_key")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: com.maxrave.domain.utils.FractionalIndex.between(prev = pendingTailKey, next = null)
+                pendingTailKey = sortKey
                 dao.insertPair(
                     PairSongLocalPlaylist(
                         playlistId = localId,
                         songId = op.targetKey,
                         position = validTracks.size + offset,
                         sortKey = sortKey,
-                        addedByUserId = null,
+                        addedByUserId = payloadObj?.get("added_by")?.jsonPrimitive?.contentOrNull,
                         entryEpoch = op.expectedEntryEpoch,
                         modifiedHlc = op.hlc,
                         modifiedBy = op.deviceId,
@@ -270,19 +288,31 @@ class RoomPlaylistSyncStore(
                 if (op.targetKey.isBlank()) return true
                 val sortKey = op.payload["sort_key"]?.jsonPrimitive?.contentOrNull ?: "V"
                 val epoch = op.payload["entry_epoch"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                val rawAddedAt = op.payload["added_at"]?.jsonPrimitive?.contentOrNull
                 ensureSongsPresent(listOf(op.targetKey))
-                dao.deletePairBySong(local.id, op.targetKey)
-                dao.insertPair(
-                    PairSongLocalPlaylist(
-                        playlistId = local.id,
-                        songId = op.targetKey,
-                        sortKey = sortKey,
-                        addedByUserId = op.actorId,
-                        entryEpoch = epoch,
-                        modifiedHlc = op.occurredHlc,
-                        modifiedBy = op.actorId,
-                    ),
-                )
+                runInTransaction {
+                    val existingInPlaylist =
+                        dao.getOrderedPairs(local.id)
+                            .firstOrNull { it.songId == op.targetKey }
+                            ?.inPlaylist
+                    val resolvedInPlaylist =
+                        parseAddedAtOrNull(rawAddedAt)
+                            ?: existingInPlaylist
+                            ?: Clock.System.now().toLocalDateTime(TimeZone.UTC)
+                    dao.deletePairBySong(local.id, op.targetKey)
+                    dao.insertPair(
+                        PairSongLocalPlaylist(
+                            playlistId = local.id,
+                            songId = op.targetKey,
+                            inPlaylist = resolvedInPlaylist,
+                            sortKey = sortKey,
+                            addedByUserId = op.actorId,
+                            entryEpoch = epoch,
+                            modifiedHlc = op.occurredHlc,
+                            modifiedBy = op.actorId,
+                        ),
+                    )
+                }
                 notifyChanged()
                 true
             }
@@ -374,6 +404,14 @@ class RoomPlaylistSyncStore(
         return dao.getUnresolvedSongIds(local.id).filter { it.isNotBlank() }
     }
 
+    private fun parseAddedAtOrNull(raw: String?): LocalDateTime? {
+        val parsed = RoomPlaylistSyncStore.parseAddedAtOrNull(raw)
+        if (raw != null && raw.isNotBlank() && parsed == null) {
+            Logger.w("RoomPlaylistSyncStore") { "Unparseable server added_at timestamp: '$raw'" }
+        }
+        return parsed
+    }
+
     private fun PlaylistOutboxOpEntity.toQueued(): QueuedPlaylistOp =
         QueuedPlaylistOp(
             mutationId = mutationId,
@@ -388,4 +426,24 @@ class RoomPlaylistSyncStore(
             errorCode = errorCode,
             createdAtEpochMs = createdAtEpochMs,
         )
+
+    companion object {
+        private val SHORT_TZ_OFFSET_REGEX = Regex("([+-]\\d{2})$")
+
+        /**
+         * Parses server `timestamptz` strings (both ISO-8601 and PostgreSQL space/2-digit-offset
+         * forms) into UTC [LocalDateTime] matching `Converters.dateToTimestamp` / `fromTimestamp`.
+         */
+        internal fun parseAddedAtOrNull(raw: String?): LocalDateTime? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return null
+            val normalized =
+                trimmed
+                    .replace(' ', 'T')
+                    .replace(SHORT_TZ_OFFSET_REGEX, "$1:00")
+            return runCatching {
+                Instant.parse(normalized).toLocalDateTime(TimeZone.UTC)
+            }.getOrNull()
+        }
+    }
 }

@@ -646,6 +646,10 @@ internal class LocalDataSource(
         }
         val collabDao = musicDatabase.getPlaylistCollabDao()
         collabDao.backfillSortKeysIfNeeded(pairSongLocalPlaylist.playlistId, null)
+        // Skip duplicate inserts for an already-present track so Room never accumulates
+        // duplicate rows and Plane G never emits redundant track_added ops.
+        val existingPair = databaseDao.getPlaylistPairOfSong(pairSongLocalPlaylist.songId, pairSongLocalPlaylist.playlistId)
+        if (existingPair != null) return
         val playlist = collabDao.getPlaylistById(pairSongLocalPlaylist.playlistId)
         val lastKey = collabDao.getOrderedPairs(pairSongLocalPlaylist.playlistId).lastOrNull()?.sortKey
         val sortKey = pairSongLocalPlaylist.sortKey ?: FractionalIndex.between(prev = lastKey, next = null)
@@ -653,11 +657,13 @@ internal class LocalDataSource(
         val syncId = playlist?.syncId?.takeIf { it.isNotBlank() }
         val outboxOp =
             if (syncId != null) {
+                val songTitle = databaseDao.getSong(pairSongLocalPlaylist.songId)?.title.orEmpty()
+                val titleField = if (songTitle.isNotBlank()) ""","title":${escapeJsonString(songTitle)}""" else ""
                 buildPlaylistOutboxOp(
                     playlistSyncId = syncId,
                     opKind = "track_added",
                     targetKey = pairSongLocalPlaylist.songId,
-                    payloadJson = """{"sort_key":"$sortKey"}""",
+                    payloadJson = """{"sort_key":${escapeJsonString(sortKey)}$titleField}""",
                 )
             } else {
                 null
@@ -731,15 +737,18 @@ internal class LocalDataSource(
         playlistId: Long,
         filterState: FilterState,
         localDateTime: LocalDateTime,
+        cutId: Int = if (filterState == FilterState.OlderFirst) Int.MIN_VALUE else Int.MAX_VALUE,
     ) = if (filterState == FilterState.OlderFirst) {
         databaseDao.getPlaylistPairSongByOlderFirst(
             playlistId,
             localDateTime,
+            cutId,
         )
     } else if (filterState == FilterState.NewerFirst) {
         databaseDao.getPlaylistPairSongByNewerFirst(
             playlistId,
             localDateTime,
+            cutId,
         )
     } else {
         null

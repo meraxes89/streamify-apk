@@ -3,6 +3,7 @@ package com.streamify.sync.v5.planea
 import com.maxrave.common.Config
 import com.maxrave.domain.data.entities.LocalPlaylistEntity
 import com.maxrave.domain.data.entities.SongEntity
+import com.maxrave.domain.sync.PlaylistSyncWriteGuard
 import com.maxrave.domain.extension.now
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.repository.AlbumRepository
@@ -17,6 +18,7 @@ import com.streamify.sync.v5.SettingsSyncObserver
 import com.streamify.sync.v5.planed.CatalogHydrationCoordinator
 import com.streamify.sync.v5.planed.SongCatalogStore
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -262,7 +264,9 @@ private class PlaylistApplier(
         val matched = repo.getAllLocalPlaylists().firstOrNull()?.find { it.syncId == playlistSyncId }
         if (op == "delete") {
             if (matched != null) {
-                repo.deleteLocalPlaylist(matched.id, "Synced deletion").firstOrNull()
+                withContext(PlaylistSyncWriteGuard("plane_a_playlist")) {
+                    repo.deleteLocalPlaylist(matched.id, "Synced deletion").firstOrNull()
+                }
             }
             return
         }
@@ -270,15 +274,17 @@ private class PlaylistApplier(
         val cover = payload["cover_url"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
         val ytId = payload["youtube_playlist_id"]?.jsonPrimitive?.contentOrNull
         if (matched == null) {
-            repo.insertLocalPlaylist(
-                LocalPlaylistEntity(
-                    title = name,
-                    thumbnail = cover,
-                    syncId = playlistSyncId,
-                    youtubePlaylistId = ytId,
-                ),
-                "Synced from Cloud",
-            ).firstOrNull()
+            withContext(PlaylistSyncWriteGuard("plane_a_playlist")) {
+                repo.insertLocalPlaylist(
+                    LocalPlaylistEntity(
+                        title = name,
+                        thumbnail = cover,
+                        syncId = playlistSyncId,
+                        youtubePlaylistId = ytId,
+                    ),
+                    "Synced from Cloud",
+                ).firstOrNull()
+            }
         }
     }
 }
@@ -317,22 +323,30 @@ private class PlaylistTrackApplier(
             onTrackNeedsHydration(trackId)
         }
         if (op == "delete") {
-            playlistRepo.removeTrackFromLocalPlaylist(
+            withContext(PlaylistSyncWriteGuard("plane_a_playlist_track")) {
+                playlistRepo.removeTrackFromLocalPlaylist(
+                    id = matched.id,
+                    song = song,
+                    successMessage = "",
+                    updatedYtMessage = "",
+                    errorMessage = "",
+                ).firstOrNull()
+            }
+            return
+        }
+        // Idempotent remote apply: skip if the pair already exists locally, and guard against
+        // echoing Plane A remote pulls back into the Plane G outbox (which caused the 5x re-push loop).
+        val existingPair = playlistRepo.getPlaylistPairOfSong(matched.id, trackId).firstOrNull()
+        if (existingPair != null) return
+        withContext(PlaylistSyncWriteGuard("plane_a_playlist_track")) {
+            playlistRepo.addTrackToLocalPlaylist(
                 id = matched.id,
                 song = song,
                 successMessage = "",
                 updatedYtMessage = "",
                 errorMessage = "",
             ).firstOrNull()
-            return
         }
-        playlistRepo.addTrackToLocalPlaylist(
-            id = matched.id,
-            song = song,
-            successMessage = "",
-            updatedYtMessage = "",
-            errorMessage = "",
-        ).firstOrNull()
     }
 }
 

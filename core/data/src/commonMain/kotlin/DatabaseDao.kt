@@ -815,7 +815,11 @@ interface DatabaseDao {
     @Query("SELECT downloadState FROM local_playlist WHERE id = :id")
     fun getDownloadStateFlowOfLocalPlaylist(id: Long): Flow<Int>
 
-    @Query("SELECT songId FROM pair_song_local_playlist WHERE playlistId = :id ORDER BY COALESCE(sortKey, ''), position ASC, id ASC")
+    @Query(
+        "SELECT songId FROM pair_song_local_playlist WHERE playlistId = :id " +
+            "ORDER BY CASE WHEN sortKey IS NULL OR sortKey = '' THEN 1 ELSE 0 END ASC, " +
+            "sortKey COLLATE BINARY ASC, position ASC, id ASC",
+    )
     fun getListTracksFlowOfLocalPlaylist(id: Long): Flow<List<String>>
 
     @Query("SELECT COUNT(*) FROM pair_song_local_playlist WHERE playlistId = :id")
@@ -947,13 +951,17 @@ interface DatabaseDao {
     @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
     suspend fun insertPairSongLocalPlaylist(pairSongLocalPlaylist: PairSongLocalPlaylist)
 
-    @Query("SELECT * FROM pair_song_local_playlist WHERE songId = :videoId AND playlistId = :localPlaylistId LIMIT 1")
+    @Query("SELECT * FROM pair_song_local_playlist WHERE songId = :videoId AND playlistId = :localPlaylistId ORDER BY id ASC LIMIT 1")
     suspend fun getPlaylistPairOfSong(
         videoId: String,
         localPlaylistId: Long,
-    ): PairSongLocalPlaylist
+    ): PairSongLocalPlaylist?
 
-    @Query("SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId ORDER BY position ASC LIMIT :limit OFFSET :offset")
+    @Query(
+        "SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId " +
+            "ORDER BY CASE WHEN sortKey IS NULL OR sortKey = '' THEN 1 ELSE 0 END ASC, " +
+            "sortKey COLLATE BINARY ASC, position ASC, id ASC LIMIT :limit OFFSET :offset",
+    )
     suspend fun getPlaylistPairSong(
         playlistId: Long,
         limit: Int,
@@ -986,7 +994,8 @@ interface DatabaseDao {
         "SELECT p.* FROM pair_song_local_playlist p JOIN song s ON s.videoId = p.songId " +
             "WHERE p.playlistId = :playlistId AND " +
             "(s.title LIKE :query ESCAPE '\\' OR s.artistName LIKE :query ESCAPE '\\') " +
-            "ORDER BY p.position ASC LIMIT :limit",
+            "ORDER BY CASE WHEN p.sortKey IS NULL OR p.sortKey = '' THEN 1 ELSE 0 END ASC, " +
+            "p.sortKey COLLATE BINARY ASC, p.position ASC, p.id ASC LIMIT :limit",
     )
     suspend fun searchPlaylistPairSong(
         playlistId: Long,
@@ -995,8 +1004,9 @@ interface DatabaseDao {
     ): List<PairSongLocalPlaylist>
 
     @Query(
-        "SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId ORDER BY position " +
-            "ASC LIMIT 50 OFFSET :offset",
+        "SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId " +
+            "ORDER BY CASE WHEN sortKey IS NULL OR sortKey = '' THEN 1 ELSE 0 END ASC, " +
+            "sortKey COLLATE BINARY ASC, position ASC, id ASC LIMIT 50 OFFSET :offset",
     )
     suspend fun getPlaylistPairSongByOffset(
         playlistId: Long,
@@ -1004,25 +1014,29 @@ interface DatabaseDao {
     ): List<PairSongLocalPlaylist>
 
     @Query(
-        "SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId AND inPlaylist > :cutPoint ORDER BY position " +
-            "ASC LIMIT 50",
+        "SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId " +
+            "AND (inPlaylist > :cutPoint OR (inPlaylist = :cutPoint AND id > :cutId)) " +
+            "ORDER BY inPlaylist ASC, id ASC LIMIT 50",
     )
     suspend fun getPlaylistPairSongByOlderFirst(
         playlistId: Long,
         cutPoint: LocalDateTime,
+        cutId: Int = Int.MIN_VALUE,
     ): List<PairSongLocalPlaylist>
 
     @Query(
-        "SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId AND inPlaylist < :cutPoint ORDER BY position " +
-            "DESC LIMIT 50",
+        "SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId " +
+            "AND (inPlaylist < :cutPoint OR (inPlaylist = :cutPoint AND id < :cutId)) " +
+            "ORDER BY inPlaylist DESC, id DESC LIMIT 50",
     )
     suspend fun getPlaylistPairSongByNewerFirst(
         playlistId: Long,
         cutPoint: LocalDateTime,
+        cutId: Int = Int.MAX_VALUE,
     ): List<PairSongLocalPlaylist>
 
     @Query(
-        "SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId ORDER BY position DESC LIMIT 1",
+        "SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId ORDER BY inPlaylist DESC, id DESC LIMIT 1",
     )
     suspend fun getNewestPlaylistPairSong(playlistId: Long): PairSongLocalPlaylist?
 
@@ -1100,7 +1114,7 @@ interface DatabaseDao {
 
     @Query(
         "SELECT p.* FROM pair_song_local_playlist p JOIN song s ON p.songId = s.videoId WHERE" +
-            " p.playlistId = :playlistId ORDER BY s.title ASC LIMIT 50 OFFSET :offset",
+            " p.playlistId = :playlistId ORDER BY s.title COLLATE NOCASE ASC, p.id ASC LIMIT 50 OFFSET :offset",
     )
     suspend fun getPlaylistPairSongByTitle(
         playlistId: Long,
