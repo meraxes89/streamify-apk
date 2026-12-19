@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -89,6 +90,13 @@ class MenuOriginRegistry(
      * collapses to zero width via [Modifier.leftOutOfHeldPicture] for that frame.
      */
     var capturingBounds: Rect? by mutableStateOf(null)
+        internal set
+
+    /**
+     * Bounds of the row currently lifted inside [HeldContextMenu] so the resting
+     * source row hides cleanly beneath the menu instead of appearing twice.
+     */
+    var activeHeldBounds: Rect? by mutableStateOf(null)
         internal set
 
     fun recordAnchor(boundsInWindow: Rect) {
@@ -246,6 +254,7 @@ fun Modifier.longPressMenuOrigin(
                     cornerRadiusDp = cornerRadiusDp,
                 )
                 registry.capturingBounds = item.anchorBoundsInWindow
+                capture.activeBounds = item.anchorBoundsInWindow
                 capture.pending = item
                 capture.requests++
             }
@@ -255,6 +264,10 @@ fun Modifier.longPressMenuOrigin(
 
     return this
         .onPlaced { capture.coordinates = it }
+        .graphicsLayer {
+            val active = registry.activeHeldBounds
+            alpha = if (active != null && active == capture.activeBounds) 0f else 1f
+        }
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = longClick)
         .drawWithContent {
             drawContent()
@@ -299,6 +312,7 @@ fun Modifier.longPressMenuOrigin(
 internal class HoldCapture {
     var coordinates: LayoutCoordinates? = null
     var pending: MenuOrigin.HeldItem? = null
+    var activeBounds: Rect? = null
     var trimLeft = 0f
     var trimRight = 0f
     var requests by mutableIntStateOf(0)
@@ -342,6 +356,7 @@ class MenuHoldCapture internal constructor(
             cornerRadiusDp = cornerRadiusDp,
         )
         registry.capturingBounds = item.anchorBoundsInWindow
+        state.activeBounds = item.anchorBoundsInWindow
         state.pending = item
         state.requests++
     }
@@ -371,6 +386,10 @@ fun Modifier.captureHeldOrigin(holdCapture: MenuHoldCapture): Modifier {
     val capture = holdCapture.state
     return this
         .onPlaced { capture.coordinates = it }
+        .graphicsLayer {
+            val active = registry.activeHeldBounds
+            alpha = if (active != null && active == capture.activeBounds) 0f else 1f
+        }
         .drawWithContent {
             drawContent()
             val request = capture.requests

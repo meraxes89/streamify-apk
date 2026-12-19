@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -50,7 +52,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -69,6 +73,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -93,6 +98,14 @@ import kotlin.math.roundToInt
  */
 val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
 
+/**
+ * Fail-closed flag set to `true` ONLY by the root container that actually attaches
+ * `Modifier.hazeSource(rootHazeState)` to a sibling below [IosMenuOverlayHost].
+ * When `false`, menu glass and scrims fall back to opaque-tinted slabs instead of
+ * sampling an empty [HazeState] and rendering invisibly.
+ */
+val LocalGlassSourceReady = staticCompositionLocalOf { false }
+
 /** Pure-KMP color palette for iOS-style frosted menu panels. */
 @Immutable
 data class IosMenuColors(
@@ -109,19 +122,19 @@ data class IosMenuColors(
 
 private val DarkIosMenuColors = IosMenuColors(
     dark = true,
-    fill = Color(0xFF1C1C1E).copy(alpha = 0.62f),
-    solidFill = Color(0xFF1C1C1E).copy(alpha = 0.88f),
-    rim = Color.White.copy(alpha = 0.10f),
-    solidRim = Color.White.copy(alpha = 0.14f),
-    label = Color.White.copy(alpha = 0.78f),
-    secondaryLabel = Color.White.copy(alpha = 0.60f),
+    fill = Color(0xFF1E1E22).copy(alpha = 0.58f),
+    solidFill = Color(0xFF1C1C1E).copy(alpha = 0.90f),
+    rim = Color.White.copy(alpha = 0.12f),
+    solidRim = Color.White.copy(alpha = 0.16f),
+    label = Color.White.copy(alpha = 0.88f),
+    secondaryLabel = Color.White.copy(alpha = 0.64f),
     separator = Color.White.copy(alpha = 0.10f),
     pressed = Color.White.copy(alpha = 0.10f),
 )
 
 private val LightIosMenuColors = IosMenuColors(
     dark = false,
-    fill = Color(0xFFF6F6F7).copy(alpha = 0.72f),
+    fill = Color(0xFFF5F5F8).copy(alpha = 0.68f),
     solidFill = Color(0xFFF2F2F7).copy(alpha = 0.94f),
     rim = Color.Black.copy(alpha = 0.06f),
     solidRim = Color.Black.copy(alpha = 0.08f),
@@ -161,14 +174,19 @@ fun Modifier.iosMenuGlass(
     preferOpaqueOverVideo: Boolean = false,
     backdrop: LayerBackdrop? = LocalWindowBackdrop.current,
     hazeState: HazeState? = LocalHazeState.current,
+    glassSourceReady: Boolean = LocalGlassSourceReady.current,
     fillOverride: Color? = null,
     rimOverride: Color? = null,
 ): Modifier {
     val reduceMotion = LocalReduceMotion.current
-    val useOpaque = reduceMotion || preferOpaqueOverVideo || (backdrop == null && hazeState == null)
+    val canLiveBlur =
+        glassSourceReady &&
+            !reduceMotion &&
+            !preferOpaqueOverVideo &&
+            (backdrop != null || hazeState != null)
 
     val surface = when {
-        useOpaque -> {
+        !canLiveBlur -> {
             this.clip(shape).background(fillOverride ?: colors.solidFill)
         }
         backdrop != null -> {
@@ -195,16 +213,18 @@ fun Modifier.iosMenuGlass(
                     fallbackColorEffect(HazeColorEffect.tint(colors.solidFill))
                 }
             }
+            // Mandatory tinted coat over hazeBlur guarantees contrast even if haze returns empty frames.
             this
                 .clip(shape)
                 .hazeBlur(input = HazeInput.Sources(hazeState), style = style)
+                .background(fill)
         }
         else -> {
             this.clip(shape).background(fillOverride ?: colors.solidFill)
         }
     }
 
-    val rim = rimOverride ?: if (useOpaque) colors.solidRim else colors.rim
+    val rim = rimOverride ?: if (!canLiveBlur) colors.solidRim else colors.rim
     return surface
         .clip(shape)
         .border(0.5.dp, rim, shape)
@@ -250,6 +270,51 @@ fun Modifier.containMenuGestures(): Modifier = pointerInput(Unit) {
         }
     }
 }
+
+/**
+ * Applies a soft `BlendMode.DstIn` fade at the top/bottom edges of a scrollable menu card
+ * whenever more items exist off-screen so overflowed labels softly signal scrollability
+ * instead of being hard-sliced at the card border.
+ */
+internal fun Modifier.iosMenuScrollFade(
+    scrollState: ScrollState,
+    edgeDp: Dp = 18.dp,
+): Modifier =
+    this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val h = size.height
+            if (h <= 0f) return@drawWithContent
+            val edgePx = edgeDp.toPx().coerceAtMost(h * 0.25f)
+            if (edgePx <= 0f) return@drawWithContent
+            if (scrollState.canScrollBackward) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        1f to Color.Black,
+                        startY = 0f,
+                        endY = edgePx,
+                    ),
+                    size = Size(size.width, edgePx),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (scrollState.canScrollForward) {
+                val startY = h - edgePx
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Black,
+                        1f to Color.Transparent,
+                        startY = startY,
+                        endY = h,
+                    ),
+                    topLeft = Offset(0f, startY),
+                    size = Size(size.width, edgePx),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
 
 /** Inset hairline divider separating action groups (17.dp vertical slot). */
 @Composable
@@ -523,9 +588,11 @@ fun <T : Any> IosMenuPopover(
                     ),
                 propagateMinConstraints = true,
             ) {
+                val menuScrollState = rememberScrollState()
                 Column(
                     Modifier
-                        .verticalScroll(rememberScrollState())
+                        .iosMenuScrollFade(menuScrollState)
+                        .verticalScroll(menuScrollState)
                         .then(
                             if (colors.dark) {
                                 Modifier.additiveChrome(true)
@@ -622,10 +689,22 @@ fun <T : Any> HeldContextMenu(
     val reduceMotion = LocalReduceMotion.current
     val haptics = rememberAppHaptics()
     val colors = iosMenuColors(forceDark = forceDark)
+    val registry = LocalMenuOriginRegistry.current
     val progress = remember { Animatable(0f) }
+
+    DisposableEffect(heldItem) {
+        val bounds = heldItem.anchorBoundsInWindow
+        registry.activeHeldBounds = bounds
+        onDispose {
+            if (registry.activeHeldBounds == bounds) {
+                registry.activeHeldBounds = null
+            }
+        }
+    }
 
     LaunchedEffect(open, heldItem) {
         if (open) {
+            registry.activeHeldBounds = heldItem.anchorBoundsInWindow
             haptics.play(AppHaptic.Expand)
             progress.animateTo(
                 1f,
@@ -640,21 +719,25 @@ fun <T : Any> HeldContextMenu(
                 0f,
                 tween(durationMillis = if (reduceMotion) 110 else 230, easing = FastOutSlowInEasing),
             )
+            if (registry.activeHeldBounds == heldItem.anchorBoundsInWindow) {
+                registry.activeHeldBounds = null
+            }
             last?.second?.dispose()
             last = null
         }
     }
 
-    val useBlur = !reduceMotion && !preferOpaqueOverVideo && hazeState != null
-    val plateColor = (if (colors.dark) Color.Black else Color.White).copy(
-        alpha = if (useBlur) 0.50f else 0.86f,
+    val glassSourceReady = LocalGlassSourceReady.current
+    val useBlur = glassSourceReady && !reduceMotion && !preferOpaqueOverVideo && hazeState != null
+    val plateColor = (if (colors.dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)).copy(
+        alpha = if (useBlur) 0.72f else 0.92f,
     )
-    val hairline = if (colors.dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+    val hairline = if (colors.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
     val scrimColor = when {
         !useBlur && colors.dark -> Color.Black.copy(alpha = 0.62f)
         !useBlur -> Color.Black.copy(alpha = 0.36f)
-        colors.dark -> Color.Black.copy(alpha = 0.32f)
-        else -> Color.Black.copy(alpha = 0.12f)
+        colors.dark -> Color.Black.copy(alpha = 0.42f)
+        else -> Color.Black.copy(alpha = 0.16f)
     }
 
     val plateShape = RoundedCornerShape(HeldPlateRadius)
@@ -678,7 +761,7 @@ fun <T : Any> HeldContextMenu(
             .containMenuGestures()
             .then(if (open) Modifier else Modifier.pointerInput(Unit) { swallowAllPointers() }),
         content = {
-            // Backdrop blur + dim scrim.
+            // Backdrop blur + mandatory dim scrim so background rows & nav bar never bleed through.
             Box(
                 Modifier
                     .fillMaxSize()
@@ -687,9 +770,10 @@ fun <T : Any> HeldContextMenu(
                         if (useBlur && hazeState != null) {
                             Modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = scrimStyle)
                         } else {
-                            Modifier.background(scrimColor)
+                            Modifier
                         },
                     )
+                    .background(scrimColor)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -740,9 +824,11 @@ fun <T : Any> HeldContextMenu(
                     ),
                 propagateMinConstraints = true,
             ) {
+                val menuScrollState = rememberScrollState()
                 Column(
                     Modifier
-                        .verticalScroll(rememberScrollState())
+                        .iosMenuScrollFade(menuScrollState)
+                        .verticalScroll(menuScrollState)
                         .additiveChrome(colors.dark)
                         .padding(vertical = 8.dp),
                 ) {
@@ -756,65 +842,58 @@ fun <T : Any> HeldContextMenu(
         val margin = 12.dp.roundToPx()
         val gap = 10.dp.roundToPx()
         val pad = HeldPlatePadding.roundToPx()
-        val topSafe = insets.getTop(this) + 8.dp.roundToPx()
+        val topSafe = insets.getTop(this) + 12.dp.roundToPx()
         val bottomSafe = height - insets.getBottom(this) - 12.dp.roundToPx()
+        val minMenuHeightPx = 220.dp.roundToPx()
 
         val scrimPlaceable = measurables[0].measure(Constraints.fixed(width, height))
         val itemBounds = heldItem.anchorBoundsInWindow.translate(-overlayOffset)
-        val plateW = (itemBounds.width.roundToInt() + pad * 2).coerceAtLeast(1)
-        val plateH = (itemBounds.height.roundToInt() + pad * 2).coerceAtLeast(1)
-        val cardPlaceable = measurables[1].measure(Constraints.fixed(plateW, plateH))
 
-        val safeBandHeight = (bottomSafe - topSafe).coerceAtLeast(1)
-        val widthFit = (width - margin * 2f) / plateW
-        val heightFit = (safeBandHeight * 0.42f) / plateH
-        val fitScale = minOf(widthFit, heightFit, 1f).coerceAtLeast(0.25f)
-        val visualW = plateW * fitScale
-        val visualH = plateH * fitScale
+        val heldConstraints = computeHeldMenuConstraints(
+            containerWidthPx = width,
+            anchorBoundsLocal = itemBounds,
+            platePaddingPx = pad,
+            edgeMarginPx = margin,
+            cardMenuGapPx = gap,
+            safeTopPx = topSafe,
+            safeBottomPx = bottomSafe,
+            desiredMenuWidthPx = IosMenuWidth.roundToPx(),
+            minMenuHeightPx = minMenuHeightPx,
+        )
 
-        val menuWidth = IosMenuWidth.roundToPx().coerceAtMost((width - margin * 2).coerceAtLeast(0))
-        val menuMinFloor = 160.dp.roundToPx().coerceAtMost(safeBandHeight)
-        val menuMaxHeight =
-            (safeBandHeight - visualH.roundToInt() - gap)
-                .coerceAtLeast(menuMinFloor)
-                .coerceAtMost(safeBandHeight)
+        val cardPlaceable = measurables[1].measure(
+            Constraints.fixed(heldConstraints.plateWidthPx, heldConstraints.plateHeightPx),
+        )
         val menuPlaceable = measurables[3].measure(
-            Constraints(minWidth = menuWidth, maxWidth = menuWidth, maxHeight = menuMaxHeight),
+            Constraints(
+                minWidth = heldConstraints.menuWidthPx,
+                maxWidth = heldConstraints.menuWidthPx,
+                maxHeight = heldConstraints.menuMaxHeightPx,
+            ),
         )
         val shadowPlaceable = measurables[2].measure(
             Constraints.fixed(menuPlaceable.width, menuPlaceable.height),
         )
 
-        val visualLeft = (itemBounds.center.x - visualW / 2f)
-            .coerceIn(margin.toFloat(), (width - margin - visualW).coerceAtLeast(margin.toFloat()))
-        var visualTop = (itemBounds.center.y - visualH / 2f)
-            .coerceIn(topSafe.toFloat(), (bottomSafe - visualH).coerceAtLeast(topSafe.toFloat()))
+        val solved = finalizeHeldMenuLayout(
+            containerWidthPx = width,
+            anchorBoundsLocal = itemBounds,
+            constraints = heldConstraints,
+            measuredMenuHeightPx = menuPlaceable.height,
+            edgeMarginPx = margin,
+            cardMenuGapPx = gap,
+            safeTopPx = topSafe,
+            safeBottomPx = bottomSafe,
+        )
 
-        val menuBelow: Boolean
-        when {
-            visualTop + visualH + gap + menuPlaceable.height <= bottomSafe -> menuBelow = true
-            visualTop - gap - menuPlaceable.height >= topSafe -> menuBelow = false
-            else -> {
-                menuBelow = false
-                visualTop = (bottomSafe - visualH).coerceAtLeast(topSafe.toFloat())
-            }
-        }
-
-        val visualCenterX = visualLeft + visualW / 2f
-        val visualCenterY = visualTop + visualH / 2f
-        val menuX = (visualCenterX - menuWidth / 2f)
-            .roundToInt()
-            .coerceIn(margin, (width - margin - menuWidth).coerceAtLeast(margin))
-        val menuY = if (menuBelow) {
-            (visualTop + visualH + gap).roundToInt()
-        } else {
-            (visualTop - gap - menuPlaceable.height).roundToInt().coerceAtLeast(topSafe)
-        }
-
-        val cardX = (visualCenterX - plateW / 2f).roundToInt()
-        val cardY = (visualCenterY - plateH / 2f).roundToInt()
-        val fromDx = itemBounds.center.x - visualCenterX
-        val fromDy = itemBounds.center.y - visualCenterY
+        val fitScale = solved.fitScale
+        val menuBelow = solved.placeMenuBelow
+        val menuX = solved.menuXPx
+        val menuY = solved.menuYPx
+        val cardX = solved.cardXPx
+        val cardY = solved.cardYPx
+        val fromDx = solved.fromDxPx
+        val fromDy = solved.fromDyPx
 
         val menuGrowth: GraphicsLayerScope.() -> Unit = {
             val p = progress.value

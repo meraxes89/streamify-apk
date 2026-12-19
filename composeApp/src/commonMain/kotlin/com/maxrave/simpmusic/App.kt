@@ -199,6 +199,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import com.maxrave.simpmusic.ui.component.menu.IosMenuOverlayController
 import com.maxrave.simpmusic.ui.component.menu.IosMenuOverlayHost
+import com.maxrave.simpmusic.ui.component.menu.LocalGlassSourceReady
 import com.maxrave.simpmusic.ui.component.menu.LocalHazeState
 import com.maxrave.simpmusic.ui.component.menu.LocalMenuOriginRegistry
 import com.maxrave.simpmusic.ui.component.menu.LocalMenuOverlayController
@@ -982,6 +983,7 @@ private fun MainAppContent(
             LocalLiquidGlassEnabled provides (isLiquidGlassEnabled == TRUE),
             LocalColdStartInteractiveReady provides (bootStage == BootStage.INTERACTIVE_READY),
             LocalHazeState provides hazeState,
+            LocalGlassSourceReady provides true,
             LocalMenuOriginRegistry provides menuOriginRegistry,
             LocalMenuOverlayController provides menuOverlayController,
         ) {
@@ -1252,6 +1254,12 @@ private fun MainAppContent(
                 // pre-decoded handoff bitmap on open instead of decoding during the enter animation.
                 LocalPlayerArtworkHandoff provides artworkHandoff,
             ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .hazeSource(hazeState),
+        ) {
         Scaffold(
             // Watches for userStarted without consuming anything. Dialogs and sheets are windows or
             // layers of their own, so a press inside one (closing the update dialog, say) does not count.
@@ -1997,6 +2005,7 @@ private fun MainAppContent(
                                 navController = navController,
                             )
                         }
+                    }
                     }
                     IosMenuOverlayHost(controller = menuOverlayController)
                 }
