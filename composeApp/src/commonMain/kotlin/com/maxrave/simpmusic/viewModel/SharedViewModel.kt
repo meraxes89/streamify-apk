@@ -3117,13 +3117,8 @@ class SharedViewModel(
         }
     }
 
-    val killServiceOnExit =
-        dataStoreManager
-            .killServiceOnExit
-            .map { it == TRUE }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    fun shouldStopMusicService(): Boolean = killServiceOnExit.value
+    // killServiceOnExit has exactly one persisted owner (DataStore) and one hot mirror
+    // (PlaybackPreferencesCache); no UI-side copy is kept here.
 
     // Flow-based variant of [isUserLoggedIn] so composables can collect login state once
     // instead of calling runBlocking inside composition (used by NowPlayingScreenContent).

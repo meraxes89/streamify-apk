@@ -233,6 +233,41 @@ class PlaybackPhase1SeamsTest {
     }
 
     @Test
+    fun preferencesCacheReportsKillPrefOriginAcrossHydration() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val killFlow = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 1)
+            val cache =
+                PlaybackPreferencesCache(
+                    killServiceOnExitFlow = killFlow,
+                    crossfadeEnabledFlow = MutableSharedFlow(),
+                    crossfadeDurationMsFlow = MutableSharedFlow(),
+                    crossfadeDjModeFlow = MutableSharedFlow(),
+                    watchVideoInsteadOfPlayingAudioFlow = MutableSharedFlow(),
+                    crossfadeSkipAlbumFlow = MutableSharedFlow(),
+                    scope = scope,
+                    collectionDispatcher = Dispatchers.Unconfined,
+                )
+
+            // Before the first emission the safe TRUE default is unhydrated, never explicit.
+            assertFalse(cache.killServiceOnExitHydrated)
+            assertEquals(KillPrefOrigin.UNHYDRATED_DEFAULT, cache.killServiceOnExitOrigin)
+            assertTrue(cache.killServiceOnExit)
+
+            assertTrue(killFlow.tryEmit(DataStoreManager.FALSE))
+            assertTrue(cache.killServiceOnExitHydrated)
+            assertFalse(cache.killServiceOnExit)
+            assertEquals(KillPrefOrigin.DATASTORE_EXPLICIT_FALSE, cache.killServiceOnExitOrigin)
+
+            assertTrue(killFlow.tryEmit(DataStoreManager.TRUE))
+            assertTrue(cache.killServiceOnExit)
+            assertEquals(KillPrefOrigin.DATASTORE_TRUE, cache.killServiceOnExitOrigin)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun preferencesCacheMirrorsNormalizeVolumeAndEndlessQueueWithoutBlocking() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
