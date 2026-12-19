@@ -5,9 +5,14 @@ import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 // desktopApp — JVM application module for SimpMusic Desktop.
 //
@@ -126,11 +131,17 @@ dependencies {
 // sqlite-jdbc is a ProGuard libraryjar: its driver class can be kept, but its
 // native libraries (org/sqlite/native/**) are resources and are never copied
 // into the shrunk jar, so the packaged app dies at vault init with
-// UnsatisfiedLinkError. Copy the original jar next to the shrunk jars so the
-// packaged classpath carries the natives. The jar is wired in as a plain file
-// input via the configuration-cache-compatible resolvedArtifacts provider
+// UnsatisfiedLinkError (the shrunk NativeDB loads, finds no library to bind
+// its native methods to). Simply copying the original jar next to the shrunk
+// jars is not sufficient: the compose distributable copies the named
+// proguard outputs, so the copied jar may never reach the packaged lib dir.
+// Instead, merge the original jar's native libraries into its same-name
+// shrunk counterpart in place, so classes and natives travel in one jar the
+// distributable already copies; if no shrunk counterpart exists yet, copy
+// the original jar as before. The jar is wired in as a plain file input via
+// the configuration-cache-compatible resolvedArtifacts provider
 // (Task.project at execution time is rejected with the configuration cache);
-// the task never reports up-to-date so the copy always lands.
+// the task never reports up-to-date so the merge always lands.
 abstract class CopySqliteJdbcJarTask : DefaultTask() {
     @get:InputFiles
     abstract val sqliteJar: ConfigurableFileCollection
@@ -141,7 +152,39 @@ abstract class CopySqliteJdbcJarTask : DefaultTask() {
     @TaskAction
     fun copy() {
         val jar = sqliteJar.singleFile
-        jar.copyTo(File(outputDir.get().asFile, jar.name), overwrite = true)
+        val target = File(outputDir.get().asFile, jar.name)
+        if (!target.exists()) {
+            jar.copyTo(target, overwrite = true)
+            return
+        }
+        val tmp = File(target.parentFile, "${jar.name}.merged")
+        ZipOutputStream(tmp.outputStream()).use { zout ->
+            val seen = mutableSetOf<String>()
+            ZipInputStream(jar.inputStream()).use { zin ->
+                generateSequence { zin.nextEntry }
+                    .filter { it.name.startsWith("org/sqlite/native/") && !it.isDirectory }
+                    .forEach { entry ->
+                        seen += entry.name
+                        zout.putNextEntry(ZipEntry(entry.name))
+                        zin.copyTo(zout)
+                        zout.closeEntry()
+                    }
+            }
+            ZipInputStream(target.inputStream()).use { zin ->
+                generateSequence { zin.nextEntry }
+                    .filter { it.name !in seen }
+                    .forEach { entry ->
+                        val name = entry.name
+                        zout.putNextEntry(ZipEntry(name))
+                        if (!entry.isDirectory) {
+                            zin.copyTo(zout)
+                        }
+                        zout.closeEntry()
+                        seen += name
+                    }
+            }
+        }
+        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 }
 
