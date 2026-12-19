@@ -2,12 +2,14 @@ package com.streamify.continuity
 
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.player.GenericMediaItem
+import com.maxrave.domain.data.player.PlayerConstants
 import com.maxrave.domain.mediaservice.handler.ControlState
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.NowPlayingTrackState
 import com.maxrave.domain.mediaservice.handler.PlaylistType
 import com.maxrave.domain.mediaservice.handler.QueueData
 import com.maxrave.domain.mediaservice.handler.RepeatState
+import com.maxrave.domain.mediaservice.handler.SimpleMediaState
 import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
 import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.continuity.bridge.ConnectPlayerPort
@@ -121,6 +123,7 @@ class PlaybackGatewayAndWatchdogTest {
             ),
         )
         val nowPlayingState = MutableStateFlow(NowPlayingTrackState.initial())
+        val simpleMediaState = MutableStateFlow<SimpleMediaState>(SimpleMediaState.Initial)
         val calls = mutableListOf<String>()
         var lastQueueData: QueueData.Data? = null
         var lastPlayIndex: Int? = null
@@ -131,7 +134,13 @@ class PlaybackGatewayAndWatchdogTest {
         val player: MediaPlayerInterface = Proxy.newProxyInstance(
             MediaPlayerInterface::class.java.classLoader,
             arrayOf(MediaPlayerInterface::class.java),
-        ) { _, _, _ -> null } as MediaPlayerInterface
+        ) { _, method, _ ->
+            when (method.name) {
+                "getPlaybackState" -> PlayerConstants.STATE_READY
+                "getBufferedPosition" -> 0L
+                else -> null
+            }
+        } as MediaPlayerInterface
 
         @Suppress("UNCHECKED_CAST")
         val handler: MediaPlayerHandler = Proxy.newProxyInstance(
@@ -142,6 +151,7 @@ class PlaybackGatewayAndWatchdogTest {
                 "getPlayer" -> player
                 "getControlState" -> controlState
                 "getNowPlayingState" -> nowPlayingState
+                "getSimpleMediaState" -> simpleMediaState
                 "getPlayerDuration" -> 180_000L
                 "getProgress" -> 0L
                 "reset" -> {
