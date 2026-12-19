@@ -446,6 +446,7 @@ internal class CrossfadeExoPlayerAdapter(
     // `internalSleepFadeFactor` per buffer inside the DSP chain (avoids double-attenuation).
     private val pendingLoadTracker = PendingLoadTargetTracker()
 
+    // init-order-safe: deferred GainMixer callback, never invoked during <init>
     private val gainMixer: GainMixer =
         GainMixer { slot, volume ->
             when (slot) {
@@ -616,6 +617,7 @@ internal class CrossfadeExoPlayerAdapter(
 
     private lateinit var audioFocusCoordinator: AudioFocusCoordinator
 
+    // init-order-safe: deferred AudioManager focus callback, registered after <init>
     private val audioFocusListener =
         AudioManager.OnAudioFocusChangeListener { focusChange ->
             val action = audioFocusCoordinator.onFocusChange(focusChange, internalState == InternalState.PLAYING)
@@ -683,6 +685,7 @@ internal class CrossfadeExoPlayerAdapter(
      * next track, a crossfade partner or a precached handle cannot slip back to the old output.
      * Declared ahead of the first player built below, which reads it.
      */
+    // init-order-safe: deferred route-change callback, invoked only after construction
     private val outputRouter = AudioOutputRouter(context) { device -> applyPreferredAudioDevice(device) }
 
     override val audioOutputs: StateFlow<List<AudioOutput>>
@@ -973,6 +976,10 @@ internal class CrossfadeExoPlayerAdapter(
     @Volatile
     private var sharedAudioSessionId: Int = allocateAudioSessionId()
 
+    // Rebuffer timestamp read eagerly by AdaptiveLoadControl's tierProvider during
+    // createExoPlayerInstance(); must be initialized before initialPlayerWithFilter.
+    private val lastRebufferElapsedMs = java.util.concurrent.atomic.AtomicLong(-1L)
+
     // Create an initial idle ExoPlayer for MediaSession to hold
     private val initialPlayerWithFilter = createExoPlayerInstance()
 
@@ -1189,8 +1196,6 @@ internal class CrossfadeExoPlayerAdapter(
      * Audio focus is NOT handled per-player: it is managed once at the adapter level
      * (see the Audio Focus section) so it survives every player swap (#2155).
      */
-    private val lastRebufferElapsedMs = java.util.concurrent.atomic.AtomicLong(-1L)
-
     private fun createExoPlayerInstance(
         mediaId: String? = null,
         ownsSession: Boolean = true,

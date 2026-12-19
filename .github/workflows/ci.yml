@@ -171,6 +171,12 @@ jobs:
       - name: Compose non-negative padding guardrail
         run: python3 scripts/check_compose_padding.py
 
+      # Static guardrail for Kotlin class property initialization-order NPEs
+      # (e.g. ANDROID-1: `lastRebufferElapsedMs` read via eager `tierProvider()`).
+      # Pure source scan across Kotlin files, ~1 s on CI, runs on every event.
+      - name: Kotlin property init-order guardrail
+        run: python3 scripts/check_kotlin_init_order.py
+
   # =========================================================================
   # TIER 2: Modular Domain Shards (Reusable Workflows, parallel dispatch)
   # =========================================================================
