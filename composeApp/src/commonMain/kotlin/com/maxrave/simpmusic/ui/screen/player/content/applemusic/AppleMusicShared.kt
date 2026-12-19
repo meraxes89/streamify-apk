@@ -122,6 +122,7 @@ import com.maxrave.simpmusic.ui.icon.Groups
 import com.maxrave.simpmusic.ui.icon.Headphones
 import com.maxrave.simpmusic.ui.icon.Lyrics
 import com.maxrave.simpmusic.ui.icon.MoreVert
+import com.maxrave.simpmusic.ui.component.menu.menuAnchor
 import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.QueueMusic
@@ -436,7 +437,11 @@ internal fun AppleMusicHeaderActions(
                 )
             }
         }
-        AppleMusicGlyphButton(icon = SimpIcons.MoreVert, onClick = { actions.onShowMoreSheet() })
+        AppleMusicGlyphButton(
+            icon = SimpIcons.MoreVert,
+            modifier = Modifier.menuAnchor(),
+            onClick = { actions.onShowMoreSheet() },
+        )
     }
 }
 
@@ -513,7 +518,11 @@ internal fun AppleMusicCompactHeader(
         Spacer(modifier = Modifier.width(12.dp))
         if (onBack != null) {
             // The SoundCloud style keeps like and add-to-liked on its card, so only more stays here.
-            AppleMusicGlyphButton(icon = SimpIcons.MoreVert, onClick = { actions.onShowMoreSheet() })
+            AppleMusicGlyphButton(
+            icon = SimpIcons.MoreVert,
+            modifier = Modifier.menuAnchor(),
+            onClick = { actions.onShowMoreSheet() },
+        )
         } else {
             AppleMusicHeaderActions(state = state, actions = actions)
         }

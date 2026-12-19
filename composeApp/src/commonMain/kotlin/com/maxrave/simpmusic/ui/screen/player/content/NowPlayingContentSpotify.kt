@@ -154,6 +154,7 @@ import com.maxrave.simpmusic.ui.icon.Fullscreen
 import com.maxrave.simpmusic.ui.icon.Headphones
 import com.maxrave.simpmusic.ui.icon.Info
 import com.maxrave.simpmusic.ui.icon.MoreVert
+import com.maxrave.simpmusic.ui.component.menu.menuAnchor
 import com.maxrave.simpmusic.ui.icon.PlaylistAdd
 import com.maxrave.simpmusic.ui.icon.QueueMusic
 import com.maxrave.simpmusic.ui.icon.Replay5
@@ -938,7 +939,9 @@ fun NowPlayingContentSpotify(
                         }
                     },
                     actions = {
-                        IconButton(onClick = {
+                        IconButton(
+                            modifier = Modifier.menuAnchor(),
+                            onClick = {
                             actions.onShowMoreSheet()
                         }) {
                             Icon(

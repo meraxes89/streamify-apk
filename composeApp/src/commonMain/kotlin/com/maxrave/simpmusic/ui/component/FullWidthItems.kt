@@ -98,6 +98,7 @@ import com.maxrave.simpmusic.ui.icon.Add
 import com.maxrave.simpmusic.ui.icon.Check
 import com.maxrave.simpmusic.ui.icon.DownloadForOffline
 import com.maxrave.simpmusic.ui.icon.DragHandle
+import com.maxrave.simpmusic.ui.component.menu.menuAnchor
 import com.maxrave.simpmusic.ui.icon.MoreVert
 import com.maxrave.simpmusic.ui.icon.PushPin
 import com.maxrave.simpmusic.ui.icon.QueueMusic
@@ -536,6 +537,7 @@ fun SongFullWidthItems(
                 if (onMoreClickListener != null && !selectionMode) {
                     RippleIconButton(
                         imageVector = SimpIcons.MoreVert,
+                        modifier = Modifier.menuAnchor(),
                         fillMaxSize = false,
                         tint = contentColor,
                         contentDescription =

@@ -127,6 +127,7 @@ import com.maxrave.simpmusic.ui.icon.Fullscreen
 import com.maxrave.simpmusic.ui.icon.Headphones
 import com.maxrave.simpmusic.ui.icon.Lyrics
 import com.maxrave.simpmusic.ui.icon.MoreVert
+import com.maxrave.simpmusic.ui.component.menu.menuAnchor
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.PlaylistAdd
 import com.maxrave.simpmusic.ui.icon.QueueMusic
@@ -779,7 +780,12 @@ private fun NowPlayingSoundCloudLayout(
                     onClick = { actions.onUIEvent(UIEvent.Repeat) },
                 )
                 RippleIconButton(imageVector = SimpIcons.QueueMusic, tint = colors.onSurface, onClick = actions.onShowQueue)
-                RippleIconButton(imageVector = SimpIcons.MoreVert, tint = colors.onSurface, onClick = actions.onShowMoreSheet)
+                RippleIconButton(
+                    imageVector = SimpIcons.MoreVert,
+                    modifier = Modifier.menuAnchor(),
+                    tint = colors.onSurface,
+                    onClick = actions.onShowMoreSheet,
+                )
             }
         }
     }
