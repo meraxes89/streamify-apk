@@ -1198,7 +1198,9 @@ internal class MediaServiceHandlerImpl(
             }
 
             PlayerEvent.PlayPause -> {
-                if (player.isPlaying) {
+                // Branch on playWhenReady (intent), not isPlaying, so toggling while buffering
+                // pauses deterministically instead of fighting STATE_BUFFERING.
+                if (player.playWhenReady) {
                     player.pause()
                     stopProgressUpdate()
                 } else {

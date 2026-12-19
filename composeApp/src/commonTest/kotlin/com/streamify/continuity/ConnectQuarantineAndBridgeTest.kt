@@ -5,6 +5,7 @@ import com.streamify.continuity.bridge.BufferingEdgeDebouncer
 import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.continuity.bridge.ConnectPlayerPort
 import com.streamify.continuity.bridge.HandoffTarget
+import com.streamify.continuity.bridge.PlayOutcome
 import com.streamify.continuity.bridge.PreBufferHandle
 import com.streamify.continuity.bridge.RemoteMutationGate
 import com.streamify.continuity.bridge.isPreBufferReady
@@ -1445,5 +1446,264 @@ class ConnectQuarantineAndBridgeTest {
         )
         assertTrue(ok)
         assertEquals(listOf("load:vid-42:92000:muted=false"), calls)
+    }
+
+    @Test
+    fun h5ColdControllerInlineLoadsHandoffPayloadWhenPreBufferMissing() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val events = mutableListOf<String>()
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = null
+                    override suspend fun close(reason: String) = Unit
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { 20_000L }, dispatcher = dispatcher)
+        val port = object : ConnectPlayerPort {
+            override suspend fun play() { events.add("play") }
+            override suspend fun pause() { events.add("pause") }
+            override suspend fun playIdempotent(): PlayOutcome {
+                events.add("playIdempotent")
+                return PlayOutcome.Started
+            }
+            override suspend fun seekTo(positionMs: Long) { events.add("seek:$positionMs") }
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun muteForHandoff(handoffEpoch: Long) { events.add("mute:$handoffEpoch") }
+            override suspend fun releaseHandoffMute(expectedEpoch: Long?) { events.add("unmute:$expectedEpoch") }
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+            override suspend fun loadTrackAtPositionForHandoff(
+                trackId: String,
+                summary: ConnectQueueWindowItem?,
+                startPositionMs: Long,
+                playWhenReady: Boolean,
+            ): Boolean {
+                events.add("coldLoad:$trackId:$startPositionMs:pwr=$playWhenReady")
+                return true
+            }
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = port,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        bridge.start("dev-b")
+        runCurrent()
+
+        // Cold hydrate with 1-track DB snapshot, request handoff without warm pre-buffer handle
+        coord.hydrateFromRemoteSnapshot(
+            activeDeviceId = "dev-a",
+            handoffEpoch = 4L,
+            trackId = "t42",
+            trackTitle = "Answer",
+            artistName = "Artist",
+            artworkUrl = null,
+            positionMs = 61_000L,
+            durationMs = 200_000L,
+            isPlaying = true,
+            capturedServerMs = 20_000L,
+        )
+        coord.requestHandoffToSelf()
+        runCurrent()
+
+        assertTrue(events.contains("unmute:5"))
+        assertTrue(events.any { it == "playIdempotent" || it == "play" })
+        bridge.stop()
+    }
+
+    @Test
+    fun h6PausedHandoffUnmutesAndParksWithoutPlay() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val events = mutableListOf<String>()
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = null
+                    override suspend fun close(reason: String) = Unit
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { 20_000L }, dispatcher = dispatcher)
+        val port = object : ConnectPlayerPort {
+            override suspend fun play() { events.add("play") }
+            override suspend fun pause() { events.add("pause") }
+            override suspend fun playIdempotent(): PlayOutcome {
+                events.add("playIdempotent")
+                return PlayOutcome.Started
+            }
+            override suspend fun pauseIdempotent() { events.add("pauseIdempotent") }
+            override suspend fun seekTo(positionMs: Long) { events.add("seek:$positionMs") }
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun muteForHandoff(handoffEpoch: Long) { events.add("mute:$handoffEpoch") }
+            override suspend fun releaseHandoffMute(expectedEpoch: Long?) { events.add("unmute:$expectedEpoch") }
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = port,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        bridge.start("dev-b")
+        runCurrent()
+
+        // Device A is paused at 45_000 ms
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-a",
+                        handoffEpoch = 4L,
+                        stateSeq = 1L,
+                        isPlaying = false,
+                        anchorPosMs = 45_000L,
+                        anchorServerMs = 20_000L,
+                        windowTracks = listOf(ConnectQueueWindowItem("q-1", "V", "vid-1", title = "Paused Song")),
+                        currentQueueItemId = "q-1",
+                    ),
+                ),
+            ).jsonObject,
+        )
+        coord.requestHandoffToSelf()
+        runCurrent()
+
+        assertTrue(events.contains("unmute:5"))
+        assertTrue(events.contains("pauseIdempotent"))
+        assertFalse(events.contains("playIdempotent"))
+        bridge.stop()
+    }
+
+    @Test
+    fun h7AudioFocusDenialRetriesOnceThenFallsBackToPausedUnmuted() = runTest(timeout = 10.seconds) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var playAttempts = 0
+        val events = mutableListOf<String>()
+        val rtClient = SupabaseRealtimeClient(
+            socketFactory = object : RealtimeSocketFactory {
+                override suspend fun connect(url: String): RealtimeSocketSession = object : RealtimeSocketSession {
+                    override suspend fun sendText(text: String) = Unit
+                    override suspend fun receiveTextOrNull(): String? = null
+                    override suspend fun close(reason: String) = Unit
+                }
+            },
+            networkMonitor = InMemoryNetworkMonitor(),
+            dispatcher = dispatcher,
+        )
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { 20_000L }, dispatcher = dispatcher)
+        val port = object : ConnectPlayerPort {
+            override suspend fun play() { events.add("play") }
+            override suspend fun pause() { events.add("pause") }
+            override suspend fun playIdempotent(): PlayOutcome {
+                playAttempts++
+                events.add("playAttempt:$playAttempts")
+                return PlayOutcome.DeniedAudioFocus
+            }
+            override suspend fun pauseIdempotent() { events.add("pauseIdempotent") }
+            override suspend fun seekTo(positionMs: Long) { events.add("seek:$positionMs") }
+            override suspend fun skipNext() = Unit
+            override suspend fun skipPrev() = Unit
+            override suspend fun setVolumePercent(volumePct: Int) = Unit
+            override suspend fun muteForHandoff(handoffEpoch: Long) { events.add("mute:$handoffEpoch") }
+            override suspend fun releaseHandoffMute(expectedEpoch: Long?) { events.add("unmute:$expectedEpoch") }
+            override suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean) = Unit
+        }
+        val bridge = ConnectPlaybackBridge(
+            coordinator = coord,
+            realtimeClient = rtClient,
+            playerPort = port,
+            deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            dispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        bridge.start("dev-b")
+        runCurrent()
+
+        // Use cold state without pre-buffer handle so UnmuteAndPlay calls playWithFocusRetry()
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-a",
+                        handoffEpoch = 4L,
+                        stateSeq = 1L,
+                        isPlaying = true,
+                        anchorPosMs = 10_000L,
+                        anchorServerMs = 20_000L,
+                    ),
+                ),
+            ).jsonObject,
+        )
+        coord.requestHandoffToSelf()
+        advanceTimeBy(300L)
+        runCurrent()
+
+        assertEquals(2, playAttempts)
+        assertTrue(events.contains("unmute:5"))
+        assertTrue(events.contains("pauseIdempotent"))
+        assertFalse(coord.state.value.isPlaying)
+        bridge.stop()
     }
 }

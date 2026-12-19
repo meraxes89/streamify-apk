@@ -249,12 +249,30 @@ interface PreBufferHandle {
 }
 
 /**
+ * Explicit outcome of an idempotent `play()` command during handoff cutover.
+ */
+sealed interface PlayOutcome {
+    data object Started : PlayOutcome
+    data object DeferredWaitingForFocus : PlayOutcome
+    data object DeniedAudioFocus : PlayOutcome
+    data object RejectedEmptyQueue : PlayOutcome
+    data object RejectedSessionInactive : PlayOutcome
+}
+
+/**
  * Seam over `core/`'s [MediaPlayerHandler] so `ConnectPlaybackBridge` stays testable
  * without Media3/libmpv runtimes and never edits `core/`.
  */
 interface ConnectPlayerPort {
     suspend fun play()
     suspend fun pause()
+    suspend fun playIdempotent(): PlayOutcome {
+        play()
+        return PlayOutcome.Started
+    }
+    suspend fun pauseIdempotent() {
+        pause()
+    }
     suspend fun seekTo(positionMs: Long)
     suspend fun skipNext()
     suspend fun skipPrev()
@@ -336,21 +354,32 @@ class MediaPlayerHandlerConnectPort(
         return arbiter.dispatch(CommandEnvelope(CommandSource.CONNECT, command)) { block() } is CommandResult.Accepted
     }
 
-    override suspend fun play() = txMutex.withLock {
+    override suspend fun play() {
+        playIdempotent()
+    }
+
+    override suspend fun pause() {
+        pauseIdempotent()
+    }
+
+    override suspend fun playIdempotent(): PlayOutcome = txMutex.withLock {
         withContext(portContext) {
-            if (!handler.controlState.value.isPlaying) {
-                val allowed = dispatchConnect(PlaybackCommand.Play) {}
-                if (allowed) handler.onPlayerEvent(PlayerEvent.PlayPause)
+            if (handler.player.mediaItemCount == 0 && handler.queueData.value?.data?.listTracks.isNullOrEmpty()) {
+                return@withContext PlayOutcome.RejectedEmptyQueue
             }
+            val allowed = dispatchConnect(PlaybackCommand.Play) {
+                handler.player.play()
+            }
+            if (allowed) PlayOutcome.Started else PlayOutcome.RejectedSessionInactive
         }
     }
 
-    override suspend fun pause() = txMutex.withLock {
+    override suspend fun pauseIdempotent() = txMutex.withLock {
         withContext(portContext) {
-            if (handler.controlState.value.isPlaying) {
-                val allowed = dispatchConnect(PlaybackCommand.Pause) {}
-                if (allowed) handler.onPlayerEvent(PlayerEvent.PlayPause)
+            dispatchConnect(PlaybackCommand.Pause) {
+                handler.player.pause()
             }
+            Unit
         }
     }
 
@@ -612,8 +641,8 @@ class MediaPlayerHandlerConnectPort(
                         }
                         // Device-local volume sovereignty: release handoffGate instead of copying remote volumePct.
                         handler.player.releaseHandoffMute(null)
-                        if (!handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Play) {}) {
-                            handler.onPlayerEvent(PlayerEvent.PlayPause)
+                        dispatchConnect(PlaybackCommand.Play) {
+                            handler.player.play()
                         }
                     }
                 }
@@ -626,8 +655,8 @@ class MediaPlayerHandlerConnectPort(
                 currentPhase = PreBufferPhase.CANCELLED
                 txMutex.withLock {
                     withContext(portContext) {
-                        if (handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Pause) {}) {
-                            handler.onPlayerEvent(PlayerEvent.PlayPause)
+                        dispatchConnect(PlaybackCommand.Pause) {
+                            handler.player.pause()
                         }
                         handler.player.releaseHandoffMute(null)
                     }
@@ -639,8 +668,8 @@ class MediaPlayerHandlerConnectPort(
     override suspend fun clearLocalSession() {
         txMutex.withLock {
             withContext(portContext) {
-                if (handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Pause) {}) {
-                    handler.onPlayerEvent(PlayerEvent.PlayPause)
+                dispatchConnect(PlaybackCommand.Pause) {
+                    handler.player.pause()
                 }
                 dispatchConnect(PlaybackCommand.ClearQueue) {
                     handler.clearMediaItems()
@@ -692,8 +721,10 @@ class MediaPlayerHandlerConnectPort(
                 dispatchConnect(PlaybackCommand.SeekTo(targetPos)) {
                     handler.player.seekTo(targetPos)
                 }
-                if (!mutedPreBuffer && !handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Play) {}) {
-                    handler.onPlayerEvent(PlayerEvent.PlayPause)
+                if (!mutedPreBuffer) {
+                    dispatchConnect(PlaybackCommand.Play) {
+                        handler.player.play()
+                    }
                 }
             } else {
                 val item = track.toGenericMediaItem()
@@ -1499,16 +1530,46 @@ class ConnectPlaybackBridge(
                 handoffMuteWatchdogJob?.cancel()
                 handoffMuteWatchdogJob = null
                 mutationGate.runGuarded {
-                    // Device-local volume sovereignty: release handoffGate instead of writing remote volumePct.
-                    playerPort.releaseHandoffMute(effect.epoch)
+                    val claimPayload = effect.payload
+                    val shouldPlay = claimPayload?.shouldPlay ?: true
+                    val liveTargetPosMs = coordinator.state.value.computePlayheadMs(
+                        realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs()),
+                    ).takeIf { it > 0L } ?: (claimPayload?.anchorPositionMs ?: effect.positionMs)
+
+                    // Zero-empty-player guarantee: if no matching warm pre-buffer handle exists,
+                    // load inline from the authoritative HandoffTrackPayload before unmuting.
                     if (isSamePrepare && handle != null) {
-                        val liveTargetPosMs = coordinator.state.value.computePlayheadMs(
-                            realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs()),
-                        ).takeIf { it > 0L } ?: effect.positionMs
-                        handle.commitUnmuteAndPlay(liveTargetPosMs, coordinator.state.value.volumePct)
+                        playerPort.releaseHandoffMute(effect.epoch)
+                        if (shouldPlay) {
+                            handle.commitUnmuteAndPlay(liveTargetPosMs, coordinator.state.value.volumePct)
+                        } else {
+                            handle.abort()
+                            playerPort.seekTo(liveTargetPosMs)
+                            playerPort.releaseHandoffMute(effect.epoch)
+                            playerPort.pauseIdempotent()
+                        }
+                    } else if (claimPayload != null && claimPayload.trackId.isNotBlank()) {
+                        playerPort.muteForHandoff(effect.epoch)
+                        playerPort.loadTrackAtPositionForHandoff(
+                            trackId = claimPayload.trackId,
+                            summary = claimPayload.trackSnapshot,
+                            startPositionMs = liveTargetPosMs,
+                            playWhenReady = false,
+                        )
+                        playerPort.releaseHandoffMute(effect.epoch)
+                        if (shouldPlay) {
+                            playWithFocusRetry()
+                        } else {
+                            playerPort.pauseIdempotent()
+                        }
                     } else {
-                        playerPort.seekTo(effect.positionMs)
-                        playerPort.play()
+                        playerPort.releaseHandoffMute(effect.epoch)
+                        if (shouldPlay) {
+                            playerPort.seekTo(liveTargetPosMs)
+                            playWithFocusRetry()
+                        } else {
+                            playerPort.pauseIdempotent()
+                        }
                     }
                     mediaPlayerHandler?.let { publishHardwareSnapshot(it) }
                 }
@@ -1544,6 +1605,26 @@ class ConnectPlaybackBridge(
                 }
             }
         }
+    }
+
+    private suspend fun playWithFocusRetry(): PlayOutcome {
+        val first = playerPort.playIdempotent()
+        if (first !is PlayOutcome.DeniedAudioFocus) return first
+        // Single bounded retry handles transient BT/headset route transitions.
+        delay(FOCUS_DENIED_RETRY_DELAY_MS)
+        val second = playerPort.playIdempotent()
+        if (second is PlayOutcome.DeniedAudioFocus) {
+            playerPort.pauseIdempotent()
+            coordinator.publishLocalPlayerState(
+                isPlaying = false,
+                isBuffering = false,
+                positionMs = coordinator.state.value.anchorPosMs,
+                durationMs = coordinator.state.value.durationMs,
+                volumePct = coordinator.state.value.volumePct,
+                currentQueueItemId = coordinator.state.value.currentQueueItemId,
+            )
+        }
+        return second
     }
 
     private fun armHandoffMuteWatchdog(epoch: Long) {
@@ -1746,6 +1827,7 @@ private const val PREBUFFER_SEEK_TOLERANCE_MS = 1_500L
 private const val PREBUFFER_MIN_LEAD_MS = 1_500L
 private const val CUTOVER_JOIN_BUDGET_MS = 3_000L
 private const val CUTOVER_CATCHUP_SEEK_TOLERANCE_MS = 400L
+private const val FOCUS_DENIED_RETRY_DELAY_MS = 250L
 private const val HANDOFF_MUTE_WATCHDOG_MS = 5_000L
 private const val RECONCILIATION_PLAYING_MS = 10_000L
 private const val RECONCILIATION_PAUSED_MS = 30_000L

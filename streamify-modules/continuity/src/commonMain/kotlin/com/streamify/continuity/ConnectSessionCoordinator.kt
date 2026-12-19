@@ -67,12 +67,31 @@ interface ConnectTransportPort {
     ): HandoffClaimOutcome
 }
 
+/**
+ * Self-contained authoritative payload carried on `UnmuteAndPlay` / `HANDOFF_CLAIM` so a cold
+ * receiver with empty `windowTracks` can load inline before unmuting (never plays an empty queue).
+ */
+data class HandoffTrackPayload(
+    val handoffEpoch: Long,
+    val queueItemId: String,
+    val trackId: String,
+    val trackSnapshot: ConnectQueueWindowItem? = null,
+    val anchorPositionMs: Long,
+    val anchorServerTimeMs: Long,
+    val shouldPlay: Boolean,
+    val queueVersion: Long,
+)
+
 sealed interface ContinuityEffect {
     data class ApplyInboundCommand(val command: ConnectCommand, val causalToken: Long) : ContinuityEffect
     data class PreMuteForHandoff(val intentId: String) : ContinuityEffect
     data class RestoreAudioAfterRollback(val intentId: String) : ContinuityEffect
     data class StartMutedPreBuffer(val trackId: String?, val positionMs: Long) : ContinuityEffect
-    data class UnmuteAndPlay(val epoch: Long, val positionMs: Long) : ContinuityEffect
+    data class UnmuteAndPlay(
+        val epoch: Long,
+        val positionMs: Long,
+        val payload: HandoffTrackPayload? = null,
+    ) : ContinuityEffect
     data object AbortMutedPreBuffer : ContinuityEffect
     data object YieldAndPauseLocalAudio : ContinuityEffect
 }
@@ -623,17 +642,31 @@ class ConnectSessionCoordinator(
                 }
                 when (outcome) {
                     is HandoffClaimOutcome.Won -> {
-                        val resumePos = _state.value.computePlayheadMs(nowServerMs())
+                        val nowWon = nowServerMs()
+                        val resumePos = _state.value.computePlayheadMs(nowWon)
+                        val shouldPlayOnCutover = cur.isPlaying || cur.role == ConnectRole.DORMANT || cur.role == ConnectRole.IDLE
                         val won = _state.value.copy(
                             role = ConnectRole.ACTIVE_SPEAKER,
                             activeDeviceId = cur.selfDeviceId,
                             handoffEpoch = outcome.newEpoch,
                             stateSeq = 1L,
-                            isPlaying = true,
+                            isPlaying = shouldPlayOnCutover,
                             anchorPosMs = resumePos,
-                            anchorServerMs = nowServerMs(),
+                            anchorServerMs = nowWon,
                             pendingCmdId = null,
                         )
+                        val claimPayload = currentTrackId?.let { tid ->
+                            HandoffTrackPayload(
+                                handoffEpoch = outcome.newEpoch,
+                                queueItemId = currentTrack?.queueItemId ?: tid,
+                                trackId = tid,
+                                trackSnapshot = currentTrack,
+                                anchorPositionMs = resumePos,
+                                anchorServerTimeMs = nowWon,
+                                shouldPlay = shouldPlayOnCutover,
+                                queueVersion = won.queueVersion,
+                            )
+                        }
                         pendingMutations.clear()
                         confirmedRemoteState = won
                         _state.value = won
@@ -644,13 +677,19 @@ class ConnectSessionCoordinator(
                                     ConnectHandoffClaim(
                                         newOwnerDeviceId = cur.selfDeviceId,
                                         newEpoch = outcome.newEpoch,
-                                        sentServerMs = nowServerMs(),
+                                        sentServerMs = nowWon,
+                                        trackId = currentTrackId,
+                                        queueItemId = currentTrack?.queueItemId,
+                                        trackSummary = currentTrack,
+                                        anchorPosMs = resumePos,
+                                        shouldPlay = shouldPlayOnCutover,
+                                        queueVersion = won.queueVersion,
                                     ),
                                 ),
                             ).jsonObject,
                         )
                         broadcastStateSync(lastCmdId = null)
-                        _effects.tryEmit(ContinuityEffect.UnmuteAndPlay(outcome.newEpoch, resumePos))
+                        _effects.tryEmit(ContinuityEffect.UnmuteAndPlay(outcome.newEpoch, resumePos, claimPayload))
                     }
                     is HandoffClaimOutcome.Conflict -> {
                         _effects.tryEmit(ContinuityEffect.AbortMutedPreBuffer)

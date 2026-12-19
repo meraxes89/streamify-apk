@@ -115,6 +115,12 @@ data class ConnectHandoffClaim(
     @SerialName("owner") val newOwnerDeviceId: String,
     @SerialName("ep") val newEpoch: Long,
     @SerialName("ts") val sentServerMs: Long,
+    @SerialName("tid") val trackId: String? = null,
+    @SerialName("qid") val queueItemId: String? = null,
+    @SerialName("tsum") val trackSummary: ConnectQueueWindowItem? = null,
+    @SerialName("apos") val anchorPosMs: Long = 0L,
+    @SerialName("play") val shouldPlay: Boolean = true,
+    @SerialName("qv") val queueVersion: Long = 0L,
 )
 
 @Serializable
