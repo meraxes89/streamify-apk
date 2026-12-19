@@ -213,20 +213,21 @@ dependencies {
 
 // Only the Full build is shipped for vivo, so androidApp's FOSS-only Sentry meta cleanup is not repeated.
 sentry {
-    org.set("simpmusic")
+    org.set("streamify-l3")
     projectName.set("android")
     ignoredBuildTypes.set(setOf("debug"))
     autoInstallation.enabled = false
     if (isFullBuild) {
         val token =
-            try {
-                val properties = Properties()
-                properties.load(rootProject.file("local.properties").inputStream())
-                properties.getProperty("SENTRY_AUTH_TOKEN")
-            } catch (e: Exception) {
-                println("Failed to load SENTRY_AUTH_TOKEN from local.properties: ${e.message}")
-                null
-            }
+            System.getenv("SENTRY_AUTH_TOKEN")?.takeIf { it.isNotBlank() }
+                ?: try {
+                    val properties = Properties()
+                    properties.load(rootProject.file("local.properties").inputStream())
+                    properties.getProperty("SENTRY_AUTH_TOKEN")
+                } catch (e: Exception) {
+                    println("Failed to load SENTRY_AUTH_TOKEN from local.properties: ${e.message}")
+                    null
+                }
         authToken.set(token ?: "")
         includeProguardMapping.set(true)
         // Pull requests from forks get no secrets: build without uploading instead of failing on a 401.

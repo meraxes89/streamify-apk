@@ -294,9 +294,9 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
     if (BuildKonfig.sentryDsn.isNotEmpty()) {
         Sentry.init { options ->
             options.dsn = BuildKonfig.sentryDsn
-            options.release = "simpmusic-desktop@${VersionManager.getVersionName()}"
+            options.release = "streamify-desktop@${VersionManager.getVersionName()}"
             options.setDiagnosticLevel(SentryLevel.ERROR)
-            options.isSendDefaultPii = true
+            options.isSendDefaultPii = false
             options.setTracesSampler { context -> if (context.transactionContext.name == SENTRY_APP_OPEN) 1.0 else 0.0 }
         }
         Sentry.startSession()
