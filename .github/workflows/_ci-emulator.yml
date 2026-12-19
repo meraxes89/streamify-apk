@@ -96,7 +96,16 @@ jobs:
           script: |
             set -x
             APP_APK=$(find androidApp/build/outputs/apk/ciMinified -name "*universal*.apk" | head -n 1)
-            TEST_APK=$(find androidApp/build/outputs/androidTest/ciMinified -name "*.apk" | head -n 1)
+            if [ -z "$APP_APK" ]; then
+              APP_APK=$(find androidApp/build/outputs/apk/ciMinified -name "*x86_64*.apk" | head -n 1)
+            fi
+            if [ -z "$APP_APK" ]; then
+              APP_APK=$(find androidApp/build/outputs/apk/ciMinified -name "*.apk" | head -n 1)
+            fi
+            TEST_APK=$(find androidApp/build/outputs/apk/androidTest/ciMinified -name "*.apk" | head -n 1)
+            if [ -z "$TEST_APK" ]; then
+              TEST_APK=$(find androidApp/build/outputs/androidTest/ciMinified -name "*.apk" | head -n 1)
+            fi
             echo "app=$APP_APK test=$TEST_APK"
             test -n "$APP_APK" && test -n "$TEST_APK"
             adb install -r -t "$APP_APK"

@@ -348,6 +348,14 @@
 -adaptresourcefilecontents META-INF/services/**
 -keepnames class * implements java.util.ServiceLoader$Provider
 
+# SQLite JDBC (org.xerial:sqlite-jdbc, via SQLDelight's JdbcSqliteDriver on desktop):
+# DriverManager discovers org.sqlite.JDBC through META-INF/services/java.sql.Driver,
+# which ProGuard shrinks away otherwise — the packaged app dies at vault init with
+# "No suitable driver found for jdbc:sqlite:...".
+-keep class org.sqlite.JDBC { *; }
+-keepdrivers
+-dontwarn org.sqlite.**
+
 -keep class com.google.re2j.** { *; }
 -dontwarn com.google.re2j.Matcher
 -dontwarn com.google.re2j.Pattern
