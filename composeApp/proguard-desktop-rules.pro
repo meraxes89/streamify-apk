@@ -348,6 +348,19 @@
 -adaptresourcefilecontents META-INF/services/**
 -keepnames class * implements java.util.ServiceLoader$Provider
 
+# SQLite JDBC (org.xerial:sqlite-jdbc, via SQLDelight's JdbcSqliteDriver on desktop):
+# DriverManager discovers org.sqlite.JDBC through META-INF/services/java.sql.Driver,
+# which ProGuard shrinks away otherwise — the packaged app dies at vault init with
+# "No suitable driver found for jdbc:sqlite:...". Keep every org.sqlite name: the
+# native library looks Java fields/methods up by name via JNI (e.g. NativeDB's
+# handle), so obfuscating org.sqlite.** breaks native binding with
+# UnsatisfiedLinkError on _open_utf8 even when the .so is present. The natives
+# themselves are merged into the shrunk jar by desktopApp's
+# copySqliteJdbcJarForPackaging task.
+-keep class org.sqlite.** { *; }
+-keep interface org.sqlite.** { *; }
+-dontwarn org.sqlite.**
+
 -keep class com.google.re2j.** { *; }
 -dontwarn com.google.re2j.Matcher
 -dontwarn com.google.re2j.Pattern

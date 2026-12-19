@@ -145,6 +145,17 @@ android {
             initWith(getByName("release"))
             // Library subprojects only declare debug/release buildTypes.
             matchingFallbacks += listOf("release")
+            // CI-only keep (see proguard-ciMinified-rules.pro): the separately
+            // minified test APK references kotlin-stdlib by original name
+            // (androidx.test TestDirCalculator -> kotlin.LazyKt) and dies with
+            // NoClassDefFoundError if the app APK obfuscates kotlin.** away.
+            // Release keeps its own rules untouched.
+            proguardFiles("proguard-ciMinified-rules.pro")
+            testProguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+                "proguard-ciMinified-rules.pro",
+            )
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("Boolean", "CI_FAIL_FAST", "true")

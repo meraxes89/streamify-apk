@@ -49,7 +49,15 @@ kotlin {
     }
     android {
         namespace = "com.maxrave.simpmusic.composeapp"
-        compileSdk = 37
+        // compileSdk 37.1: compose 1.13 AAR metadata requires it (see streamify-graphics).
+        // The KMP android library extension has no compileSdkMinor property; minor API level is
+        // set through the compileSdk spec block instead.
+        compileSdk {
+            version =
+                release(37) {
+                    minorApiLevel = 1
+                }
+        }
         minSdk = 26
         withJava()
         // #615: opt in to host (JVM) unit tests for the android target — the

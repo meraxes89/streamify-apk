@@ -122,6 +122,17 @@ jobs:
             -PskipExternalNativeBuild=true \
             --stacktrace 2>&1 | tee software-raster-gate.log
 
+      # Robolectric downloads android-all jars from Maven Central at test time
+      # (HTTP 429 rate-limit flakes observed on runners); cache them in ~/.m2
+      # so the gate fetches once per Robolectric version instead of per run.
+      - name: Cache Robolectric android-all artifacts
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-${{ hashFiles('gradle/libs.versions.toml', 'streamify-modules/streamify-graphics/build.gradle.kts') }}
+          restore-keys: |
+            robolectric-android-all-
+
       # CI_TESTING_SPEC.md section 2, Job 2 — Android API 27 (Vivo 1712)
       # Robolectric gate (#631): host test with @Config(sdk = [27]) proving
       # ShaderProvider resolves the Tier 3 legacy scrim lane with zero GPU
