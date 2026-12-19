@@ -111,29 +111,9 @@ internal fun AppleMusicLyricsView(
     dataStoreManager: DataStoreManager = koinInject(),
 ) {
     val localDensity = LocalDensity.current
-    val lyricsData = state.screenData.lyricsData
-
-    // LyricsView applies AppleMusicLyricPaddingX ITSELF, but only on its Apple Music branch — its
-    // Classic branch insets nothing of its own (PanelVoice rows carry only the 12dp row padding).
-    // So this tab, which contributes no gutter, left Classic lyrics flush against the screen edge
-    // while the header right above them sits at 20dp. Same split the fullscreen sheet already
-    // does: the caller contributes whatever the renderer does not, so the TOTAL is the same
-    // either way.
-    val lyricsStyle by dataStoreManager.lyricsStyle.collectAsStateWithLifecycle(DataStoreManager.LYRICS_STYLE_CLASSIC)
-    val rendererOwnsGutter = lyricsStyle == DataStoreManager.LYRICS_STYLE_APPLE_MUSIC &&
-        isLyricsBlurSupported() &&
-        isSovereignBlurAllowed()
-
-    // Apple hands the whole page to the lyrics once you stop touching it, and brings the transport
-    // back the moment you touch it again. rememberSaveable so a rotation does not yank the
-    // controls back into view.
-    var showCluster by rememberSaveable { mutableStateOf(true) }
-    var showShareSheet by rememberSaveable { mutableStateOf(false) }
-    // Bumped on every interaction, and keyed into the timer below, so ANY touch restarts the
-    // countdown. Without it a scroll while the cluster is already shown leaves showCluster
-    // unchanged, the LaunchedEffect never restarts, and the controls vanish mid-gesture.
-    var interactionTick by remember { mutableIntStateOf(0) }
     val usesExternalControls = externalControlsVisible != null
+    var showCluster by rememberSaveable { mutableStateOf(true) }
+    var interactionTick by remember { mutableIntStateOf(0) }
     val controlsVisible = externalControlsVisible ?: showCluster
     LaunchedEffect(showCluster, interactionTick, usesExternalControls) {
         if (!usesExternalControls && showCluster) {
@@ -141,29 +121,6 @@ internal fun AppleMusicLyricsView(
             showCluster = false
         }
     }
-
-    // Scrolling the lyrics hides/reveals the cluster by direction (#538 P3,
-    // BitChord's controls-on-scroll): forward travel past the slop hides,
-    // backward reveals and restarts the auto-hide countdown. The panel owns
-    // the connection; this host only supplies the show/hide intents.
-    val controlsScroll =
-        rememberLyricsControlsOnScroll(
-            onReveal = {
-                if (usesExternalControls) {
-                    onExternalControlsReveal?.invoke()
-                } else {
-                    showCluster = true
-                    interactionTick++
-                }
-            },
-            onHide = {
-                if (usesExternalControls) {
-                    onExternalControlsHide?.invoke()
-                } else {
-                    showCluster = false
-                }
-            },
-        )
 
     Column(modifier = modifier.fillMaxSize()) {
         // statusBars + 20dp, not a bare status-bar offset: the grabber that
@@ -177,184 +134,45 @@ internal fun AppleMusicLyricsView(
         )
         AppleMusicCompactHeader(state = state, actions = actions, typography = typography, onBack = onBack)
 
-        Box(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    // The lyric LINES consume their own taps to seek, so this only ever fires on
-                    // the gutter and the gaps between lines — which is exactly the "tap the page,
-                    // not a lyric" gesture. No ripple: this is a whole page, not a button.
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                    ) {
-                        if (usesExternalControls) {
-                            onExternalControlsToggle?.invoke()
-                        } else {
-                            showCluster = !showCluster
-                            interactionTick++
-                        }
-                    },
-        ) {
-            val looking = lyricsData == null && !state.screenData.lyricsNotFound
-            if (lyricsData != null || looking) {
-                // Transparent background: the page's artwork-tinted gradient is the backdrop,
-                // not LyricsView's own dark card color.
-                // The app's own renderer, with its own line sizes/animations. The provider caption
-                // rides as its LAST list item so it scrolls with the lyrics, per the owner's
-                // original spec.
-                LyricsView(
-                    lyricsData = lyricsData,
-                    timeLine = state.timelineFlow,
-                    onLineClick = { f ->
-                        actions.onUIEvent(UIEvent.UpdateProgress(f))
-                    },
-                    isPlaying = state.controllerState.isPlaying,
-                    looking = looking,
-                    controlsScrollConnection = controlsScroll,
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            // The lines dissolve at both edges instead of being guillotined by
-                            // the header/cluster — applied from OUTSIDE the component.
-                            // Softer bottom fade than the top: a lyric line is ~54dp tall, and a
-                            // 44dp fade dissolved most of the last visible line.
-                            .appleMusicVerticalFadeEdges(topFade = 28.dp, bottomFade = 18.dp)
-                            // Zero under the Apple Music renderer, which insets its own lines so
-                            // its blur has margin to spill into; the full gutter under Classic,
-                            // which insets nothing. Applied AFTER the fade so the fade still spans
-                            // the full width.
-                            .padding(horizontal = if (rendererOwnsGutter) 0.dp else AppleMusicLyricPaddingX),
-                    backgroundColor = Color.Transparent,
-                    footerContent = {
-                        // Right-aligned, and stacked: plain text rather than the AIBadge pill the
-                        // other styles use. Classic puts that badge beside a "Lyrics" heading where
-                        // it has a row to itself; here it would sit inline with the provider
-                        // caption, which is already the quietest thing on the page — a filled pill
-                        // next to it shouts. Two right-anchored lines read as one footnote block.
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 20.dp, bottom = 8.dp)
-                                    .additiveChrome(LocalPlayerChrome.current),
-                        ) {
-                            if (lyricsData?.translatedLyrics?.second == LyricsProvider.AI) {
-                                Text(
-                                    text = stringResource(Res.string.ai_translated),
-                                    style = typography.footer,
-                                    textAlign = TextAlign.End,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            // One line per fact, not one line joined by a bullet. "Word by word"
-                            // and "Lyrics provided by SimpMusic Lyrics" are two different things,
-                            // and glued together they make a single line long enough to run the
-                            // width of the screen.
-                            //
-                            // fillMaxWidth + TextAlign.End on each, not just the Column's
-                            // alignment: Column alignment places a whole text block, so a line that
-                            // wraps still ends up left-aligned within itself.
-                            Text(
-                                text = lyricsData?.let { appleMusicLyricsSyncText(it) }.orEmpty(),
-                                style = typography.footer.copy(color = chromeWhite(0.55f)),
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            val provider = lyricsData?.let { appleMusicLyricsProviderText(it) }.orEmpty()
-                            if (provider.isNotBlank()) {
-                                // Tappable: opens the provider sheet (hosted by the shell).
-                                Text(
-                                    text = provider,
-                                    style = typography.footer.copy(color = chromeWhite(0.55f)),
-                                    textAlign = TextAlign.End,
-                                    textDecoration = TextDecoration.Underline,
-                                    modifier =
-                                        Modifier.fillMaxWidth().clickable { actions.onShowLyricsProviders() },
-                                )
-                            }
-                        }
-                    },
-                )
-                // Bottom-start, beside the floating buttons and in their flat style, coming and going
-                // with them. Shows only what the remote config places under the lyrics.
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = controlsVisible,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier.align(Alignment.BottomStart),
-                ) {
-                    LyricsPromoLine(
-                        backdrop = null,
-                        height = 38.dp,
-                        modifier =
-                            Modifier.padding(
-                                start = 20.dp,
-                                end = 70.dp,
-                                bottom = bottomDeckOverlayPadding + 16.dp,
-                            ),
-                    )
+        AppleMusicLyricsBody(
+            state = state,
+            actions = actions,
+            typography = typography,
+            controlsVisible = controlsVisible,
+            onToggleControls = {
+                if (usesExternalControls) {
+                    onExternalControlsToggle?.invoke()
+                } else {
+                    showCluster = !showCluster
+                    interactionTick++
                 }
-                // Bottom-end, inside the list's own bottom fade so they sit over the dimmest
-                // lyrics rather than over a bright active line.
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = controlsVisible,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(end = 20.dp, bottom = bottomDeckOverlayPadding + 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        // End: the timing bar opens to the left of its button and widens this
-                        // column, which must not drag the buttons below it off the edge.
-                        horizontalAlignment = Alignment.End,
-                    ) {
-                        if (lyricsData.hasTiming()) {
-                            LyricsOffsetFloatingControl(
-                                offsetMs = state.lyricsOffsetMs.toInt(),
-                                onOffsetChange = actions.onLyricsOffsetChange,
-                                backdrop = null,
-                                // Adjusting counts as touching the page, or the cluster hides mid-tap.
-                                onInteraction = {
-                                    if (usesExternalControls) {
-                                        onExternalControlsReveal?.invoke()
-                                    } else {
-                                        interactionTick++
-                                    }
-                                },
-                            ) { onClick ->
-                                AppleMusicFloatingCircleButton(icon = SimpIcons.AvTimer, onClick = onClick)
-                            }
-                        }
-                        // Only when the lyrics (or the translation) actually came from SimpMusic
-                        // Lyrics — the sole provider that accepts a vote. Classic and M3E have
-                        // always gated theirs; this one did not, so it invited a rating on
-                        // YouTube/LRCLIB/Spotify lyrics that had nowhere to go.
-                        if (lyricsData.canVote()) {
-                            AppleMusicFloatingCircleButton(icon = SimpIcons.ThumbsUpDown, onClick = { actions.onShowVoteDialog() })
-                        }
-                        AppleMusicFloatingCircleButton(icon = SimpIcons.Share, onClick = { showShareSheet = true })
-                        AppleMusicFloatingCircleButton(icon = SimpIcons.OpenInFull, onClick = { actions.onShowFullscreenLyrics() })
-                    }
+            },
+            onRevealControls = {
+                if (usesExternalControls) {
+                    onExternalControlsReveal?.invoke()
+                } else {
+                    showCluster = true
+                    interactionTick++
                 }
-            }
-        }
-
-        if (showShareSheet && lyricsData != null) {
-            ShareLyricsSheet(
-                lines = lyricsData.toShareLyricsLines(),
-                songTitle = state.screenData.nowPlayingTitle,
-                artistName = state.screenData.artistName,
-                // The track's already-decoded artwork. A URL would still be loading at the moment
-                // the card is captured, and would come out blank.
-                artwork = state.screenData.bitmap,
-                seedColor = state.startColor.value,
-                initialLineIndex = state.currentLyricLineIndexFlow.collectAsStateWithLifecycle().value,
-                onDismiss = { showShareSheet = false },
-            )
-        }
+            },
+            onHideControls = {
+                if (usesExternalControls) {
+                    onExternalControlsHide?.invoke()
+                } else {
+                    showCluster = false
+                }
+            },
+            onControlsInteraction = {
+                if (usesExternalControls) {
+                    onExternalControlsReveal?.invoke()
+                } else {
+                    interactionTick++
+                }
+            },
+            bottomDeckOverlayPadding = bottomDeckOverlayPadding,
+            dataStoreManager = dataStoreManager,
+            modifier = Modifier.weight(1f),
+        )
 
         // Without the internal cluster, keep only the gesture bar's room (the overlay deck owns
         // its own padding via bottomDeckOverlayPadding when hosted inside the unified shell).
@@ -382,6 +200,179 @@ internal fun AppleMusicLyricsView(
                 onOpenOutput = onOpenOutput,
             )
         }
+    }
+}
+
+/**
+ * Pure lyrics body with no compact header and no bottom cluster.
+ *
+ * Consumed directly by `NowPlayingContentAppleMusic`'s Unified Chrome Shell, and wrapped by
+ * [AppleMusicLyricsView] for standalone callers (such as SoundCloud's borrowed lyrics view).
+ */
+@Composable
+internal fun AppleMusicLyricsBody(
+    state: NowPlayingContentState,
+    actions: NowPlayingContentActions,
+    typography: AppleMusicTypography,
+    controlsVisible: Boolean,
+    onToggleControls: () -> Unit,
+    onRevealControls: () -> Unit,
+    onHideControls: () -> Unit,
+    onControlsInteraction: () -> Unit,
+    modifier: Modifier = Modifier,
+    bottomDeckOverlayPadding: Dp = 0.dp,
+    dataStoreManager: DataStoreManager = koinInject(),
+) {
+    val lyricsData = state.screenData.lyricsData
+
+    // LyricsView applies AppleMusicLyricPaddingX ITSELF, but only on its Apple Music branch — its
+    // Classic branch insets nothing of its own (PanelVoice rows carry only the 12dp row padding).
+    // So this tab, which contributes no gutter, left Classic lyrics flush against the screen edge
+    // while the header right above them sits at 20dp. Same split the fullscreen sheet already
+    // does: the caller contributes whatever the renderer does not, so the TOTAL is the same
+    // either way.
+    val lyricsStyle by dataStoreManager.lyricsStyle.collectAsStateWithLifecycle(DataStoreManager.LYRICS_STYLE_CLASSIC)
+    val rendererOwnsGutter = lyricsStyle == DataStoreManager.LYRICS_STYLE_APPLE_MUSIC &&
+        isLyricsBlurSupported() &&
+        isSovereignBlurAllowed()
+
+    var showShareSheet by rememberSaveable { mutableStateOf(false) }
+
+    // Scrolling the lyrics hides/reveals the cluster by direction (#538 P3,
+    // BitChord's controls-on-scroll): forward travel past the slop hides,
+    // backward reveals and restarts the auto-hide countdown. The panel owns
+    // the connection; this host only supplies the show/hide intents.
+    val controlsScroll =
+        rememberLyricsControlsOnScroll(
+            onReveal = onRevealControls,
+            onHide = onHideControls,
+        )
+
+    Box(
+        modifier =
+            modifier
+                // The lyric LINES consume their own taps to seek, so this only ever fires on
+                // the gutter and the gaps between lines — which is exactly the "tap the page,
+                // not a lyric" gesture. No ripple: this is a whole page, not a button.
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                    onClick = onToggleControls,
+                ),
+    ) {
+        val looking = lyricsData == null && !state.screenData.lyricsNotFound
+        if (lyricsData != null || looking) {
+            LyricsView(
+                lyricsData = lyricsData,
+                timeLine = state.timelineFlow,
+                onLineClick = { f ->
+                    actions.onUIEvent(UIEvent.UpdateProgress(f))
+                    onControlsInteraction()
+                },
+                isPlaying = state.controllerState.isPlaying,
+                looking = looking,
+                controlsScrollConnection = controlsScroll,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .appleMusicVerticalFadeEdges(topFade = 28.dp, bottomFade = 18.dp)
+                        .padding(horizontal = if (rendererOwnsGutter) 0.dp else AppleMusicLyricPaddingX),
+                backgroundColor = Color.Transparent,
+                footerContent = {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 20.dp, bottom = bottomDeckOverlayPadding + 8.dp)
+                                .additiveChrome(LocalPlayerChrome.current),
+                    ) {
+                        if (lyricsData?.translatedLyrics?.second == LyricsProvider.AI) {
+                            Text(
+                                text = stringResource(Res.string.ai_translated),
+                                style = typography.footer,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Text(
+                            text = lyricsData?.let { appleMusicLyricsSyncText(it) }.orEmpty(),
+                            style = typography.footer.copy(color = chromeWhite(0.55f)),
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        val provider = lyricsData?.let { appleMusicLyricsProviderText(it) }.orEmpty()
+                        if (provider.isNotBlank()) {
+                            Text(
+                                text = provider,
+                                style = typography.footer.copy(color = chromeWhite(0.55f)),
+                                textAlign = TextAlign.End,
+                                textDecoration = TextDecoration.Underline,
+                                modifier =
+                                    Modifier.fillMaxWidth().clickable { actions.onShowLyricsProviders() },
+                            )
+                        }
+                    }
+                },
+            )
+            androidx.compose.animation.AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomStart),
+            ) {
+                LyricsPromoLine(
+                    backdrop = null,
+                    height = 38.dp,
+                    modifier =
+                        Modifier.padding(
+                            start = 20.dp,
+                            end = 70.dp,
+                            bottom = bottomDeckOverlayPadding + 16.dp,
+                        ),
+                )
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomEnd),
+            ) {
+                Column(
+                    modifier = Modifier.padding(end = 20.dp, bottom = bottomDeckOverlayPadding + 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    if (lyricsData.hasTiming()) {
+                        LyricsOffsetFloatingControl(
+                            offsetMs = state.lyricsOffsetMs.toInt(),
+                            onOffsetChange = actions.onLyricsOffsetChange,
+                            backdrop = null,
+                            onInteraction = onControlsInteraction,
+                        ) { onClick ->
+                            AppleMusicFloatingCircleButton(icon = SimpIcons.AvTimer, onClick = onClick)
+                        }
+                    }
+                    if (lyricsData.canVote()) {
+                        AppleMusicFloatingCircleButton(icon = SimpIcons.ThumbsUpDown, onClick = { actions.onShowVoteDialog() })
+                    }
+                    AppleMusicFloatingCircleButton(icon = SimpIcons.Share, onClick = { showShareSheet = true })
+                    AppleMusicFloatingCircleButton(icon = SimpIcons.OpenInFull, onClick = { actions.onShowFullscreenLyrics() })
+                }
+            }
+        }
+    }
+
+    if (showShareSheet && lyricsData != null) {
+        ShareLyricsSheet(
+            lines = lyricsData.toShareLyricsLines(),
+            songTitle = state.screenData.nowPlayingTitle,
+            artistName = state.screenData.artistName,
+            artwork = state.screenData.bitmap,
+            seedColor = state.startColor.value,
+            initialLineIndex = state.currentLyricLineIndexFlow.collectAsStateWithLifecycle().value,
+            onDismiss = { showShareSheet = false },
+        )
     }
 }
 

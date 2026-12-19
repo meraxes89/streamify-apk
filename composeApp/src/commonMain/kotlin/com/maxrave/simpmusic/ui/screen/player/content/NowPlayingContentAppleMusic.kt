@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -120,29 +121,37 @@ import com.maxrave.simpmusic.ui.icon.Replay5
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.Subtitles
 import com.maxrave.simpmusic.ui.icon.SubtitlesOff
-import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicArtworkMorphState
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.APPLE_MUSIC_COMPACT_ART_CORNER
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.APPLE_MUSIC_COMPACT_ART_GAP
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.APPLE_MUSIC_COMPACT_ART_SIZE
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.APPLE_MUSIC_HEADER_HORIZONTAL_PADDING
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.APPLE_MUSIC_LYRICS_IDLE_MS
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.APPLE_MUSIC_QUEUE_GLIDE_DP
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicBottomCluster
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicHeaderActions
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricStrip
-import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricsView
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricsBody
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMeshBackdrop
-import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalAppleMusicArtworkMorph
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMorphGeometry
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMotionState
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicPanel
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicQueueBody
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalChromeSoftened
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalPlayerChrome
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.additiveChrome
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.chromeWhite
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AudioOutputSheetHost
-import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicQueueView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicTypography
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicFadeBetween
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicGradientColorAt
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicGradientStops
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicVerticalFadeEdges
-import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicArtworkMorphLayer
-import com.maxrave.simpmusic.ui.screen.player.content.applemusic.morphDurationMs
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.computeMorphGeometry
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicMeshBackdropState
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.songInfoSlide
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.toPanel
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.toView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.displayName
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicMesh
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicTypography
@@ -161,6 +170,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
  * The Apple Music Now Playing style: a style-internal dock (Lyrics · [Output | Listen Together] ·
@@ -266,40 +276,32 @@ fun NowPlayingContentAppleMusic(
     var showOutputSheet by rememberSaveable { mutableStateOf(false) }
     val openOutput = { showOutputSheet = true }
 
-    // Hoisted single-deck state (SlidingPlayerDeck): stays pinned at 1f in MAIN, auto-hides after
-    // 5s idle in LYRICS (paused while scrubbing/dragging volume), and hides/reveals on 24dp scroll
-    // hysteresis in QUEUE.
-    var deckVisible by remember { mutableStateOf(true) }
-    val deckVisibility = remember { Animatable(1f) }
+    val reduceMotion = LocalReduceMotion.current
+    val motionScope = rememberCoroutineScope()
+    val motionState = remember { AppleMusicMotionState(initialPanel = viewState.toPanel()) }
+
     var isScrubbingSeekBar by remember { mutableStateOf(false) }
     var isDraggingVolume by remember { mutableStateOf(false) }
     var lyricsInteractionNonce by remember { mutableIntStateOf(0) }
     var measuredDeckHeightDp by remember { mutableStateOf(260.dp) }
+    var measuredTitleHeightDp by remember { mutableStateOf(58.dp) }
     val isDeckInteracting = isScrubbingSeekBar || isDraggingVolume || showOutputSheet
 
-    LaunchedEffect(viewState) {
-        deckVisible = true
+    // Keep viewState (saved across rotation/process death) and motionState in sync.
+    val selectView: (AppleMusicView) -> Unit = { next ->
+        viewState = next
         lyricsInteractionNonce++
+        motionState.selectPanel(target = next.toPanel(), scope = motionScope, reduceMotion = reduceMotion)
     }
-    LaunchedEffect(deckVisible, reduceMotion) {
-        val target = if (deckVisible) 1f else 0f
-        if (reduceMotion) {
-            deckVisibility.snapTo(target)
-        } else {
-            deckVisibility.animateTo(
-                targetValue = target,
-                animationSpec =
-                    tween(
-                        durationMillis = if (deckVisible) 220 else 260,
-                        easing = FastOutSlowInEasing,
-                    ),
-            )
+    LaunchedEffect(viewState, reduceMotion) {
+        if (motionState.activePanel != viewState.toPanel() && !motionState.isQueueDragging) {
+            motionState.selectPanel(target = viewState.toPanel(), scope = motionScope, reduceMotion = reduceMotion)
         }
     }
-    LaunchedEffect(viewState, deckVisible, isDeckInteracting, lyricsInteractionNonce) {
-        if (viewState == AppleMusicView.LYRICS && deckVisible && !isDeckInteracting) {
-            delay(LYRICS_CONTROLS_IDLE_MS)
-            deckVisible = false
+    LaunchedEffect(motionState.activePanel, motionState.deckRequestedVisible, isDeckInteracting, lyricsInteractionNonce) {
+        if (motionState.activePanel == AppleMusicPanel.LYRICS && motionState.deckRequestedVisible && !isDeckInteracting) {
+            delay(APPLE_MUSIC_LYRICS_IDLE_MS)
+            motionState.setDeckVisible(visible = false, scope = motionScope, reduceMotion = reduceMotion)
         }
     }
 
@@ -307,35 +309,12 @@ fun NowPlayingContentAppleMusic(
     // the button, never its parent: nesting the button inside the source is the render-feedback
     // loop that crashes the RuntimeShader.
     val panelBackdrop = rememberBackdrop(Color.Black)
-    val reduceMotion = LocalReduceMotion.current
-    val artworkMorph = remember { AppleMusicArtworkMorphState() }
-    artworkMorph.enabled = !reduceMotion && !fullscreenCanvas && !isVideoBackdrop
-    var lastPanelView by remember { mutableStateOf(if (viewState == AppleMusicView.MAIN) AppleMusicView.LYRICS else viewState) }
-    LaunchedEffect(viewState, reduceMotion) {
-        if (viewState != AppleMusicView.MAIN) lastPanelView = viewState
-        val target = if (viewState == AppleMusicView.MAIN) 0f else 1f
-        val from = artworkMorph.progress.value
-        if (from == target) return@LaunchedEffect
-        if (reduceMotion) {
-            artworkMorph.progress.snapTo(target)
-        } else {
-            artworkMorph.progress.animateTo(
-                targetValue = target,
-                animationSpec =
-                    tween(
-                        durationMillis = morphDurationMs(from, target),
-                        easing = FastOutSlowInEasing,
-                    ),
-            )
-        }
-    }
 
     Box(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(Color.Black)
-                .onGloballyPositioned { coords -> artworkMorph.recordRoot(coords) },
+                .background(Color.Black),
     ) {
         Box(
             modifier =
@@ -363,104 +342,193 @@ fun NowPlayingContentAppleMusic(
         CompositionLocalProvider(
             LocalPlayerChrome provides !isVideoBackdrop,
             LocalChromeSoftened provides (!fullscreenCanvas && !isVideoBackdrop),
-            LocalAppleMusicArtworkMorph provides artworkMorph,
         ) {
-            val showMainLayer = viewState == AppleMusicView.MAIN || artworkMorph.progress.value < 1f
-            val showPanelLayer = viewState != AppleMusicView.MAIN || artworkMorph.progress.value > 0f
-            val panelView = if (viewState != AppleMusicView.MAIN) viewState else lastPanelView
-            Box(modifier = Modifier.fillMaxSize()) {
-                if (showMainLayer) {
-                    AppleMusicMainView(
-                        state = state,
-                        actions = actions,
-                        typography = typography,
-                        viewState = viewState,
-                        onSelectView = { viewState = it },
-                        seedColorProvider = seedColorProvider,
-                        activePillContainer = activePillContainer,
-                        activePillContent = activePillContent,
-                        deviceVolumeController = deviceVolumeController,
-                        outputName = outputName,
-                        onOpenOutput = openOutput,
-                        showBottomCluster = false,
-                        bottomDeckOverlayPadding = measuredDeckHeightDp,
-                        modifier = Modifier.graphicsLayer { alpha = 1f - artworkMorph.progress.value },
-                    )
-                }
-                if (showPanelLayer) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val statusBarHeight = with(localDensity) { WindowInsets.statusBars.getTop(localDensity).toDp() }
+                val meshPage = !fullscreenCanvas && !isVideoBackdrop
+                val topInset = if (meshPage && getPlatform() == Platform.Android) statusBarHeight else 0.dp
+                val artworkHeight = minOf(maxWidth, maxHeight * ARTWORK_MAX_HEIGHT_FRACTION)
+                val fullArtLeftDp = ((maxWidth - artworkHeight) / 2f).coerceAtLeast(0.dp)
+                val compactArtTopDp = statusBarHeight + 20.dp + 12.dp
+                val compactArtLeftDp = APPLE_MUSIC_HEADER_HORIZONTAL_PADDING
+                val bodyTopDp = compactArtTopDp + APPLE_MUSIC_COMPACT_ART_SIZE + 12.dp
+                val usableWidthDp = (maxWidth - APPLE_MUSIC_HEADER_HORIZONTAL_PADDING * 2).coerceAtLeast(1.dp)
+                val lyricStripReserveDp = 64.dp
+                val titleMainTopDp =
+                    (maxHeight - measuredDeckHeightDp - lyricStripReserveDp - 20.dp - measuredTitleHeightDp)
+                        .coerceAtLeast(0.dp)
+                val morphGeo =
+                    with(localDensity) {
+                        computeMorphGeometry(
+                            usableWidthPx = usableWidthDp.toPx(),
+                            artTitleGapPx = 16.dp.toPx(),
+                            compactArtSizePx = APPLE_MUSIC_COMPACT_ART_SIZE.toPx(),
+                            compactTitleGapPx = APPLE_MUSIC_COMPACT_ART_GAP.toPx(),
+                            actionsWidthPx = 84.dp.toPx(),
+                            fullArtSizePx = artworkHeight.toPx(),
+                            fullArtTopPx = topInset.toPx(),
+                            fullArtLeftPx = fullArtLeftDp.toPx(),
+                            compactArtTopPx = compactArtTopDp.toPx(),
+                            compactArtLeftPx = compactArtLeftDp.toPx(),
+                            titleBlockHeightPx = measuredTitleHeightDp.toPx(),
+                            titleMainTopOverridePx = titleMainTopDp.toPx(),
+                            minDragTravelPx = 240.dp.toPx(),
+                        )
+                    }
+                val queueGlidePx = with(localDensity) { APPLE_MUSIC_QUEUE_GLIDE_DP.toPx() }
+                val currentActivePanel = motionState.activePanel
+                val displayPanel =
+                    if (currentActivePanel != AppleMusicPanel.MAIN) currentActivePanel else motionState.lastPanel
+
+                // Layer 1: Constant-height mid-panel slot (Lyrics / Queue body).
+                // Never resizes when SlidingPlayerDeck hides/reveals — zero LazyColumn jump.
+                if (motionState.shouldMountLyricsBody || motionState.shouldMountQueueBody) {
                     Box(
                         modifier =
                             Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { alpha = artworkMorph.progress.value },
+                                .padding(top = bodyTopDp)
+                                .graphicsLayer {
+                                    when (displayPanel) {
+                                        AppleMusicPanel.QUEUE -> {
+                                            alpha = motionState.queueBodyAlpha()
+                                            translationY = motionState.queueBodyTranslationYPx(queueGlidePx)
+                                        }
+
+                                        AppleMusicPanel.LYRICS -> {
+                                            val r = motionState.tapPanelReveal.value
+                                            alpha = r
+                                            translationY = (1f - r) * queueGlidePx
+                                        }
+
+                                        AppleMusicPanel.MAIN -> {
+                                            alpha = 0f
+                                        }
+                                    }
+                                },
                     ) {
-                        Crossfade(targetState = panelView, animationSpec = tween(220), label = "appleMusicPanelView") { view ->
-                            when (view) {
-                                AppleMusicView.LYRICS ->
-                                    AppleMusicLyricsView(
+                        when (displayPanel) {
+                            AppleMusicPanel.LYRICS ->
+                                if (motionState.shouldMountLyricsBody) {
+                                    AppleMusicLyricsBody(
                                         state = state,
                                         actions = actions,
                                         typography = typography,
-                                        viewState = viewState,
-                                        onSelectView = { viewState = it },
-                                        activePillContainer = activePillContainer,
-                                        activePillContent = activePillContent,
-                                        deviceVolumeController = deviceVolumeController,
-                                        outputName = outputName,
-                                        onOpenOutput = openOutput,
-                                        showBottomCluster = false,
+                                        controlsVisible = motionState.deckRequestedVisible,
+                                        onToggleControls = {
+                                            motionState.setDeckVisible(
+                                                visible = !motionState.deckRequestedVisible,
+                                                scope = motionScope,
+                                                reduceMotion = reduceMotion,
+                                            )
+                                            lyricsInteractionNonce++
+                                        },
+                                        onRevealControls = {
+                                            motionState.setDeckVisible(
+                                                visible = true,
+                                                scope = motionScope,
+                                                reduceMotion = reduceMotion,
+                                            )
+                                            lyricsInteractionNonce++
+                                        },
+                                        onHideControls = {
+                                            motionState.setDeckVisible(
+                                                visible = false,
+                                                scope = motionScope,
+                                                reduceMotion = reduceMotion,
+                                            )
+                                        },
+                                        onControlsInteraction = {
+                                            lyricsInteractionNonce++
+                                        },
                                         bottomDeckOverlayPadding = measuredDeckHeightDp,
-                                        externalControlsVisible = deckVisible,
-                                        onExternalControlsToggle = {
-                                            deckVisible = !deckVisible
-                                            lyricsInteractionNonce++
-                                        },
-                                        onExternalControlsReveal = {
-                                            deckVisible = true
-                                            lyricsInteractionNonce++
-                                        },
-                                        onExternalControlsHide = { deckVisible = false },
+                                        modifier = Modifier.fillMaxSize(),
                                     )
+                                }
 
-                                AppleMusicView.QUEUE ->
-                                    AppleMusicQueueView(
+                            AppleMusicPanel.QUEUE ->
+                                if (motionState.shouldMountQueueBody) {
+                                    AppleMusicQueueBody(
                                         state = state,
                                         actions = actions,
                                         typography = typography,
-                                        viewState = viewState,
-                                        onSelectView = { viewState = it },
                                         activePillContainer = activePillContainer,
                                         activePillContent = activePillContent,
-                                        deviceVolumeController = deviceVolumeController,
-                                        outputName = outputName,
-                                        onOpenOutput = openOutput,
-                                        showBottomCluster = false,
                                         bottomDeckOverlayPadding = measuredDeckHeightDp + 16.dp,
-                                        onHidePlayer = { deckVisible = false },
-                                        onRevealPlayer = { deckVisible = true },
+                                        onHidePlayer = {
+                                            motionState.setDeckVisible(
+                                                visible = false,
+                                                scope = motionScope,
+                                                reduceMotion = reduceMotion,
+                                            )
+                                        },
+                                        onRevealPlayer = {
+                                            motionState.setDeckVisible(
+                                                visible = true,
+                                                scope = motionScope,
+                                                reduceMotion = reduceMotion,
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxSize(),
                                     )
+                                }
 
-                                AppleMusicView.MAIN -> Unit
-                            }
+                            AppleMusicPanel.MAIN -> Unit
                         }
                     }
                 }
-                // Single pinned overlay SlidingPlayerDeck — never duplicated per view, and hidden
-                // via GPU translationY + alpha + offscreen offset so the mid-panel LazyColumn
-                // viewport never resizes mid-fling and taps pass through cleanly when hidden.
+
+                // Layer 2a: Single Artwork / Video Surface + main-only lyric strip / Best Part pill.
+                // Driven strictly in graphicsLayer/offset by motionState.collapseProgress().
+                AppleMusicMainView(
+                    state = state,
+                    actions = actions,
+                    typography = typography,
+                    viewState = currentActivePanel.toView(),
+                    onSelectView = selectView,
+                    seedColorProvider = seedColorProvider,
+                    activePillContainer = activePillContainer,
+                    activePillContent = activePillContent,
+                    deviceVolumeController = deviceVolumeController,
+                    outputName = outputName,
+                    onOpenOutput = openOutput,
+                    showBottomCluster = false,
+                    showMainTitleRow = false,
+                    bottomDeckOverlayPadding = measuredDeckHeightDp,
+                    morphProgress = { motionState.collapseProgress() },
+                    morphGeometry = morphGeo,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                // Layer 2b: Single Title/Artist + Star/More Row — never unmounted or duplicated.
+                // Zero basicMarquee resets, zero cold-frame Rect.Zero pop, dynamic overlap-free scale.
+                AppleMusicUnifiedHeaderRow(
+                    state = state,
+                    actions = actions,
+                    typography = typography,
+                    artworkPagerState = state.artworkPagerState,
+                    geometry = morphGeo,
+                    collapseProgress = { motionState.collapseProgress() },
+                    onMeasuredHeight = { heightDp ->
+                        if (heightDp > 0.dp) measuredTitleHeightDp = heightDp
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // Layer 2c: Single pinned overlay SlidingPlayerDeck.
                 Box(
                     modifier =
                         Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .onSizeChanged { size ->
-                                if (deckVisibility.value == 1f && size.height > 0) {
+                                if (motionState.deckVisibility.value == 1f && size.height > 0) {
                                     measuredDeckHeightDp = with(localDensity) { size.height.toDp() }
                                 }
                             }.offset {
-                                if (deckVisibility.value < 0.05f) IntOffset(0, 100_000) else IntOffset.Zero
+                                if (motionState.deckVisibility.value < 0.05f) IntOffset(0, 100_000) else IntOffset.Zero
                             }.graphicsLayer {
-                                val v = deckVisibility.value
+                                val v = motionState.deckVisibility.value
                                 translationY = (1f - v) * size.height
                                 alpha = v
                             },
@@ -469,61 +537,19 @@ fun NowPlayingContentAppleMusic(
                         state = state,
                         actions = actions,
                         typography = typography,
-                        viewState = viewState,
-                        onSelectView = { viewState = it },
+                        viewState = currentActivePanel.toView(),
+                        onSelectView = selectView,
                         activePillContainer = activePillContainer,
                         activePillContent = activePillContent,
                         deviceVolumeController = deviceVolumeController,
                         outputName = outputName,
                         onOpenOutput = openOutput,
-                        topPadding = if (viewState == AppleMusicView.MAIN) 2.dp else 8.dp,
+                        topPadding = if (currentActivePanel == AppleMusicPanel.MAIN) 2.dp else 8.dp,
                         autoplayEnabled = endlessQueueEnabled,
-                        queueBadgesVisible = viewState != AppleMusicView.QUEUE,
+                        queueBadgesVisible = currentActivePanel != AppleMusicPanel.QUEUE,
                         onScrubActiveChanged = { isScrubbingSeekBar = it },
                         onVolumeDraggingChanged = { isDraggingVolume = it },
                     )
-                }
-                // Single GPU-transformed flying artwork overlay strictly during Main <-> Lyrics/Queue flight.
-                if (artworkMorph.hidesRestingArtwork()) {
-                    val fromRect = artworkMorph.localMainRect()
-                    val toRect = artworkMorph.localCompactRect()
-                    if (fromRect != null && toRect != null) {
-                        val density = LocalDensity.current
-                        val context = LocalPlatformContext.current
-                        val url = state.screenData.thumbnailURL
-                        val flyingRequest =
-                            remember(url, context) {
-                                ImageRequest
-                                    .Builder(context)
-                                    .data(url)
-                                    .diskCachePolicy(CachePolicy.ENABLED)
-                                    .diskCacheKey(url?.let { it + "BIGGER" })
-                                    .precision(Precision.INEXACT)
-                                    .crossfade(false)
-                                    .build()
-                            }
-                        val widthDp = with(density) { fromRect.width.toDp() }
-                        val heightDp = with(density) { fromRect.height.toDp() }
-                        Box(
-                            modifier =
-                                Modifier
-                                    .size(width = widthDp, height = heightDp)
-                                    .appleMusicArtworkMorphLayer(
-                                        fromRect = fromRect,
-                                        toRect = toRect,
-                                        progress = { artworkMorph.progress.value },
-                                    ),
-                        ) {
-                            AsyncImage(
-                                model = flyingRequest,
-                                placeholder = rememberPlayerArtworkHandoffPainter(url) ?: rememberHolderPainter(),
-                                error = rememberHolderPainter(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
                 }
             }
 
@@ -634,7 +660,10 @@ private fun AppleMusicMainView(
     onOpenOutput: () -> Unit,
     modifier: Modifier = Modifier,
     showBottomCluster: Boolean = true,
+    showMainTitleRow: Boolean = true,
     bottomDeckOverlayPadding: Dp = 0.dp,
+    morphProgress: () -> Float = { 0f },
+    morphGeometry: AppleMusicMorphGeometry? = null,
 ) {
     val localDensity = LocalDensity.current
     val isRepeatOne = state.controllerState.repeatState is RepeatState.One
@@ -708,7 +737,15 @@ private fun AppleMusicMainView(
         val topHold =
             if (topInset > 0.dp) topInset + topFade + ((shownHeight - topFade - artworkFade) / 2).coerceAtLeast(0.dp) else 0.dp
         val sharedMeshState = if (meshPage) rememberAppleMusicMeshBackdropState(mesh = mesh) else null
-        if (meshPage) AppleMusicMeshBackdrop(mesh = mesh, seam = meshSeam, topHold = topHold, sharedState = sharedMeshState)
+        if (meshPage) {
+            AppleMusicMeshBackdrop(
+                mesh = mesh,
+                seam = meshSeam,
+                topHold = topHold,
+                sharedState = sharedMeshState,
+                modifier = Modifier.graphicsLayer { alpha = (1f - morphProgress() * 1.4f).coerceIn(0f, 1f) },
+            )
+        }
 
         // The band under the status bar and the grabber, darkened (the wash below) so their white
         // glyphs survive a bright top band. Android only — Desktop has neither, and its dismiss button
@@ -718,9 +755,24 @@ private fun AppleMusicMainView(
         LeftToRight {
             HorizontalPager(
                 state = state.artworkPagerState,
-                modifier = Modifier.fillMaxSize(),
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = morphProgress()
+                            val geo = morphGeometry
+                            if (geo != null && p > 0f && geo.fullArtSizePx > 1f) {
+                                val targetScale = geo.compactArtSizePx / geo.fullArtSizePx
+                                val s = 1f + (targetScale - 1f) * p
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                translationX = (geo.compactArtLeftPx - geo.fullArtLeftPx * s) * p
+                                translationY = (geo.compactArtTopPx - geo.fullArtTopPx * s) * p
+                                scaleX = s
+                                scaleY = s
+                            }
+                        },
                 beyondViewportPageCount = 1,
-                userScrollEnabled = !isRepeatOne && state.artworkQueue.isNotEmpty(),
+                userScrollEnabled = !isRepeatOne && state.artworkQueue.isNotEmpty() && viewState == AppleMusicView.MAIN,
                 key = { idx ->
                     val vid = state.artworkQueue.getOrNull(idx)?.videoId.orEmpty()
                     "appleMusicArtwork_${vid}_$idx"
@@ -748,6 +800,7 @@ private fun AppleMusicMainView(
                         clipStill = still
                         clipFrameHeight = height
                     },
+                    morphProgress = morphProgress,
                 )
             }
         }
@@ -865,17 +918,22 @@ private fun AppleMusicMainView(
                 modifier =
                     Modifier
                         .alpha(controlsAlpha)
+                        .graphicsLayer { alpha = (1f - morphProgress() * 2.5f).coerceIn(0f, 1f) }
                         .onGloballyPositioned { coords ->
                             bottomContentHeightDp =
                                 with(localDensity) { coords.size.height.toDp().value.toInt() }
                         },
             ) {
-                AppleMusicMainTitleRow(
-                    state = state,
-                    actions = actions,
-                    typography = typography,
-                    artworkPagerState = state.artworkPagerState,
-                )
+                if (showMainTitleRow) {
+                    AppleMusicMainTitleRow(
+                        state = state,
+                        actions = actions,
+                        typography = typography,
+                        artworkPagerState = state.artworkPagerState,
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(58.dp))
+                }
                 Spacer(modifier = Modifier.height(20.dp))
                 AppleMusicLyricStrip(
                     state = state,
@@ -1236,6 +1294,86 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
     }
 }
 
+/**
+ * Single persistent Title/Artist + Star/More row shared across MAIN, LYRICS, and QUEUE.
+ *
+ * Moves strictly in placement/draw phases via [collapseProgress] so `basicMarquee` never resets,
+ * taps/ripples on Star & More never drop, and narrow phones (320–360 dp) never overlap.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppleMusicUnifiedHeaderRow(
+    state: NowPlayingContentState,
+    actions: NowPlayingContentActions,
+    typography: AppleMusicTypography,
+    artworkPagerState: PagerState,
+    geometry: AppleMusicMorphGeometry,
+    collapseProgress: () -> Float,
+    onMeasuredHeight: (Dp) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val localDensity = LocalDensity.current
+    Row(
+        modifier =
+            modifier
+                .offset {
+                    val p = collapseProgress()
+                    val y = geometry.titleMainTopPx + (geometry.titleCompactTopPx - geometry.titleMainTopPx) * p
+                    IntOffset(x = 0, y = y.roundToInt())
+                }.onSizeChanged { size ->
+                    if (size.height > 0) {
+                        onMeasuredHeight(with(localDensity) { size.height.toDp() })
+                    }
+                }.padding(horizontal = APPLE_MUSIC_HEADER_HORIZONTAL_PADDING),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .additiveChrome(LocalPlayerChrome.current)
+                    .graphicsLayer {
+                        val p = collapseProgress()
+                        val s = 1f + (geometry.compactTextScale - 1f) * p
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        translationX = geometry.titleCompactShiftXPx * p
+                        scaleX = s
+                        scaleY = s
+                    }.songInfoSlide(artworkPagerState),
+        ) {
+            Text(
+                text = state.screenData.nowPlayingTitle,
+                style = typography.mainTitle,
+                maxLines = 1,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .basicMarquee(iterations = Int.MAX_VALUE, animationMode = MarqueeAnimationMode.Immediately)
+                        .focusable(),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.screenData.isExplicit) {
+                    ExplicitBadge(modifier = Modifier.size(20.dp).padding(end = 4.dp))
+                }
+                Text(
+                    text = state.screenData.artistName,
+                    style = typography.mainArtist.copy(color = chromeWhite(0.55f)),
+                    maxLines = 1,
+                    modifier =
+                        Modifier
+                            .basicMarquee(iterations = Int.MAX_VALUE, animationMode = MarqueeAnimationMode.Immediately)
+                            .focusable()
+                            .clickable { actions.onNavigateToArtist() },
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        AppleMusicHeaderActions(state = state, actions = actions)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AppleMusicMainTitleRow(
     state: NowPlayingContentState,
@@ -1313,6 +1451,7 @@ private fun AppleMusicArtworkPage(
     onToggleSubtitle: () -> Unit,
     onCoverBitmap: (ImageBitmap) -> Unit,
     onClipStill: (ImageBitmap?, Dp) -> Unit,
+    morphProgress: () -> Float = { 0f },
 ) {
     val pageTrack = state.artworkQueue.getOrNull(page)
     val isCurrentPage = page == state.currentOrderIndex
@@ -1377,7 +1516,6 @@ private fun AppleMusicArtworkPage(
                         .crossfade(550)
                         .build()
                 }
-            val artworkMorph = LocalAppleMusicArtworkMorph.current
             val coverAlpha = if (pageShowsFullscreen) 0f else 1f - clipAlpha
             Box(
                 modifier =
@@ -1386,11 +1524,15 @@ private fun AppleMusicArtworkPage(
                         .padding(top = topInset)
                         .fillMaxWidth()
                         .height(artworkHeight)
-                        .onGloballyPositioned { coords -> artworkMorph?.recordMainArt(coords) }
                         .graphicsLayer {
-                            scaleX = artScale
-                            scaleY = artScale
-                            alpha = if (!pageShowsFullscreen && !pageShowsClip && artworkMorph?.hidesRestingArtwork() == true) 0f else 1f
+                            val p = morphProgress()
+                            val restingScale = if (p > 0.01f) 1f else artScale
+                            scaleX = restingScale
+                            scaleY = restingScale
+                            if (p > 0f) {
+                                shape = RoundedCornerShape((APPLE_MUSIC_COMPACT_ART_CORNER.value * p / restingScale.coerceAtLeast(0.01f)).dp)
+                                clip = true
+                            }
                         },
             ) {
                 AsyncImage(
@@ -1979,6 +2121,3 @@ private const val PAGE_COLOR_FADE_START = 0.92f
 // does not leave the user staring at an empty page. Not a fixed budget for the request itself:
 // lyrics arriving at any point cancel the wait outright.
 private const val LYRICS_ABSENCE_GRACE_MS = 2_500L
-
-// BitChord's idle delay before SlidingPlayerDeck stands down while reading lyrics.
-private const val LYRICS_CONTROLS_IDLE_MS = 5_000L
