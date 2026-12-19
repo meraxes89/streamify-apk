@@ -918,47 +918,51 @@ class ConnectQuarantineAndBridgeTest {
             realtimeClient = rtClient,
             playerPort = port,
             deviceInfo = PlatformDeviceInfo("android", "Pixel", "15", "arm64", "prod"),
+            nowLocalMs = { 20_000L },
             dispatcher = dispatcher,
             mainDispatcher = dispatcher,
         )
-        bridge.start("dev-b")
-        runCurrent()
+        try {
+            bridge.start("dev-b")
+            runCurrent()
 
-        // Hydrate as CONTROLLER from dev-a at epoch 3
-        coord.onBroadcastReceived(
-            ConnectEventNames.STATE_SYNC,
-            json.parseToJsonElement(
-                json.encodeToString(
-                    ConnectStateSync(
-                        activeDeviceId = "dev-a",
-                        handoffEpoch = 3L,
-                        stateSeq = 1L,
-                        isPlaying = true,
-                        volumePct = 75,
-                        anchorPosMs = 10_000L,
-                        anchorServerMs = 20_000L,
-                        windowTracks = listOf(ConnectQueueWindowItem("q1", "V", "vid-1", title = "Song")),
-                        currentQueueItemId = "q1",
+            // Hydrate as CONTROLLER from dev-a at epoch 3
+            coord.onBroadcastReceived(
+                ConnectEventNames.STATE_SYNC,
+                json.parseToJsonElement(
+                    json.encodeToString(
+                        ConnectStateSync(
+                            activeDeviceId = "dev-a",
+                            handoffEpoch = 3L,
+                            stateSeq = 1L,
+                            isPlaying = true,
+                            volumePct = 75,
+                            anchorPosMs = 10_000L,
+                            anchorServerMs = 20_000L,
+                            windowTracks = listOf(ConnectQueueWindowItem("q1", "V", "vid-1", title = "Song")),
+                            currentQueueItemId = "q1",
+                        ),
                     ),
-                ),
-            ).jsonObject,
-        )
+                ).jsonObject,
+            )
 
-        // Request handoff to self -> prebuffer + awaitReady + commitUnmuteAndPlay
-        coord.requestHandoffToSelf()
-        runCurrent()
-        assertEquals(
-            listOf("prebuffer:vid-1:10000", "awaitReady", "commit:10000:75"),
-            events,
-        )
-        assertEquals(ConnectRole.ACTIVE_SPEAKER, coord.state.value.role)
+            // Request handoff to self -> prebuffer + awaitReady + commitUnmuteAndPlay
+            coord.requestHandoffToSelf()
+            runCurrent()
+            assertEquals(
+                listOf("prebuffer:vid-1:10000", "awaitReady", "commit:10000:75"),
+                events,
+            )
+            assertEquals(ConnectRole.ACTIVE_SPEAKER, coord.state.value.role)
 
-        // Another device claims epoch 5 -> YieldAndPauseLocalAudio invokes clearLocalSession()
-        coord.onAuthoritativeHandoffRow(ownerDeviceId = "dev-c", remoteEpoch = 5L)
-        runCurrent()
-        assertEquals(ConnectRole.CONTROLLER, coord.state.value.role)
-        assertEquals("clearLocalSession", events.last())
-        bridge.stop()
+            // Another device claims epoch 5 -> YieldAndPauseLocalAudio invokes clearLocalSession()
+            coord.onAuthoritativeHandoffRow(ownerDeviceId = "dev-c", remoteEpoch = 5L)
+            runCurrent()
+            assertEquals(ConnectRole.CONTROLLER, coord.state.value.role)
+            assertEquals("clearLocalSession", events.last())
+        } finally {
+            bridge.stop()
+        }
     }
 
     @Test
