@@ -196,7 +196,7 @@ class AppExtensionGraphTest {
                 PlaneHBlendClient::class,
                 BlendOverlayStore::class,
                 BlendBridgeFetcher::class,
-                kotlin.jvm.Function1::class,
+                Function1::class,
                 StreamifyAnalyticsEngine::class,
                 AnalyticsEventLedger::class,
                 MonthlyTelemetryLedger::class,
