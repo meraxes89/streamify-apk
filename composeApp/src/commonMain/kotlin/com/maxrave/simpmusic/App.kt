@@ -287,7 +287,8 @@ fun App(
         launch(coldWarmupDispatcher) {
             koin.getOrNull<com.streamify.brain.api.HomeBrain>()
         }
-        if (sduiPreloader != null) {
+        val ciOffline = com.maxrave.simpmusic.expect.ciOfflineEnabled()
+        if (sduiPreloader != null && !com.maxrave.simpmusic.expect.CiOfflinePolicy.skipSduiNetwork(ciOffline)) {
             launch(kotlinx.coroutines.Dispatchers.Default) {
                 sduiPreloader.coldBoot(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES)
                 sduiCoordinator?.ensureLoaded(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
@@ -300,11 +301,13 @@ fun App(
         launch(kotlinx.coroutines.Dispatchers.IO) {
             com.streamify.lyrics.slyr.BluetoothLatencyTracker.init(platformContext)
         }
-        launch(kotlinx.coroutines.Dispatchers.IO) {
-            com.maxrave.simpmusic.data.RemoteGreetingManager.syncRemoteConfig(sharedSduiHttpClient)
+        if (!com.maxrave.simpmusic.expect.CiOfflinePolicy.skipGreetingSync(ciOffline)) {
+            launch(kotlinx.coroutines.Dispatchers.IO) {
+                com.maxrave.simpmusic.data.RemoteGreetingManager.syncRemoteConfig(sharedSduiHttpClient)
+            }
         }
         sduiDiagnostics?.startPump(this)
-        if (sduiPreloader != null) {
+        if (sduiPreloader != null && !com.maxrave.simpmusic.expect.CiOfflinePolicy.skipSduiNetwork(ciOffline)) {
             launch(kotlinx.coroutines.Dispatchers.Default) {
                 val etags = buildMap {
                     for (src in com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES) {

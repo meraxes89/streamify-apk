@@ -132,6 +132,11 @@ class SimpMusicApplication :
         // Tier 1 CI gate (ciMinified): surface main-thread disk/network and leaked
         // Closeables into logcat instead of letting them pass as silent jank/ANRs.
         // penaltyLog, not penaltyDeath, on the PR/merge path — death is nightly-only.
+        // Publish the offline-CI flag where composeApp commonMain can read it
+        // (its expect/actual reads this system property on Android).
+        if (BuildConfig.CI_OFFLINE_SEED) {
+            System.setProperty("streamify.ciOffline", "true")
+        }
         if (BuildConfig.CI_FAIL_FAST) {
             StrictMode.setThreadPolicy(
                 StrictMode.ThreadPolicy.Builder()
