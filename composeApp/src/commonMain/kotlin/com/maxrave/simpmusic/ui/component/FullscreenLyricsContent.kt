@@ -477,7 +477,7 @@ fun FullscreenLyricsContent(
                                 .padding(
                                     horizontal =
                                         if (fullscreenAppleLyrics) {
-                                            FULLSCREEN_LYRICS_GUTTER - AppleMusicLyricPaddingX
+                                            (FULLSCREEN_LYRICS_GUTTER - AppleMusicLyricPaddingX).coerceAtLeast(0.dp)
                                         } else {
                                             FULLSCREEN_LYRICS_GUTTER
                                         },

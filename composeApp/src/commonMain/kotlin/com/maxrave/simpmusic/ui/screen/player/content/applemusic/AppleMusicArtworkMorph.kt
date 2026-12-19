@@ -1,13 +1,18 @@
 package com.maxrave.simpmusic.ui.screen.player.content.applemusic
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -122,5 +127,28 @@ internal class AppleMusicArtworkMorphState {
         )
     }
 }
+
+/**
+ * Applies the flying artwork morph transform in `graphicsLayer` so negative
+ * `boundsInRoot()`-relative origins during scrolls/drags/transitions never hit
+ * `Modifier.padding(start, top)`'s non-negative invariant.
+ */
+internal fun Modifier.appleMusicArtworkMorphLayer(
+    fromRect: AppleMusicMorphRect,
+    toRect: AppleMusicMorphRect,
+    progress: () -> Float,
+): Modifier =
+    graphicsLayer {
+        val pose = computeArtworkMorphPose(fromRect, toRect, progress())
+        if (pose != null) {
+            transformOrigin = TransformOrigin(0f, 0f)
+            translationX = fromRect.left + pose.translationX
+            translationY = fromRect.top + pose.translationY
+            scaleX = pose.scaleX
+            scaleY = pose.scaleY
+            shape = RoundedCornerShape(pose.cornerRadiusDp.dp)
+            clip = true
+        }
+    }
 
 internal val LocalAppleMusicArtworkMorph = compositionLocalOf<AppleMusicArtworkMorphState?> { null }
