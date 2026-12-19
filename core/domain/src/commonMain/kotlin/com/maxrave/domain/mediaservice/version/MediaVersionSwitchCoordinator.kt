@@ -1,0 +1,342 @@
+package com.maxrave.domain.mediaservice.version
+
+import com.maxrave.domain.data.player.GenericMediaItem
+import com.maxrave.domain.mediaservice.arbiter.CommandEnvelope
+import com.maxrave.domain.mediaservice.arbiter.CommandResult
+import com.maxrave.domain.mediaservice.arbiter.CommandSource
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommand
+import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.time.TimeSource
+
+/** Effective playback presentation mode for a single queue item. */
+enum class MediaVersionMode {
+    AUDIO,
+    VIDEO,
+}
+
+/** Lifecycle phase for an epoch-fenced audio↔video swap. */
+enum class SwitchPhase {
+    IDLE,
+    RESOLVING_STREAM,
+    SWAPPING_PLAYER,
+    WAITING_FIRST_FRAME,
+    FAILED,
+}
+
+/** Ephemeral per-track override that never mutates the global DataStore preference. */
+data class TrackMediaModeOverride(
+    val queueItemId: String,
+    val mode: MediaVersionMode,
+)
+
+/** Live hardware snapshot sampled at the exact atomic commit instant (never at tap time). */
+data class LivePlaybackSnapshot(
+    val positionMs: Long,
+    val playWhenReady: Boolean,
+)
+
+/** Telemetry hooks for Day-2 forensics (ADR-040). */
+interface MediaVersionSwitchTelemetry {
+    fun onCommitGapMs(
+        queueItemId: String,
+        durationMs: Long,
+    ) = Unit
+
+    fun onFirstFrameTimeout(
+        queueItemId: String,
+        switchEpoch: Long,
+    ) = Unit
+
+    fun onStaleDrop(
+        queueItemId: String,
+        expectedEpoch: Long,
+        currentEpoch: Long,
+    ) = Unit
+
+    companion object NoOp : MediaVersionSwitchTelemetry
+}
+
+/** Single-source UI state driving scrubber sheen, backdrop crossfade, and loading shutter. */
+data class MediaVersionSwitchState(
+    val queueItemId: String? = null,
+    val switchEpoch: Long = 0L,
+    val targetMode: MediaVersionMode = MediaVersionMode.AUDIO,
+    val phase: SwitchPhase = SwitchPhase.IDLE,
+    val videoFrameRendered: Boolean = false,
+    val isVideoAvailableForCurrentTrack: Boolean = true,
+) {
+    /** Drives `AppleMusicThinSlider(loading = ...)`. True from Frame 0 until ready + first frame. */
+    val isScrubberLoading: Boolean
+        get() =
+            phase == SwitchPhase.RESOLVING_STREAM ||
+                phase == SwitchPhase.SWAPPING_PLAYER ||
+                (phase == SwitchPhase.WAITING_FIRST_FRAME && !videoFrameRendered)
+
+    /** Drives `VideoLoadingBackdrop` shutter inside the inline video frame. */
+    val showVideoLoadingShutter: Boolean
+        get() =
+            targetMode == MediaVersionMode.VIDEO &&
+                (
+                    phase == SwitchPhase.RESOLVING_STREAM ||
+                        phase == SwitchPhase.SWAPPING_PLAYER ||
+                        (phase == SwitchPhase.WAITING_FIRST_FRAME && !videoFrameRendered)
+                )
+}
+
+/** Resolves effective mode for [queueItemId] without mutating global watch-video preference. */
+fun resolveEffectiveMediaMode(
+    queueItemId: String?,
+    globalWatchVideo: Boolean,
+    override: TrackMediaModeOverride?,
+): MediaVersionMode {
+    if (queueItemId != null && override?.queueItemId == queueItemId) {
+        return override.mode
+    }
+    return if (globalWatchVideo) MediaVersionMode.VIDEO else MediaVersionMode.AUDIO
+}
+
+/**
+ * Epoch-fenced coordinator for per-track audio↔video swaps (ADR-040).
+ *
+ * - Never writes the global `watchVideoInsteadOfPlayingAudio` setting.
+ * - Samples live playback position right at commit time (eliminates resolution-RTT rewind).
+ * - Dispatches every commit through [PlaybackCommandArbiter] under `CommandSource.UI`.
+ * - Drops stale resolutions whenever the user skips or starts a newer switch.
+ * - Lifts the video shutter on [onVideoFirstFrameRendered] or after [firstFrameWatchdogMs].
+ */
+class MediaVersionSwitchCoordinator(
+    private val scope: CoroutineScope,
+    private val arbiter: PlaybackCommandArbiter,
+    private val resolveMediaItem: suspend (queueItemId: String, targetMode: MediaVersionMode) -> GenericMediaItem?,
+    private val sampleLivePlayback: () -> LivePlaybackSnapshot,
+    private val commitSwap: (PlaybackCommand.SwapMediaVersion) -> Unit,
+    private val onToast: (String) -> Unit = {},
+    private val telemetry: MediaVersionSwitchTelemetry = MediaVersionSwitchTelemetry.NoOp,
+    private val resolveDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val firstFrameWatchdogMs: Long = FIRST_FRAME_WATCHDOG_MS,
+    private val monotonicMillis: () -> Long = defaultMonotonicClock(),
+) {
+    private val _state = MutableStateFlow(MediaVersionSwitchState())
+    val state: StateFlow<MediaVersionSwitchState> = _state.asStateFlow()
+
+    private val _override = MutableStateFlow<TrackMediaModeOverride?>(null)
+    val override: StateFlow<TrackMediaModeOverride?> = _override.asStateFlow()
+
+    private var switchEpoch: Long = 0L
+    private var currentQueueItemId: String? = null
+    private var resolveJob: Job? = null
+    private var watchdogJob: Job? = null
+    private var commitStartedMonoMs: Long? = null
+
+    /** Updates active track identity and auto-clears any previous track's ephemeral override. */
+    fun onQueueItemChanged(
+        newQueueItemId: String?,
+        globalWatchVideo: Boolean = false,
+        isVideoAvailable: Boolean = true,
+    ) {
+        if (newQueueItemId == currentQueueItemId) return
+        currentQueueItemId = newQueueItemId
+        switchEpoch++
+        resolveJob?.cancel()
+        resolveJob = null
+        watchdogJob?.cancel()
+        watchdogJob = null
+        commitStartedMonoMs = null
+        if (_override.value?.queueItemId != newQueueItemId) {
+            _override.value = null
+        }
+        val mode = resolveEffectiveMediaMode(newQueueItemId, globalWatchVideo, _override.value)
+        _state.value =
+            MediaVersionSwitchState(
+                queueItemId = newQueueItemId,
+                switchEpoch = switchEpoch,
+                targetMode = mode,
+                phase = SwitchPhase.IDLE,
+                videoFrameRendered = false,
+                isVideoAvailableForCurrentTrack = isVideoAvailable,
+            )
+    }
+
+    /** Convenience toggle for the 3-dots menu row. */
+    fun toggleForCurrentTrack(globalWatchVideo: Boolean) {
+        val queueItemId = currentQueueItemId ?: return
+        val currentMode = resolveEffectiveMediaMode(queueItemId, globalWatchVideo, _override.value)
+        val requested = if (currentMode == MediaVersionMode.VIDEO) MediaVersionMode.AUDIO else MediaVersionMode.VIDEO
+        switchTo(queueItemId = queueItemId, requestedMode = requested, globalWatchVideo = globalWatchVideo)
+    }
+
+    /** Starts an epoch-fenced audio↔video swap for [queueItemId]. */
+    fun switchTo(
+        queueItemId: String,
+        requestedMode: MediaVersionMode,
+        globalWatchVideo: Boolean = false,
+    ) {
+        if (currentQueueItemId != queueItemId) {
+            currentQueueItemId = queueItemId
+            if (_override.value?.queueItemId != queueItemId) {
+                _override.value = null
+            }
+        }
+        val previousMode = resolveEffectiveMediaMode(queueItemId, globalWatchVideo, _override.value)
+        val epoch = ++switchEpoch
+        resolveJob?.cancel()
+        watchdogJob?.cancel()
+        watchdogJob = null
+        commitStartedMonoMs = null
+
+        _state.value =
+            MediaVersionSwitchState(
+                queueItemId = queueItemId,
+                switchEpoch = epoch,
+                targetMode = requestedMode,
+                phase = SwitchPhase.RESOLVING_STREAM,
+                videoFrameRendered = false,
+                isVideoAvailableForCurrentTrack = _state.value.isVideoAvailableForCurrentTrack,
+            )
+
+        resolveJob =
+            scope.launch {
+                val resolved =
+                    runCatching {
+                        withContext(resolveDispatcher) {
+                            resolveMediaItem(queueItemId, requestedMode)
+                        }
+                    }.getOrNull()
+
+                if (epoch != switchEpoch || currentQueueItemId != queueItemId) {
+                    telemetry.onStaleDrop(
+                        queueItemId = queueItemId,
+                        expectedEpoch = epoch,
+                        currentEpoch = switchEpoch,
+                    )
+                    return@launch
+                }
+
+                if (resolved == null) {
+                    onToast(
+                        if (requestedMode == MediaVersionMode.VIDEO) {
+                            "Video unavailable for this track"
+                        } else {
+                            "Audio version unavailable for this track"
+                        },
+                    )
+                    _state.value =
+                        _state.value.copy(
+                            targetMode = previousMode,
+                            phase = SwitchPhase.IDLE,
+                            videoFrameRendered = false,
+                        )
+                    return@launch
+                }
+
+                _state.value = _state.value.copy(phase = SwitchPhase.SWAPPING_PLAYER)
+
+                // Sample live playback position right at the commit instant — never at tap time.
+                val live = sampleLivePlayback()
+                val command =
+                    PlaybackCommand.SwapMediaVersion(
+                        queueItemId = queueItemId,
+                        mediaItem = resolved,
+                        startPositionMs = live.positionMs.coerceAtLeast(0L),
+                        playWhenReady = live.playWhenReady,
+                        targetMode = requestedMode,
+                    )
+
+                commitStartedMonoMs = monotonicMillis()
+                val result =
+                    arbiter.dispatch(
+                        CommandEnvelope(
+                            source = CommandSource.UI,
+                            command = command,
+                        ),
+                    ) {
+                        commitSwap(command)
+                    }
+
+                when (result) {
+                    is CommandResult.Rejected -> {
+                        commitStartedMonoMs = null
+                        _state.value =
+                            _state.value.copy(
+                                targetMode = previousMode,
+                                phase = SwitchPhase.IDLE,
+                                videoFrameRendered = false,
+                            )
+                    }
+
+                    is CommandResult.Accepted -> {
+                        _override.value = TrackMediaModeOverride(queueItemId = queueItemId, mode = requestedMode)
+                        if (requestedMode == MediaVersionMode.VIDEO) {
+                            _state.value =
+                                _state.value.copy(
+                                    targetMode = MediaVersionMode.VIDEO,
+                                    phase = SwitchPhase.WAITING_FIRST_FRAME,
+                                    videoFrameRendered = false,
+                                )
+                            startFirstFrameWatchdog(queueItemId = queueItemId, epoch = epoch)
+                        } else {
+                            commitStartedMonoMs?.let { started ->
+                                telemetry.onCommitGapMs(queueItemId, (monotonicMillis() - started).coerceAtLeast(0L))
+                            }
+                            commitStartedMonoMs = null
+                            _state.value =
+                                _state.value.copy(
+                                    targetMode = MediaVersionMode.AUDIO,
+                                    phase = SwitchPhase.IDLE,
+                                    videoFrameRendered = false,
+                                )
+                        }
+                    }
+                }
+            }
+    }
+
+    /** Lifts the loading shutter once the video surface renders its first frame. */
+    fun onVideoFirstFrameRendered(queueItemId: String) {
+        val current = _state.value
+        if (current.queueItemId != queueItemId) return
+        if (current.phase != SwitchPhase.WAITING_FIRST_FRAME) return
+        watchdogJob?.cancel()
+        watchdogJob = null
+        commitStartedMonoMs?.let { started ->
+            telemetry.onCommitGapMs(queueItemId, (monotonicMillis() - started).coerceAtLeast(0L))
+        }
+        commitStartedMonoMs = null
+        _state.value = current.copy(phase = SwitchPhase.IDLE, videoFrameRendered = true)
+    }
+
+    private fun startFirstFrameWatchdog(
+        queueItemId: String,
+        epoch: Long,
+    ) {
+        watchdogJob?.cancel()
+        watchdogJob =
+            scope.launch {
+                delay(firstFrameWatchdogMs)
+                if (epoch != switchEpoch || currentQueueItemId != queueItemId) return@launch
+                if (_state.value.phase != SwitchPhase.WAITING_FIRST_FRAME) return@launch
+                telemetry.onFirstFrameTimeout(queueItemId = queueItemId, switchEpoch = epoch)
+                commitStartedMonoMs = null
+                _state.value = _state.value.copy(phase = SwitchPhase.IDLE, videoFrameRendered = true)
+            }
+    }
+
+    companion object {
+        const val FIRST_FRAME_WATCHDOG_MS = 4_000L
+
+        private fun defaultMonotonicClock(): () -> Long {
+            val mark = TimeSource.Monotonic.markNow()
+            return { mark.elapsedNow().inWholeMilliseconds }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 package com.maxrave.domain.mediaservice.arbiter
 
 import com.maxrave.domain.data.player.GenericMediaItem
+import com.maxrave.domain.mediaservice.version.MediaVersionMode
 
 /** Identifies the writer family originating a local playback mutation. */
 enum class CommandSource {
@@ -95,6 +96,16 @@ sealed interface PlaybackCommand {
         val volume: Float,
     ) : PlaybackCommand {
         override val name: String = "SetVolume"
+    }
+
+    data class SwapMediaVersion(
+        val queueItemId: String,
+        val mediaItem: GenericMediaItem,
+        val startPositionMs: Long,
+        val playWhenReady: Boolean,
+        val targetMode: MediaVersionMode,
+    ) : PlaybackCommand {
+        override val name: String = "SwapMediaVersion($targetMode)"
     }
 
     // Queue
