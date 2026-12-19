@@ -80,4 +80,4 @@ tests: [core/media/media3/src/test/, core/data/src/jvmTest/kotlin/com/maxrave/da
 
 - Add an attention-matrix test and an explicit limiter stage to the processor chain.
 
-<!-- doc-verified-against: eb8fad3e32f3f0785891cdc9cab31c4386bebde5 -->
+<!-- doc-verified-against: 8b5ca848ba643efa092f9c0882e1d5b463fbbfc6 -->
