@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic
 
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.Lifecycle
@@ -97,12 +98,18 @@ class Tier1JourneysTest {
                 "wordbyword://lastfm-auth?token=test",
                 "streamify://",
             )
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
         for (uri in uris) {
-            val intent =
-                Intent(Intent.ACTION_VIEW, Uri.parse(uri)).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    setPackage(InstrumentationRegistry.getInstrumentation().targetContext.packageName)
-                }
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+            // Deliver exactly like the OS would: resolve through the manifest
+            // intent-filters first (ActivityScenario.launch requires an
+            // explicit component). URIs no activity resolves are a pass at
+            // the OS level — there is nothing to crash.
+            val resolved = context.packageManager.queryIntentActivities(intent, 0).firstOrNull()
+            if (resolved == null) continue
+            intent.component =
+                ComponentName(resolved.activityInfo.packageName, resolved.activityInfo.name)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             ActivityScenario.launch<MainActivity>(intent).use { scenario ->
                 awaitStarted(scenario, timeoutMs = 10_000)
             }

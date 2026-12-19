@@ -68,6 +68,7 @@ import com.streamify.vault.spi.VaultTransferScheduler
 import com.streamify.wrapped.audio.MainPlaybackBridge
 import com.streamify.wrapped.audio.WrappedSoundtrackBackend
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
 import kotlin.coroutines.SuspendFunction1
 import kotlin.reflect.KClass
@@ -214,7 +215,23 @@ class AppExtensionGraphTest {
                 // infra
                 HttpClient::class,
                 HttpClientEngine::class,
+                HttpClientConfig::class,
                 OkHttpClient::class,
+                // OkHttpClient (defined by networkCoreModule) constructor closure:
+                // verify() walks its ~19 primary-constructor params.
+                okhttp3.Dispatcher::class,
+                okhttp3.ConnectionPool::class,
+                okhttp3.Protocol::class,
+                okhttp3.Interceptor::class,
+                okhttp3.EventListener::class,
+                okhttp3.Cache::class,
+                okhttp3.CertificatePinner::class,
+                okhttp3.Authenticator::class,
+                okhttp3.ConnectionSpec::class,
+                javax.net.SocketFactory::class,
+                javax.net.ssl.SSLSocketFactory::class,
+                javax.net.ssl.HostnameVerifier::class,
+                java.net.ProxySelector::class,
                 CoroutineDispatcher::class,
             )
     }
