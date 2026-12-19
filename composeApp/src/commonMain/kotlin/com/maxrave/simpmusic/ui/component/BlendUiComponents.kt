@@ -73,6 +73,32 @@ import com.maxrave.simpmusic.viewModel.BlendTrackWhyUi
 import com.maxrave.simpmusic.viewModel.ContributorBadgeUi
 import com.streamify.blend.contract.BlendOverlayV1
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.blend_filter_all
+import simpmusic.composeapp.generated.resources.blend_filter_warming_up
+import simpmusic.composeapp.generated.resources.blend_invite_copy
+import simpmusic.composeapp.generated.resources.blend_invite_creating
+import simpmusic.composeapp.generated.resources.blend_invite_share
+import simpmusic.composeapp.generated.resources.blend_invite_subtitle
+import simpmusic.composeapp.generated.resources.blend_invite_syncing_capsule
+import simpmusic.composeapp.generated.resources.blend_invite_title
+import simpmusic.composeapp.generated.resources.blend_join_generic
+import simpmusic.composeapp.generated.resources.blend_join_named
+import simpmusic.composeapp.generated.resources.blend_provisional_subtitle
+import simpmusic.composeapp.generated.resources.blend_retry
+import simpmusic.composeapp.generated.resources.blend_shared_artists
+import simpmusic.composeapp.generated.resources.blend_story_button
+import simpmusic.composeapp.generated.resources.blend_story_close
+import simpmusic.composeapp.generated.resources.blend_story_next
+import simpmusic.composeapp.generated.resources.blend_story_previous
+import simpmusic.composeapp.generated.resources.blend_taste_match
+import simpmusic.composeapp.generated.resources.blend_updated_daily
+import simpmusic.composeapp.generated.resources.blend_warming_up_subtitle
+import simpmusic.composeapp.generated.resources.blend_why_mutual_favorite
+import simpmusic.composeapp.generated.resources.blend_why_taste_bridge
+import simpmusic.composeapp.generated.resources.blend_why_title
+import simpmusic.composeapp.generated.resources.blend_you_and_friend
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -224,9 +250,9 @@ fun BlendMatchHeaderCard(
                         Text(
                             text =
                                 if (selectedMember != null) {
-                                    "You & ${selectedMember.firstName()}"
+                                    stringResource(Res.string.blend_you_and_friend, selectedMember.firstName())
                                 } else {
-                                    "Taste Match"
+                                    stringResource(Res.string.blend_taste_match)
                                 },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
@@ -238,16 +264,19 @@ fun BlendMatchHeaderCard(
                     val subtitle =
                         when {
                             selectedStat?.isWarmingUp == true && selectedMember != null -> {
-                                "Listening to learn ${selectedMember.firstName()}'s taste — check back after tomorrow's refresh"
+                                stringResource(Res.string.blend_warming_up_subtitle, selectedMember.firstName())
                             }
                             selectedMember != null && blendState.selectedPairSharedArtists.isNotEmpty() -> {
-                                "Shared: ${blendState.selectedPairSharedArtists.take(3).joinToString(", ")}"
+                                stringResource(
+                                    Res.string.blend_shared_artists,
+                                    blendState.selectedPairSharedArtists.take(3).joinToString(", "),
+                                )
                             }
                             overlay?.isProvisional == true -> {
-                                "Provisional • Learning tastes"
+                                stringResource(Res.string.blend_provisional_subtitle)
                             }
                             else -> {
-                                "Updated daily"
+                                stringResource(Res.string.blend_updated_daily)
                             }
                         }
                     Text(
@@ -271,7 +300,7 @@ fun BlendMatchHeaderCard(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Story")
+                    Text(stringResource(Res.string.blend_story_button))
                 }
             }
 
@@ -288,7 +317,7 @@ fun BlendMatchHeaderCard(
                     FilterChip(
                         selected = blendState.selectedMemberId == null,
                         onClick = { onSelectMember(null) },
-                        label = { Text("All ($totalTrackCount)") },
+                        label = { Text(stringResource(Res.string.blend_filter_all, totalTrackCount)) },
                     )
                     overlay.memberStats.forEach { stat ->
                         val member = blendState.memberDirectory[stat.userId]
@@ -302,10 +331,16 @@ fun BlendMatchHeaderCard(
                                     avatarUrl = member?.avatarUrl,
                                     displayName = member?.displayName ?: firstName,
                                     size = 20.dp,
+                                    decorative = true,
                                 )
                             },
                             label = {
-                                val countSuffix = if (stat.isWarmingUp) "Warming up" else "${stat.attributedTrackCount}"
+                                val countSuffix =
+                                    if (stat.isWarmingUp) {
+                                        stringResource(Res.string.blend_filter_warming_up)
+                                    } else {
+                                        "${stat.attributedTrackCount}"
+                                    }
                                 Text("$firstName · $countSuffix")
                             },
                         )
@@ -385,7 +420,7 @@ fun BlendStoryModal(
                         horizontalArrangement = Arrangement.End,
                     ) {
                         IconButton(onClick = onDismiss) {
-                            Icon(imageVector = SimpIcons.Close, contentDescription = "Close story")
+                            Icon(imageVector = SimpIcons.Close, contentDescription = stringResource(Res.string.blend_story_close))
                         }
                     }
                 }
@@ -412,7 +447,7 @@ fun BlendStoryModal(
                     ) {
                         Icon(
                             imageVector = SimpIcons.ArrowBackIosNew,
-                            contentDescription = "Previous slide",
+                            contentDescription = stringResource(Res.string.blend_story_previous),
                         )
                     }
                     IconButton(
@@ -427,7 +462,7 @@ fun BlendStoryModal(
                     ) {
                         Icon(
                             imageVector = SimpIcons.ArrowForwardIos,
-                            contentDescription = "Next slide",
+                            contentDescription = stringResource(Res.string.blend_story_next),
                         )
                     }
                 }
@@ -642,7 +677,7 @@ fun BlendTrackWhySheet(
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
             Text(
-                text = "Why this track is here",
+                text = stringResource(Res.string.blend_why_title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
@@ -660,7 +695,10 @@ fun BlendTrackWhySheet(
                 shape = CircleShape,
             ) {
                 Text(
-                    text = if (whyUi.isMutualFavorite) "Mutual Favorite" else "Taste Bridge",
+                    text =
+                        stringResource(
+                            if (whyUi.isMutualFavorite) Res.string.blend_why_mutual_favorite else Res.string.blend_why_taste_bridge,
+                        ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -701,13 +739,13 @@ fun BlendInviteCreationSheet(
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
             Text(
-                text = "Invite friends to a Blend",
+                text = stringResource(Res.string.blend_invite_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Combine music tastes with up to 4 friends • Updates daily",
+                text = stringResource(Res.string.blend_invite_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -723,7 +761,7 @@ fun BlendInviteCreationSheet(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                        Text("Creating invite link…")
+                        Text(stringResource(Res.string.blend_invite_creating))
                     }
                 }
                 is BlendInviteUiState.Ready -> {
@@ -745,7 +783,7 @@ fun BlendInviteCreationSheet(
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Icon(imageVector = SimpIcons.ContentCopy, contentDescription = "Copy link")
+                            Icon(imageVector = SimpIcons.ContentCopy, contentDescription = stringResource(Res.string.blend_invite_copy))
                         }
                     }
                     Spacer(modifier = Modifier.height(14.dp))
@@ -754,13 +792,13 @@ fun BlendInviteCreationSheet(
                             onClick = { onCopyLink(state.webUrl) },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Copy link")
+                            Text(stringResource(Res.string.blend_invite_copy))
                         }
                         Button(
                             onClick = { onShareLink(state.webUrl) },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Share")
+                            Text(stringResource(Res.string.blend_invite_share))
                         }
                     }
                     if (state.capsuleSyncingInBackground) {
@@ -771,7 +809,7 @@ fun BlendInviteCreationSheet(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                             Text(
-                                text = "Syncing taste profile in background…",
+                                text = stringResource(Res.string.blend_invite_syncing_capsule),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -789,7 +827,7 @@ fun BlendInviteCreationSheet(
                         onClick = onRetry,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Retry")
+                        Text(stringResource(Res.string.blend_retry))
                     }
                 }
             }
@@ -822,9 +860,9 @@ fun BlendJoiningOverlaySheet(
             Text(
                 text =
                     if (!inviterName.isNullOrBlank()) {
-                        "Join $inviterName's Blend"
+                        stringResource(Res.string.blend_join_named, inviterName)
                     } else {
-                        "Join Streamify Blend"
+                        stringResource(Res.string.blend_join_generic)
                     },
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
