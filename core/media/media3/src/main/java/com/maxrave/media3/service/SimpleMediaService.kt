@@ -38,6 +38,7 @@ import com.maxrave.media3.session.NotificationInvalidator
 import com.maxrave.media3.session.PlaybackPreferencesCache
 import com.maxrave.media3.session.PlaybackSessionHost
 import com.maxrave.media3.session.ReleaseReason
+import com.maxrave.media3.session.SessionRegistryPort
 import com.maxrave.media3.utils.CoilBitmapLoader
 import com.maxrave.media3.utils.sizeLimitedForSession
 import kotlinx.coroutines.CoroutineScope
@@ -128,6 +129,20 @@ internal class SimpleMediaService :
             },
         )
 
+        setListener(
+            object : Listener {
+                override fun onForegroundServiceStartNotAllowedException() {
+                    Logger.e("Service", "FGS_START_NOT_ALLOWED: pausing playback gracefully")
+                    runCatching {
+                        mediaSession?.player?.let { sessionPlayer ->
+                            sessionPlayer.playWhenReady = false
+                            sessionPlayer.pause()
+                        }
+                    }
+                }
+            },
+        )
+
         val generation = sessionGenerationCounter.incrementAndGet()
         val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val sessionIoScope = CoroutineScope(sessionScope.coroutineContext + Dispatchers.IO)
@@ -154,6 +169,19 @@ internal class SimpleMediaService :
                 host = sessionHost,
                 mediaSessionReleaser = MediaSessionReleaser { librarySession.release() },
                 artworkPlayerReleaser = ArtworkPlayerReleaser { sessionArtworkPlayer.releaseArtworkLoader() },
+                sessionRegistry =
+                    object : SessionRegistryPort {
+                        override fun addSession() {
+                            this@SimpleMediaService.addSession(librarySession)
+                            check(this@SimpleMediaService.isSessionAdded(librarySession)) {
+                                "MediaLibrarySession failed to register with MediaSessionService"
+                            }
+                        }
+
+                        override fun removeSession() {
+                            this@SimpleMediaService.removeSession(librarySession)
+                        }
+                    },
                 notificationInvalidator =
                     NotificationInvalidator { list ->
                         val commandButtonList = list.map { it.toCommandButton(this) }

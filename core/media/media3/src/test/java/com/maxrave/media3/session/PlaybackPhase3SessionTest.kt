@@ -316,4 +316,61 @@ class PlaybackPhase3SessionTest {
         assertEquals(2L, host.activeGeneration)
         assertSame(gen2, host.attachedSession)
     }
+
+    @Test
+    fun t11_sessionRegistryRegistersBeforeAttachAndRemovesBeforeRelease() {
+        val log = mutableListOf<String>()
+        val dispatcher = SyncCoroutineDispatcher()
+        val host = RecordingHost(log)
+        val adapter = FakeSessionAdapter(log = log)
+
+        fun buildSession(generation: Long): DefaultPlaybackSession =
+            DefaultPlaybackSession(
+                generation = generation,
+                sessionScope = CoroutineScope(SupervisorJob() + dispatcher),
+                adapter = adapter,
+                host = host,
+                mediaSessionReleaser = { log.add("mediaSession.release($generation)") },
+                artworkPlayerReleaser = { log.add("artworkPlayer.release($generation)") },
+                sessionRegistry =
+                    object : SessionRegistryPort {
+                        override fun addSession() {
+                            log.add("registry.addSession($generation)")
+                        }
+
+                        override fun removeSession() {
+                            log.add("registry.removeSession($generation)")
+                        }
+                    },
+            )
+
+        // Generation 1: addSession before host.attachSession; removeSession before mediaSession.release (TASK_REMOVED).
+        val gen1 = buildSession(1L)
+        gen1.start()
+        val addGen1 = log.indexOf("registry.addSession(1)")
+        val attachGen1 = log.indexOf("host.attachSession(1)")
+        assertTrue("Expected addSession(1) to run", addGen1 >= 0)
+        assertTrue("Expected addSession(1) before host.attachSession(1)", addGen1 < attachGen1)
+
+        gen1.release(ReleaseReason.TASK_REMOVED)
+        val removeGen1 = log.indexOf("registry.removeSession(1)")
+        val releaseGen1 = log.indexOf("mediaSession.release(1)")
+        assertTrue("Expected removeSession(1) to run", removeGen1 >= 0)
+        assertTrue("Expected removeSession(1) before mediaSession.release(1)", removeGen1 < releaseGen1)
+
+        // Generation 2: same ordering invariants on restart and SERVICE_DESTROYED teardown.
+        log.clear()
+        val gen2 = buildSession(2L)
+        gen2.start()
+        val addGen2 = log.indexOf("registry.addSession(2)")
+        val attachGen2 = log.indexOf("host.attachSession(2)")
+        assertTrue("Expected addSession(2) to run", addGen2 >= 0)
+        assertTrue("Expected addSession(2) before host.attachSession(2)", addGen2 < attachGen2)
+
+        gen2.release(ReleaseReason.SERVICE_DESTROYED)
+        val removeGen2 = log.indexOf("registry.removeSession(2)")
+        val releaseGen2 = log.indexOf("mediaSession.release(2)")
+        assertTrue("Expected removeSession(2) to run", removeGen2 >= 0)
+        assertTrue("Expected removeSession(2) before mediaSession.release(2)", removeGen2 < releaseGen2)
+    }
 }

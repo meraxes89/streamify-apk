@@ -4,6 +4,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 
+/** Narrow seam for registering/unregistering `MediaLibrarySession` with `MediaSessionService`. */
+internal interface SessionRegistryPort {
+    fun addSession()
+
+    fun removeSession()
+}
+
 /** Narrow teardown seam for `MediaLibrarySession`, keeping [DefaultPlaybackSession] pure-JVM testable. */
 internal fun interface MediaSessionReleaser {
     fun release()
@@ -48,6 +55,7 @@ internal class DefaultPlaybackSession(
     private val host: PlaybackSessionHost,
     private val mediaSessionReleaser: MediaSessionReleaser,
     private val artworkPlayerReleaser: ArtworkPlayerReleaser,
+    private val sessionRegistry: SessionRegistryPort? = null,
     override val notificationInvalidator: NotificationInvalidator? = null,
     private val mainThreadCheck: () -> Unit = {},
     private val onError: (step: String, error: Throwable) -> Unit = { _, _ -> },
@@ -60,6 +68,7 @@ internal class DefaultPlaybackSession(
         mainThreadCheck()
         if (lifecycle != SessionLifecycle.CREATED) return
         lifecycle = SessionLifecycle.ACTIVE
+        sessionRegistry?.addSession()
         adapter.bindSession(generation, sessionScope)
         host.attachSession(this)
     }
@@ -81,7 +90,9 @@ internal class DefaultPlaybackSession(
             runCatching { host.onSessionReleasing(generation, reason) }
                 .onFailure { onError("host.onSessionReleasing", it) }
 
-            // Step 4: Release MediaLibrarySession and ArtworkEnrichingPlayer.
+            // Step 4: Unregister from MediaSessionService, then release MediaLibrarySession and ArtworkEnrichingPlayer.
+            runCatching { sessionRegistry?.removeSession() }
+                .onFailure { onError("sessionRegistry.removeSession", it) }
             runCatching { mediaSessionReleaser.release() }
                 .onFailure { onError("mediaSession.release", it) }
             runCatching { artworkPlayerReleaser.release() }
