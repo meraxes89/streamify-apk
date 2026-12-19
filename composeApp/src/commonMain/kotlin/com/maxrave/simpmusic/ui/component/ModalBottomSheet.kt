@@ -137,6 +137,9 @@ import com.maxrave.domain.data.model.searchResult.playlists.PlaylistsResult
 import com.maxrave.domain.data.model.searchResult.songs.Artist
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.mediaservice.handler.AddToQueueBlock
+import com.maxrave.domain.mediaservice.version.MediaVersionMode
+import com.maxrave.domain.mediaservice.version.MediaVersionSwitchState
+import com.maxrave.domain.mediaservice.version.SwitchPhase
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.roles.PlaybackStateReader
 import com.maxrave.domain.mediaservice.handler.QueueData
@@ -175,6 +178,8 @@ import com.maxrave.simpmusic.ui.icon.KeyboardDoubleArrowDown
 import com.maxrave.simpmusic.ui.icon.KeyboardDoubleArrowUp
 import com.maxrave.simpmusic.ui.icon.SkipNext
 import com.maxrave.simpmusic.ui.icon.Lyrics
+import com.maxrave.simpmusic.ui.icon.Movie
+import com.maxrave.simpmusic.ui.icon.MusicNote
 import com.maxrave.simpmusic.ui.icon.MusicOff
 import com.maxrave.simpmusic.ui.icon.PeopleAlt
 import com.maxrave.simpmusic.ui.icon.PlayCircle
@@ -1455,6 +1460,10 @@ fun NowPlayingBottomSheet(
     onYouTubeDislike: (videoId: String) -> Unit = {},
     /** Avoids live backdrop blur over active video/Canvas surfaces to prevent HWUI/decoder artifacts. */
     preferOpaqueOverVideo: Boolean = false,
+    /** Epoch-fenced per-track audio↔video switch state (ADR-040). Null hides the toggle row. */
+    mediaVersionSwitchState: MediaVersionSwitchState? = null,
+    /** Invoked when tapping "Switch to video" / "Switch to audio" in the 3-dots menu (ADR-040). */
+    onToggleMediaVersion: (() -> Unit)? = null,
     dataStoreManager: DataStoreManager = koinInject<DataStoreManager>(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -1721,6 +1730,43 @@ fun NowPlayingBottomSheet(
 
                             // Group 2: Playback & Library
                             if (startsGroup()) IosMenuSeparator(menuColors)
+                            if (
+                                onToggleMediaVersion != null &&
+                                mediaVersionSwitchState != null &&
+                                mediaVersionSwitchState.isVideoAvailableForCurrentTrack
+                            ) {
+                                val isSwitching =
+                                    mediaVersionSwitchState.phase == SwitchPhase.RESOLVING_STREAM ||
+                                        mediaVersionSwitchState.phase == SwitchPhase.SWAPPING_PLAYER
+                                val isVideoMode = mediaVersionSwitchState.targetMode == MediaVersionMode.VIDEO
+                                IosMenuRow(
+                                    label =
+                                        when {
+                                            isSwitching -> "Switching…"
+                                            isVideoMode -> "Switch to audio"
+                                            else -> "Switch to video"
+                                        },
+                                    icon = if (isVideoMode) SimpIcons.MusicNote else SimpIcons.Movie,
+                                    enabled = !isSwitching,
+                                    colors = menuColors,
+                                    trailing =
+                                        if (isSwitching) {
+                                            {
+                                                CircularProgressIndicator(
+                                                    color = menuColors.label,
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                    onClick = {
+                                        onToggleMediaVersion()
+                                        dismissOverlay()
+                                    },
+                                )
+                            }
                             IosMenuRow(
                                 label = stringResource(Res.string.start_radio),
                                 icon = SimpIcons.Sensors,
