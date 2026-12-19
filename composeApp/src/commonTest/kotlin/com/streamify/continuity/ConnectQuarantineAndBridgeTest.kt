@@ -1105,45 +1105,48 @@ class ConnectQuarantineAndBridgeTest {
             mainDispatcher = dispatcher,
         )
 
-        bridge.start("dev-a")
-        runCurrent()
+        try {
+            bridge.start("dev-a")
+            runCurrent()
 
-        for (lease in PlaybackLease.entries) {
-            // Release any prior lease first.
-            val current = arbiter.activeLease.value
-            if (current != PlaybackLease.NONE) {
-                val releaseSource = when (current) {
-                    PlaybackLease.VAULT_QUARANTINE -> CommandSource.VAULT
-                    PlaybackLease.WRAPPED_SOUNDTRACK -> CommandSource.WRAPPED
-                    PlaybackLease.LISTEN_TOGETHER_GUEST -> CommandSource.LISTEN_TOGETHER
-                    PlaybackLease.CONNECT_REMOTE_CONTROLLER -> CommandSource.CONNECT
-                    PlaybackLease.NONE -> CommandSource.SYSTEM_INTERNAL
+            for (lease in PlaybackLease.entries) {
+                // Release any prior lease first.
+                val current = arbiter.activeLease.value
+                if (current != PlaybackLease.NONE) {
+                    val releaseSource = when (current) {
+                        PlaybackLease.VAULT_QUARANTINE -> CommandSource.VAULT
+                        PlaybackLease.WRAPPED_SOUNDTRACK -> CommandSource.WRAPPED
+                        PlaybackLease.LISTEN_TOGETHER_GUEST -> CommandSource.LISTEN_TOGETHER
+                        PlaybackLease.CONNECT_REMOTE_CONTROLLER -> CommandSource.CONNECT
+                        PlaybackLease.NONE -> CommandSource.SYSTEM_INTERNAL
+                    }
+                    arbiter.dispatch(CommandEnvelope(releaseSource, PlaybackCommand.ReleaseLease(current)))
+                    runCurrent()
                 }
-                arbiter.dispatch(CommandEnvelope(releaseSource, PlaybackCommand.ReleaseLease(current)))
-                runCurrent()
-            }
 
-            if (lease != PlaybackLease.NONE) {
-                val source = when (lease) {
-                    PlaybackLease.VAULT_QUARANTINE -> CommandSource.VAULT
-                    PlaybackLease.WRAPPED_SOUNDTRACK -> CommandSource.WRAPPED
-                    PlaybackLease.LISTEN_TOGETHER_GUEST -> CommandSource.LISTEN_TOGETHER
-                    PlaybackLease.CONNECT_REMOTE_CONTROLLER -> CommandSource.CONNECT
-                    PlaybackLease.NONE -> CommandSource.SYSTEM_INTERNAL
+                if (lease != PlaybackLease.NONE) {
+                    val source = when (lease) {
+                        PlaybackLease.VAULT_QUARANTINE -> CommandSource.VAULT
+                        PlaybackLease.WRAPPED_SOUNDTRACK -> CommandSource.WRAPPED
+                        PlaybackLease.LISTEN_TOGETHER_GUEST -> CommandSource.LISTEN_TOGETHER
+                        PlaybackLease.CONNECT_REMOTE_CONTROLLER -> CommandSource.CONNECT
+                        PlaybackLease.NONE -> CommandSource.SYSTEM_INTERNAL
+                    }
+                    arbiter.dispatch(CommandEnvelope(source, PlaybackCommand.AcquireLease(lease)))
+                    runCurrent()
                 }
-                arbiter.dispatch(CommandEnvelope(source, PlaybackCommand.AcquireLease(lease)))
-                runCurrent()
-            }
 
-            val expectedQuarantined = lease.connectVisibility == ConnectVisibility.QUARANTINED_LOCAL
-            val expectedReason = if (expectedQuarantined) lease.name else null
-            assertEquals(
-                expectedReason,
-                coord.state.value.quarantineReason,
-                "Unexpected Connect quarantine state for PlaybackLease.$lease",
-            )
+                val expectedQuarantined = lease.connectVisibility == ConnectVisibility.QUARANTINED_LOCAL
+                val expectedReason = if (expectedQuarantined) lease.name else null
+                assertEquals(
+                    expectedReason,
+                    coord.state.value.quarantineReason,
+                    "Unexpected Connect quarantine state for PlaybackLease.$lease",
+                )
+            }
+        } finally {
+            bridge.stop()
+            rtClient.stop()
         }
-
-        bridge.stop()
     }
 }

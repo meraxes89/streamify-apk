@@ -90,21 +90,23 @@ class PlaneGRealtimeClientTest {
             networkMonitor = InMemoryNetworkMonitor(),
             dispatcher = dispatcher,
         )
-        shared.start(userId = "u-1", deviceId = "dev-1", accessToken = "jwt-1")
-        runCurrent()
-
         val planeG = PlaneGRealtimeClient(realtimeClient = shared)
-        val pingDeferred = async { planeG.observeHeadSeqPings(setOf("pl-123")).first() }
-        runCurrent()
-        incoming.trySend(
-            """{"topic":"realtime:playlist:pl-123","event":"broadcast","payload":{"event":"head_seq","payload":{"playlist_id":"pl-123","head_seq":"42"}},"ref":null}""",
-        )
-        runCurrent()
-        val ping = pingDeferred.await()
-        assertEquals(PlaneGRealtimeDoorbellEvent(playlistId = "pl-123", headSeq = 42L), ping)
-        assertEquals(1, connectCount)
+        try {
+            shared.start(userId = "u-1", deviceId = "dev-1", accessToken = "jwt-1")
+            runCurrent()
 
-        planeG.disconnect()
-        shared.stop()
+            val pingDeferred = async { planeG.observeHeadSeqPings(setOf("pl-123")).first() }
+            runCurrent()
+            incoming.trySend(
+                """{"topic":"realtime:playlist:pl-123","event":"broadcast","payload":{"event":"head_seq","payload":{"playlist_id":"pl-123","head_seq":"42"}},"ref":null}""",
+            )
+            runCurrent()
+            val ping = pingDeferred.await()
+            assertEquals(PlaneGRealtimeDoorbellEvent(playlistId = "pl-123", headSeq = 42L), ping)
+            assertEquals(1, connectCount)
+        } finally {
+            planeG.disconnect()
+            shared.stop()
+        }
     }
 }

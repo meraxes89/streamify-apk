@@ -76,17 +76,20 @@ class SupabaseRealtimeClientTest {
             dispatcher = dispatcher,
         )
 
-        client.start(userId = "u-1", deviceId = "dev-1", accessToken = "jwt-1")
-        runCurrent()
-        assertEquals(RealtimeConnectionState.CONNECTED, client.connectionState.value)
+        try {
+            client.start(userId = "u-1", deviceId = "dev-1", accessToken = "jwt-1")
+            runCurrent()
+            assertEquals(RealtimeConnectionState.CONNECTED, client.connectionState.value)
 
-        // Advance past 20s cellular heartbeat + 4s watchdog without phx_reply
-        fakeTime += 24_500L
-        advanceTimeBy(24_500L)
-        runCurrent()
+            // Advance past 20s cellular heartbeat + 10s watchdog without phx_reply
+            fakeTime += 30_500L
+            advanceTimeBy(30_500L)
+            runCurrent()
 
-        assertTrue(closedReasons.contains("heartbeat_watchdog_timeout"), "Expected watchdog close, got $closedReasons")
-        client.stop()
+            assertTrue(closedReasons.contains("heartbeat_watchdog_timeout"), "Expected watchdog close, got $closedReasons")
+        } finally {
+            client.stop()
+        }
     }
 
     @Test
@@ -113,24 +116,26 @@ class SupabaseRealtimeClientTest {
             networkMonitor = InMemoryNetworkMonitor(),
             dispatcher = dispatcher,
         )
-        client.start(userId = "u-1", deviceId = "dev-1", accessToken = "jwt-1")
-        runCurrent()
+        try {
+            client.start(userId = "u-1", deviceId = "dev-1", accessToken = "jwt-1")
+            runCurrent()
 
-        client.updateAccessToken("jwt-2")
-        client.sendBroadcast("STATE_SYNC", buildJsonObject { put("state_seq", 3) })
-        runCurrent()
+            client.updateAccessToken("jwt-2")
+            client.sendBroadcast("STATE_SYNC", buildJsonObject { put("state_seq", 3) })
+            runCurrent()
 
-        assertTrue(sentFrames.any { it.contains("access_token") && it.contains("jwt-2") })
-        assertTrue(sentFrames.any { it.contains("STATE_SYNC") })
+            assertTrue(sentFrames.any { it.contains("access_token") && it.contains("jwt-2") })
+            assertTrue(sentFrames.any { it.contains("STATE_SYNC") })
 
-        incoming.trySend(
-            """{"topic":"realtime:user:u-1","event":"postgres_changes","payload":{"data":{"table":"user_sync_state","type":"UPDATE","record":{"head_rev":"42","activity_head_rev":"9"}}},"ref":null}""",
-        )
-        val pgEvent = client.events.first { it is RealtimeEvent.PostgresChange } as RealtimeEvent.PostgresChange
-        assertEquals("user_sync_state", pgEvent.table)
-        assertEquals("UPDATE", pgEvent.eventType)
-
-        client.stop()
+            incoming.trySend(
+                """{"topic":"realtime:user:u-1","event":"postgres_changes","payload":{"data":{"table":"user_sync_state","type":"UPDATE","record":{"head_rev":"42","activity_head_rev":"9"}}},"ref":null}""",
+            )
+            val pgEvent = client.events.first { it is RealtimeEvent.PostgresChange } as RealtimeEvent.PostgresChange
+            assertEquals("user_sync_state", pgEvent.table)
+            assertEquals("UPDATE", pgEvent.eventType)
+        } finally {
+            client.stop()
+        }
     }
 
     @Test
@@ -197,31 +202,34 @@ class SupabaseRealtimeClientTest {
             networkMonitor = InMemoryNetworkMonitor(),
             dispatcher = dispatcher,
         )
-        client.start(userId = "u-1", deviceId = "dev-1", accessToken = "jwt-1")
-        runCurrent()
+        try {
+            client.start(userId = "u-1", deviceId = "dev-1", accessToken = "jwt-1")
+            runCurrent()
 
-        client.joinPrivateTopic("realtime:playlist:pl-99")
-        client.updateAccessToken("jwt-2")
-        runCurrent()
+            client.joinPrivateTopic("realtime:playlist:pl-99")
+            client.updateAccessToken("jwt-2")
+            runCurrent()
 
-        assertEquals(1, connects)
-        assertTrue(sent.any { it.contains("\"topic\":\"realtime:playlist:pl-99\"") && it.contains("\"event\":\"phx_join\"") && it.contains("\"private\":true") })
-        assertTrue(sent.any { it.contains("\"topic\":\"realtime:user:u-1\"") && it.contains("\"event\":\"access_token\"") && it.contains("\"jwt-2\"") })
-        assertTrue(sent.any { it.contains("\"topic\":\"realtime:playlist:pl-99\"") && it.contains("\"event\":\"access_token\"") && it.contains("\"jwt-2\"") })
+            assertEquals(1, connects)
+            assertTrue(sent.any { it.contains("\"topic\":\"realtime:playlist:pl-99\"") && it.contains("\"event\":\"phx_join\"") && it.contains("\"private\":true") })
+            assertTrue(sent.any { it.contains("\"topic\":\"realtime:user:u-1\"") && it.contains("\"event\":\"access_token\"") && it.contains("\"jwt-2\"") })
+            assertTrue(sent.any { it.contains("\"topic\":\"realtime:playlist:pl-99\"") && it.contains("\"event\":\"access_token\"") && it.contains("\"jwt-2\"") })
 
-        val topicEventDeferred = async { client.events.first { it is RealtimeEvent.TopicBroadcast } as RealtimeEvent.TopicBroadcast }
-        runCurrent()
-        incoming.trySend(
-            """{"topic":"realtime:playlist:pl-99","event":"broadcast","payload":{"event":"head_seq","payload":{"playlist_id":"pl-99","head_seq":"7"}},"ref":null}""",
-        )
-        runCurrent()
-        val topicEvent = topicEventDeferred.await()
-        assertEquals("realtime:playlist:pl-99", topicEvent.topic)
-        assertEquals("head_seq", topicEvent.event)
+            val topicEventDeferred = async { client.events.first { it is RealtimeEvent.TopicBroadcast } as RealtimeEvent.TopicBroadcast }
+            runCurrent()
+            incoming.trySend(
+                """{"topic":"realtime:playlist:pl-99","event":"broadcast","payload":{"event":"head_seq","payload":{"playlist_id":"pl-99","head_seq":"7"}},"ref":null}""",
+            )
+            runCurrent()
+            val topicEvent = topicEventDeferred.await()
+            assertEquals("realtime:playlist:pl-99", topicEvent.topic)
+            assertEquals("head_seq", topicEvent.event)
 
-        client.leaveTopic("realtime:playlist:pl-99")
-        runCurrent()
-        assertTrue(sent.any { it.contains("\"topic\":\"realtime:playlist:pl-99\"") && it.contains("\"event\":\"phx_leave\"") })
-        client.stop()
+            client.leaveTopic("realtime:playlist:pl-99")
+            runCurrent()
+            assertTrue(sent.any { it.contains("\"topic\":\"realtime:playlist:pl-99\"") && it.contains("\"event\":\"phx_leave\"") })
+        } finally {
+            client.stop()
+        }
     }
 }
