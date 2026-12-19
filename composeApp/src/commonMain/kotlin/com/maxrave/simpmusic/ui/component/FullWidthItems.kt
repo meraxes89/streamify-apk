@@ -98,7 +98,10 @@ import com.maxrave.simpmusic.ui.icon.Add
 import com.maxrave.simpmusic.ui.icon.Check
 import com.maxrave.simpmusic.ui.icon.DownloadForOffline
 import com.maxrave.simpmusic.ui.icon.DragHandle
+import com.maxrave.simpmusic.ui.component.menu.captureHeldOrigin
+import com.maxrave.simpmusic.ui.component.menu.leftOutOfHeldPicture
 import com.maxrave.simpmusic.ui.component.menu.menuAnchor
+import com.maxrave.simpmusic.ui.component.menu.rememberMenuHoldCapture
 import com.maxrave.simpmusic.ui.icon.MoreVert
 import com.maxrave.simpmusic.ui.icon.PushPin
 import com.maxrave.simpmusic.ui.icon.QueueMusic
@@ -238,9 +241,24 @@ fun SongFullWidthItems(
                     Unit
                 }
             }
+        val holdCapture = rememberMenuHoldCapture(cornerRadiusDp = 12f)
         val rememberedOnLongClick: (() -> Unit)? =
-            remember(itemVideoId, onLongClick) {
-                onLongClick?.let { callback -> { callback(itemVideoId) } }
+            remember(itemVideoId, onLongClick, onMoreClickListener, selectionMode, holdCapture) {
+                when {
+                    onLongClick != null -> {
+                        {
+                            if (!selectionMode) holdCapture.capture()
+                            onLongClick(itemVideoId)
+                        }
+                    }
+                    !selectionMode && onMoreClickListener != null && itemVideoId.isNotBlank() -> {
+                        {
+                            holdCapture.capture()
+                            onMoreClickListener(itemVideoId)
+                        }
+                    }
+                    else -> null
+                }
             }
         val songTitle = track?.title ?: songEntity?.title ?: ""
         val queueBlock = if (!isPlaying && onAddToQueue != null && !selectionMode) rememberAddToQueueBlock() else null
@@ -271,6 +289,7 @@ fun SongFullWidthItems(
             modifier =
                 modifier
                     .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                    .captureHeldOrigin(holdCapture)
                     .graphicsLayer {
                         scaleX = pressScale
                         scaleY = pressScale
@@ -537,7 +556,7 @@ fun SongFullWidthItems(
                 if (onMoreClickListener != null && !selectionMode) {
                     RippleIconButton(
                         imageVector = SimpIcons.MoreVert,
-                        modifier = Modifier.menuAnchor(),
+                        modifier = Modifier.leftOutOfHeldPicture().menuAnchor(),
                         fillMaxSize = false,
                         tint = contentColor,
                         contentDescription =

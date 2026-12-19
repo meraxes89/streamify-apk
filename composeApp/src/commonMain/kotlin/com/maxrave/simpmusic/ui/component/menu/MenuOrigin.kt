@@ -297,6 +297,99 @@ private class HoldCapture {
 private val NoLiftPadding = PaddingValues()
 
 /**
+ * Reusable long-press snapshot controller for rows that already own their own
+ * [combinedClickable] (e.g. `SongFullWidthItems` with custom press-scale).
+ */
+@Stable
+class MenuHoldCapture internal constructor(
+    private val registry: MenuOriginRegistry,
+    private val liftPadding: PaddingValues,
+    private val cornerRadiusDp: Float,
+) {
+    internal val state = HoldCapture()
+    internal var density: androidx.compose.ui.unit.Density? = null
+    internal var layoutDirection: androidx.compose.ui.unit.LayoutDirection? = null
+
+    fun capture() {
+        val coordinates = state.coordinates?.takeIf { it.isAttached } ?: return
+        val d = density ?: return
+        val ld = layoutDirection ?: return
+        val whole = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
+        with(d) {
+            state.trimLeft = liftPadding.calculateLeftPadding(ld).toPx()
+            state.trimRight = liftPadding.calculateRightPadding(ld).toPx()
+        }
+        val trimmed = Rect(
+            left = whole.left + state.trimLeft,
+            top = whole.top,
+            right = whole.right - state.trimRight,
+            bottom = whole.bottom,
+        )
+        val item = registry.recordHeldItem(
+            boundsInWindow = trimmed,
+            snapshot = null,
+            cornerRadiusDp = cornerRadiusDp,
+        )
+        registry.capturingBounds = item.anchorBoundsInWindow
+        state.pending = item
+        state.requests++
+    }
+}
+
+@Composable
+fun rememberMenuHoldCapture(
+    liftPadding: PaddingValues = NoLiftPadding,
+    cornerRadiusDp: Float = 12f,
+): MenuHoldCapture {
+    val registry = LocalMenuOriginRegistry.current
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    return remember(registry, liftPadding, cornerRadiusDp) {
+        MenuHoldCapture(registry, liftPadding, cornerRadiusDp)
+    }.also {
+        it.density = density
+        it.layoutDirection = layoutDirection
+    }
+}
+
+@Composable
+fun Modifier.captureHeldOrigin(holdCapture: MenuHoldCapture): Modifier {
+    val registry = LocalMenuOriginRegistry.current
+    val graphicsContext = LocalGraphicsContext.current
+    val scope = rememberCoroutineScope()
+    val capture = holdCapture.state
+    return this
+        .onPlaced { capture.coordinates = it }
+        .drawWithContent {
+            drawContent()
+            val request = capture.requests
+            if (request == capture.handled) return@drawWithContent
+            capture.handled = request
+            val item = capture.pending ?: return@drawWithContent
+            capture.pending = null
+            val layer = graphicsContext.createGraphicsLayer()
+            val trimLeft = capture.trimLeft
+            val width = (size.width - trimLeft - capture.trimRight).roundToInt().coerceAtLeast(1)
+            val height = size.height.roundToInt().coerceAtLeast(1)
+            layer.record(size = IntSize(width, height)) {
+                translate(left = -trimLeft) {
+                    this@drawWithContent.drawContent()
+                }
+            }
+            scope.launch {
+                try {
+                    item.snapshot = layer.toImageBitmap()
+                } finally {
+                    graphicsContext.releaseGraphicsLayer(layer)
+                    if (registry.capturingBounds == item.anchorBoundsInWindow) {
+                        registry.capturingBounds = null
+                    }
+                }
+            }
+        }
+}
+
+/**
  * Collapses a row's trailing `⋮` button to zero width while its parent row is
  * being snapshotted for [HeldContextMenu], so the lifted card shows a clean
  * item without a redundant menu trigger.
