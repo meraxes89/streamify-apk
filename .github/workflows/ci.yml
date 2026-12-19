@@ -177,6 +177,12 @@ jobs:
       - name: Kotlin property init-order guardrail
         run: python3 scripts/check_kotlin_init_order.py
 
+      # Static guardrail for Koin service-locator sites (`getKoin().get<T>()`),
+      # which bypass AppExtensionGraphTest's constructor-closure check (Trap 2).
+      # Pins the current count; new sites need injection or a baseline bump. <1 s.
+      - name: Koin service-locator guardrail
+        run: python3 scripts/check_service_locator.py
+
   # =========================================================================
   # TIER 2: Modular Domain Shards (Reusable Workflows, parallel dispatch)
   # =========================================================================

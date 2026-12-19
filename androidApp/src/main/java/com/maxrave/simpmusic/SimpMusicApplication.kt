@@ -26,7 +26,7 @@ import com.maxrave.data.di.loader.loadAllModules
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.repository.LibrarySyncPhoneRepository
 import com.maxrave.logger.Logger
-import com.maxrave.simpmusic.di.viewModelModule
+import com.maxrave.simpmusic.di.streamifyExtensionModules
 import com.maxrave.simpmusic.service.backup.AutoBackupScheduler
 import com.maxrave.simpmusic.service.sync.LibrarySyncScheduler
 import com.maxrave.simpmusic.startup.BootStage
@@ -182,22 +182,8 @@ class SimpMusicApplication :
                 isDevBuild = BuildConfig.DEBUG,
             ),
         )
-        loadKoinModules(viewModelModule)
-        loadKoinModules(com.maxrave.simpmusic.di.networkCoreModule)
-        loadKoinModules(
-            listOf(
-                com.streamify.media.hal.di.mediaHalModule,
-                com.streamify.lyrics.slyr.di.slyrModule,
-                com.streamify.supabase.di.supabaseModule,
-            ),
-        )
-        loadKoinModules(com.streamify.graphics.di.streamifyGraphicsModule)
-        loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
-        loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
-        loadKoinModules(com.streamify.continuity.di.continuityModule)
-        loadKoinModules(com.streamify.brain.di.homeBrainModule)
-        loadKoinModules(com.streamify.analytics.di.analyticsModule)
-        loadKoinModules(com.maxrave.simpmusic.di.vaultIntegrationModule)
+        // Shared with DesktopApp (di/AppModules.kt) so the two Koin graphs cannot drift.
+        loadKoinModules(streamifyExtensionModules)
         loadKoinModules(
             org.koin.dsl.module {
                 single {

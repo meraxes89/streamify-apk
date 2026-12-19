@@ -43,7 +43,7 @@ import com.maxrave.domain.notification.DesktopNotificationManager
 import com.maxrave.domain.repository.LibrarySyncHostRepository
 import com.maxrave.data.io.getHomeFolderPath
 import com.maxrave.logger.Logger
-import com.maxrave.simpmusic.di.viewModelModule
+import com.maxrave.simpmusic.di.streamifyExtensionModules
 import com.maxrave.simpmusic.expect.ui.LibrarySyncLoginPrompt
 import com.maxrave.simpmusic.extension.DesktopWindowChrome
 import com.maxrave.simpmusic.ui.component.CustomTitleBar
@@ -222,22 +222,8 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                 isDevBuild = System.getProperty("simpmusic.dev") == "true",
             ),
         )
-        loadKoinModules(viewModelModule)
-        loadKoinModules(com.maxrave.simpmusic.di.networkCoreModule)
-        loadKoinModules(
-            listOf(
-                com.streamify.media.hal.di.mediaHalModule,
-                com.streamify.lyrics.slyr.di.slyrModule,
-                com.streamify.supabase.di.supabaseModule,
-            ),
-        )
-        loadKoinModules(com.streamify.graphics.di.streamifyGraphicsModule)
-        loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
-        loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
-        loadKoinModules(com.streamify.continuity.di.continuityModule)
-        loadKoinModules(com.streamify.brain.di.homeBrainModule)
-        loadKoinModules(com.streamify.analytics.di.analyticsModule)
-        loadKoinModules(com.maxrave.simpmusic.di.vaultIntegrationModule)
+        // Shared with SimpMusicApplication (di/AppModules.kt) so the two Koin graphs cannot drift.
+        loadKoinModules(streamifyExtensionModules)
     }
 
     val telemetryMultiplexer = getKoin().get<com.streamify.analytics.StreamifyTelemetryMultiplexer>()
