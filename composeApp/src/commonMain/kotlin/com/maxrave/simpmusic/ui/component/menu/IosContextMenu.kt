@@ -93,6 +93,14 @@ import kotlin.math.roundToInt
  */
 val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
 
+/**
+ * Fail-closed flag set to `true` ONLY by the root container that actually attaches
+ * `Modifier.hazeSource(rootHazeState)` to a sibling below [IosMenuOverlayHost].
+ * When `false`, menu glass and scrims fall back to opaque-tinted slabs instead of
+ * sampling an empty [HazeState] and rendering invisibly.
+ */
+val LocalGlassSourceReady = staticCompositionLocalOf { false }
+
 /** Pure-KMP color palette for iOS-style frosted menu panels. */
 @Immutable
 data class IosMenuColors(
@@ -109,19 +117,19 @@ data class IosMenuColors(
 
 private val DarkIosMenuColors = IosMenuColors(
     dark = true,
-    fill = Color(0xFF1C1C1E).copy(alpha = 0.62f),
-    solidFill = Color(0xFF1C1C1E).copy(alpha = 0.88f),
-    rim = Color.White.copy(alpha = 0.10f),
-    solidRim = Color.White.copy(alpha = 0.14f),
-    label = Color.White.copy(alpha = 0.78f),
-    secondaryLabel = Color.White.copy(alpha = 0.60f),
+    fill = Color(0xFF1E1E22).copy(alpha = 0.58f),
+    solidFill = Color(0xFF1C1C1E).copy(alpha = 0.90f),
+    rim = Color.White.copy(alpha = 0.12f),
+    solidRim = Color.White.copy(alpha = 0.16f),
+    label = Color.White.copy(alpha = 0.88f),
+    secondaryLabel = Color.White.copy(alpha = 0.64f),
     separator = Color.White.copy(alpha = 0.10f),
     pressed = Color.White.copy(alpha = 0.10f),
 )
 
 private val LightIosMenuColors = IosMenuColors(
     dark = false,
-    fill = Color(0xFFF6F6F7).copy(alpha = 0.72f),
+    fill = Color(0xFFF5F5F8).copy(alpha = 0.68f),
     solidFill = Color(0xFFF2F2F7).copy(alpha = 0.94f),
     rim = Color.Black.copy(alpha = 0.06f),
     solidRim = Color.Black.copy(alpha = 0.08f),
@@ -161,14 +169,19 @@ fun Modifier.iosMenuGlass(
     preferOpaqueOverVideo: Boolean = false,
     backdrop: LayerBackdrop? = LocalWindowBackdrop.current,
     hazeState: HazeState? = LocalHazeState.current,
+    glassSourceReady: Boolean = LocalGlassSourceReady.current,
     fillOverride: Color? = null,
     rimOverride: Color? = null,
 ): Modifier {
     val reduceMotion = LocalReduceMotion.current
-    val useOpaque = reduceMotion || preferOpaqueOverVideo || (backdrop == null && hazeState == null)
+    val canLiveBlur =
+        glassSourceReady &&
+            !reduceMotion &&
+            !preferOpaqueOverVideo &&
+            (backdrop != null || hazeState != null)
 
     val surface = when {
-        useOpaque -> {
+        !canLiveBlur -> {
             this.clip(shape).background(fillOverride ?: colors.solidFill)
         }
         backdrop != null -> {
@@ -195,16 +208,18 @@ fun Modifier.iosMenuGlass(
                     fallbackColorEffect(HazeColorEffect.tint(colors.solidFill))
                 }
             }
+            // Mandatory tinted coat over hazeBlur guarantees contrast even if haze returns empty frames.
             this
                 .clip(shape)
                 .hazeBlur(input = HazeInput.Sources(hazeState), style = style)
+                .background(fill)
         }
         else -> {
             this.clip(shape).background(fillOverride ?: colors.solidFill)
         }
     }
 
-    val rim = rimOverride ?: if (useOpaque) colors.solidRim else colors.rim
+    val rim = rimOverride ?: if (!canLiveBlur) colors.solidRim else colors.rim
     return surface
         .clip(shape)
         .border(0.5.dp, rim, shape)
@@ -645,16 +660,17 @@ fun <T : Any> HeldContextMenu(
         }
     }
 
-    val useBlur = !reduceMotion && !preferOpaqueOverVideo && hazeState != null
-    val plateColor = (if (colors.dark) Color.Black else Color.White).copy(
-        alpha = if (useBlur) 0.50f else 0.86f,
+    val glassSourceReady = LocalGlassSourceReady.current
+    val useBlur = glassSourceReady && !reduceMotion && !preferOpaqueOverVideo && hazeState != null
+    val plateColor = (if (colors.dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)).copy(
+        alpha = if (useBlur) 0.72f else 0.92f,
     )
-    val hairline = if (colors.dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+    val hairline = if (colors.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
     val scrimColor = when {
         !useBlur && colors.dark -> Color.Black.copy(alpha = 0.62f)
         !useBlur -> Color.Black.copy(alpha = 0.36f)
-        colors.dark -> Color.Black.copy(alpha = 0.32f)
-        else -> Color.Black.copy(alpha = 0.12f)
+        colors.dark -> Color.Black.copy(alpha = 0.42f)
+        else -> Color.Black.copy(alpha = 0.16f)
     }
 
     val plateShape = RoundedCornerShape(HeldPlateRadius)
@@ -678,7 +694,7 @@ fun <T : Any> HeldContextMenu(
             .containMenuGestures()
             .then(if (open) Modifier else Modifier.pointerInput(Unit) { swallowAllPointers() }),
         content = {
-            // Backdrop blur + dim scrim.
+            // Backdrop blur + mandatory dim scrim so background rows & nav bar never bleed through.
             Box(
                 Modifier
                     .fillMaxSize()
@@ -687,9 +703,10 @@ fun <T : Any> HeldContextMenu(
                         if (useBlur && hazeState != null) {
                             Modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = scrimStyle)
                         } else {
-                            Modifier.background(scrimColor)
+                            Modifier
                         },
                     )
+                    .background(scrimColor)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
