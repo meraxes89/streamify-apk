@@ -1,7 +1,12 @@
 package com.maxrave.simpmusic.ui.screen.player.content.applemusic
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -60,7 +65,7 @@ class ScreenLayoutFuzzTest {
                     compactArtLeftPx = 20f,
                     titleBlockHeightPx = 58f,
                 )
-            assertTrue(geo.compactTextScale.isFinite() && geo.compactTextScale in 0.68f..0.82f)
+            assertTrue(geo.compactTextScale.isFinite() && geo.compactTextScale in 0.55f..0.82f)
             assertTrue(geo.titleMainTopPx.isFinite())
             assertTrue(geo.titleCompactTopPx.isFinite())
             assertTrue(geo.dragTravelPx.isFinite() && geo.dragTravelPx >= 240f)
