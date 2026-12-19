@@ -58,6 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
+import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
 import com.maxrave.simpmusic.ui.icon.AutoGraph
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.ContentCopy
@@ -385,6 +387,48 @@ fun BlendStoryModal(
                         IconButton(onClick = onDismiss) {
                             Icon(imageVector = SimpIcons.Close, contentDescription = "Close story")
                         }
+                    }
+                }
+
+                // Single-pointer accessible Previous / Next controls mirroring tap zones (WCAG 2.5.7 / 2.1.1)
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp, vertical = 24.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                if (pagerState.currentPage > 0) {
+                                    pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                                }
+                            }
+                        },
+                        enabled = pagerState.currentPage > 0,
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.ArrowBackIosNew,
+                            contentDescription = "Previous slide",
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                if (pagerState.currentPage < 2) {
+                                    pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                }
+                            }
+                        },
+                        enabled = pagerState.currentPage < 2,
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.ArrowForwardIos,
+                            contentDescription = "Next slide",
+                        )
                     }
                 }
             }
