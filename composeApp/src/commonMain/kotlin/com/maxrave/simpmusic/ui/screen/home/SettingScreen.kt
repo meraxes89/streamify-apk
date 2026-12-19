@@ -699,7 +699,9 @@ fun SettingScreen(
     val volumeBoostPercent by viewModel.volumeBoostPercent.collectAsStateWithLifecycle()
     val skipSilent by remember { viewModel.skipSilent.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = false)
     val savePlaybackState by remember { viewModel.savedPlaybackState.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = false)
-    val killServiceOnExit by remember { viewModel.killServiceOnExit.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = true)
+    // Null until the DataStore flow's first emission: the switch stays disabled rather than
+    // rendering a guessed ON state that may not match the persisted preference.
+    val killServiceOnExit by remember { viewModel.killServiceOnExit.map { it?.let { s -> s == TRUE } } }.collectAsStateWithLifecycle(initialValue = null)
     val mainLyricsProvider by viewModel.mainLyricsProvider.collectAsStateWithLifecycle()
     val lyricsOffsetMs by viewModel.lyricsOffsetMs.collectAsStateWithLifecycle()
     val youtubeSubtitleLanguage by viewModel.youtubeSubtitleLanguage.collectAsStateWithLifecycle()
@@ -2029,7 +2031,8 @@ fun SettingScreen(
                     SettingItem(
                         title = stringResource(Res.string.kill_service_on_exit),
                         subtitle = stringResource(Res.string.kill_service_on_exit_description),
-                        switch = (killServiceOnExit to { viewModel.setKillServiceOnExit(it) }),
+                        switch = ((killServiceOnExit == true) to { viewModel.setKillServiceOnExit(it) }),
+                        isEnable = killServiceOnExit != null,
                     )
                 }
                 // Crossfade (all platforms)

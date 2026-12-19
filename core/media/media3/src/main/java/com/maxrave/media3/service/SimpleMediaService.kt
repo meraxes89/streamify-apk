@@ -38,6 +38,7 @@ import com.maxrave.media3.session.NotificationInvalidator
 import com.maxrave.media3.session.PlaybackPreferencesCache
 import com.maxrave.media3.session.PlaybackSessionHost
 import com.maxrave.media3.session.ReleaseReason
+import com.maxrave.media3.session.SessionLifecycle
 import com.maxrave.media3.session.SessionRegistryPort
 import com.maxrave.media3.utils.CoilBitmapLoader
 import com.maxrave.media3.utils.sizeLimitedForSession
@@ -59,7 +60,7 @@ internal fun interface MediaSessionCallbackFactory {
 }
 
 @UnstableApi
-internal class SimpleMediaService :
+class SimpleMediaService :
     MediaLibraryService(),
     KoinComponent {
     // Session-level player from DI: the ForwardingPlayer wrapped with Cast support in the
@@ -246,18 +247,103 @@ internal class SimpleMediaService :
     @UnstableApi
     override fun onTaskRemoved(rootIntent: Intent?) {
         Logger.w("Service", "Simple Media Service Task Removed")
-        val decision =
-            PlaybackLifecyclePolicy.decideOnTaskRemoved(
-                killServiceOnExit = preferencesCache.killServiceOnExit,
-                playWhenReady = mediaSession?.player?.playWhenReady == true,
-                playbackState = mediaSession?.player?.playbackState ?: PlayerConstants.STATE_IDLE,
-            )
+        val decision = decideOnTaskRemoved()
+        logTaskRemovedDecision(decision, viaFallback = false, rootComponent = rootIntent?.component?.flattenToString())
         if (decision == TaskRemovedDecision.STOP_AND_RELEASE) {
-            release(ReleaseReason.TASK_REMOVED)
-            stopSelf()
+            stopAndReleaseOnTaskRemoved()
         } else {
             super.onTaskRemoved(rootIntent)
         }
+    }
+
+    /**
+     * OEM task-removed fallback, called by `MainActivity` 300 ms after a finishing destroy when
+     * no task remains — only meaningful if the platform never delivered [onTaskRemoved] (stock
+     * AOSP always does, for started services). Generation-fenced: a no-op when the captured
+     * generation no longer matches the active session (already handled, or a new session has
+     * since attached), and [release] is idempotent, so a late platform callback stays harmless.
+     */
+    @UnstableApi
+    fun handleTaskRemovedFallback(expectedGeneration: Long) {
+        val session = activeSession ?: return
+        if (expectedGeneration != 0L && session.generation != expectedGeneration) {
+            Logger.w(
+                "Service",
+                "TASK_REMOVED_FALLBACK_SKIP sessionGen=${session.generation} expected=$expectedGeneration",
+            )
+            return
+        }
+        val decision = decideOnTaskRemoved()
+        logTaskRemovedDecision(decision, viaFallback = true, rootComponent = null)
+        if (decision == TaskRemovedDecision.STOP_AND_RELEASE) {
+            stopAndReleaseOnTaskRemoved()
+        }
+    }
+
+    private fun decideOnTaskRemoved(): TaskRemovedDecision =
+        PlaybackLifecyclePolicy.decideOnTaskRemoved(
+            killServiceOnExit = preferencesCache.killServiceOnExit,
+            playWhenReady = mediaSession?.player?.playWhenReady == true,
+            playbackState = mediaSession?.player?.playbackState ?: PlayerConstants.STATE_IDLE,
+        )
+
+    /** Structured decision-boundary line: one swipe proves poisoned-pref vs OEM-drop vs handled. */
+    private fun logTaskRemovedDecision(
+        decision: TaskRemovedDecision,
+        viaFallback: Boolean,
+        rootComponent: String?,
+    ) {
+        Logger.w(
+            "Service",
+            "TASK_REMOVED_DECISION viaFallback=$viaFallback " +
+                "killPref=${preferencesCache.killServiceOnExit} " +
+                "prefOrigin=${preferencesCache.killServiceOnExitOrigin} " +
+                "playWhenReady=${mediaSession?.player?.playWhenReady == true} " +
+                "playbackState=${mediaSession?.player?.playbackState ?: PlayerConstants.STATE_IDLE} " +
+                "sessionGen=${activeSession?.generation} decision=$decision rootComponent=$rootComponent",
+        )
+    }
+
+    private fun stopAndReleaseOnTaskRemoved() {
+        val session = activeSession
+        val sessionPlayer = mediaSession?.player
+        scheduleAudioSurvivedTripwire(session, sessionPlayer)
+        release(ReleaseReason.TASK_REMOVED)
+        stopSelf()
+    }
+
+    /**
+     * Day-2 tripwire: half a second after a STOP_AND_RELEASE decision, the captured session must
+     * be RELEASED and its player silent. Anything else means audio survived a swipe-away the
+     * user (and the policy) expected to end playback — logged at error level so it lands in the
+     * exported app/error logs instead of silently recurring.
+     */
+    private fun scheduleAudioSurvivedTripwire(
+        session: DefaultPlaybackSession?,
+        sessionPlayer: Player?,
+    ) {
+        val generation = session?.generation ?: -1L
+        Handler(Looper.getMainLooper()).postDelayed(
+            {
+                val currentGeneration = activeSession?.generation
+                val sameSessionUnhandled =
+                    session != null && session.lifecycle != SessionLifecycle.RELEASED
+                val sameGenerationActive = currentGeneration != null && currentGeneration == generation
+                val stillPlaying =
+                    runCatching { sessionPlayer?.isPlaying == true }.getOrDefault(false) &&
+                        (currentGeneration == null || currentGeneration == generation)
+                if (sameSessionUnhandled || sameGenerationActive || stillPlaying) {
+                    Logger.e(
+                        "Service",
+                        "TASK_REMOVED_AUDIO_SURVIVED gen=$generation activeGen=$currentGeneration " +
+                            "lifecycle=${session?.lifecycle} stillPlaying=$stillPlaying " +
+                            "killPref=${preferencesCache.killServiceOnExit} " +
+                            "prefOrigin=${preferencesCache.killServiceOnExitOrigin}",
+                    )
+                }
+            },
+            AUDIO_SURVIVED_TRIPWIRE_DELAY_MS,
+        )
     }
 
     // Can't inject by Koin because it depends on service and session-scoped collaborators.
@@ -494,5 +580,6 @@ internal class SimpleMediaService :
 
     companion object {
         private val sessionGenerationCounter = AtomicLong(0L)
+        private const val AUDIO_SURVIVED_TRIPWIRE_DELAY_MS = 500L
     }
 }
