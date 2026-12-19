@@ -9,12 +9,8 @@ class CiOfflineTest {
     fun policySkipsAllRemoteBootWorkOnlyWhenEnabled() {
         assertTrue(CiOfflinePolicy.skipSduiNetwork(enabled = true))
         assertTrue(CiOfflinePolicy.skipGreetingSync(enabled = true))
-        assertTrue(CiOfflinePolicy.skipUpdateCheck(enabled = true))
-        assertTrue(CiOfflinePolicy.skipBackgroundSync(enabled = true))
 
         assertFalse(CiOfflinePolicy.skipSduiNetwork(enabled = false))
         assertFalse(CiOfflinePolicy.skipGreetingSync(enabled = false))
-        assertFalse(CiOfflinePolicy.skipUpdateCheck(enabled = false))
-        assertFalse(CiOfflinePolicy.skipBackgroundSync(enabled = false))
     }
 }

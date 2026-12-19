@@ -17,8 +17,4 @@ object CiOfflinePolicy {
     fun skipSduiNetwork(enabled: Boolean): Boolean = enabled
 
     fun skipGreetingSync(enabled: Boolean): Boolean = enabled
-
-    fun skipUpdateCheck(enabled: Boolean): Boolean = enabled
-
-    fun skipBackgroundSync(enabled: Boolean): Boolean = enabled
 }

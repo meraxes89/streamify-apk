@@ -200,17 +200,17 @@ class SimpMusicApplication :
         // from instrumentation/logcat scans (ANDROID-1 was hidden this way). Skip it.
         if (!BuildConfig.CI_FAIL_FAST) {
             CaocConfig.Builder
-            .create()
-            .backgroundMode(CaocConfig.BACKGROUND_MODE_SILENT) // default: CaocConfig.BACKGROUND_MODE_SHOW_CUSTOM
-            .enabled(true) // default: true
-            .showErrorDetails(true) // default: true
-            .showRestartButton(true) // default: true
-            .errorDrawable(R.mipmap.ic_launcher_round)
-            .logErrorOnRestart(false) // default: true
-            .trackActivities(true) // default: false
-            .minTimeBetweenCrashesMs(2000) // default: 3000 //default: bug image
-            .restartActivity(MainActivity::class.java) // default: null (your app's launch activity)
-            .apply()
+                .create()
+                .backgroundMode(CaocConfig.BACKGROUND_MODE_SILENT) // default: CaocConfig.BACKGROUND_MODE_SHOW_CUSTOM
+                .enabled(true) // default: true
+                .showErrorDetails(true) // default: true
+                .showRestartButton(true) // default: true
+                .errorDrawable(R.mipmap.ic_launcher_round)
+                .logErrorOnRestart(false) // default: true
+                .trackActivities(true) // default: false
+                .minTimeBetweenCrashesMs(2000) // default: 3000 //default: bug image
+                .restartActivity(MainActivity::class.java) // default: null (your app's launch activity)
+                .apply()
         }
 
         AppContext.apply {
