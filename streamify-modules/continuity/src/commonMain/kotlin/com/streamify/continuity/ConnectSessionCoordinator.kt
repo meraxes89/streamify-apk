@@ -83,6 +83,29 @@ enum class QueueWindowHydration {
     FULL,
 }
 
+/**
+ * Synchronous hardware-truth sample read on the playback control thread (Main on Android).
+ * Active Speakers sample this directly for heartbeats and buffering transitions rather than
+ * echoing their own dead-reckoned clock.
+ */
+data class HardwarePlaybackSnapshot(
+    val queueItemId: String,
+    val trackId: String,
+    val queueVersion: Long,
+    val positionMs: Long,
+    val bufferedPositionMs: Long,
+    val durationMs: Long,
+    val isPlaying: Boolean,
+    val isBuffering: Boolean,
+    val playbackSpeed: Float = 1.0f,
+    val repeatMode: ConnectRepeatMode = ConnectRepeatMode.OFF,
+    val shuffleEnabled: Boolean = false,
+    val sampledAtMonoMs: Long = 0L,
+) {
+    val effectiveRate: Float
+        get() = if (isPlaying && !isBuffering) playbackSpeed else 0f
+}
+
 data class ConnectSessionState(
     val selfDeviceId: String = "",
     val role: ConnectRole = ConnectRole.IDLE,
@@ -110,9 +133,9 @@ data class ConnectSessionState(
     val quarantineReason: String? = null,
 ) {
     fun computePlayheadMs(nowServerMs: Long): Long {
-        if (!isPlaying || isBuffering) return anchorPosMs.coerceIn(0L, durationMs.coerceAtLeast(anchorPosMs))
+        val effectiveRate = if (isPlaying && !isBuffering) playbackRate else 0f
         val elapsed = (nowServerMs - anchorServerMs).coerceAtLeast(0L)
-        val raw = anchorPosMs + (elapsed * playbackRate).toLong()
+        val raw = anchorPosMs + (elapsed * effectiveRate).toLong()
         return if (durationMs > 0L) raw.coerceIn(0L, durationMs) else raw.coerceAtLeast(0L)
     }
 }
@@ -1057,17 +1080,35 @@ class ConnectSessionCoordinator(
 
     /**
      * Emits a periodic reconciliation `STATE_SYNC` from the `ACTIVE_SPEAKER` so any dropped
-     * `ack=false` broadcast self-heals on controllers.
+     * `ack=false` broadcast self-heals on controllers. When [hardwareSnapshot] is supplied,
+     * the heartbeat broadcasts sampled hardware truth rather than dead-reckoned receiver math.
      */
-    fun emitReconciliationHeartbeat() = lock.withLock {
+    fun emitReconciliationHeartbeat(
+        hardwareSnapshot: HardwarePlaybackSnapshot? = null,
+    ) = lock.withLock {
         val cur = _state.value
         if (cur.role != ConnectRole.ACTIVE_SPEAKER) return
         val now = nowServerMs()
-        val next = cur.copy(
-            stateSeq = cur.stateSeq + 1L,
-            anchorPosMs = cur.computePlayheadMs(now),
-            anchorServerMs = now,
-        )
+        val next = if (hardwareSnapshot != null) {
+            cur.copy(
+                stateSeq = cur.stateSeq + 1L,
+                isPlaying = hardwareSnapshot.isPlaying,
+                isBuffering = hardwareSnapshot.isBuffering,
+                playbackRate = hardwareSnapshot.playbackSpeed,
+                anchorPosMs = hardwareSnapshot.positionMs.coerceAtLeast(0L),
+                anchorServerMs = now,
+                durationMs = hardwareSnapshot.durationMs.takeIf { it > 0L } ?: cur.durationMs,
+                currentQueueItemId = hardwareSnapshot.queueItemId.ifBlank { cur.currentQueueItemId },
+                shuffleEnabled = hardwareSnapshot.shuffleEnabled,
+                repeatMode = hardwareSnapshot.repeatMode,
+            )
+        } else {
+            cur.copy(
+                stateSeq = cur.stateSeq + 1L,
+                anchorPosMs = cur.computePlayheadMs(now),
+                anchorServerMs = now,
+            )
+        }
         confirmedRemoteState = next
         _state.value = next
         broadcastStateSync(lastCmdId = null)

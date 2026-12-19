@@ -1,5 +1,6 @@
 package com.streamify.continuity
 
+import com.streamify.continuity.bridge.BufferingEdgeDebouncer
 import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.continuity.bridge.ConnectPlayerPort
 import com.streamify.continuity.bridge.PreBufferHandle
@@ -1082,5 +1083,34 @@ class ConnectQuarantineAndBridgeTest {
             underflowed = true
         }
         assertTrue(underflowed)
+    }
+
+    @Test
+    fun c3BufferingEdgeDebouncerDelaysEnterAndEmitsExitImmediately() = runTest {
+        val edges = mutableListOf<Boolean>()
+        val debouncer = BufferingEdgeDebouncer(scope = this, enterDebounceMs = 200L) { edges.add(it) }
+
+        // Brief 100 ms stall does not emit buffering=true
+        debouncer.onBufferingSample(true)
+        advanceTimeBy(100L)
+        runCurrent()
+        assertEquals(emptyList(), edges)
+        debouncer.onBufferingSample(false)
+        advanceTimeBy(250L)
+        runCurrent()
+        assertEquals(emptyList(), edges)
+
+        // Sustained stall emits true at 200 ms, then false immediately (0 ms) on exit
+        debouncer.onBufferingSample(true)
+        advanceTimeBy(199L)
+        runCurrent()
+        assertEquals(emptyList(), edges)
+        advanceTimeBy(1L)
+        runCurrent()
+        assertEquals(listOf(true), edges)
+
+        debouncer.onBufferingSample(false)
+        runCurrent()
+        assertEquals(listOf(true, false), edges)
     }
 }

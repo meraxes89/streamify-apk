@@ -12,6 +12,7 @@ import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
 import com.maxrave.domain.mediaservice.handler.RepeatState
+import com.maxrave.domain.mediaservice.handler.SimpleMediaState
 import com.maxrave.domain.repository.ListenTogetherRepository
 import com.maxrave.common.MERGING_DATA_TYPE
 import com.streamify.continuity.ConnectRole
@@ -19,6 +20,7 @@ import com.streamify.continuity.ConnectSessionCoordinator
 import com.streamify.continuity.ConnectTransportPort
 import com.streamify.continuity.ContinuityEffect
 import com.streamify.continuity.HandoffClaimOutcome
+import com.streamify.continuity.HardwarePlaybackSnapshot
 import com.streamify.continuity.protocol.ConnectCommand
 import com.streamify.continuity.protocol.ConnectCommandType
 import com.streamify.continuity.protocol.ConnectQueueWindowItem
@@ -137,6 +139,44 @@ class RemoteMutationGate(
         if (remaining == 0 && resyncPending.compareAndSet(true, false)) {
             onResyncNeeded()
         }
+    }
+}
+
+/**
+ * Asymmetric edge debouncer for buffering state transitions:
+ * - `false -> true`: waits [enterDebounceMs] (200 ms) so brief seek/track-switch stalls don't spam.
+ * - `true -> false`: cancels pending enter debounce and emits immediately (0 ms) to unfreeze controllers.
+ */
+class BufferingEdgeDebouncer(
+    private val scope: CoroutineScope,
+    private val enterDebounceMs: Long = BUFFERING_ENTER_DEBOUNCE_MS,
+    private val onEdge: (isBuffering: Boolean) -> Unit,
+) {
+    private var lastReportedBuffering: Boolean = false
+    private var pendingEnterJob: Job? = null
+
+    fun onBufferingSample(isBuffering: Boolean) {
+        if (isBuffering) {
+            if (lastReportedBuffering || pendingEnterJob?.isActive == true) return
+            pendingEnterJob = scope.launch {
+                delay(enterDebounceMs)
+                lastReportedBuffering = true
+                onEdge(true)
+            }
+        } else {
+            pendingEnterJob?.cancel()
+            pendingEnterJob = null
+            if (lastReportedBuffering) {
+                lastReportedBuffering = false
+                onEdge(false)
+            }
+        }
+    }
+
+    fun reset() {
+        pendingEnterJob?.cancel()
+        pendingEnterJob = null
+        lastReportedBuffering = false
     }
 }
 
@@ -774,6 +814,30 @@ class ConnectPlaybackBridge(
             }
 
             activeScope.launch(mainDispatcher) {
+                val bufferingDebouncer = BufferingEdgeDebouncer(this) { _ ->
+                    if (mutationGate.isActive) {
+                        mutationGate.markResyncPending()
+                        return@BufferingEdgeDebouncer
+                    }
+                    if (coordinator.state.value.role == ConnectRole.ACTIVE_SPEAKER) {
+                        publishHardwareSnapshot(handler, lastCmdId = null)
+                    }
+                }
+                try {
+                    handler.simpleMediaState
+                        .map { it is SimpleMediaState.Buffering || it is SimpleMediaState.Loading }
+                        .distinctUntilChanged()
+                        .collect { isBuffering ->
+                            bufferingDebouncer.onBufferingSample(
+                                isBuffering || handler.player.playbackState == PlayerConstants.STATE_BUFFERING,
+                            )
+                        }
+                } finally {
+                    bufferingDebouncer.reset()
+                }
+            }
+
+            activeScope.launch(mainDispatcher) {
                 handler.controlState
                     .map { Triple(it.isPlaying, it.isShuffle, it.repeatState.toConnectRepeatMode()) }
                     .distinctUntilChanged()
@@ -880,6 +944,7 @@ class ConnectPlaybackBridge(
         }
 
         // 6. Reconciliation heartbeat on ACTIVE_SPEAKER (10s playing / 30s paused)
+        // Samples real hardware position on mainDispatcher — never echoes dead-reckoned math.
         activeScope.launch {
             while (isActive) {
                 val cur = coordinator.state.value
@@ -890,7 +955,15 @@ class ConnectPlaybackBridge(
                 }
                 delay(intervalMs)
                 if (coordinator.state.value.role == ConnectRole.ACTIVE_SPEAKER) {
-                    coordinator.emitReconciliationHeartbeat()
+                    val handler = mediaPlayerHandler
+                    if (handler != null) {
+                        val snapshot = withContext(mainDispatcher) {
+                            sampleHardwareSnapshot(handler)
+                        }
+                        coordinator.emitReconciliationHeartbeat(snapshot)
+                    } else {
+                        coordinator.emitReconciliationHeartbeat()
+                    }
                 }
             }
         }
@@ -1041,49 +1114,86 @@ class ConnectPlaybackBridge(
         coordinator.shutdown()
     }
 
-    private fun publishHardwareSnapshot(
+    private fun sampleHardwareSnapshot(
         handler: MediaPlayerHandler,
         currentTrack: ConnectQueueWindowItem? = null,
-        lastCmdId: String? = null,
-    ) {
+    ): HardwarePlaybackSnapshot {
         val control = handler.controlState.value
         val curState = coordinator.state.value
+        val mediaState = handler.simpleMediaState.value
+        val isBuffering = handler.player.playbackState == PlayerConstants.STATE_BUFFERING ||
+            mediaState is SimpleMediaState.Buffering ||
+            mediaState is SimpleMediaState.Loading
+        val dur = handler.getPlayerDuration().takeIf { it > 0L }
+            ?: currentTrack?.durationMs
+            ?: curState.durationMs
+        val pos = handler.getProgress().coerceAtLeast(0L)
+        val bufferedPos = handler.player.bufferedPosition.coerceAtLeast(0L)
         val effectiveTrackId = currentTrack?.trackId
             ?: handler.nowPlayingState.value.songEntity?.videoId
             ?: curState.windowTracks.firstOrNull { it.queueItemId == curState.currentQueueItemId }?.trackId
             ?: ""
         val effectiveQueueItemId = currentTrack?.queueItemId ?: curState.currentQueueItemId ?: ""
-        val identityKey = LocalPublishIdentityKey(
+        return HardwarePlaybackSnapshot(
             queueItemId = effectiveQueueItemId,
             trackId = effectiveTrackId,
             queueVersion = curState.queueVersion,
+            positionMs = pos,
+            bufferedPositionMs = bufferedPos,
+            durationMs = dur,
             isPlaying = control.isPlaying,
-            isBuffering = false,
+            isBuffering = isBuffering,
+            playbackSpeed = curState.playbackRate,
             repeatMode = control.repeatState.toConnectRepeatMode(),
             shuffleEnabled = control.isShuffle,
-            playbackSpeed = curState.playbackRate,
+            sampledAtMonoMs = monotonicMs(),
         )
-        // Skip duplicate non-command emissions for the exact same queue occurrence & state.
-        if (lastCmdId == null && currentTrack == null && identityKey == lastPublishedIdentityKey) {
+    }
+
+    private fun publishHardwareSnapshot(
+        handler: MediaPlayerHandler,
+        currentTrack: ConnectQueueWindowItem? = null,
+        lastCmdId: String? = null,
+    ) {
+        val snapshot = sampleHardwareSnapshot(handler, currentTrack)
+        val curState = coordinator.state.value
+        val identityKey = LocalPublishIdentityKey(
+            queueItemId = snapshot.queueItemId,
+            trackId = snapshot.trackId,
+            queueVersion = snapshot.queueVersion,
+            isPlaying = snapshot.isPlaying,
+            isBuffering = snapshot.isBuffering,
+            repeatMode = snapshot.repeatMode,
+            shuffleEnabled = snapshot.shuffleEnabled,
+            playbackSpeed = snapshot.playbackSpeed,
+        )
+        val driftMs = kotlin.math.abs(
+            snapshot.positionMs - curState.computePlayheadMs(
+                realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs()),
+            ),
+        )
+        // Skip duplicate non-command emissions for the exact same queue occurrence & state
+        // unless hardware position drifted beyond the re-anchor threshold.
+        if (lastCmdId == null &&
+            currentTrack == null &&
+            identityKey == lastPublishedIdentityKey &&
+            driftMs <= DRIFT_REANCHOR_THRESHOLD_MS
+        ) {
             return
         }
         lastPublishedIdentityKey = identityKey
 
-        val dur = handler.getPlayerDuration().takeIf { it > 0L }
-            ?: currentTrack?.durationMs
-            ?: curState.durationMs
-        val pos = handler.getProgress().coerceAtLeast(0L)
         val vol = (handler.player.volume * 100f).toInt().coerceIn(0, 100)
         coordinator.publishLocalPlayerState(
-            isPlaying = control.isPlaying,
-            isBuffering = false,
-            positionMs = pos,
-            durationMs = dur,
+            isPlaying = snapshot.isPlaying,
+            isBuffering = snapshot.isBuffering,
+            positionMs = snapshot.positionMs,
+            durationMs = snapshot.durationMs,
             volumePct = vol,
             currentQueueItemId = currentTrack?.queueItemId ?: curState.currentQueueItemId,
             lastCmdId = lastCmdId,
-            shuffleEnabled = control.isShuffle,
-            repeatMode = control.repeatState.toConnectRepeatMode(),
+            shuffleEnabled = snapshot.shuffleEnabled,
+            repeatMode = snapshot.repeatMode,
             currentTrack = currentTrack,
         )
     }
@@ -1430,6 +1540,8 @@ private const val CHECKPOINT_RETRY_BASE_MS = 500L
 private const val CHECKPOINT_RETRY_MAX_MS = 5_000L
 private const val MIN_PAUSE_FLUSH_INTERVAL_MS = 2_000L
 private const val HARDWARE_DEBOUNCE_MS = 60L
+private const val BUFFERING_ENTER_DEBOUNCE_MS = 200L
+private const val DRIFT_REANCHOR_THRESHOLD_MS = 250L
 private const val RECONCILIATION_PLAYING_MS = 10_000L
 private const val RECONCILIATION_PAUSED_MS = 30_000L
 private const val CLOCK_BURST_PROBES = 3

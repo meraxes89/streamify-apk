@@ -1087,4 +1087,122 @@ class ConnectSessionSimulationTest {
         assertEquals("q_2", decoded.currentQueueItemId)
         assertEquals(2, coord.state.value.windowTracks.size)
     }
+
+    @Test
+    fun c2ReconciliationHeartbeatBroadcastsHardwareTruthNotDeadReckonedMath() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var nowMs = 32_000L
+        val broadcasts = mutableListOf<Pair<String, JsonObject>>()
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean {
+                broadcasts.add(eventName to payload)
+                return true
+            }
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { nowMs }, dispatcher = dispatcher)
+        coord.initialize("dev-spk")
+        val track = ConnectQueueWindowItem("q1", "V", "vid-1", title = "Song", durationMs = 180_000L)
+        coord.becomeActiveSpeaker(epoch = 2L, track = track, isPlaying = true, positionMs = 32_000L)
+        broadcasts.clear()
+
+        // Advance clock by 10s so dead-reckoning projects 42_000 ms, while hardware stalled at 35_000 ms
+        nowMs += 10_000L
+        assertEquals(42_000L, coord.state.value.computePlayheadMs(nowMs))
+
+        val hardwareSnapshot = HardwarePlaybackSnapshot(
+            queueItemId = "q1",
+            trackId = "vid-1",
+            queueVersion = coord.state.value.queueVersion,
+            positionMs = 35_000L,
+            bufferedPositionMs = 36_000L,
+            durationMs = 180_000L,
+            isPlaying = true,
+            isBuffering = false,
+            playbackSpeed = 1.0f,
+            sampledAtMonoMs = nowMs,
+        )
+        coord.emitReconciliationHeartbeat(hardwareSnapshot)
+
+        val syncPayload = broadcasts.lastOrNull { it.first == ConnectEventNames.STATE_SYNC }?.second
+        val decoded = json.decodeFromJsonElement<ConnectStateSync>(syncPayload!!)
+        assertEquals(35_000L, decoded.anchorPosMs)
+        assertEquals(35_000L, coord.state.value.anchorPosMs)
+    }
+
+    @Test
+    fun c3BufferingFreezesPlayheadUntilReadyResumes() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var nowMs = 10_000L
+        val transport = object : ConnectTransportPort {
+            override fun broadcast(eventName: String, payload: JsonObject): Boolean = true
+            override suspend fun claimEpoch(
+                expectedEpoch: Long,
+                deviceId: String,
+                trackId: String?,
+                positionMs: Long,
+                durationMs: Long?,
+                sourceContext: String,
+                sourceId: String?,
+                trackTitle: String?,
+                artistName: String?,
+                artworkUrl: String?,
+            ): HandoffClaimOutcome = HandoffClaimOutcome.Won(expectedEpoch + 1L)
+        }
+        val coord = ConnectSessionCoordinator(transport, { nowMs }, dispatcher = dispatcher)
+        coord.initialize("dev-ctrl")
+
+        // Playing at 10_000 ms -> enters buffering for 4_000 ms
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-spk",
+                        handoffEpoch = 1L,
+                        stateSeq = 1L,
+                        isPlaying = true,
+                        isBuffering = true,
+                        anchorPosMs = 10_000L,
+                        anchorServerMs = nowMs,
+                        durationMs = 180_000L,
+                    ),
+                ),
+            ).jsonObject,
+        )
+        nowMs += 4_000L
+        assertEquals(10_000L, coord.state.value.computePlayheadMs(nowMs))
+
+        // Resumes STATE_READY at 10_000 ms -> playhead immediately advances again
+        coord.onBroadcastReceived(
+            ConnectEventNames.STATE_SYNC,
+            json.parseToJsonElement(
+                json.encodeToString(
+                    ConnectStateSync(
+                        activeDeviceId = "dev-spk",
+                        handoffEpoch = 1L,
+                        stateSeq = 2L,
+                        isPlaying = true,
+                        isBuffering = false,
+                        anchorPosMs = 10_000L,
+                        anchorServerMs = nowMs,
+                        durationMs = 180_000L,
+                    ),
+                ),
+            ).jsonObject,
+        )
+        nowMs += 2_000L
+        assertEquals(12_000L, coord.state.value.computePlayheadMs(nowMs))
+    }
 }
