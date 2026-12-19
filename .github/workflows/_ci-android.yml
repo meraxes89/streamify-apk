@@ -191,6 +191,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           set -o pipefail
           TASKS=""
@@ -198,6 +200,7 @@ jobs:
           if [ "${{ inputs.build_vivo }}" = "true" ]; then TASKS="$TASKS :vivoAndroidApp:assembleRelease"; fi
           if [ -z "$TASKS" ]; then echo "No Android targets selected."; exit 0; fi
           ./gradlew $TASKS \
+            -PisFullBuild=true \
             -PskipExternalNativeBuild=true \
             --build-cache --configuration-cache \
             --stacktrace 2>&1 | tee build.log
