@@ -111,6 +111,7 @@ internal fun AppleMusicQueueView(
     bottomDeckOverlayPadding: Dp = 0.dp,
     onHidePlayer: () -> Unit = {},
     onRevealPlayer: () -> Unit = {},
+    onAtTopChanged: (Boolean) -> Unit = {},
     extraNestedScrollConnection: NestedScrollConnection? = null,
     dataStoreManager: DataStoreManager = koinInject(),
     musicServiceHandler: MediaPlayerHandler = koinInject(),
@@ -138,6 +139,7 @@ internal fun AppleMusicQueueView(
             bottomDeckOverlayPadding = bottomDeckOverlayPadding,
             onHidePlayer = onHidePlayer,
             onRevealPlayer = onRevealPlayer,
+            onAtTopChanged = onAtTopChanged,
             extraNestedScrollConnection = extraNestedScrollConnection,
             dataStoreManager = dataStoreManager,
             musicServiceHandler = musicServiceHandler,
@@ -176,6 +178,7 @@ internal fun AppleMusicQueueBody(
     bottomDeckOverlayPadding: Dp = 0.dp,
     onHidePlayer: () -> Unit = {},
     onRevealPlayer: () -> Unit = {},
+    onAtTopChanged: (Boolean) -> Unit = {},
     extraNestedScrollConnection: NestedScrollConnection? = null,
     dataStoreManager: DataStoreManager = koinInject(),
     musicServiceHandler: MediaPlayerHandler = koinInject(),
@@ -216,6 +219,15 @@ internal fun AppleMusicQueueBody(
         )
 
         val lazyListState = rememberLazyListState()
+        val isAtTop by remember(lazyListState) {
+            derivedStateOf {
+                lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
+            }
+        }
+        val latestOnAtTopChanged by rememberUpdatedState(onAtTopChanged)
+        LaunchedEffect(isAtTop) {
+            latestOnAtTopChanged(isAtTop)
+        }
         val scrollHysteresisPx = with(localDensity) { QUEUE_DECK_SCROLL_HYSTERESIS_DP.toPx() }
         val latestOnHidePlayer by rememberUpdatedState(onHidePlayer)
         val latestOnRevealPlayer by rememberUpdatedState(onRevealPlayer)

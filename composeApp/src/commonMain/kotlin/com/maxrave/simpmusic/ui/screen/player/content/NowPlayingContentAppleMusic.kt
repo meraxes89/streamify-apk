@@ -21,6 +21,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +67,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -71,6 +75,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -79,6 +87,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -169,6 +178,7 @@ import com.maxrave.simpmusic.viewModel.UIEvent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -285,6 +295,8 @@ fun NowPlayingContentAppleMusic(
     var lyricsInteractionNonce by remember { mutableIntStateOf(0) }
     var measuredDeckHeightDp by remember { mutableStateOf(260.dp) }
     var measuredTitleHeightDp by remember { mutableStateOf(58.dp) }
+    var isQueueAtTop by remember { mutableStateOf(true) }
+    val flickThresholdPxPerSec = with(localDensity) { QUEUE_FLICK_VELOCITY_DP_PER_SEC.toPx() }
     val isDeckInteracting = isScrubbingSeekBar || isDraggingVolume || showOutputSheet
 
     // Keep viewState (saved across rotation/process death) and motionState in sync.
@@ -296,6 +308,12 @@ fun NowPlayingContentAppleMusic(
     LaunchedEffect(viewState, reduceMotion) {
         if (motionState.activePanel != viewState.toPanel() && !motionState.isQueueDragging) {
             motionState.selectPanel(target = viewState.toPanel(), scope = motionScope, reduceMotion = reduceMotion)
+        }
+    }
+    LaunchedEffect(motionState.activePanel) {
+        val panelView = motionState.activePanel.toView()
+        if (viewState != panelView && !motionState.isQueueDragging) {
+            viewState = panelView
         }
     }
     LaunchedEffect(motionState.activePanel, motionState.deckRequestedVisible, isDeckInteracting, lyricsInteractionNonce) {
@@ -376,6 +394,178 @@ fun NowPlayingContentAppleMusic(
                         )
                     }
                 val queueGlidePx = with(localDensity) { APPLE_MUSIC_QUEUE_GLIDE_DP.toPx() }
+                val latestDragTravelPx by rememberUpdatedState(morphGeo.dragTravelPx)
+                val latestIsQueueAtTop by rememberUpdatedState(isQueueAtTop)
+                val latestReduceMotion by rememberUpdatedState(reduceMotion)
+                val queueDismissNestedScroll =
+                    remember(motionState, motionScope, flickThresholdPxPerSec) {
+                        object : NestedScrollConnection {
+                            override fun onPreScroll(
+                                available: Offset,
+                                source: NestedScrollSource,
+                            ): Offset {
+                                if (motionState.isQueueDragging && source == NestedScrollSource.UserInput) {
+                                    val next = motionState.queueSlide.value - (available.y / latestDragTravelPx)
+                                    motionState.scrubQueueDrag(next, motionScope)
+                                    return Offset(0f, available.y)
+                                }
+                                return Offset.Zero
+                            }
+
+                            override fun onPostScroll(
+                                consumed: Offset,
+                                available: Offset,
+                                source: NestedScrollSource,
+                            ): Offset {
+                                if (
+                                    source == NestedScrollSource.UserInput &&
+                                    latestIsQueueAtTop &&
+                                    available.y > 0f &&
+                                    motionState.activePanel == AppleMusicPanel.QUEUE
+                                ) {
+                                    motionState.beginQueueDrag()
+                                    val next = motionState.queueSlide.value - (available.y / latestDragTravelPx)
+                                    motionState.scrubQueueDrag(next, motionScope)
+                                    return Offset(0f, available.y)
+                                }
+                                return Offset.Zero
+                            }
+
+                            override suspend fun onPreFling(available: Velocity): Velocity {
+                                if (motionState.isQueueDragging) {
+                                    motionState.settleQueueDrag(
+                                        velocityYPxPerSec = available.y,
+                                        dragTravelPx = latestDragTravelPx,
+                                        flickThresholdPxPerSec = flickThresholdPxPerSec,
+                                        startedInQueue = true,
+                                        scope = motionScope,
+                                        reduceMotion = latestReduceMotion,
+                                    )
+                                    viewState = motionState.activePanel.toView()
+                                    return available
+                                }
+                                return Velocity.Zero
+                            }
+                        }
+                    }
+                val mainQueueDragModifier =
+                    if (motionState.activePanel == AppleMusicPanel.MAIN) {
+                        Modifier.pointerInput(motionState, motionScope, flickThresholdPxPerSec) {
+                            val touchSlop = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val pointerId = down.id
+                                var totalDx = 0f
+                                var totalDy = 0f
+                                var claimed = false
+                                val velocityTracker = VelocityTracker()
+                                velocityTracker.addPosition(down.uptimeMillis, down.position)
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    if (!change.pressed) {
+                                        if (claimed) {
+                                            val vy = velocityTracker.calculateVelocity().y
+                                            motionState.settleQueueDrag(
+                                                velocityYPxPerSec = vy,
+                                                dragTravelPx = latestDragTravelPx,
+                                                flickThresholdPxPerSec = flickThresholdPxPerSec,
+                                                startedInQueue = false,
+                                                scope = motionScope,
+                                                reduceMotion = latestReduceMotion,
+                                            )
+                                            viewState = motionState.activePanel.toView()
+                                        }
+                                        break
+                                    }
+                                    val delta = change.position - change.previousPosition
+                                    totalDx += delta.x
+                                    totalDy += delta.y
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+
+                                    if (!claimed) {
+                                        // Only claim upward drags once vertical slop is crossed;
+                                        // horizontal swipes pass to HorizontalPager and downward
+                                        // swipes pass to the Now Playing sheet dismiss.
+                                        if (totalDy < -touchSlop && abs(totalDy) > abs(totalDx) * 1.25f) {
+                                            claimed = true
+                                            motionState.beginQueueDrag()
+                                            val next = motionState.queueSlide.value - (delta.y / latestDragTravelPx)
+                                            motionState.scrubQueueDrag(next, motionScope)
+                                            change.consume()
+                                        } else if (abs(totalDx) > touchSlop || totalDy > touchSlop) {
+                                            // Lost disambiguation to pager or sheet dismiss.
+                                            break
+                                        }
+                                    } else {
+                                        val next = motionState.queueSlide.value - (delta.y / latestDragTravelPx)
+                                        motionState.scrubQueueDrag(next, motionScope)
+                                        change.consume()
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                val headerQueueDragModifier =
+                    if (motionState.activePanel == AppleMusicPanel.QUEUE) {
+                        Modifier.pointerInput(motionState, motionScope, flickThresholdPxPerSec) {
+                            val touchSlop = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val pointerId = down.id
+                                var totalDx = 0f
+                                var totalDy = 0f
+                                var claimed = false
+                                val velocityTracker = VelocityTracker()
+                                velocityTracker.addPosition(down.uptimeMillis, down.position)
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    if (!change.pressed) {
+                                        if (claimed) {
+                                            val vy = velocityTracker.calculateVelocity().y
+                                            motionState.settleQueueDrag(
+                                                velocityYPxPerSec = vy,
+                                                dragTravelPx = latestDragTravelPx,
+                                                flickThresholdPxPerSec = flickThresholdPxPerSec,
+                                                startedInQueue = true,
+                                                scope = motionScope,
+                                                reduceMotion = latestReduceMotion,
+                                            )
+                                            viewState = motionState.activePanel.toView()
+                                        }
+                                        break
+                                    }
+                                    val delta = change.position - change.previousPosition
+                                    totalDx += delta.x
+                                    totalDy += delta.y
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+
+                                    if (!claimed) {
+                                        if (totalDy > touchSlop && abs(totalDy) > abs(totalDx) * 1.25f) {
+                                            claimed = true
+                                            motionState.beginQueueDrag()
+                                            val next = motionState.queueSlide.value - (delta.y / latestDragTravelPx)
+                                            motionState.scrubQueueDrag(next, motionScope)
+                                            change.consume()
+                                        } else if (abs(totalDx) > touchSlop || totalDy < -touchSlop) {
+                                            break
+                                        }
+                                    } else {
+                                        val next = motionState.queueSlide.value - (delta.y / latestDragTravelPx)
+                                        motionState.scrubQueueDrag(next, motionScope)
+                                        change.consume()
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
                 val currentActivePanel = motionState.activePanel
                 val displayPanel =
                     if (currentActivePanel != AppleMusicPanel.MAIN) currentActivePanel else motionState.lastPanel
@@ -469,6 +659,8 @@ fun NowPlayingContentAppleMusic(
                                                 reduceMotion = reduceMotion,
                                             )
                                         },
+                                        onAtTopChanged = { isQueueAtTop = it },
+                                        extraNestedScrollConnection = queueDismissNestedScroll,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -497,7 +689,7 @@ fun NowPlayingContentAppleMusic(
                     bottomDeckOverlayPadding = measuredDeckHeightDp,
                     morphProgress = { motionState.collapseProgress() },
                     morphGeometry = morphGeo,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().then(mainQueueDragModifier),
                 )
 
                 // Layer 2b: Single Title/Artist + Star/More Row — never unmounted or duplicated.
@@ -512,7 +704,7 @@ fun NowPlayingContentAppleMusic(
                     onMeasuredHeight = { heightDp ->
                         if (heightDp > 0.dp) measuredTitleHeightDp = heightDp
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(headerQueueDragModifier),
                 )
 
                 // Layer 2c: Single pinned overlay SlidingPlayerDeck.
@@ -2121,3 +2313,6 @@ private const val PAGE_COLOR_FADE_START = 0.92f
 // does not leave the user staring at an empty page. Not a fixed budget for the request itself:
 // lyrics arriving at any point cancel the wait outright.
 private const val LYRICS_ABSENCE_GRACE_MS = 2_500L
+
+// Velocity threshold matching the Unified Chrome Shell settle law (600 dp/s).
+private val QUEUE_FLICK_VELOCITY_DP_PER_SEC = 600.dp
