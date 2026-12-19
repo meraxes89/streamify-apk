@@ -1620,6 +1620,7 @@ internal fun ColumnScope.AppleMusicPlaybackControls(
             inactiveColor = sliderInk?.inactive ?: AppleMusicTrackInactive,
             onValueChange = { progressState.onValueChange(it * 100f) },
             vibrant = isSliderChromeVibrant(sliderInk, progressState.timeline.isCrossfading),
+            loading = state.mediaVersionSwitchState.isScrubberLoading,
             onValueChangeFinished = progressState.onValueChangeFinished,
             onActiveChanged = onScrubActiveChanged,
             modifier = Modifier.fillMaxWidth(),

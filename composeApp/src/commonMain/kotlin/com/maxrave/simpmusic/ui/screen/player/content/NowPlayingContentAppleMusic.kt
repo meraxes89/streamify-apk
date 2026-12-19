@@ -45,6 +45,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -904,8 +905,16 @@ private fun AppleMusicMainView(
         val showsClip = animatedArtwork != null && clipStill != null
 
         // The page itself. A video keeps the frosted cover behind it and a fullscreen canvas the black
-        // page, as before; everything else stands on the mesh, hung from where the artwork ends.
-        val meshPage = !fullscreenCanvas && !isVideoBackdrop
+        // page; everything else stands on the mesh, hung from where the artwork ends. Crossfade over
+        // 360 ms so switching into video mode settles smoothly and unmounts the mesh shader once hidden.
+        val wantMesh = !fullscreenCanvas && !isVideoBackdrop
+        val reduceMotion = LocalReduceMotion.current
+        val meshAlpha by animateFloatAsState(
+            targetValue = if (wantMesh) 1f else 0f,
+            animationSpec = if (reduceMotion) snap() else tween(360, easing = FastOutSlowInEasing),
+            label = "appleMusicMeshAlpha",
+        )
+        val meshPage = meshAlpha > 0.001f
         val mesh =
             if (meshPage) {
                 rememberAppleMusicMesh(
@@ -935,7 +944,7 @@ private fun AppleMusicMainView(
                 seam = meshSeam,
                 topHold = topHold,
                 sharedState = sharedMeshState,
-                modifier = Modifier.graphicsLayer { alpha = (1f - morphProgress() * 1.4f).coerceIn(0f, 1f) },
+                modifier = Modifier.graphicsLayer { alpha = meshAlpha * (1f - morphProgress() * 1.4f).coerceIn(0f, 1f) },
             )
         }
 
@@ -1808,6 +1817,12 @@ private fun AppleMusicArtworkPage(
                         // on its bottom-right, instead of being flung to the corners of the much
                         // taller zone (fullscreen ended up under the status bar, subtitles far
                         // below the picture).
+                        val reduceMotion = LocalReduceMotion.current
+                        val videoRevealAlpha by animateFloatAsState(
+                            targetValue = if (isVideoBackdrop) 1f else 0f,
+                            animationSpec = if (reduceMotion) snap() else tween(360, easing = FastOutSlowInEasing),
+                            label = "appleMusicVideoRevealAlpha",
+                        )
                         Box(
                             modifier =
                                 Modifier
@@ -1816,7 +1831,10 @@ private fun AppleMusicArtworkPage(
                                     .size(width = frameWidth, height = frameHeight)
                                     // A vertical video stands clear of the screen edges, so it is rounded
                                     // like a card; wide ones run edge to edge and stay square.
-                                    .then(if (ratio < 1f) Modifier.clip(ArtworkShape) else Modifier),
+                                    .then(if (ratio < 1f) Modifier.clip(ArtworkShape) else Modifier)
+                                    .graphicsLayer {
+                                        alpha = videoRevealAlpha * (1f - morphProgress() * 2f).coerceIn(0f, 1f)
+                                    },
                         ) {
                             TimelineMediaPlayerViewWithSubtitle(
                                 timelineFlow = state.timelineFlow,
@@ -1833,7 +1851,18 @@ private fun AppleMusicArtworkPage(
                                 isInPipMode = state.isInPipMode,
                                 mainTextStyle = typo().bodyLarge,
                                 translatedTextStyle = typo().bodyMedium,
+                                useTextureView = true,
+                                onFirstFrame = actions.onVideoFirstFrameRendered,
                             )
+
+                            AnimatedVisibility(
+                                visible = state.mediaVersionSwitchState.showVideoLoadingShutter && morphProgress() < 0.5f,
+                                enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(180, easing = FastOutSlowInEasing)),
+                                exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(280, easing = FastOutSlowInEasing)),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                VideoLoadingBackdrop(modifier = Modifier.fillMaxSize())
+                            }
 
                             // Classic/M3E's over-video controls, ported: fullscreen, ±5s, subtitles.
                             // A tap on the video toggles them; they auto-hide after 3s.
@@ -2316,3 +2345,18 @@ private const val LYRICS_ABSENCE_GRACE_MS = 2_500L
 
 // Velocity threshold matching the Unified Chrome Shell settle law (600 dp/s).
 private val QUEUE_FLICK_VELOCITY_DP_PER_SEC = 600.dp
+
+/** First-frame loading shutter rendered inside the inline video viewport (ADR-040). */
+@Composable
+private fun VideoLoadingBackdrop(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(
+            color = Color.White,
+            strokeWidth = 2.5.dp,
+            modifier = Modifier.size(36.dp),
+        )
+    }
+}

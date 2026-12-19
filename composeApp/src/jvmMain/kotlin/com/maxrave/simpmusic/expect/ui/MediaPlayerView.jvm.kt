@@ -41,6 +41,8 @@ actual fun MediaPlayerViewWithSubtitle(
     translatedLyricsData: Lyrics?,
     mainTextStyle: TextStyle,
     translatedTextStyle: TextStyle,
+    useTextureView: Boolean,
+    onFirstFrame: () -> Unit,
 ) {
     MediaPlayerViewWithSubtitleJvm(
         playerName = playerName,

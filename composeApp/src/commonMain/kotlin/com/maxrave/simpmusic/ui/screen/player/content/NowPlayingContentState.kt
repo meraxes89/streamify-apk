@@ -13,6 +13,7 @@ import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.streams.TimeLine
 import com.maxrave.domain.data.player.GenericCastState
 import com.maxrave.domain.mediaservice.handler.ControlState
+import com.maxrave.domain.mediaservice.version.MediaVersionSwitchState
 import com.maxrave.domain.repository.ActivePlaybackQuality
 import com.maxrave.domain.repository.QualityUpgradePhase
 import com.maxrave.simpmusic.extension.GradientOffset
@@ -202,6 +203,8 @@ data class NowPlayingContentState(
     val lyricsCaptionLabel: String? = null,
     /** Unified active output state (Streamify Connect > Cast > BT/Wired/USB > Local Speaker). */
     val activeOutput: ActiveOutputUiState = ActiveOutputUiState(),
+    /** Epoch-fenced audio↔video switch state (ADR-040). */
+    val mediaVersionSwitchState: MediaVersionSwitchState = MediaVersionSwitchState(),
 )
 
 /**
@@ -246,4 +249,6 @@ class NowPlayingContentActions(
     val onShowLyricsProviders: () -> Unit = {},
     /** Opens the unified Output + Cast + Streamify Connect sheet. */
     val onOpenOutputSheet: () -> Unit = {},
+    /** Signals that the inline video surface rendered its first frame (ADR-040). */
+    val onVideoFirstFrameRendered: () -> Unit = {},
 )
