@@ -43,13 +43,15 @@ class MpvJnaContractTest {
 
         val ctx = mpv.mpv_create()
         assertNotNull("mpv_create() returned null", ctx)
+        // JUnit assertNotNull has no Kotlin contract, so unwrap explicitly for the non-null Pointer APIs.
+        val handle = ctx!!
         try {
             assertEquals("success", mpv.mpv_error_string(0))
-            assertEquals(0, mpv.mpv_set_option_string(ctx, "vo", "null"))
-            assertEquals(0, mpv.mpv_set_option_string(ctx, "ao", "null"))
-            assertEquals(0, mpv.mpv_initialize(ctx))
+            assertEquals(0, mpv.mpv_set_option_string(handle, "vo", "null"))
+            assertEquals(0, mpv.mpv_set_option_string(handle, "ao", "null"))
+            assertEquals(0, mpv.mpv_initialize(handle))
 
-            val versionString = mpv.mpv_get_property_string(ctx, "mpv-version")
+            val versionString = mpv.mpv_get_property_string(handle, "mpv-version")
             assertNotNull("mpv-version property must be readable", versionString)
             val text = versionString!!.getString(0)
             assertTrue("mpv-version looks wrong: $text", text.isNotBlank())
@@ -57,14 +59,14 @@ class MpvJnaContractTest {
 
             // One event poll through the mapped struct (timeout 0 = non-blocking-ish
             // short wait). Any event id is fine; the mapping must not crash.
-            val eventPtr: Pointer? = mpv.mpv_wait_event(ctx, 0.5)
+            val eventPtr: Pointer? = mpv.mpv_wait_event(handle, 0.5)
             if (eventPtr != null) {
                 val event = MpvEvent(eventPtr)
                 event.read()
                 assertTrue("event_id out of range: ${event.event_id}", event.event_id in 0..30)
             }
         } finally {
-            mpv.mpv_terminate_destroy(ctx)
+            mpv.mpv_terminate_destroy(handle)
         }
     }
 

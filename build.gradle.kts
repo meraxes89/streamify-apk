@@ -44,6 +44,33 @@ subprojects {
         }
     }
 
+    // Workaround for the Gradle 9 scheduler deadlock (getsentry/sentry-android-gradle-plugin#1129):
+    // the Sentry plugin registers generateSentryProguardUuid<Variant> as a finalizer of
+    // merge<Variant>ComposeMapping, and that task also sits in the APK-listing finalizer chain
+    // (via injectSentryDebugMetaPropertiesIntoAssets<Variant>), which deadlocks Gradle 9's
+    // composite finalizer groups ("Unable to make progress running work"). Strip ONLY the Sentry
+    // UUID finalizer (keep any future finalizers) and restore the ordering with mustRunAfter;
+    // uploadSentryProguardMappings<Variant> already depends on both tasks. Delete this block once
+    // upstream ships its fix (their #1512). No-op in modules without the Sentry plugin.
+    afterEvaluate { subproject ->
+        subproject.tasks
+            .matching { it.name.startsWith("merge") && it.name.endsWith("ComposeMapping") }
+            .configureEach { mergeTask ->
+                val keep =
+                    mergeTask.finalizedBy
+                        .getDependencies(mergeTask)
+                        .filterNot { it.name.startsWith("generateSentryProguardUuid") }
+                mergeTask.setFinalizedBy(keep)
+            }
+        subproject.tasks
+            .matching { it.name.startsWith("generateSentryProguardUuid") }
+            .configureEach { uuidTask ->
+                uuidTask.mustRunAfter(
+                    "merge${uuidTask.name.removePrefix("generateSentryProguardUuid")}ComposeMapping",
+                )
+            }
+    }
+
     // PipePipe and Brave both depend on com.github.TeamNewPipe:nanojson with different commit
     // hashes. Gradle's default resolver picks PipePipe's older 1d9e1aea... commit which lacks
     // JsonArray.streamAsJsonObjects(), causing NoSuchMethodError when Brave's fallback runs at

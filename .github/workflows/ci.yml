@@ -31,6 +31,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      run_tier1:
+        description: "Run Tier 1 minified-emulator gate (manual pre-merge validation; PRs unaffected)"
+        type: boolean
+        default: false
 
 # Branch-isolated concurrency:
 # Isolate runs by branch (head_ref on PRs, ref_name on push).
@@ -205,7 +210,8 @@ jobs:
       always() &&
       needs.preflight.result == 'success' &&
       needs.preflight.outputs.run_android == 'true' &&
-      (github.event_name == 'merge_group' || github.event_name == 'push')
+      (github.event_name == 'merge_group' || github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.run_tier1 == true))
     uses: ./.github/workflows/_ci-emulator.yml
 
   desktop:
