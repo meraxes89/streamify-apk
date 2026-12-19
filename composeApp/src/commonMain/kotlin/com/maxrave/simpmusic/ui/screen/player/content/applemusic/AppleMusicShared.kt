@@ -280,6 +280,66 @@ internal fun Modifier.appleMusicVerticalFadeEdges(
         }
 
 /**
+ * Dynamic `BlendMode.DstIn` alpha mask for constant-height Queue and Lyrics lists underneath
+ * the overlay `SlidingPlayerDeck`. Reads [measuredDeckHeightPx] and [deckVisibility] strictly
+ * inside `drawWithContent` (zero recompositions, zero `LazyColumn` viewport resizing).
+ */
+internal fun Modifier.appleMusicDeckAwareFadeMask(
+    topFadeDp: Dp,
+    baseBottomFadeDp: Dp,
+    measuredDeckHeightPx: () -> Float,
+    deckVisibility: () -> Float,
+    featherDp: Dp = 44.dp,
+): Modifier =
+    this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val h = size.height
+            if (h <= 0f) return@drawWithContent
+
+            val topPx = topFadeDp.toPx().coerceAtMost(h * 0.25f)
+            if (topPx > 0f) {
+                drawRect(
+                    brush =
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to Color.Black,
+                            startY = 0f,
+                            endY = topPx,
+                        ),
+                    size = Size(size.width, topPx),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+
+            val vis = deckVisibility().coerceIn(0f, 1f)
+            val deckPx = measuredDeckHeightPx().coerceAtLeast(0f) * vis
+            val featherPx = featherDp.toPx()
+            val basePx = baseBottomFadeDp.toPx()
+
+            val fadeStartY = (h - deckPx - featherPx - basePx * (1f - vis)).coerceIn(topPx, h)
+            val fadeOpaqueEndY = (h - deckPx + 8.dp.toPx()).coerceIn(fadeStartY, h)
+
+            if (fadeStartY < h) {
+                val stopAtSolidZero = ((fadeOpaqueEndY - fadeStartY) / (h - fadeStartY)).coerceIn(0.01f, 1f)
+                drawRect(
+                    brush =
+                        Brush.verticalGradient(
+                            0f to Color.Black,
+                            stopAtSolidZero to Color.Transparent,
+                            1f to Color.Transparent,
+                            startY = fadeStartY,
+                            endY = h,
+                        ),
+                    topLeft = Offset(0f, fadeStartY),
+                    size = Size(size.width, h - fadeStartY),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
+
+/**
  * Transparent at [transparentAt] and beyond it, opaque at [opaqueAt] and beyond it, on the same
  * smoothstep curve as [appleMusicVerticalFadeEdges] — a fade placed anywhere in the element rather
  * than at its edge, in either direction.

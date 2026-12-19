@@ -221,6 +221,8 @@ internal fun AppleMusicLyricsBody(
     onControlsInteraction: () -> Unit,
     modifier: Modifier = Modifier,
     bottomDeckOverlayPadding: Dp = 0.dp,
+    measuredDeckHeightPx: () -> Float = { 0f },
+    deckVisibility: () -> Float = { 1f },
     dataStoreManager: DataStoreManager = koinInject(),
 ) {
     val lyricsData = state.screenData.lyricsData
@@ -275,7 +277,12 @@ internal fun AppleMusicLyricsBody(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .appleMusicVerticalFadeEdges(topFade = 28.dp, bottomFade = 18.dp)
+                        .appleMusicDeckAwareFadeMask(
+                            topFadeDp = 28.dp,
+                            baseBottomFadeDp = 18.dp,
+                            measuredDeckHeightPx = measuredDeckHeightPx,
+                            deckVisibility = deckVisibility,
+                        )
                         .padding(horizontal = if (rendererOwnsGutter) 0.dp else AppleMusicLyricPaddingX),
                 backgroundColor = Color.Transparent,
                 footerContent = {
