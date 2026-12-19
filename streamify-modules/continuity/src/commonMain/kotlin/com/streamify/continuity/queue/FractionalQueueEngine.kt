@@ -6,6 +6,15 @@ import com.streamify.continuity.protocol.QueueDeltaOpType
 import kotlin.random.Random
 
 /**
+ * Explicit sizing profile for [FractionalQueueEngine.windowAround] so compact
+ * wire previews can never silently collapse a hydrated UI queue window.
+ */
+enum class QueueWindowProfile(val prevCount: Int, val nextCount: Int) {
+    SYNC_PREVIEW(prevCount = 1, nextCount = 3),
+    FULL_UI(prevCount = 5, nextCount = 50),
+}
+
+/**
  * Conflict-free queue engine using immutable `queue_item_id` (UUIDv7) + Base-62 LexoRank
  * fractional sort keys. All mutations are commutative & position-independent.
  */
@@ -23,7 +32,10 @@ class FractionalQueueEngine(
 
     fun queueHash(): String = computeQueueHash(orderedItems())
 
-    fun windowAround(currentQueueItemId: String?, nextCount: Int = 3): List<ConnectQueueWindowItem> {
+    fun windowAround(
+        currentQueueItemId: String?,
+        profile: QueueWindowProfile,
+    ): List<ConnectQueueWindowItem> {
         val sorted = orderedItems()
         if (sorted.isEmpty()) return emptyList()
         val idx = if (currentQueueItemId != null) {
@@ -31,7 +43,9 @@ class FractionalQueueEngine(
         } else {
             0
         }
-        return sorted.subList(idx, (idx + 1 + nextCount).coerceAtMost(sorted.size))
+        val fromIdx = (idx - profile.prevCount).coerceAtLeast(0)
+        val toIdx = (idx + 1 + profile.nextCount).coerceAtMost(sorted.size)
+        return sorted.subList(fromIdx, toIdx)
     }
 
     fun replaceAll(items: List<ConnectQueueWindowItem>, newVersion: Long = version + 1L) {

@@ -13,6 +13,7 @@ import com.streamify.continuity.protocol.ConnectQueueWindowItem
 import com.streamify.continuity.protocol.ConnectRepeatMode
 import com.streamify.continuity.protocol.ConnectStateSync
 import com.streamify.continuity.queue.FractionalQueueEngine
+import com.streamify.continuity.queue.QueueWindowProfile
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +77,12 @@ sealed interface ContinuityEffect {
     data object YieldAndPauseLocalAudio : ContinuityEffect
 }
 
+enum class QueueWindowHydration {
+    EMPTY,
+    PREVIEW_ONLY,
+    FULL,
+}
+
 data class ConnectSessionState(
     val selfDeviceId: String = "",
     val role: ConnectRole = ConnectRole.IDLE,
@@ -98,6 +105,7 @@ data class ConnectSessionState(
     val queueVersion: Long = 0L,
     val queueHash: String = "0",
     val windowTracks: List<ConnectQueueWindowItem> = emptyList(),
+    val windowHydration: QueueWindowHydration = QueueWindowHydration.EMPTY,
     val pendingCmdId: String? = null,
     val quarantineReason: String? = null,
 ) {
@@ -250,7 +258,8 @@ class ConnectSessionCoordinator(
             sourceId = sourceId,
             queueVersion = queueEngine.version,
             queueHash = queueEngine.queueHash(),
-            windowTracks = queueEngine.windowAround(track?.queueItemId),
+            windowTracks = queueEngine.windowAround(track?.queueItemId, QueueWindowProfile.FULL_UI),
+            windowHydration = if (queueEngine.version > 0L) QueueWindowHydration.FULL else QueueWindowHydration.EMPTY,
             pendingCmdId = null,
         )
         pendingMutations.clear()
@@ -297,7 +306,8 @@ class ConnectSessionCoordinator(
                 sourceId = sourceId,
                 queueVersion = queueEngine.version,
                 queueHash = queueEngine.queueHash(),
-                windowTracks = queueEngine.windowAround(track?.queueItemId),
+                windowTracks = queueEngine.windowAround(track?.queueItemId, QueueWindowProfile.FULL_UI),
+                windowHydration = if (queueEngine.version > 0L) QueueWindowHydration.FULL else QueueWindowHydration.EMPTY,
                 pendingCmdId = null,
             )
             _state.value = claiming
@@ -740,7 +750,7 @@ class ConnectSessionCoordinator(
                 _state.value = _state.value.copy(
                     queueVersion = queueEngine.version,
                     queueHash = queueEngine.queueHash(),
-                    windowTracks = queueEngine.windowAround(_state.value.currentQueueItemId),
+                    windowTracks = queueEngine.windowAround(_state.value.currentQueueItemId, QueueWindowProfile.FULL_UI),
                 )
             }
             ConnectEventNames.QUEUE_FULL_REQUEST -> {
@@ -769,11 +779,19 @@ class ConnectSessionCoordinator(
                 if (cur.role == ConnectRole.ACTIVE_SPEAKER) return
                 val res = runCatching { json.decodeFromJsonElement<ConnectQueueFullResponse>(payload) }.getOrNull() ?: return
                 if (res.targetDeviceId == cur.selfDeviceId && res.handoffEpoch >= cur.handoffEpoch) {
+                    // Fence stale responses whose queueVersion no longer matches the active session version.
+                    if (confirmedRemoteState.queueVersion != 0L && res.queueVersion != confirmedRemoteState.queueVersion) {
+                        return
+                    }
                     queueEngine.replaceAll(res.items, res.queueVersion)
                     confirmedRemoteState = confirmedRemoteState.copy(
                         queueVersion = queueEngine.version,
                         queueHash = queueEngine.queueHash(),
-                        windowTracks = queueEngine.windowAround(confirmedRemoteState.currentQueueItemId),
+                        windowTracks = queueEngine.windowAround(
+                            confirmedRemoteState.currentQueueItemId,
+                            QueueWindowProfile.FULL_UI,
+                        ),
+                        windowHydration = if (res.items.isNotEmpty()) QueueWindowHydration.FULL else QueueWindowHydration.EMPTY,
                     )
                     _state.value = projectState()
                 }
@@ -837,7 +855,8 @@ class ConnectSessionCoordinator(
             sourceId = sourceId,
             queueVersion = queueEngine.version,
             queueHash = queueEngine.queueHash(),
-            windowTracks = queueEngine.windowAround(item?.queueItemId),
+            windowTracks = queueEngine.windowAround(item?.queueItemId, QueueWindowProfile.SYNC_PREVIEW),
+            windowHydration = if (item != null) QueueWindowHydration.PREVIEW_ONLY else QueueWindowHydration.EMPTY,
             pendingCmdId = null,
         )
         pendingMutations.clear()
@@ -903,7 +922,8 @@ class ConnectSessionCoordinator(
             sourceId = sourceId,
             queueVersion = queueEngine.version,
             queueHash = queueEngine.queueHash(),
-            windowTracks = queueEngine.windowAround(item?.queueItemId),
+            windowTracks = queueEngine.windowAround(item?.queueItemId, QueueWindowProfile.SYNC_PREVIEW),
+            windowHydration = if (item != null) QueueWindowHydration.PREVIEW_ONLY else QueueWindowHydration.EMPTY,
             pendingCmdId = null,
         )
         pendingMutations.clear()
@@ -965,7 +985,7 @@ class ConnectSessionCoordinator(
         val cur = _state.value
         if (cur.role != ConnectRole.ACTIVE_SPEAKER) return
         val effectiveQueueItemId = if (currentTrack != null) {
-            val existing = queueEngine.orderedItems().firstOrNull { it.trackId == currentTrack.trackId }
+            val existing = queueEngine.orderedItems().firstOrNull { it.queueItemId == currentTrack.queueItemId }
             if (existing != null) {
                 existing.queueItemId
             } else {
@@ -989,7 +1009,8 @@ class ConnectSessionCoordinator(
             repeatMode = repeatMode,
             queueVersion = queueEngine.version,
             queueHash = queueEngine.queueHash(),
-            windowTracks = queueEngine.windowAround(effectiveQueueItemId),
+            windowTracks = queueEngine.windowAround(effectiveQueueItemId, QueueWindowProfile.FULL_UI),
+            windowHydration = if (queueEngine.version > 0L) QueueWindowHydration.FULL else QueueWindowHydration.EMPTY,
         )
         pendingMutations.clear()
         confirmedRemoteState = next
@@ -1025,7 +1046,8 @@ class ConnectSessionCoordinator(
             stateSeq = nextSeq,
             queueVersion = queueEngine.version,
             queueHash = queueEngine.queueHash(),
-            windowTracks = queueEngine.windowAround(cur.currentQueueItemId),
+            windowTracks = queueEngine.windowAround(cur.currentQueueItemId, QueueWindowProfile.FULL_UI),
+            windowHydration = QueueWindowHydration.FULL,
         )
         pendingMutations.clear()
         confirmedRemoteState = next
@@ -1062,7 +1084,8 @@ class ConnectSessionCoordinator(
             stateSeq = cur.stateSeq + 1L,
             queueVersion = queueEngine.version,
             queueHash = queueEngine.queueHash(),
-            windowTracks = queueEngine.windowAround(cur.currentQueueItemId),
+            windowTracks = queueEngine.windowAround(cur.currentQueueItemId, QueueWindowProfile.FULL_UI),
+            windowHydration = QueueWindowHydration.FULL,
         )
         confirmedRemoteState = next
         _state.value = next
@@ -1100,6 +1123,38 @@ class ConnectSessionCoordinator(
             rollbackJob?.cancel()
         }
 
+        // Version-fenced receiver merge: never let a compact SYNC_PREVIEW overwrite a hydrated FULL_UI
+        // window of the same queueVersion while the active cursor still resides in that window.
+        val sameVersion = sync.queueVersion == confirmedRemoteState.queueVersion
+        val cursorIdxInLocal = sync.currentQueueItemId?.let { id ->
+            confirmedRemoteState.windowTracks.indexOfFirst { it.queueItemId == id }
+        } ?: -1
+        val keepFullWindow = sameVersion &&
+            confirmedRemoteState.windowHydration == QueueWindowHydration.FULL &&
+            cursorIdxInLocal >= 0
+
+        val mergedWindowTracks: List<ConnectQueueWindowItem>
+        val mergedHydration: QueueWindowHydration
+        val needsFullQueueRefresh: Boolean
+
+        if (keepFullWindow) {
+            mergedWindowTracks = confirmedRemoteState.windowTracks
+            mergedHydration = QueueWindowHydration.FULL
+            val remainingLookahead = confirmedRemoteState.windowTracks.lastIndex - cursorIdxInLocal
+            val hashMismatch = sync.queueHash != "0" && sync.queueHash != queueEngine.queueHash()
+            needsFullQueueRefresh = remainingLookahead < LOOKAHEAD_WATERMARK || hashMismatch
+        } else {
+            mergedWindowTracks = sync.windowTracks
+            mergedHydration = if (sync.windowTracks.isNotEmpty()) {
+                QueueWindowHydration.PREVIEW_ONLY
+            } else {
+                QueueWindowHydration.EMPTY
+            }
+            val hashMismatch = sync.queueHash != "0" && sync.queueHash != queueEngine.queueHash()
+            val versionMismatch = sync.queueVersion > 0L && sync.queueVersion != confirmedRemoteState.queueVersion
+            needsFullQueueRefresh = hashMismatch || versionMismatch
+        }
+
         confirmedRemoteState = confirmedRemoteState.copy(
             role = ConnectRole.CONTROLLER,
             activeDeviceId = sync.activeDeviceId,
@@ -1120,15 +1175,13 @@ class ConnectSessionCoordinator(
             repeatMode = sync.repeatMode,
             queueVersion = sync.queueVersion,
             queueHash = sync.queueHash,
-            windowTracks = sync.windowTracks,
+            windowTracks = mergedWindowTracks,
+            windowHydration = mergedHydration,
             pendingCmdId = null,
         )
         _state.value = projectState()
 
-        if (sync.queueHash != "0" &&
-            sync.queueHash != queueEngine.queueHash() &&
-            now - lastQueueFullRequestAtMs >= QUEUE_FULL_REQUEST_COOLDOWN_MS
-        ) {
+        if (needsFullQueueRefresh && now - lastQueueFullRequestAtMs >= QUEUE_FULL_REQUEST_COOLDOWN_MS) {
             lastQueueFullRequestAtMs = now
             val req = ConnectQueueFullRequest(
                 requesterDeviceId = cur.selfDeviceId,
@@ -1152,6 +1205,8 @@ class ConnectSessionCoordinator(
 
     private fun broadcastStateSync(lastCmdId: String?) {
         val cur = _state.value
+        val previewWindow = queueEngine.windowAround(cur.currentQueueItemId, QueueWindowProfile.SYNC_PREVIEW)
+            .ifEmpty { cur.windowTracks }
         val payload = ConnectStateSync(
             activeDeviceId = cur.selfDeviceId,
             handoffEpoch = cur.handoffEpoch,
@@ -1171,7 +1226,7 @@ class ConnectSessionCoordinator(
             queueHash = cur.queueHash,
             shuffleEnabled = cur.shuffleEnabled,
             repeatMode = cur.repeatMode,
-            windowTracks = cur.windowTracks,
+            windowTracks = previewWindow,
             lastCmdId = lastCmdId,
         )
         transport.broadcast(
@@ -1199,5 +1254,6 @@ class ConnectSessionCoordinator(
         const val QUEUE_FULL_REQUEST_COOLDOWN_MS = 500L
         const val QUEUE_WINDOW_BEHIND = 5
         const val QUEUE_WINDOW_AHEAD = 50
+        const val LOOKAHEAD_WATERMARK = 10
     }
 }

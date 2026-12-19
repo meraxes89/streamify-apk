@@ -3,6 +3,7 @@ package com.streamify.continuity
 import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.continuity.bridge.ConnectPlayerPort
 import com.streamify.continuity.bridge.PreBufferHandle
+import com.streamify.continuity.bridge.RemoteMutationGate
 import com.streamify.continuity.protocol.ConnectCommand
 import com.streamify.continuity.protocol.ConnectCommandType
 import com.streamify.continuity.protocol.ConnectEventNames
@@ -30,6 +31,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -1042,5 +1045,42 @@ class ConnectQuarantineAndBridgeTest {
         runCurrent()
         assertEquals<List<Pair<String, String?>>>(listOf("t3" to "t1"), movedCalls)
         bridge.stop()
+    }
+
+    @Test
+    fun c6RemoteMutationGateDrainsResyncOnceEvenOnException() = runTest {
+        var resyncCalls = 0
+        val gate = RemoteMutationGate { resyncCalls++ }
+
+        // Nested guarded mutations where the inner block throws must still drain resync once
+        var caught = false
+        try {
+            gate.runGuarded {
+                gate.markResyncPending()
+                assertEquals(0, resyncCalls)
+                gate.runGuarded {
+                    gate.markResyncPending()
+                    throw IllegalStateException("boom")
+                }
+            }
+        } catch (_: IllegalStateException) {
+            caught = true
+        }
+        assertTrue(caught)
+        assertEquals(1, resyncCalls)
+        assertFalse(gate.isActive)
+
+        // Calling markResyncPending while idle invokes callback immediately
+        gate.markResyncPending()
+        assertEquals(2, resyncCalls)
+
+        // Underflow throws IllegalStateException
+        var underflowed = false
+        try {
+            gate.decrementAndMaybeDrain()
+        } catch (_: IllegalStateException) {
+            underflowed = true
+        }
+        assertTrue(underflowed)
     }
 }
