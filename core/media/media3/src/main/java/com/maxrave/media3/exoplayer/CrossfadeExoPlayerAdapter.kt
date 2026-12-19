@@ -93,6 +93,7 @@ import com.maxrave.media3.service.mediasourcefactory.isLiveStreamDetected
 import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter.Companion.SPEED_PITCH_STEP
 import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
 import com.maxrave.media3.session.GainMixer
+import com.maxrave.media3.session.PendingLoadTargetTracker
 import com.maxrave.media3.session.PlayerSlot
 import com.maxrave.media3.session.SessionAdapterLifecycle
 import kotlinx.coroutines.CancellationException
@@ -443,6 +444,8 @@ internal class CrossfadeExoPlayerAdapter(
     // Single-writer multiplicative mixer for user volume, focus ducking, and crossfade/hot-swap
     // transition gains. `sleepFade` stays at 1.0f here while SleepFadeAudioProcessor applies
     // `internalSleepFadeFactor` per buffer inside the DSP chain (avoids double-attenuation).
+    private val pendingLoadTracker = PendingLoadTargetTracker()
+
     private val gainMixer: GainMixer =
         GainMixer { slot, volume ->
             when (slot) {
@@ -1489,10 +1492,12 @@ internal class CrossfadeExoPlayerAdapter(
         val capturedEpoch = commandEpoch.incrementAndGet()
         castRemotePlayer?.let { remote ->
             internalPlayWhenReady = true
+            pendingLoadTracker.updatePlayWhenReady(true)
             remote.play()
             return
         }
         internalPlayWhenReady = true
+        pendingLoadTracker.updatePlayWhenReady(true)
         when (internalState) {
             InternalState.IDLE -> {
                 if (playlist.isNotEmpty() && localCurrentMediaItemIndex >= 0) {
@@ -1570,6 +1575,7 @@ internal class CrossfadeExoPlayerAdapter(
     private fun pauseInternal(abandonFocus: Boolean) {
         if (isReleasing || isReleased) return
         commandEpoch.incrementAndGet()
+        pendingLoadTracker.updatePlayWhenReady(false)
         autoAdvance.clearAll()
         castRemotePlayer?.let { remote ->
             internalPlayWhenReady = false
@@ -1668,6 +1674,7 @@ internal class CrossfadeExoPlayerAdapter(
         }
         // Reflected immediately so the progress bar does not snap back.
         cachedPosition = positionMs
+        pendingLoadTracker.updateStartPosition(positionMs)
         runOnMainSync { seekToInternal(positionMs) }
     }
 
@@ -1858,26 +1865,42 @@ internal class CrossfadeExoPlayerAdapter(
     // ========== Media Item Management ==========
 
     override fun setMediaItem(mediaItem: GenericMediaItem) {
+        setMediaItem(mediaItem, startPositionMs = 0L, playWhenReady = internalPlayWhenReady)
+    }
+
+    override fun setMediaItem(
+        mediaItem: GenericMediaItem,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+    ) {
         ensureInitialized()
+        internalPlayWhenReady = playWhenReady
+        val loadEpoch = pendingLoadTracker.begin(startPositionMs, playWhenReady)
         activeSessionScopeOrNull()?.launch {
-            cancelSaavnHotSwap()
-            autoAdvance.clearAll()
-            cancelCrossfadeMessage()
-            // Cancel ongoing operations
-            currentLoadJob?.cancel()
-            cancelPrecaching()
+            val target = pendingLoadTracker.peekIfCurrent(loadEpoch) ?: return@launch
+            try {
+                cancelSaavnHotSwap()
+                autoAdvance.clearAll()
+                cancelCrossfadeMessage()
+                // Cancel ongoing operations
+                currentLoadJob?.cancel()
+                cancelPrecaching()
 
-            playlist.clear()
-            clearAllPrecacheInternal()
-            playlist.add(mediaItem)
-            localCurrentMediaItemIndex = 0
+                playlist.clear()
+                clearAllPrecacheInternal()
+                playlist.add(mediaItem)
+                localCurrentMediaItemIndex = 0
 
-            if (internalShuffleModeEnabled) {
-                createShuffleOrder()
+                if (internalShuffleModeEnabled) {
+                    createShuffleOrder()
+                }
+
+                notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
+                val latest = pendingLoadTracker.peekIfCurrent(loadEpoch) ?: target
+                loadAndPlayTrackInternal(0, latest.startPositionMs, latest.playWhenReady)
+            } finally {
+                pendingLoadTracker.clearIfCurrent(loadEpoch)
             }
-
-            notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
-            loadAndPlayTrackInternal(0, 0, internalPlayWhenReady)
         }
     }
 
@@ -2420,6 +2443,14 @@ internal class CrossfadeExoPlayerAdapter(
             gainMixer.setMaster(internalVolume)
             listeners.forEach { it.onVolumeChanged(internalVolume) }
         }
+
+    override fun muteForHandoff(handoffEpoch: Long) {
+        gainMixer.muteForHandoff(handoffEpoch)
+    }
+
+    override fun releaseHandoffMute(expectedEpoch: Long?) {
+        gainMixer.releaseHandoffMute(expectedEpoch)
+    }
 
     override var albumTrackIds: Set<String>
         get() = internalAlbumTrackIds

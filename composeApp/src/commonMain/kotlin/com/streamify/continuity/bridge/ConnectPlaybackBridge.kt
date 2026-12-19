@@ -3,6 +3,7 @@ package com.streamify.continuity.bridge
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.player.GenericMediaItem
 import com.maxrave.domain.data.player.GenericMediaMetadata
+import com.maxrave.domain.data.player.PlayerConstants
 import com.maxrave.domain.mediaservice.arbiter.CommandEnvelope
 import com.maxrave.domain.mediaservice.arbiter.CommandResult
 import com.maxrave.domain.mediaservice.arbiter.CommandSource
@@ -13,6 +14,7 @@ import com.maxrave.domain.mediaservice.arbiter.PlaybackLease
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
 import com.maxrave.domain.mediaservice.handler.RepeatState
+import com.maxrave.domain.mediaservice.handler.SimpleMediaState
 import com.maxrave.domain.repository.ListenTogetherRepository
 import com.maxrave.common.MERGING_DATA_TYPE
 import com.streamify.continuity.ConnectRole
@@ -20,6 +22,7 @@ import com.streamify.continuity.ConnectSessionCoordinator
 import com.streamify.continuity.ConnectTransportPort
 import com.streamify.continuity.ContinuityEffect
 import com.streamify.continuity.HandoffClaimOutcome
+import com.streamify.continuity.HardwarePlaybackSnapshot
 import com.streamify.continuity.protocol.ConnectCommand
 import com.streamify.continuity.protocol.ConnectCommandType
 import com.streamify.continuity.protocol.ConnectQueueWindowItem
@@ -69,7 +72,129 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.decrementAndFetch
+import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Clock
+
+/**
+ * Composite publish deduplication key anchored on canonical `queueItemId` occurrence
+ * rather than `trackId`, so back-to-back duplicate tracks always emit a transition.
+ */
+data class LocalPublishIdentityKey(
+    val queueItemId: String,
+    val trackId: String,
+    val queueVersion: Long,
+    val handoffEpoch: Long,
+    val durationMs: Long,
+    val isPlaying: Boolean,
+    val isBuffering: Boolean,
+    val repeatMode: ConnectRepeatMode,
+    val shuffleEnabled: Boolean,
+    val playbackSpeed: Float,
+)
+
+/**
+ * RAII guard encapsulating in-flight remote mutation ref-counting and deferred resync.
+ * Guarantees `resyncPending` drains cleanly even on early return or exception, never
+ * underflows across `reset()`, and fences stale callbacks via a generation counter.
+ */
+@OptIn(ExperimentalAtomicApi::class)
+class RemoteMutationGate(
+    private val onResyncNeeded: () -> Unit,
+) {
+    private val inFlight = AtomicInt(0)
+    private val resyncPending = AtomicBoolean(false)
+    private val generation = AtomicInt(0)
+
+    val isActive: Boolean
+        get() = inFlight.load() > 0
+
+    fun markResyncPending() {
+        resyncPending.store(true)
+        if (inFlight.load() == 0 && resyncPending.compareAndSet(true, false)) {
+            onResyncNeeded()
+        }
+    }
+
+    /**
+     * Bumps the generation and clears pending resync WITHOUT zeroing `inFlight`, so
+     * unwinding coroutines after `stop()` / `cancel()` never underflow `inFlight` to `-1`.
+     */
+    fun reset() {
+        generation.incrementAndFetch()
+        resyncPending.store(false)
+    }
+
+    suspend inline fun <T> runGuarded(block: () -> T): T {
+        val gen = begin()
+        return try {
+            block()
+        } finally {
+            end(gen)
+        }
+    }
+
+    fun begin(): Int {
+        inFlight.incrementAndFetch()
+        return generation.load()
+    }
+
+    fun end(capturedGeneration: Int) {
+        val remaining = inFlight.decrementAndFetch()
+        check(remaining >= 0) { "RemoteMutationGate underflow ($remaining)" }
+        if (remaining == 0 &&
+            generation.load() == capturedGeneration &&
+            resyncPending.compareAndSet(true, false)
+        ) {
+            onResyncNeeded()
+        }
+    }
+
+    fun decrementAndMaybeDrain() {
+        end(generation.load())
+    }
+}
+
+/**
+ * Asymmetric edge debouncer for buffering state transitions:
+ * - `false -> true`: waits [enterDebounceMs] (200 ms) so brief seek/track-switch stalls don't spam.
+ * - `true -> false`: cancels pending enter debounce and emits immediately (0 ms) to unfreeze controllers.
+ */
+class BufferingEdgeDebouncer(
+    private val scope: CoroutineScope,
+    private val enterDebounceMs: Long = BUFFERING_ENTER_DEBOUNCE_MS,
+    private val onEdge: (isBuffering: Boolean) -> Unit,
+) {
+    private var lastReportedBuffering: Boolean = false
+    private var pendingEnterJob: Job? = null
+
+    fun onBufferingSample(isBuffering: Boolean) {
+        if (isBuffering) {
+            if (lastReportedBuffering || pendingEnterJob?.isActive == true) return
+            pendingEnterJob = scope.launch {
+                delay(enterDebounceMs)
+                lastReportedBuffering = true
+                onEdge(true)
+            }
+        } else {
+            pendingEnterJob?.cancel()
+            pendingEnterJob = null
+            if (lastReportedBuffering) {
+                lastReportedBuffering = false
+                onEdge(false)
+            }
+        }
+    }
+
+    fun reset() {
+        pendingEnterJob?.cancel()
+        pendingEnterJob = null
+        lastReportedBuffering = false
+    }
+}
 
 data class ConnectOnlineDevice(
     val deviceId: String,
@@ -79,13 +204,75 @@ data class ConnectOnlineDevice(
 )
 
 /**
+ * Lifecycle phase of a two-phase muted handoff pre-buffer.
+ */
+enum class PreBufferPhase {
+    IDLE,
+    RESOLVING_AND_SEEKING,
+    READY_AT_TARGET,
+    FAILED,
+    CANCELLED,
+}
+
+/**
+ * Epoch-fenced target descriptor for a handoff pre-buffer so cutover can join
+ * an in-flight prepare instead of cancelling and discarding warm-up work.
+ */
+data class HandoffTarget(
+    val handoffEpoch: Long,
+    val queueItemId: String,
+    val trackId: String,
+    val initialTargetPosMs: Long,
+)
+
+/**
+ * Pure readiness barrier predicate for two-phase handoff pre-buffering.
+ * Requires matching occurrence ID, non-buffering `STATE_READY`, seek tolerance,
+ * and minimum buffered lead (clamped to remaining track duration).
+ */
+fun isPreBufferReady(
+    snapshot: HardwarePlaybackSnapshot,
+    target: HandoffTarget,
+    targetPosMs: Long,
+    isStateReady: Boolean,
+): Boolean {
+    val itemMatches = if (target.queueItemId.isNotBlank() && snapshot.queueItemId.isNotBlank()) {
+        snapshot.queueItemId == target.queueItemId
+    } else {
+        snapshot.trackId == target.trackId
+    }
+    if (!itemMatches) return false
+    if (snapshot.isBuffering || !isStateReady) return false
+    if (kotlin.math.abs(snapshot.positionMs - targetPosMs) > PREBUFFER_SEEK_TOLERANCE_MS) return false
+    val minLeadMs = if (snapshot.durationMs > 0L) {
+        minOf(PREBUFFER_MIN_LEAD_MS, (snapshot.durationMs - snapshot.positionMs).coerceAtLeast(0L))
+    } else {
+        PREBUFFER_MIN_LEAD_MS
+    }
+    return snapshot.bufferedPositionMs >= snapshot.positionMs + minLeadMs
+}
+
+/**
  * Two-phase pre-buffer handle for handoffs: silently resolves and buffers at volume 0,
- * then commits unmute + fresh server-clock seek + play atomically.
+ * then commits unmute + intra-buffer catch-up seek + play atomically.
  */
 interface PreBufferHandle {
+    val target: HandoffTarget? get() = null
+    val phase: PreBufferPhase get() = PreBufferPhase.IDLE
     suspend fun awaitReady(timeoutMs: Long = 4_500L): Boolean
     suspend fun commitUnmuteAndPlay(adjustedPosMs: Long, targetVolumePct: Int)
     suspend fun abort()
+}
+
+/**
+ * Explicit outcome of an idempotent `play()` command during handoff cutover.
+ */
+sealed interface PlayOutcome {
+    data object Started : PlayOutcome
+    data object DeferredWaitingForFocus : PlayOutcome
+    data object DeniedAudioFocus : PlayOutcome
+    data object RejectedEmptyQueue : PlayOutcome
+    data object RejectedSessionInactive : PlayOutcome
 }
 
 /**
@@ -95,10 +282,22 @@ interface PreBufferHandle {
 interface ConnectPlayerPort {
     suspend fun play()
     suspend fun pause()
+    suspend fun playIdempotent(): PlayOutcome {
+        play()
+        return PlayOutcome.Started
+    }
+    suspend fun pauseIdempotent() {
+        pause()
+    }
     suspend fun seekTo(positionMs: Long)
     suspend fun skipNext()
     suspend fun skipPrev()
     suspend fun setVolumePercent(volumePct: Int)
+    /**
+     * Orthogonal epoch-fenced handoff mute gate. Must NEVER mutate persistent user volume.
+     */
+    suspend fun muteForHandoff(handoffEpoch: Long) = Unit
+    suspend fun releaseHandoffMute(expectedEpoch: Long? = null) = Unit
     suspend fun loadTrackAndPlay(trackId: String, positionMs: Long, mutedPreBuffer: Boolean)
     suspend fun loadTrackWithSummary(
         summary: ConnectQueueWindowItem,
@@ -106,6 +305,24 @@ interface ConnectPlayerPort {
         mutedPreBuffer: Boolean,
     ) {
         loadTrackAndPlay(summary.trackId, positionMs, mutedPreBuffer)
+    }
+
+    /**
+     * Atomically wakes the playback service (if cold) and loads the track directly at
+     * [startPositionMs] with [playWhenReady], eliminating the `setMediaItem` + `seekTo` race.
+     */
+    suspend fun loadTrackAtPositionForHandoff(
+        trackId: String,
+        summary: ConnectQueueWindowItem?,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+    ): Boolean {
+        if (summary != null) {
+            loadTrackWithSummary(summary, startPositionMs, mutedPreBuffer = !playWhenReady)
+        } else {
+            loadTrackAndPlay(trackId, startPositionMs, mutedPreBuffer = !playWhenReady)
+        }
+        return true
     }
     suspend fun applyQueueCommand(cmd: ConnectCommand) = Unit
     suspend fun moveQueueItemAfter(trackId: String, afterTrackId: String?) = Unit
@@ -124,13 +341,13 @@ interface ConnectPlayerPort {
         return object : PreBufferHandle {
             override suspend fun awaitReady(timeoutMs: Long): Boolean = true
             override suspend fun commitUnmuteAndPlay(adjustedPosMs: Long, targetVolumePct: Int) {
-                setVolumePercent(targetVolumePct)
+                releaseHandoffMute(null)
                 seekTo(adjustedPosMs)
                 play()
             }
             override suspend fun abort() {
                 pause()
-                setVolumePercent(100)
+                releaseHandoffMute(null)
             }
         }
     }
@@ -153,21 +370,32 @@ class MediaPlayerHandlerConnectPort(
         return arbiter.dispatch(CommandEnvelope(CommandSource.CONNECT, command)) { block() } is CommandResult.Accepted
     }
 
-    override suspend fun play() = txMutex.withLock {
+    override suspend fun play() {
+        playIdempotent()
+    }
+
+    override suspend fun pause() {
+        pauseIdempotent()
+    }
+
+    override suspend fun playIdempotent(): PlayOutcome = txMutex.withLock {
         withContext(portContext) {
-            if (!handler.controlState.value.isPlaying) {
-                val allowed = dispatchConnect(PlaybackCommand.Play) {}
-                if (allowed) handler.onPlayerEvent(PlayerEvent.PlayPause)
+            if (handler.player.mediaItemCount == 0 && handler.queueData.value?.data?.listTracks.isNullOrEmpty()) {
+                return@withContext PlayOutcome.RejectedEmptyQueue
             }
+            val allowed = dispatchConnect(PlaybackCommand.Play) {
+                handler.player.play()
+            }
+            if (allowed) PlayOutcome.Started else PlayOutcome.RejectedSessionInactive
         }
     }
 
-    override suspend fun pause() = txMutex.withLock {
+    override suspend fun pauseIdempotent() = txMutex.withLock {
         withContext(portContext) {
-            if (handler.controlState.value.isPlaying) {
-                val allowed = dispatchConnect(PlaybackCommand.Pause) {}
-                if (allowed) handler.onPlayerEvent(PlayerEvent.PlayPause)
+            dispatchConnect(PlaybackCommand.Pause) {
+                handler.player.pause()
             }
+            Unit
         }
     }
 
@@ -210,6 +438,22 @@ class MediaPlayerHandlerConnectPort(
         }
     }
 
+    override suspend fun muteForHandoff(handoffEpoch: Long) {
+        txMutex.withLock {
+            withContext(portContext) {
+                handler.player.muteForHandoff(handoffEpoch)
+            }
+        }
+    }
+
+    override suspend fun releaseHandoffMute(expectedEpoch: Long?) {
+        txMutex.withLock {
+            withContext(portContext) {
+                handler.player.releaseHandoffMute(expectedEpoch)
+            }
+        }
+    }
+
     override suspend fun setShuffle(enabled: Boolean) = txMutex.withLock {
         withContext(portContext) {
             if (handler.controlState.value.isShuffle != enabled &&
@@ -223,14 +467,14 @@ class MediaPlayerHandlerConnectPort(
     override suspend fun setRepeat(mode: ConnectRepeatMode) = txMutex.withLock {
         withContext(portContext) {
             val target = when (mode) {
-                ConnectRepeatMode.OFF -> RepeatState.None
-                ConnectRepeatMode.ALL -> RepeatState.All
-                ConnectRepeatMode.ONE -> RepeatState.One
+                ConnectRepeatMode.OFF -> PlayerConstants.REPEAT_MODE_OFF
+                ConnectRepeatMode.ALL -> PlayerConstants.REPEAT_MODE_ALL
+                ConnectRepeatMode.ONE -> PlayerConstants.REPEAT_MODE_ONE
             }
-            var steps = 0
-            while (handler.controlState.value.repeatState != target && steps < 3) {
-                handler.onPlayerEvent(PlayerEvent.Repeat)
-                steps++
+            if (handler.player.repeatMode != target) {
+                dispatchConnect(PlaybackCommand.SetRepeatMode(target)) {
+                    handler.player.repeatMode = target
+                }
             }
         }
     }
@@ -344,9 +588,14 @@ class MediaPlayerHandlerConnectPort(
         summary: ConnectQueueWindowItem?,
         positionMs: Long,
     ): PreBufferHandle {
-        val restoreVolumePct = withContext(portContext) {
-            (handler.player.volume * 100f).toInt().coerceIn(0, 100)
-        }
+        val targetPosMs = (positionMs + EXPECTED_HANDOFF_LEAD_MS).coerceAtLeast(0L)
+        val prepareTarget = HandoffTarget(
+            handoffEpoch = 0L,
+            queueItemId = summary?.queueItemId ?: trackId,
+            trackId = trackId,
+            initialTargetPosMs = targetPosMs,
+        )
+        var currentPhase = PreBufferPhase.RESOLVING_AND_SEEKING
         val track = summary?.toCatalogTrack() ?: Track(
             album = null,
             artists = null,
@@ -363,31 +612,60 @@ class MediaPlayerHandlerConnectPort(
             feedbackTokens = null,
             resultType = null,
         )
-        loadTrackInternal(track, positionMs, mutedPreBuffer = true)
+        loadTrackInternal(track, targetPosMs, mutedPreBuffer = true)
 
         return object : PreBufferHandle {
+            override val target: HandoffTarget = prepareTarget
+            override val phase: PreBufferPhase get() = currentPhase
+
             override suspend fun awaitReady(timeoutMs: Long): Boolean {
-                return withTimeoutOrNull(timeoutMs) {
-                    handler.nowPlayingState.first { state ->
-                        state.songEntity?.videoId == trackId || state.mediaItem?.mediaId == trackId
+                // Poll bufferedPosition periodically so readiness completes promptly after STATE_READY
+                // even when no further simpleMediaState/nowPlayingState emissions arrive.
+                val ready = withTimeoutOrNull(timeoutMs) {
+                    while (isActive) {
+                        val nowPlaying = handler.nowPlayingState.value
+                        val mediaState = handler.simpleMediaState.value
+                        val activeTrackId = nowPlaying.songEntity?.videoId ?: nowPlaying.mediaItem?.mediaId ?: ""
+                        val isBuffering = handler.player.playbackState == PlayerConstants.STATE_BUFFERING ||
+                            mediaState is SimpleMediaState.Buffering ||
+                            mediaState is SimpleMediaState.Loading
+                        val isStateReady = handler.player.playbackState == PlayerConstants.STATE_READY &&
+                            mediaState !is SimpleMediaState.Loading
+                        val snapshot = HardwarePlaybackSnapshot(
+                            queueItemId = if (activeTrackId == trackId) prepareTarget.queueItemId else "",
+                            trackId = activeTrackId,
+                            queueVersion = 0L,
+                            positionMs = handler.getProgress().coerceAtLeast(0L),
+                            bufferedPositionMs = handler.player.bufferedPosition.coerceAtLeast(0L),
+                            durationMs = handler.getPlayerDuration().coerceAtLeast(0L),
+                            isPlaying = handler.controlState.value.isPlaying,
+                            isBuffering = isBuffering,
+                        )
+                        if (isPreBufferReady(snapshot, prepareTarget, targetPosMs, isStateReady)) {
+                            return@withTimeoutOrNull true
+                        }
+                        delay(PREBUFFER_POLL_INTERVAL_MS)
                     }
-                    true
+                    false
                 } ?: false
+                currentPhase = if (ready) PreBufferPhase.READY_AT_TARGET else PreBufferPhase.FAILED
+                return ready
             }
 
             override suspend fun commitUnmuteAndPlay(adjustedPosMs: Long, targetVolumePct: Int) {
                 txMutex.withLock {
                     withContext(portContext) {
                         val targetPos = adjustedPosMs.coerceAtLeast(0L)
-                        val targetVol = targetVolumePct.coerceIn(0, 100) / 100f
-                        dispatchConnect(PlaybackCommand.SeekTo(targetPos)) {
-                            handler.player.seekTo(targetPos)
+                        // Intra-buffer catch-up seek only when hardware position drifted beyond tolerance.
+                        if (kotlin.math.abs(handler.getProgress().coerceAtLeast(0L) - targetPos) > CUTOVER_CATCHUP_SEEK_TOLERANCE_MS) {
+                            dispatchConnect(PlaybackCommand.SeekTo(targetPos)) {
+                                handler.player.seekTo(targetPos)
+                            }
                         }
-                        dispatchConnect(PlaybackCommand.SetVolume(targetVol)) {
-                            handler.player.volume = targetVol
-                        }
-                        if (!handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Play) {}) {
-                            handler.onPlayerEvent(PlayerEvent.PlayPause)
+                        // Device-local volume sovereignty: release handoffGate instead of copying remote volumePct.
+                        handler.player.releaseHandoffMute(null)
+                        dispatchConnect(PlaybackCommand.Play) {
+                            handler.player.play()
                         }
                     }
                 }
@@ -397,15 +675,13 @@ class MediaPlayerHandlerConnectPort(
             }
 
             override suspend fun abort() {
+                currentPhase = PreBufferPhase.CANCELLED
                 txMutex.withLock {
                     withContext(portContext) {
-                        if (handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Pause) {}) {
-                            handler.onPlayerEvent(PlayerEvent.PlayPause)
+                        dispatchConnect(PlaybackCommand.Pause) {
+                            handler.player.pause()
                         }
-                        val vol = restoreVolumePct / 100f
-                        dispatchConnect(PlaybackCommand.SetVolume(vol)) {
-                            handler.player.volume = vol
-                        }
+                        handler.player.releaseHandoffMute(null)
                     }
                 }
             }
@@ -415,14 +691,41 @@ class MediaPlayerHandlerConnectPort(
     override suspend fun clearLocalSession() {
         txMutex.withLock {
             withContext(portContext) {
-                if (handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Pause) {}) {
-                    handler.onPlayerEvent(PlayerEvent.PlayPause)
+                dispatchConnect(PlaybackCommand.Pause) {
+                    handler.player.pause()
                 }
                 dispatchConnect(PlaybackCommand.ClearQueue) {
                     handler.clearMediaItems()
                 }
+                handler.player.releaseHandoffMute(null)
             }
         }
+    }
+
+    override suspend fun loadTrackAtPositionForHandoff(
+        trackId: String,
+        summary: ConnectQueueWindowItem?,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+    ): Boolean {
+        val track = summary?.toCatalogTrack() ?: Track(
+            album = null,
+            artists = null,
+            duration = null,
+            durationSeconds = null,
+            isAvailable = true,
+            isExplicit = false,
+            likeStatus = null,
+            thumbnails = null,
+            title = trackId,
+            videoId = trackId,
+            videoType = null,
+            category = null,
+            feedbackTokens = null,
+            resultType = null,
+        )
+        loadTrackInternal(track, startPositionMs.coerceAtLeast(0L), mutedPreBuffer = !playWhenReady)
+        return true
     }
 
     private suspend fun loadTrackInternal(
@@ -431,11 +734,6 @@ class MediaPlayerHandlerConnectPort(
         mutedPreBuffer: Boolean,
     ) = txMutex.withLock {
         withContext(portContext) {
-            if (mutedPreBuffer) {
-                dispatchConnect(PlaybackCommand.SetVolume(0f)) {
-                    handler.player.volume = 0f
-                }
-            }
             val currentId = handler.nowPlayingState.value.songEntity?.videoId
                 ?: handler.nowPlayingState.value.mediaItem?.mediaId
             if (currentId == track.videoId) {
@@ -443,17 +741,16 @@ class MediaPlayerHandlerConnectPort(
                 dispatchConnect(PlaybackCommand.SeekTo(targetPos)) {
                     handler.player.seekTo(targetPos)
                 }
-                if (!mutedPreBuffer && !handler.controlState.value.isPlaying && dispatchConnect(PlaybackCommand.Play) {}) {
-                    handler.onPlayerEvent(PlayerEvent.PlayPause)
+                if (!mutedPreBuffer) {
+                    dispatchConnect(PlaybackCommand.Play) {
+                        handler.player.play()
+                    }
                 }
             } else {
                 val item = track.toGenericMediaItem()
+                val targetPos = positionMs.coerceAtLeast(0L)
                 dispatchConnect(PlaybackCommand.ReplaceQueue(listOf(item), startIndex = 0, playWhenReady = !mutedPreBuffer)) {
-                    handler.clearMediaItems()
-                    handler.addMediaItem(item, playWhenReady = !mutedPreBuffer)
-                    if (positionMs > 0L) {
-                        handler.player.seekTo(positionMs)
-                    }
+                    handler.addMediaItem(item, startPositionMs = targetPos, playWhenReady = !mutedPreBuffer)
                 }
             }
         }
@@ -558,11 +855,30 @@ class ConnectPlaybackBridge(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
-    // Confined to mainDispatcher: tracks in-flight remote port transactions.
-    private var inFlightRemoteMutations: Int = 0
-    private var observerResyncPending: Boolean = false
+    private val mutationGate: RemoteMutationGate = RemoteMutationGate {
+        if (!started) return@RemoteMutationGate
+        val session = coordinator.state.value
+        val handler = mediaPlayerHandler
+        if (session.role == ConnectRole.ACTIVE_SPEAKER) {
+            hardwareDirtySignal.tryEmit(Unit)
+        } else if (session.role == ConnectRole.CONTROLLER && handler?.controlState?.value?.isPlaying == true) {
+            bridgeScope?.launch(mainDispatcher) {
+                if (started &&
+                    coordinator.state.value.role == ConnectRole.CONTROLLER &&
+                    mediaPlayerHandler?.controlState?.value?.isPlaying == true
+                ) {
+                    mutationGate.runGuarded {
+                        playerPort.pause()
+                    }
+                }
+            }
+        }
+    }
+    private var lastPublishedIdentityKey: LocalPublishIdentityKey? = null
     private var activePreBufferHandle: PreBufferHandle? = null
+    private var activePreBufferTarget: HandoffTarget? = null
     private var preBufferJob: Job? = null
+    private var handoffMuteWatchdogJob: Job? = null
 
     @Volatile
     private var started: Boolean = false
@@ -660,10 +976,16 @@ class ConnectPlaybackBridge(
 
         // 2b. Reactive Presence publisher: keeps is_active_speaker & epoch accurate across all role transitions.
         activeScope.launch {
+            var prevRole = ConnectRole.IDLE
             coordinator.state
                 .map { Triple(it.role, it.handoffEpoch, it.activeDeviceId) }
                 .distinctUntilChanged()
-                .collect {
+                .collect { (role, _, _) ->
+                    if (role == ConnectRole.ACTIVE_SPEAKER && prevRole != ConnectRole.ACTIVE_SPEAKER) {
+                        // Force fresh publish on every entry to ACTIVE_SPEAKER (including A->B->A swap-back).
+                        lastPublishedIdentityKey = null
+                    }
+                    prevRole = role
                     if (realtimeClient.connectionState.value == RealtimeConnectionState.CONNECTED) {
                         announcePresence(selfDeviceId)
                     }
@@ -690,7 +1012,30 @@ class ConnectPlaybackBridge(
                 flow.collect {
                     if (coordinator.state.value.role != ConnectRole.ACTIVE_SPEAKER) return@collect
                     publishHardwareSnapshot(handler, lastCmdId = null)
-                    observerResyncPending = false
+                }
+            }
+
+            activeScope.launch(mainDispatcher) {
+                val bufferingDebouncer = BufferingEdgeDebouncer(this) { _ ->
+                    if (mutationGate.isActive) {
+                        mutationGate.markResyncPending()
+                        return@BufferingEdgeDebouncer
+                    }
+                    if (coordinator.state.value.role == ConnectRole.ACTIVE_SPEAKER) {
+                        publishHardwareSnapshot(handler, lastCmdId = null)
+                    }
+                }
+                try {
+                    handler.simpleMediaState
+                        .map { it is SimpleMediaState.Buffering || it is SimpleMediaState.Loading }
+                        .distinctUntilChanged()
+                        .collect { isBuffering ->
+                            bufferingDebouncer.onBufferingSample(
+                                isBuffering || handler.player.playbackState == PlayerConstants.STATE_BUFFERING,
+                            )
+                        }
+                } finally {
+                    bufferingDebouncer.reset()
                 }
             }
 
@@ -699,17 +1044,14 @@ class ConnectPlaybackBridge(
                     .map { Triple(it.isPlaying, it.isShuffle, it.repeatState.toConnectRepeatMode()) }
                     .distinctUntilChanged()
                     .collect { (isPlaying, _, _) ->
-                        if (inFlightRemoteMutations > 0) {
-                            observerResyncPending = true
+                        if (mutationGate.isActive) {
+                            mutationGate.markResyncPending()
                             return@collect
                         }
                         val session = coordinator.state.value
                         if (session.role == ConnectRole.CONTROLLER && isPlaying) {
-                            inFlightRemoteMutations++
-                            try {
+                            mutationGate.runGuarded {
                                 playerPort.pause()
-                            } finally {
-                                finishRemoteMutation(handler)
                             }
                             if (!session.isPlaying) {
                                 coordinator.sendCommand(ConnectCommandType.PLAY)
@@ -727,8 +1069,8 @@ class ConnectPlaybackBridge(
                     .map { it.songEntity?.videoId to it.songEntity?.title }
                     .distinctUntilChanged()
                     .collect { (videoId, title) ->
-                        if (inFlightRemoteMutations > 0) {
-                            observerResyncPending = true
+                        if (mutationGate.isActive) {
+                            mutationGate.markResyncPending()
                             return@collect
                         }
                         if (videoId == null || coordinator.state.value.role == ConnectRole.QUARANTINED) return@collect
@@ -755,11 +1097,8 @@ class ConnectPlaybackBridge(
                             }
                             ConnectRole.CONTROLLER -> {
                                 if (handler.controlState.value.isPlaying) {
-                                    inFlightRemoteMutations++
-                                    try {
+                                    mutationGate.runGuarded {
                                         playerPort.pause()
-                                    } finally {
-                                        inFlightRemoteMutations = (inFlightRemoteMutations - 1).coerceAtLeast(0)
                                     }
                                 }
                             }
@@ -807,6 +1146,7 @@ class ConnectPlaybackBridge(
         }
 
         // 6. Reconciliation heartbeat on ACTIVE_SPEAKER (10s playing / 30s paused)
+        // Samples real hardware position on mainDispatcher — never echoes dead-reckoned math.
         activeScope.launch {
             while (isActive) {
                 val cur = coordinator.state.value
@@ -817,7 +1157,15 @@ class ConnectPlaybackBridge(
                 }
                 delay(intervalMs)
                 if (coordinator.state.value.role == ConnectRole.ACTIVE_SPEAKER) {
-                    coordinator.emitReconciliationHeartbeat()
+                    val handler = mediaPlayerHandler
+                    if (handler != null) {
+                        val snapshot = withContext(mainDispatcher) {
+                            sampleHardwareSnapshot(handler)
+                        }
+                        coordinator.emitReconciliationHeartbeat(snapshot)
+                    } else {
+                        coordinator.emitReconciliationHeartbeat()
+                    }
                 }
             }
         }
@@ -953,43 +1301,65 @@ class ConnectPlaybackBridge(
     }
 
     fun stop() {
+        handoffMuteWatchdogJob?.cancel()
+        handoffMuteWatchdogJob = null
         preBufferJob?.cancel()
         preBufferJob = null
-        bridgeScope?.cancel()
-        bridgeScope = null
+        val staleHandle = activePreBufferHandle
+        activePreBufferHandle = null
+        activePreBufferTarget = null
         started = false
         activeSelfDeviceId = null
-        inFlightRemoteMutations = 0
-        observerResyncPending = false
-        activePreBufferHandle = null
+        mutationGate.reset()
+        lastPublishedIdentityKey = null
         lastPauseCheckpointAtMs = 0L
+        bridgeScope?.cancel()
+        bridgeScope = null
+        // Run abort + unconditional handoff unmute on a dedicated non-cancelled scope so
+        // cancelling bridgeScope never drops the unmute and leaves handoffGate latched at 0f.
+        CoroutineScope(SupervisorJob() + mainDispatcher).launch {
+            runCatching { staleHandle?.abort() }
+            runCatching { playerPort.releaseHandoffMute(null) }
+        }
         _onlineDevices.value = emptyList()
         _dormantHandoff.value = null
         coordinator.shutdown()
     }
 
-    private fun finishRemoteMutation(handler: MediaPlayerHandler? = mediaPlayerHandler) {
-        inFlightRemoteMutations = (inFlightRemoteMutations - 1).coerceAtLeast(0)
-        if (inFlightRemoteMutations == 0 && observerResyncPending) {
-            observerResyncPending = false
-            val session = coordinator.state.value
-            if (session.role == ConnectRole.ACTIVE_SPEAKER) {
-                hardwareDirtySignal.tryEmit(Unit)
-            } else if (session.role == ConnectRole.CONTROLLER && handler?.controlState?.value?.isPlaying == true) {
-                bridgeScope?.launch(mainDispatcher) {
-                    if (coordinator.state.value.role == ConnectRole.CONTROLLER &&
-                        mediaPlayerHandler?.controlState?.value?.isPlaying == true
-                    ) {
-                        inFlightRemoteMutations++
-                        try {
-                            playerPort.pause()
-                        } finally {
-                            inFlightRemoteMutations = (inFlightRemoteMutations - 1).coerceAtLeast(0)
-                        }
-                    }
-                }
-            }
-        }
+    private fun sampleHardwareSnapshot(
+        handler: MediaPlayerHandler,
+        currentTrack: ConnectQueueWindowItem? = null,
+    ): HardwarePlaybackSnapshot {
+        val control = handler.controlState.value
+        val curState = coordinator.state.value
+        val mediaState = handler.simpleMediaState.value
+        val isBuffering = handler.player.playbackState == PlayerConstants.STATE_BUFFERING ||
+            mediaState is SimpleMediaState.Buffering ||
+            mediaState is SimpleMediaState.Loading
+        val dur = handler.getPlayerDuration().takeIf { it > 0L }
+            ?: currentTrack?.durationMs
+            ?: curState.durationMs
+        val pos = handler.getProgress().coerceAtLeast(0L)
+        val bufferedPos = handler.player.bufferedPosition.coerceAtLeast(0L)
+        val effectiveTrackId = currentTrack?.trackId
+            ?: handler.nowPlayingState.value.songEntity?.videoId
+            ?: curState.windowTracks.firstOrNull { it.queueItemId == curState.currentQueueItemId }?.trackId
+            ?: ""
+        val effectiveQueueItemId = currentTrack?.queueItemId ?: curState.currentQueueItemId ?: ""
+        return HardwarePlaybackSnapshot(
+            queueItemId = effectiveQueueItemId,
+            trackId = effectiveTrackId,
+            queueVersion = curState.queueVersion,
+            positionMs = pos,
+            bufferedPositionMs = bufferedPos,
+            durationMs = dur,
+            isPlaying = control.isPlaying,
+            isBuffering = isBuffering,
+            playbackSpeed = curState.playbackRate,
+            repeatMode = control.repeatState.toConnectRepeatMode(),
+            shuffleEnabled = control.isShuffle,
+            sampledAtMonoMs = monotonicMs(),
+        )
     }
 
     private fun publishHardwareSnapshot(
@@ -997,22 +1367,47 @@ class ConnectPlaybackBridge(
         currentTrack: ConnectQueueWindowItem? = null,
         lastCmdId: String? = null,
     ) {
-        val control = handler.controlState.value
-        val dur = handler.getPlayerDuration().takeIf { it > 0L }
-            ?: currentTrack?.durationMs
-            ?: coordinator.state.value.durationMs
-        val pos = handler.getProgress().coerceAtLeast(0L)
+        val snapshot = sampleHardwareSnapshot(handler, currentTrack)
+        val curState = coordinator.state.value
+        val identityKey = LocalPublishIdentityKey(
+            queueItemId = snapshot.queueItemId,
+            trackId = snapshot.trackId,
+            queueVersion = snapshot.queueVersion,
+            handoffEpoch = curState.handoffEpoch,
+            durationMs = snapshot.durationMs,
+            isPlaying = snapshot.isPlaying,
+            isBuffering = snapshot.isBuffering,
+            repeatMode = snapshot.repeatMode,
+            shuffleEnabled = snapshot.shuffleEnabled,
+            playbackSpeed = snapshot.playbackSpeed,
+        )
+        val driftMs = kotlin.math.abs(
+            snapshot.positionMs - curState.computePlayheadMs(
+                realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs()),
+            ),
+        )
+        // Skip duplicate non-command emissions for the exact same queue occurrence & state
+        // unless hardware position drifted beyond the re-anchor threshold.
+        if (lastCmdId == null &&
+            currentTrack == null &&
+            identityKey == lastPublishedIdentityKey &&
+            driftMs <= DRIFT_REANCHOR_THRESHOLD_MS
+        ) {
+            return
+        }
+        lastPublishedIdentityKey = identityKey
+
         val vol = (handler.player.volume * 100f).toInt().coerceIn(0, 100)
         coordinator.publishLocalPlayerState(
-            isPlaying = control.isPlaying,
-            isBuffering = false,
-            positionMs = pos,
-            durationMs = dur,
+            isPlaying = snapshot.isPlaying,
+            isBuffering = snapshot.isBuffering,
+            positionMs = snapshot.positionMs,
+            durationMs = snapshot.durationMs,
             volumePct = vol,
-            currentQueueItemId = currentTrack?.queueItemId ?: coordinator.state.value.currentQueueItemId,
+            currentQueueItemId = currentTrack?.queueItemId ?: curState.currentQueueItemId,
             lastCmdId = lastCmdId,
-            shuffleEnabled = control.isShuffle,
-            repeatMode = control.repeatState.toConnectRepeatMode(),
+            shuffleEnabled = snapshot.shuffleEnabled,
+            repeatMode = snapshot.repeatMode,
             currentTrack = currentTrack,
         )
     }
@@ -1023,8 +1418,7 @@ class ConnectPlaybackBridge(
                 val cmd = effect.command
                 if (cmd.type == ConnectCommandType.TRANSFER_TO_DEVICE) return
 
-                inFlightRemoteMutations++
-                try {
+                mutationGate.runGuarded {
                     when (cmd.type) {
                         ConnectCommandType.PLAY -> playerPort.play()
                         ConnectCommandType.PAUSE -> playerPort.pause()
@@ -1073,7 +1467,7 @@ class ConnectPlaybackBridge(
                             }
                             playerPort.applyQueueCommand(resolved)
                         }
-                        ConnectCommandType.TRANSFER_TO_DEVICE -> return
+                        ConnectCommandType.TRANSFER_TO_DEVICE -> return@runGuarded
                     }
 
                     // Publish settled hardware truth (with lastCmdId) inside the mutation guard
@@ -1105,26 +1499,22 @@ class ConnectPlaybackBridge(
                             currentTrack = cmd.trackSummary,
                         )
                     }
-                } finally {
-                    finishRemoteMutation()
                 }
             }
             is ContinuityEffect.PreMuteForHandoff -> {
-                inFlightRemoteMutations++
-                try {
-                    playerPort.setVolumePercent(0)
+                val epoch = coordinator.state.value.handoffEpoch
+                mutationGate.runGuarded {
+                    playerPort.muteForHandoff(epoch)
+                    armHandoffMuteWatchdog(epoch)
                     playerPort.pause()
-                } finally {
-                    finishRemoteMutation()
                 }
             }
             is ContinuityEffect.RestoreAudioAfterRollback -> {
-                inFlightRemoteMutations++
-                try {
-                    playerPort.setVolumePercent(coordinator.state.value.volumePct)
+                handoffMuteWatchdogJob?.cancel()
+                handoffMuteWatchdogJob = null
+                mutationGate.runGuarded {
+                    playerPort.releaseHandoffMute(null)
                     playerPort.play()
-                } finally {
-                    finishRemoteMutation()
                 }
             }
             is ContinuityEffect.StartMutedPreBuffer -> {
@@ -1132,63 +1522,161 @@ class ConnectPlaybackBridge(
                 preBufferJob = null
                 activePreBufferHandle?.abort()
                 activePreBufferHandle = null
+                activePreBufferTarget = null
                 val tid = effect.trackId ?: return
-                val summary = coordinator.state.value.windowTracks.firstOrNull { it.trackId == tid }
+                val cur = coordinator.state.value
+                val summary = cur.windowTracks.firstOrNull { it.queueItemId == cur.currentQueueItemId }
+                    ?: cur.windowTracks.firstOrNull { it.trackId == tid }
+                val target = HandoffTarget(
+                    handoffEpoch = cur.handoffEpoch,
+                    queueItemId = summary?.queueItemId ?: tid,
+                    trackId = tid,
+                    initialTargetPosMs = effect.positionMs,
+                )
+                playerPort.muteForHandoff(cur.handoffEpoch)
+                armHandoffMuteWatchdog(cur.handoffEpoch)
                 val handle = playerPort.startPreBuffer(tid, summary, effect.positionMs)
+                activePreBufferTarget = target
                 activePreBufferHandle = handle
                 preBufferJob = bridgeScope?.launch {
                     handle.awaitReady()
                 }
             }
             is ContinuityEffect.UnmuteAndPlay -> {
-                preBufferJob?.cancel()
+                val matchingTarget = activePreBufferTarget
+                // Require strict epoch alignment so rapid ping-pong never joins a stale pre-buffer handle.
+                val isSamePrepare = matchingTarget != null && (
+                    matchingTarget.handoffEpoch == effect.epoch ||
+                        matchingTarget.handoffEpoch + 1L == effect.epoch
+                    )
+                val inFlightJob = preBufferJob
+                val handle = activePreBufferHandle
                 preBufferJob = null
-                inFlightRemoteMutations++
-                try {
-                    val handle = activePreBufferHandle
-                    activePreBufferHandle = null
-                    val targetVol = coordinator.state.value.volumePct
-                    if (handle != null) {
-                        handle.commitUnmuteAndPlay(effect.positionMs, targetVol)
+                activePreBufferHandle = null
+                activePreBufferTarget = null
+
+                if (isSamePrepare && inFlightJob != null && inFlightJob.isActive) {
+                    // Join the matching in-flight pre-buffer instead of discarding warm-up work.
+                    val joined = withTimeoutOrNull(CUTOVER_JOIN_BUDGET_MS) {
+                        inFlightJob.join()
+                        true
+                    } ?: false
+                    if (!joined) {
+                        inFlightJob.cancel()
+                    }
+                } else if (!isSamePrepare) {
+                    inFlightJob?.cancel()
+                    handle?.abort()
+                }
+
+                handoffMuteWatchdogJob?.cancel()
+                handoffMuteWatchdogJob = null
+                mutationGate.runGuarded {
+                    val claimPayload = effect.payload
+                    val shouldPlay = claimPayload?.shouldPlay ?: true
+                    val liveTargetPosMs = if (shouldPlay) {
+                        coordinator.state.value.computePlayheadMs(
+                            realtimeClient.clockFilter.currentServerTimeMs(nowLocalMs()),
+                        )
                     } else {
-                        playerPort.setVolumePercent(targetVol)
-                        playerPort.seekTo(effect.positionMs)
-                        playerPort.play()
+                        claimPayload?.anchorPositionMs ?: effect.positionMs
+                    }
+
+                    // Zero-empty-player guarantee: if no matching warm pre-buffer handle exists,
+                    // load inline atomically with playWhenReady = shouldPlay before unmuting.
+                    if (isSamePrepare && handle != null) {
+                        if (shouldPlay) {
+                            // commitUnmuteAndPlay performs catch-up seek BEFORE releasing handoffGate.
+                            handle.commitUnmuteAndPlay(liveTargetPosMs, coordinator.state.value.volumePct)
+                            playerPort.releaseHandoffMute(effect.epoch)
+                        } else {
+                            handle.abort()
+                            playerPort.seekTo(liveTargetPosMs)
+                            playerPort.pauseIdempotent()
+                            playerPort.releaseHandoffMute(effect.epoch)
+                        }
+                    } else if (claimPayload != null && claimPayload.trackId.isNotBlank()) {
+                        playerPort.muteForHandoff(effect.epoch)
+                        playerPort.loadTrackAtPositionForHandoff(
+                            trackId = claimPayload.trackId,
+                            summary = claimPayload.trackSnapshot,
+                            startPositionMs = liveTargetPosMs,
+                            playWhenReady = shouldPlay,
+                        )
+                        playerPort.releaseHandoffMute(effect.epoch)
+                        if (!shouldPlay) {
+                            playerPort.pauseIdempotent()
+                        }
+                    } else {
+                        playerPort.releaseHandoffMute(effect.epoch)
+                        if (shouldPlay) {
+                            playerPort.seekTo(liveTargetPosMs)
+                            playWithFocusRetry()
+                        } else {
+                            playerPort.pauseIdempotent()
+                        }
                     }
                     mediaPlayerHandler?.let { publishHardwareSnapshot(it) }
-                } finally {
-                    finishRemoteMutation()
                 }
             }
             ContinuityEffect.AbortMutedPreBuffer -> {
+                handoffMuteWatchdogJob?.cancel()
+                handoffMuteWatchdogJob = null
                 preBufferJob?.cancel()
                 preBufferJob = null
-                inFlightRemoteMutations++
-                try {
+                activePreBufferTarget = null
+                mutationGate.runGuarded {
                     val handle = activePreBufferHandle
                     activePreBufferHandle = null
                     if (handle != null) {
                         handle.abort()
                     } else {
                         playerPort.pause()
-                        playerPort.setVolumePercent(coordinator.state.value.volumePct)
                     }
-                } finally {
-                    finishRemoteMutation()
+                    playerPort.releaseHandoffMute(null)
                 }
             }
             ContinuityEffect.YieldAndPauseLocalAudio -> {
+                handoffMuteWatchdogJob?.cancel()
+                handoffMuteWatchdogJob = null
                 preBufferJob?.cancel()
                 preBufferJob = null
-                inFlightRemoteMutations++
-                try {
+                activePreBufferTarget = null
+                mutationGate.runGuarded {
                     activePreBufferHandle?.abort()
                     activePreBufferHandle = null
                     playerPort.clearLocalSession()
-                } finally {
-                    finishRemoteMutation()
+                    playerPort.releaseHandoffMute(null)
                 }
             }
+        }
+    }
+
+    private suspend fun playWithFocusRetry(): PlayOutcome {
+        val first = playerPort.playIdempotent()
+        if (first !is PlayOutcome.DeniedAudioFocus) return first
+        // Single bounded retry handles transient BT/headset route transitions.
+        delay(FOCUS_DENIED_RETRY_DELAY_MS)
+        val second = playerPort.playIdempotent()
+        if (second is PlayOutcome.DeniedAudioFocus) {
+            playerPort.pauseIdempotent()
+            coordinator.publishLocalPlayerState(
+                isPlaying = false,
+                isBuffering = false,
+                positionMs = coordinator.state.value.anchorPosMs,
+                durationMs = coordinator.state.value.durationMs,
+                volumePct = coordinator.state.value.volumePct,
+                currentQueueItemId = coordinator.state.value.currentQueueItemId,
+            )
+        }
+        return second
+    }
+
+    private fun armHandoffMuteWatchdog(epoch: Long) {
+        handoffMuteWatchdogJob?.cancel()
+        handoffMuteWatchdogJob = bridgeScope?.launch(mainDispatcher) {
+            delay(HANDOFF_MUTE_WATCHDOG_MS)
+            playerPort.releaseHandoffMute(expectedEpoch = epoch)
         }
     }
 
@@ -1377,6 +1865,16 @@ private const val CHECKPOINT_RETRY_BASE_MS = 500L
 private const val CHECKPOINT_RETRY_MAX_MS = 5_000L
 private const val MIN_PAUSE_FLUSH_INTERVAL_MS = 2_000L
 private const val HARDWARE_DEBOUNCE_MS = 60L
+private const val BUFFERING_ENTER_DEBOUNCE_MS = 200L
+private const val DRIFT_REANCHOR_THRESHOLD_MS = 250L
+private const val EXPECTED_HANDOFF_LEAD_MS = 500L
+private const val PREBUFFER_SEEK_TOLERANCE_MS = 1_500L
+private const val PREBUFFER_MIN_LEAD_MS = 1_500L
+private const val PREBUFFER_POLL_INTERVAL_MS = 50L
+private const val CUTOVER_JOIN_BUDGET_MS = 3_000L
+private const val CUTOVER_CATCHUP_SEEK_TOLERANCE_MS = 400L
+private const val FOCUS_DENIED_RETRY_DELAY_MS = 250L
+private const val HANDOFF_MUTE_WATCHDOG_MS = 5_000L
 private const val RECONCILIATION_PLAYING_MS = 10_000L
 private const val RECONCILIATION_PAUSED_MS = 30_000L
 private const val CLOCK_BURST_PROBES = 3

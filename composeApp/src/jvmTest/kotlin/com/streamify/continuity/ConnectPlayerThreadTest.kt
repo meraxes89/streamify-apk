@@ -2,10 +2,12 @@ package com.streamify.continuity
 
 import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.data.player.GenericMediaItem
+import com.maxrave.domain.data.player.PlayerConstants
 import com.maxrave.domain.mediaservice.handler.ControlState
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.NowPlayingTrackState
 import com.maxrave.domain.mediaservice.handler.RepeatState
+import com.maxrave.domain.mediaservice.handler.SimpleMediaState
 import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
 import com.streamify.continuity.bridge.ConnectPlaybackBridge
 import com.streamify.continuity.bridge.ConnectPlayerPort
@@ -66,6 +68,7 @@ class ConnectPlayerThreadTest {
         ),
     )
     private val nowPlayingState = MutableStateFlow(NowPlayingTrackState.initial())
+    private val simpleMediaState = MutableStateFlow<SimpleMediaState>(SimpleMediaState.Initial)
 
     @Suppress("UNCHECKED_CAST")
     private fun playerProxy(): MediaPlayerInterface = Proxy.newProxyInstance(
@@ -74,6 +77,8 @@ class ConnectPlayerThreadTest {
     ) { _, method, _ ->
         when (method.name) {
             "getVolume" -> 0.8f
+            "getPlaybackState" -> PlayerConstants.STATE_READY
+            "getBufferedPosition" -> 0L
             "setVolume" -> {
                 volumeThreads.add(Thread.currentThread().name)
                 null
@@ -95,6 +100,7 @@ class ConnectPlayerThreadTest {
             "getPlayer" -> playerProxy()
             "getControlState" -> controlState
             "getNowPlayingState" -> nowPlayingState
+            "getSimpleMediaState" -> simpleMediaState
             "getPlayerDuration" -> {
                 durationReadThreads.add(Thread.currentThread().name)
                 180_000L

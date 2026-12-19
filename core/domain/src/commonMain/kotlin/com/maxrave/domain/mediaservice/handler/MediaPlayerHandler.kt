@@ -61,6 +61,21 @@ interface MediaPlayerHandler {
         playWhenReady: Boolean = true,
     )
 
+    /**
+     * Atomically activates playback session/service and loads [mediaItem] directly
+     * at [startPositionMs] with [playWhenReady] (eliminates `setMediaItem` + `seekTo` race).
+     */
+    fun addMediaItem(
+        mediaItem: GenericMediaItem,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+    ) {
+        addMediaItem(mediaItem, playWhenReady)
+        if (startPositionMs > 0L) {
+            player.seekTo(startPositionMs)
+        }
+    }
+
     fun clearMediaItems()
 
     fun addMediaItemList(mediaItemList: List<GenericMediaItem>)

@@ -1198,7 +1198,9 @@ internal class MediaServiceHandlerImpl(
             }
 
             PlayerEvent.PlayPause -> {
-                if (player.isPlaying) {
+                // Branch on playWhenReady (intent), not isPlaying, so toggling while buffering
+                // pauses deterministically instead of fighting STATE_BUFFERING.
+                if (player.playWhenReady) {
                     player.pause()
                     stopProgressUpdate()
                 } else {
@@ -1498,6 +1500,15 @@ internal class MediaServiceHandlerImpl(
         }
         player.playWhenReady = playWhenReady
         player.setMediaItem(mediaItem)
+    }
+
+    override fun addMediaItem(
+        mediaItem: GenericMediaItem,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+    ) {
+        ensureServiceActiveForPlayback()
+        player.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L), playWhenReady)
     }
 
     override fun clearMediaItems() {

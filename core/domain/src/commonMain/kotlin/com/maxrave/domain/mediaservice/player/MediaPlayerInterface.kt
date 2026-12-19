@@ -54,6 +54,22 @@ interface MediaPlayerInterface {
     // Media item management
     fun setMediaItem(mediaItem: GenericMediaItem)
 
+    /**
+     * Atomically replaces the queue with [mediaItem] starting at [startPositionMs]
+     * with [playWhenReady], eliminating the async `setMediaItem` vs `seekTo` race.
+     */
+    fun setMediaItem(
+        mediaItem: GenericMediaItem,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+    ) {
+        this.playWhenReady = playWhenReady
+        setMediaItem(mediaItem)
+        if (startPositionMs > 0L) {
+            seekTo(startPositionMs)
+        }
+    }
+
     fun addMediaItem(mediaItem: GenericMediaItem)
 
     fun addMediaItem(
@@ -155,6 +171,18 @@ interface MediaPlayerInterface {
      * at the point the value reaches a player.
      */
     var sleepFadeFactor: Float
+
+    /**
+     * Transient epoch-fenced mute gate for S29 Connect handoff pre-mute / pre-buffer.
+     * Must never mutate the user's [volume] channel.
+     */
+    fun muteForHandoff(handoffEpoch: Long) {}
+
+    /**
+     * Idempotently releases [muteForHandoff]. Passing `expectedEpoch = null` forces
+     * unconditional unmute (yield / stop / teardown).
+     */
+    fun releaseHandoffMute(expectedEpoch: Long? = null) {}
 
     /**
      * Suppresses crossfade without touching the user's setting.

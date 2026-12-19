@@ -83,6 +83,75 @@ class PlaybackPhase1SeamsTest {
     }
 
     @Test
+    fun h1GainMixerHandoffGateNeverMutatesMasterAndResetsOnStop() {
+        val applied = mutableMapOf<PlayerSlot, Float>()
+        val mixer = GainMixer { slot, volume -> applied[slot] = volume }
+
+        mixer.setMaster(0.8f)
+        assertEquals(0.8f, applied.getValue(PlayerSlot.PRIMARY), 1e-5f)
+
+        // Swap A -> B (epoch 1): muteForHandoff leaves master at 0.8f
+        mixer.muteForHandoff(handoffEpoch = 1L)
+        assertEquals(0.8f, mixer.master, 0f)
+        assertEquals(0f, mixer.handoff, 0f)
+        assertEquals(0f, applied.getValue(PlayerSlot.PRIMARY), 0f)
+
+        // Stale release (epoch 0) is ignored
+        mixer.releaseHandoffMute(expectedEpoch = 0L)
+        assertEquals(0f, mixer.handoff, 0f)
+
+        // Yield / swap back (unconditional release) restores exact master gain
+        mixer.releaseHandoffMute(expectedEpoch = null)
+        assertEquals(1f, mixer.handoff, 0f)
+        assertEquals(0.8f, applied.getValue(PlayerSlot.PRIMARY), 1e-5f)
+
+        // Swap back B -> A (epoch 2), then commit (epoch 2)
+        mixer.muteForHandoff(handoffEpoch = 2L)
+        assertEquals(0f, applied.getValue(PlayerSlot.PRIMARY), 0f)
+        mixer.releaseHandoffMute(expectedEpoch = 2L)
+        assertEquals(0.8f, applied.getValue(PlayerSlot.PRIMARY), 1e-5f)
+
+        // Fail-safe: resetForStop() always resets handoffGate back to 1f
+        mixer.muteForHandoff(handoffEpoch = 3L)
+        mixer.resetForStop()
+        assertEquals(1f, mixer.handoff, 0f)
+        assertEquals(-1L, mixer.handoffEpoch)
+        assertEquals(0.8f, applied.getValue(PlayerSlot.PRIMARY), 1e-5f)
+    }
+
+    @Test
+    fun h3PendingLoadTargetCoalescesMidResolveSeekAndPlayIntent() {
+        val tracker = PendingLoadTargetTracker()
+
+        val e1 = tracker.begin(startPositionMs = 92_000L, playWhenReady = false)
+        tracker.updateStartPosition(94_500L)
+        tracker.updatePlayWhenReady(true)
+
+        val consumed = tracker.consumeIfCurrent(e1)
+        assertEquals(94_500L, consumed?.startPositionMs)
+        assertEquals(true, consumed?.playWhenReady)
+
+        // Second consume returns null (consumed once)
+        assertEquals(null, tracker.consumeIfCurrent(e1))
+
+        // Superseding load fences out stale epoch
+        val stale = tracker.begin(startPositionMs = 10_000L, playWhenReady = false)
+        val fresh = tracker.begin(startPositionMs = 60_000L, playWhenReady = true)
+        assertEquals(null, tracker.consumeIfCurrent(stale))
+        assertEquals(60_000L, tracker.consumeIfCurrent(fresh)?.startPositionMs)
+
+        // peekIfCurrent stays live during URL resolution so mid-resolve updates keep coalescing
+        val eResolve = tracker.begin(startPositionMs = 30_000L, playWhenReady = false)
+        assertEquals(30_000L, tracker.peekIfCurrent(eResolve)?.startPositionMs)
+        tracker.updateStartPosition(33_500L)
+        tracker.updatePlayWhenReady(true)
+        assertEquals(33_500L, tracker.peekIfCurrent(eResolve)?.startPositionMs)
+        assertEquals(true, tracker.peekIfCurrent(eResolve)?.playWhenReady)
+        tracker.clearIfCurrent(eResolve)
+        assertEquals(null, tracker.peekIfCurrent(eResolve))
+    }
+
+    @Test
     fun preferencesCacheDefaultsSafelyBeforeUpstreamEmitsAndUpdatesHotValues() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {

@@ -16,6 +16,8 @@ internal class GainMixer(
     private var masterGain: Float = 1f
     private var duckGain: Float = 1f
     private var sleepFadeGain: Float = 1f
+    private var handoffGate: Float = 1f
+    private var handoffGateEpoch: Long = -1L
     private val transitionGain = floatArrayOf(1f, 0f)
 
     val master: Float
@@ -27,10 +29,16 @@ internal class GainMixer(
     val sleepFade: Float
         get() = sleepFadeGain
 
+    val handoff: Float
+        get() = handoffGate
+
+    val handoffEpoch: Long
+        get() = handoffGateEpoch
+
     fun transition(slot: PlayerSlot): Float = transitionGain[slot.ordinal]
 
     fun effectiveGain(slot: PlayerSlot): Float =
-        sanitizeGain(masterGain * duckGain * sleepFadeGain * transitionGain[slot.ordinal])
+        sanitizeGain(masterGain * duckGain * sleepFadeGain * handoffGate * transitionGain[slot.ordinal])
 
     fun setMaster(gain: Float) {
         masterGain = sanitizeGain(gain)
@@ -44,6 +52,27 @@ internal class GainMixer(
 
     fun setSleepFade(gain: Float) {
         sleepFadeGain = sanitizeGain(gain)
+        flush()
+    }
+
+    /** Used exclusively by Connect handoff pre-mute/pre-buffer. Never touches [masterGain]. */
+    fun muteForHandoff(handoffEpoch: Long) {
+        if (handoffEpoch < handoffGateEpoch) return
+        handoffGateEpoch = handoffEpoch
+        handoffGate = 0f
+        flush()
+    }
+
+    /**
+     * Idempotent unmute for Connect handoffs. Passing [expectedEpoch] = `null` forces
+     * unconditional unmute (used for yield, stop, and teardown).
+     */
+    fun releaseHandoffMute(expectedEpoch: Long? = null) {
+        if (expectedEpoch != null && expectedEpoch < handoffGateEpoch) return
+        handoffGate = 1f
+        if (expectedEpoch == null) {
+            handoffGateEpoch = -1L
+        }
         flush()
     }
 
@@ -71,13 +100,15 @@ internal class GainMixer(
      */
     fun resetForStop() {
         sleepFadeGain = 1f
+        handoffGate = 1f
+        handoffGateEpoch = -1L
         transitionGain[PlayerSlot.PRIMARY.ordinal] = 1f
         transitionGain[PlayerSlot.SECONDARY.ordinal] = 0f
         flush()
     }
 
     private fun flush() {
-        val shared = masterGain * duckGain * sleepFadeGain
+        val shared = masterGain * duckGain * sleepFadeGain * handoffGate
         applyVolume(PlayerSlot.PRIMARY, sanitizeGain(shared * transitionGain[PlayerSlot.PRIMARY.ordinal]))
         applyVolume(PlayerSlot.SECONDARY, sanitizeGain(shared * transitionGain[PlayerSlot.SECONDARY.ordinal]))
     }
