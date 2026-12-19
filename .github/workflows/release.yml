@@ -206,9 +206,179 @@ jobs:
           path: server-rs/target/aarch64-linux-android/release/streamify-server-rs-android-arm64
           if-no-files-found: error
 
+  # ==========================================================================
+  # Tier 3 Release-Candidate gate (Trap: full-build divergence). The exact
+  # signed artifacts are booted before publish-release may run: Android APK
+  # on an emulator (5k Monkey + logcat scan, vivo parity, Sentry-token
+  # presence in the release environment), desktop installers on each OS.
+  # ==========================================================================
+  rc-android-boot:
+    name: "RC gate: signed APK boot + Monkey (Android)"
+    needs: [android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Assert Sentry release secrets present (mapping upload gate)
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "::error::SENTRY_AUTH_TOKEN missing in release environment — R8 mapping upload cannot be verified."
+            exit 1
+          fi
+          echo "Sentry auth token present (mapping upload enforced by sentry-gradle during assembleRelease)."
+
+      - name: Download signed release APKs
+        uses: actions/download-artifact@v8
+        with:
+          name: android-release-apk
+          path: dist-rc
+
+      - name: Verify vivo APK parity + pick standard APK
+        run: |
+          VIVO=$(find dist-rc -name "*vivo*.apk" | head -n 1)
+          if [ -n "$VIVO" ]; then
+            unzip -l "$VIVO" | grep -q "AndroidManifest.xml" || { echo "FAIL: vivo APK missing manifest"; exit 1; }
+            unzip -l "$VIVO" | grep -q "classes.dex" || { echo "FAIL: vivo APK missing dex"; exit 1; }
+            echo "vivo release APK parity OK: $VIVO"
+          else
+            echo "WARN: no vivo APK in release artifacts"
+          fi
+          APK=$(find dist-rc -name "*.apk" ! -name "*vivo*" | head -n 1)
+          test -n "$APK" || { echo "FAIL: no standard release APK"; exit 1; }
+          echo "RC_APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Enable host KVM (emulator hardware acceleration)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot signed APK + 5,000-event Monkey + logcat scan
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -x
+            adb install -r -t "$RC_APK"
+            adb logcat -c
+            adb shell am start -W -n com.streamify.app/com.maxrave.simpmusic.MainActivity
+            sleep 3
+            adb shell monkey -p com.streamify.app --pct-syskeys 0 --throttle 30 5000 > monkey-rc.log 2>&1 || true
+            tail -n 20 monkey-rc.log
+            adb logcat -d > logcat-rc.txt
+            if grep -q "Monkey aborted" monkey-rc.log; then
+              echo "FAIL: Monkey aborted during RC boot"
+              exit 1
+            fi
+            python3 scripts/check_logcat.py logcat-rc.txt
+
+      - name: Upload RC diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rc-android-diagnostics
+          path: |
+            monkey-rc.log
+            logcat-rc.txt
+          if-no-files-found: ignore
+
+  rc-desktop-boot-linux:
+    name: "RC gate: installer boot (Linux)"
+    needs: [desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download Linux desktop artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-installer-linux
+          path: dist-rc
+
+      - name: Boot packaged launcher headlessly (--ci-smoke-test)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri || true
+          BIN=$(find dist-rc -type f \( -name Streamify -o -name streamify \) 2>/dev/null | head -n 1)
+          if [ -z "$BIN" ]; then
+            DEB=$(find dist-rc -name "*.deb" | head -n 1)
+            if [ -n "$DEB" ]; then
+              mkdir -p extracted && dpkg-deb -x "$DEB" extracted
+              BIN=$(find extracted -type f \( -name Streamify -o -name streamify \) 2>/dev/null | head -n 1)
+            fi
+          fi
+          test -n "$BIN" || { echo "FAIL: no Linux launcher in release artifact"; find dist-rc | head -n 50; exit 1; }
+          echo "launcher: $BIN"
+          JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE" timeout 180 xvfb-run -a -s "-screen 0 1280x800x24" "$BIN" --ci-smoke-test
+
+  rc-desktop-boot-windows:
+    name: "RC gate: installer boot (Windows)"
+    needs: [desktop]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download Windows desktop artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-installer-windows
+          path: dist-rc
+
+      - name: Boot packaged launcher (--ci-smoke-test)
+        shell: pwsh
+        run: |
+          $env:JAVA_TOOL_OPTIONS = "-Dskiko.renderApi=SOFTWARE"
+          $exe = Get-ChildItem -Recurse dist-rc -Filter Streamify.exe | Select-Object -First 1
+          if (-not $exe) { throw "Streamify.exe not found in release artifact" }
+          Write-Host "launcher: $($exe.FullName)"
+          $p = Start-Process $exe.FullName -ArgumentList "--ci-smoke-test" -PassThru -RedirectStandardOutput smoke.log -RedirectStandardError smoke.err.log
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "RC smoke boot timed out after 180s" }
+          Get-Content smoke.log -ErrorAction SilentlyContinue | Select-Object -Last 20
+          Get-Content smoke.err.log -ErrorAction SilentlyContinue | Select-Object -Last 20
+          if ($p.ExitCode -ne 0) { throw "RC smoke boot exit code $($p.ExitCode)" }
+
+  rc-desktop-boot-macos:
+    name: "RC gate: installer boot (macOS)"
+    needs: [desktop]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download macOS desktop artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-installer-macos
+          path: dist-rc
+
+      - name: Boot packaged app (--ci-smoke-test)
+        run: |
+          APP_BIN=$(find dist-rc -path "*Streamify.app/Contents/MacOS/Streamify" -type f 2>/dev/null | head -n 1)
+          if [ -z "$APP_BIN" ]; then
+            DMG=$(find dist-rc -name "*.dmg" | head -n 1)
+            if [ -n "$DMG" ]; then
+              hdiutil attach "$DMG" -nobrowse
+              APP_BIN=$(find /Volumes -maxdepth 5 -path "*Streamify.app/Contents/MacOS/Streamify" -type f 2>/dev/null | head -n 1)
+            fi
+          fi
+          test -n "$APP_BIN" || { echo "FAIL: Streamify.app launcher not found"; find dist-rc | head -n 50; exit 1; }
+          echo "launcher: $APP_BIN"
+          JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE" timeout 180 "$APP_BIN" --ci-smoke-test
+
   publish-release:
     name: "Publish release (SHA256SUMS + binaries)"
-    needs: [android, desktop, wasm, server-rs-gnu, server-rs-android]
+    needs: [android, desktop, wasm, server-rs-gnu, server-rs-android, rc-android-boot, rc-desktop-boot-linux, rc-desktop-boot-windows, rc-desktop-boot-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
