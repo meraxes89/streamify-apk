@@ -156,9 +156,9 @@ val copySqliteJdbcJar =
         outputs.upToDateWhen { false }
     }
 
-tasks.named("proguardReleaseJars") {
-    finalizedBy(copySqliteJdbcJar)
-}
+tasks
+    .matching { it.name == "proguardReleaseJars" }
+    .configureEach { finalizedBy(copySqliteJdbcJar) }
 tasks
     .matching { it.name.contains("Distributable") }
     .configureEach { dependsOn(copySqliteJdbcJar) }
