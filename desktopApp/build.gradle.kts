@@ -150,7 +150,7 @@ val copySqliteJdbcJar =
         outputDir.set(layout.buildDirectory.dir("compose/tmp/main-release/proguard"))
         sqliteJar.from(
             configurations
-                .getByName("runtimeClasspath")
+                .getByName("jvmRuntimeClasspath")
                 .incoming
                 .artifacts
                 .resolvedArtifacts
