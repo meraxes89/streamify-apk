@@ -463,7 +463,6 @@ internal fun AppleMusicCompactHeader(
             AppleMusicFloatingCircleButton(icon = SimpIcons.ArrowBackIosNew, onClick = onBack)
             Spacer(modifier = Modifier.width(12.dp))
         }
-        val artworkMorph = LocalAppleMusicArtworkMorph.current
         AsyncImage(
             model =
                 ImageRequest
@@ -479,8 +478,6 @@ internal fun AppleMusicCompactHeader(
             modifier =
                 Modifier
                     .size(55.dp)
-                    .onGloballyPositioned { coords -> artworkMorph?.recordCompactArt(coords) }
-                    .graphicsLayer { alpha = if (artworkMorph?.hidesRestingArtwork() == true) 0f else 1f }
                     .clip(ArtworkShape),
         )
         Spacer(modifier = Modifier.width(12.dp))
