@@ -135,7 +135,7 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
         }
-        // Tier 1 gate (see docs/systems S33): release-identical R8/shrink/splits,
+        // Tier 1 gate (see S23): release-identical R8/shrink/splits,
         // debug-signed and debuggable so it can be instrumented on an emulator.
         // Never shipped: assembleCiMinified is CI-only.
         ciMinified {
