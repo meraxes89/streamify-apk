@@ -52,12 +52,17 @@ import com.streamify.playback.PlaybackOriginGate
 import com.streamify.sdui.SduiScreenCoordinator
 import com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector
 import com.streamify.search.LocalSearchEngine
+import com.streamify.continuity.arbiter.PlaybackCommandArbitrator
+import com.streamify.supabase.PlatformDeviceInfo
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.realtime.SupabaseRealtimeClient
 import com.streamify.supabase.v5.PlaneBEventClient
 import com.streamify.supabase.v5.PlaneFCompanionClient
 import com.streamify.supabase.v5.PlaneGPlaylistClient
+import com.streamify.supabase.v5.PlaneCPresenceClient
 import com.streamify.supabase.v5.PlaneHBlendClient
+import com.streamify.supabase.v5.SupabaseRpcExecutor
+import com.streamify.sync.v5.planea.PlaneAEntityApplier
 import com.streamify.sync.blend.BlendBridgeFetcher
 import com.streamify.sync.blend.BlendOverlayStore
 import com.streamify.sync.playlist.PlaylistSyncEngine
@@ -204,10 +209,15 @@ class AppExtensionGraphTest {
                 SduiDiagnosticsCollector::class,
                 SduiScreenCoordinator::class,
                 ConnectPlaybackBridge::class,
+                PlaybackCommandArbitrator::class,
+                PlaneAEntityApplier::class,
                 PlaylistSyncEngine::class,
                 // supabase / vault
                 SupabaseClient::class,
                 SupabaseRealtimeClient::class,
+                PlaneCPresenceClient::class,
+                PlatformDeviceInfo::class,
+                SupabaseRpcExecutor::class,
                 VaultApi::class,
                 VaultDatabase::class,
                 VaultEndpointConfig::class,
