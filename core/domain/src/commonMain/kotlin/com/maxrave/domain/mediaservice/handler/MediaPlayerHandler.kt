@@ -37,11 +37,6 @@ interface MediaPlayerHandler {
     val currentSongIndex: StateFlow<Int>
     val castState: StateFlow<GenericCastState>
 
-    // Listeners
-    var onUpdateNotification: (List<GenericCommandButton>) -> Unit
-    var pushPlayerError: (PlayerError) -> Unit
-    var showToast: (ToastType) -> Unit
-
     // Playback control
     suspend fun onPlayerEvent(playerEvent: PlayerEvent)
 

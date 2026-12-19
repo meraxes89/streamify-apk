@@ -123,7 +123,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -205,9 +204,10 @@ internal class MediaServiceHandlerImpl(
      * and all three actuals for one dependency.
      */
     private val lastfmScrobbler = LastfmScrobbler(dataStoreManager)
-    override var onUpdateNotification: (List<GenericCommandButton>) -> Unit = {}
-    override var showToast: (ToastType) -> Unit = {}
-    override var pushPlayerError: (PlayerError) -> Unit = {}
+    private var onUpdateNotification: (List<GenericCommandButton>) -> Unit = {}
+    private val userAdjustedVolume = AtomicBoolean(false)
+    private val userChangedShuffle = AtomicBoolean(false)
+    private val userChangedRepeat = AtomicBoolean(false)
     private val _simpleMediaState = stateProjector.simpleMediaState
     override val simpleMediaState: StateFlow<SimpleMediaState> = _simpleMediaState.asStateFlow()
 
@@ -257,10 +257,6 @@ internal class MediaServiceHandlerImpl(
         set(value) {
             audioEffectsCoordinator.secondLoudnessEnhancer = value
         }
-
-    private var skipSilent = false
-
-    private var normalizeVolume = false
 
     /** Written by the equalizer-type collector; read on the player's thread by [shouldOpenOrCloseEqualizerIntent]. */
     @Volatile
@@ -432,7 +428,6 @@ internal class MediaServiceHandlerImpl(
         getSkipSegmentsJob = Job()
         getFormatJob = Job()
         jobWatchtime = Job()
-        skipSilent = runBlocking { dataStoreManager.skipSilent.first() == TRUE }
         // Collected rather than read once like the settings around it: the equalizer is adjusted
         // while music is playing, and a curve that only takes effect after a restart is useless
         // for judging what you just changed.
@@ -539,36 +534,48 @@ internal class MediaServiceHandlerImpl(
                 }
             }.distinctUntilChanged().collect { player.setVolumeBoost(it) }
         }
-        normalizeVolume =
-            runBlocking { dataStoreManager.normalizeVolume.first() == TRUE }
-        player.volume = runBlocking { dataStoreManager.playerVolume.first().coerceIn(0f, 1f) }
         _nowPlaying.value = player.currentMediaItem
-        if (runBlocking { dataStoreManager.saveStateOfPlayback.first() } == TRUE) {
-            Logger.d(TAG, "SaveStateOfPlayback TRUE")
-            val shuffleKey = runBlocking { dataStoreManager.shuffleKey.first() }
-            val repeatKey = runBlocking { dataStoreManager.repeatKey.first() }
-            Logger.d(TAG, "Shuffle: $shuffleKey")
-            Logger.d(TAG, "Repeat: $repeatKey")
-            val restoredShuffle = shuffleKey == TRUE
-            val restoredRepeatMode =
-                when (repeatKey) {
-                    DataStoreManager.REPEAT_ONE -> PlayerConstants.REPEAT_MODE_ONE
-                    DataStoreManager.REPEAT_ALL -> PlayerConstants.REPEAT_MODE_ALL
-                    else -> PlayerConstants.REPEAT_MODE_OFF
+        // Hydrate initial volume and shuffle/repeat off the Main Thread so constructing the
+        // singleton never stalls startup with runBlocking; guards prevent clobbering early user edits.
+        coroutineScope.launch(Dispatchers.IO) {
+            val initialVolume = dataStoreManager.playerVolume.first().coerceIn(0f, 1f)
+            val shouldRestoreState = dataStoreManager.saveStateOfPlayback.first() == TRUE
+            val shuffleKey = if (shouldRestoreState) dataStoreManager.shuffleKey.first() else null
+            val repeatKey = if (shouldRestoreState) dataStoreManager.repeatKey.first() else null
+            withContext(Dispatchers.Main) {
+                if (!userAdjustedVolume.get()) {
+                    player.volume = initialVolume
                 }
-            player.shuffleModeEnabled = restoredShuffle
-            player.repeatMode = restoredRepeatMode
-            // Ensure controlState is in sync after restore, regardless of listener callbacks
-            _controlState.value =
-                _controlState.value.copy(
-                    isShuffle = restoredShuffle,
-                    repeatState =
-                        when (restoredRepeatMode) {
-                            PlayerConstants.REPEAT_MODE_ONE -> RepeatState.One
-                            PlayerConstants.REPEAT_MODE_ALL -> RepeatState.All
-                            else -> RepeatState.None
-                        },
-                )
+                if (shouldRestoreState) {
+                    Logger.d(TAG, "SaveStateOfPlayback TRUE")
+                    Logger.d(TAG, "Shuffle: $shuffleKey")
+                    Logger.d(TAG, "Repeat: $repeatKey")
+                    if (!userChangedShuffle.get()) {
+                        val restoredShuffle = shuffleKey == TRUE
+                        player.shuffleModeEnabled = restoredShuffle
+                        _controlState.value = _controlState.value.copy(isShuffle = restoredShuffle)
+                    }
+                    if (!userChangedRepeat.get()) {
+                        val restoredRepeatMode =
+                            when (repeatKey) {
+                                DataStoreManager.REPEAT_ONE -> PlayerConstants.REPEAT_MODE_ONE
+                                DataStoreManager.REPEAT_ALL -> PlayerConstants.REPEAT_MODE_ALL
+                                else -> PlayerConstants.REPEAT_MODE_OFF
+                            }
+                        player.repeatMode = restoredRepeatMode
+                        // Ensure controlState is in sync after restore, regardless of listener callbacks
+                        _controlState.value =
+                            _controlState.value.copy(
+                                repeatState =
+                                    when (restoredRepeatMode) {
+                                        PlayerConstants.REPEAT_MODE_ONE -> RepeatState.One
+                                        PlayerConstants.REPEAT_MODE_ALL -> RepeatState.All
+                                        else -> RepeatState.None
+                                    },
+                            )
+                    }
+                }
+            }
         }
         mayBeRestoreQueue()
         coroutineScope.launch {
@@ -621,7 +628,6 @@ internal class MediaServiceHandlerImpl(
                                                 (secondPart * player.duration).toLong() / 100 + SPONSOR_BLOCK_SKIP_MARGIN_MS,
                                             )
                                             eventBus.emit(PlaybackUiEvent.Toast(ToastType.SponsorBlockSkip(skip.category)))
-                                            showToast(ToastType.SponsorBlockSkip(skip.category))
                                         }
                                     }
                                 }
@@ -840,7 +846,6 @@ internal class MediaServiceHandlerImpl(
                         songRepository.getSongAsFlow(videoId).cancellable().filterNotNull().collectLatest { songEntity ->
                             if (dataStoreManager.explicitContentEnabled.first() == FALSE && songEntity.isExplicit) {
                                 eventBus.emit(PlaybackUiEvent.Toast(ToastType.ExplicitContent))
-                                showToast(ToastType.ExplicitContent)
                                 if (player.hasNextMediaItem()) {
                                     player.seekToNext()
                                 } else if (player.hasPreviousMediaItem()) {
@@ -1180,6 +1185,7 @@ internal class MediaServiceHandlerImpl(
     override suspend fun onPlayerEvent(playerEvent: PlayerEvent) {
         when (playerEvent) {
             is PlayerEvent.UpdateVolume -> {
+                userAdjustedVolume.set(true)
                 player.volume = playerEvent.newVolume.coerceIn(0f, 1f)
             }
 
@@ -1242,6 +1248,7 @@ internal class MediaServiceHandlerImpl(
             }
 
             PlayerEvent.Shuffle -> {
+                userChangedShuffle.set(true)
                 if (player.shuffleModeEnabled) {
                     player.shuffleModeEnabled = false
                     _controlState.value = _controlState.value.copy(isShuffle = false)
@@ -1252,6 +1259,7 @@ internal class MediaServiceHandlerImpl(
             }
 
             PlayerEvent.Repeat -> {
+                userChangedRepeat.set(true)
                 when (player.repeatMode) {
                     PlayerConstants.REPEAT_MODE_OFF -> {
                         player.repeatMode = PlayerConstants.REPEAT_MODE_ALL
@@ -2485,7 +2493,6 @@ internal class MediaServiceHandlerImpl(
             }
         if (track.isExplicit && dataStoreManager.explicitContentEnabled.first() == FALSE) {
             eventBus.emit(PlaybackUiEvent.Toast(ToastType.ExplicitContent))
-            showToast(ToastType.ExplicitContent)
             return
         }
         songRepository.insertSong(track.toSongEntity()).singleOrNull()?.let {
@@ -2540,7 +2547,9 @@ internal class MediaServiceHandlerImpl(
                 }
             }
         if (runBlocking) {
-            runBlocking { unit() }
+            // Android teardown persists snapshots on PROCESS_SCOPE in onSessionReleasing(), so
+            // avoid stalling the calling thread here while ensuring the write outlives sessionScope.
+            coroutineScope.launch { unit() }
         } else {
             activeSessionScope().launch { unit() }
         }
@@ -2560,10 +2569,8 @@ internal class MediaServiceHandlerImpl(
     }
 
     override fun mayBeNormalizeVolume() {
-        runBlocking {
-            normalizeVolume = dataStoreManager.normalizeVolume.first() == TRUE
-        }
-        if (!normalizeVolume) {
+        val normalizeEnabled = preferencesCache.normalizeVolume
+        if (!normalizeEnabled) {
             loudnessEnhancer?.enabled = false
             loudnessEnhancer?.release()
             loudnessEnhancer = null
@@ -3069,7 +3076,7 @@ internal class MediaServiceHandlerImpl(
             nowPlayingState.value.songEntity?.let { updateDiscordRpc(it) }
         }
         queueData.value.data.listTracks.let { list ->
-            if (!isHotSwap && (list.size > 3 || runBlocking { dataStoreManager.endlessQueue.first() == TRUE }) &&
+            if (!isHotSwap && (list.size > 3 || preferencesCache.endlessQueue) &&
                 list.size - player.currentMediaItemIndex <= 3 &&
                 list.size - player.currentMediaItemIndex >= 0 &&
                 queueData.value.queueState == QueueData.StateSource.STATE_INITIALIZED
@@ -3153,9 +3160,7 @@ internal class MediaServiceHandlerImpl(
             PlayerConstants.ERROR_CODE_TIMEOUT -> {
                 Logger.e("Player Error", "onPlayerError (${error.errorCode}): ${error.message}")
                 eventBus.emit(PlaybackUiEvent.Toast(ToastType.PlayerError(error.errorCodeName)))
-                if (isAppInForeground()) {
-                    showToast(ToastType.PlayerError(error.errorCodeName))
-                } else {
+                if (!isAppInForeground()) {
                     Logger.w("Player Error", "App is not in foreground, skipping toast")
                 }
                 player.pause()
@@ -3164,11 +3169,8 @@ internal class MediaServiceHandlerImpl(
             else -> {
                 Logger.e("Player Error", "onPlayerError (${error.errorCode}): ${error.message}")
                 eventBus.emit(PlaybackUiEvent.Error(error))
-                pushPlayerError(error)
                 eventBus.emit(PlaybackUiEvent.Toast(ToastType.PlayerError(error.errorCodeName)))
-                if (isAppInForeground()) {
-                    showToast(ToastType.PlayerError(error.errorCodeName))
-                } else {
+                if (!isAppInForeground()) {
                     Logger.w("Player Error", "App is not in foreground, skipping toast")
                 }
                 player.pause()
