@@ -200,12 +200,7 @@ class SharedViewModel(
     private val vaultApi: com.streamify.vault.api.VaultApi? by lazy {
         getKoin().getOrNull()
     }
-    private val commandArbiter: PlaybackCommandArbiter by lazy {
-        getKoin().getOrNull() ?: run {
-            Logger.w(tag, "Shared PlaybackCommandArbiter missing from Koin; using isolated fallback")
-            PlaybackCommandArbiter()
-        }
-    }
+    private val commandArbiter: PlaybackCommandArbiter by inject()
     val mediaVersionSwitchCoordinator: MediaVersionSwitchCoordinator by lazy {
         MediaVersionSwitchCoordinator(
             scope = viewModelScope,
