@@ -2,7 +2,7 @@
 
 **Status:** Active (in implementation on `feat/plane-h-blend`)  
 **Locations:**
-- **B2 (`supabase/`):** `supabase/migrations/20261217010000_plane_h_blend.sql`, `supabase/migrations/20261219000000_plane_h_blend_builtin_uuid.sql`
+- **B2 (`supabase/`):** `supabase/migrations/20261217010000_plane_h_blend.sql`, `supabase/migrations/20261219030000_plane_h_blend_builtin_uuid.sql`
 - **B5 (`:streamify-supabase`):** `streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/v5/PlaneHBlendClient.kt`
 - **B5 (`composeApp`):** `composeApp/src/commonMain/kotlin/com/streamify/sync/blend/` & `PlaylistSyncEngine.kt`
 
