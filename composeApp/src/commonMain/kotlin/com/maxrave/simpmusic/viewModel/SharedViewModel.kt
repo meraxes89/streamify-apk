@@ -55,6 +55,8 @@ import com.maxrave.domain.mediaservice.version.MediaVersionSwitchState
 import com.maxrave.domain.mediaservice.version.TrackMediaModeOverride
 import com.maxrave.domain.mediaservice.version.VideoCompanionController
 import com.maxrave.domain.mediaservice.version.VideoCompanionEvent
+import com.maxrave.domain.mediaservice.version.VideoQualityPreference
+import com.maxrave.domain.mediaservice.version.VideoQualityState
 import com.maxrave.domain.mediaservice.handler.DownloadHandler
 import com.maxrave.domain.mediaservice.handler.NowPlayingTrackState
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
@@ -296,7 +298,57 @@ class SharedViewModel(
             },
             onToast = { message -> makeToast(message) },
             companionController = videoCompanionController,
+            onAudioSyncOverrideChanged = { trackId, useYouTubeAudio ->
+                viewModelScope.launch {
+                    val currentItem = mediaPlayerHandler.nowPlayingState.value.mediaItem
+                    val cleanId = currentItem.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+                    if (cleanId != trackId) return@launch
+                    val isLocalUri =
+                        currentItem.uri?.startsWith("file://") == true ||
+                            currentItem.uri?.startsWith("content://") == true
+                    if (isLocalUri) return@launch
+
+                    val audioKey = MediaStreamKey.forLeg(cleanId, StreamLeg.AUDIO)
+                    val targetUri =
+                        if (useYouTubeAudio) {
+                            streamRepository.getYouTubeStreamOnly(dataStoreManager, trackId) ?: return@launch
+                        } else {
+                            audioKey.streamUri
+                        }
+
+                    // Re-check identity & override state after the suspend call so rapid skips never race.
+                    val liveItem = mediaPlayerHandler.nowPlayingState.value.mediaItem
+                    val liveCleanId = liveItem.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+                    if (liveCleanId != trackId) return@launch
+                    if (mediaVersionSwitchState.value.isAudioSyncOverrideActive != useYouTubeAudio) return@launch
+
+                    val positionMs = mediaPlayerHandler.player.currentPosition.coerceAtLeast(0L)
+                    val playWhenReady = mediaPlayerHandler.player.playWhenReady
+                    mediaPlayerHandler.player.replaceCurrentMediaItem(
+                        mediaItem =
+                            liveItem.copy(
+                                mediaId = audioKey.cleanId,
+                                uri = targetUri,
+                                customCacheKey = audioKey.cacheKey,
+                                mediaVersion = MediaVersion.AUDIO_ONLY,
+                            ),
+                        startPositionMs = positionMs,
+                        playWhenReady = playWhenReady,
+                    )
+                }
+            },
         )
+    }
+    val videoQualityState: StateFlow<VideoQualityState> =
+        videoCompanionController?.qualityState ?: MutableStateFlow(VideoQualityState())
+
+    fun setVideoQuality(preference: VideoQualityPreference) {
+        videoCompanionController?.setQuality(preference)
+    }
+
+    fun requestSyncAudioToVideo() {
+        val currentId = mediaVersionSwitchState.value.queueItemId ?: return
+        mediaVersionSwitchCoordinator.requestSyncAudioOverride(currentId)
     }
     val mediaVersionSwitchState: StateFlow<MediaVersionSwitchState>
         get() = mediaVersionSwitchCoordinator.state

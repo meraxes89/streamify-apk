@@ -101,6 +101,21 @@ interface SurfaceRegistry {
     fun bindPlayer(player: Player?)
 }
 
+/**
+ * Computes the display aspect ratio from the companion decoder's [videoSize],
+ * falling back to `16:9` only while dimensions are unknown (`0x0`).
+ */
+fun resolveCompanionAspectRatio(videoSize: androidx.media3.common.VideoSize?): Float {
+    if (videoSize == null || videoSize.width <= 0 || videoSize.height <= 0) {
+        return DEFAULT_COMPANION_ASPECT_RATIO
+    }
+    val ratio = videoSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
+    val displayWidth = videoSize.width * ratio
+    return (displayWidth / videoSize.height).takeIf { it > 0f && it.isFinite() } ?: DEFAULT_COMPANION_ASPECT_RATIO
+}
+
+private const val DEFAULT_COMPANION_ASPECT_RATIO = 16f / 9f
+
 /** Default Android implementation of [SurfaceRegistry]. Must be called on the main thread. */
 class DefaultSurfaceRegistry : SurfaceRegistry {
     private val arbiter = SurfaceOwnershipArbiter<TextureView>()

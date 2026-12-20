@@ -295,6 +295,7 @@ fun NowPlayingScreenContent(
 
     val shouldShowVideo by sharedViewModel.getVideo.collectAsStateWithLifecycle()
     val mediaVersionSwitchState by sharedViewModel.mediaVersionSwitchState.collectAsStateWithLifecycle()
+    val videoQualityState by sharedViewModel.videoQualityState.collectAsStateWithLifecycle()
     val mediaVersionOverride by sharedViewModel.mediaVersionOverride.collectAsStateWithLifecycle()
     val translatedVoteState by sharedViewModel.translatedVoteState.collectAsStateWithLifecycle()
     val lyricsVoteState by sharedViewModel.lyricsVoteState.collectAsStateWithLifecycle()
@@ -740,6 +741,7 @@ fun NowPlayingScreenContent(
             lyricsCaptionLabel = captionLabel,
             activeOutput = activeOutput,
             mediaVersionSwitchState = mediaVersionSwitchState,
+            videoQualityState = videoQualityState,
         )
     val currentScreenDataState by rememberUpdatedState(screenDataState)
     val currentBestPartStartMs by rememberUpdatedState(bestPartStartMs)
@@ -793,6 +795,8 @@ fun NowPlayingScreenContent(
                 onLyricsOffsetChange = { sharedViewModel.setLyricsOffsetMs(it) },
                 onOpenOutputSheet = { sharedViewModel.openConnectSheet() },
                 onVideoFirstFrameRendered = { sharedViewModel.onVideoFirstFrameRendered() },
+                onSelectVideoQuality = { sharedViewModel.setVideoQuality(it) },
+                onSyncAudioToVideo = { sharedViewModel.requestSyncAudioToVideo() },
                 onEnterFullscreenVideo = {
                     onDismiss()
                     navController.navigate(FullscreenDestination)

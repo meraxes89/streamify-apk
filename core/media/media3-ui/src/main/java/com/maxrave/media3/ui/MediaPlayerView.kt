@@ -268,6 +268,7 @@ fun MediaPlayerViewWithSubtitle(
     surfaceRegistry: SurfaceRegistry? = null,
     surfacePriority: SurfacePriority = SurfacePriority.INLINE,
     showVideoShutter: Boolean? = null,
+    companionVideoSize: VideoSize? = null,
 ) {
     val player: Player = koinInject(named(playerName))
 
@@ -471,11 +472,12 @@ fun MediaPlayerViewWithSubtitle(
                     surfaceRegistry.release(ownerToken)
                 }
             }
+            val companionAspectRatio = resolveCompanionAspectRatio(companionVideoSize)
             Box(
                 modifier =
                     Modifier
                         .wrapContentSize()
-                        .aspectRatio(presentationState.videoSizeDp?.let { it.width / it.height } ?: 16f / 9)
+                        .aspectRatio(companionAspectRatio)
                         .align(Alignment.Center),
             ) {
                 AndroidView(

@@ -17,6 +17,13 @@ import com.maxrave.domain.extension.now
 import com.maxrave.domain.extension.plusSeconds
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+import com.maxrave.domain.mediaservice.version.ResolvedVideoManifest
+import com.maxrave.domain.mediaservice.version.VideoResolveException
+import com.maxrave.domain.mediaservice.version.VideoResolveFailureKind
+import com.maxrave.domain.mediaservice.version.VideoVariant
+import com.maxrave.domain.mediaservice.version.classifyVideoCodec
+import com.maxrave.domain.mediaservice.version.normalizeVideoContainerMimeType
+import com.maxrave.domain.mediaservice.version.parseExpiresAtEpochSec
 import com.maxrave.domain.repository.CURRENT_SAAVN_VERDICT_RULE_VERSION
 import com.maxrave.domain.repository.SAAVN_BITRATE_VERDICT_TTL_MS
 import com.maxrave.domain.repository.SaavnAttemptOutcome
@@ -980,6 +987,85 @@ internal class StreamRepositoryImpl(
             origin = UpgradeOrigin.FOREGROUND_PLAY,
             forceYouTube = true,
         ).lastOrNull()
+
+    override suspend fun getVideoManifest(
+        dataStoreManager: DataStoreManager,
+        videoId: String,
+        skipClients: Set<String>,
+        ageRestricted: Boolean,
+    ): ResolvedVideoManifest? {
+        val preferredAudioLanguage = dataStoreManager.preferredAudioLanguage.first()
+        val playerResult =
+            youTube.player(
+                videoId = videoId,
+                noLogIn = !ageRestricted,
+                preferredAudioLanguage = preferredAudioLanguage,
+            )
+        val data =
+            playerResult.getOrElse { error ->
+                val msg = error.message.orEmpty()
+                val kind =
+                    when {
+                        "403" in msg || "410" in msg || "LOGIN_REQUIRED" in msg -> VideoResolveFailureKind.REFUSED_OR_403
+                        "AGE" in msg.uppercase() -> VideoResolveFailureKind.AGE_RESTRICTED
+                        else -> VideoResolveFailureKind.TRANSIENT_NETWORK
+                    }
+                throw VideoResolveException(kind = kind, message = msg.ifBlank { "Video manifest fetch failed" }, cause = error)
+            }
+        val response = data.second
+        val isLive = response.videoDetails?.isLive == true
+        LiveStreamRegistry.recordLiveStatus(videoId, isLive)
+        if (isLive) return null
+
+        val streamingData = response.streamingData ?: return null
+        val clientProfile =
+            data.first?.toString()?.takeIf { it.isNotBlank() } ?: "DEFAULT"
+        val allFormats = buildList {
+            streamingData.adaptiveFormats?.let(::addAll)
+            streamingData.formats?.let(::addAll)
+        }
+        val variants =
+            allFormats
+                .filter { !it.isAudio && !it.url.isNullOrEmpty() && (it.height ?: 0) > 0 }
+                .mapNotNull { format ->
+                    val url = format.url ?: return@mapNotNull null
+                    val width = format.width ?: 0
+                    val height = format.height ?: 0
+                    if (width <= 0 || height <= 0) return@mapNotNull null
+                    VideoVariant(
+                        itag = format.itag,
+                        url = url,
+                        mimeType = normalizeVideoContainerMimeType(format.mimeType),
+                        codecFamily = classifyVideoCodec(format.mimeType),
+                        width = width,
+                        height = height,
+                        fps = format.fps ?: 30,
+                        bitrateBps = format.bitrate,
+                    )
+                }.sortedWith(compareByDescending<VideoVariant> { it.height }.thenByDescending { it.fps }.thenByDescending { it.bitrateBps })
+        if (variants.isEmpty()) return null
+
+        val durationMs =
+            response.videoDetails
+                ?.lengthSeconds
+                ?.toLongOrNull()
+                ?.takeIf { it > 0L }
+                ?.let { it * 1_000L }
+                ?: allFormats
+                    .firstNotNullOfOrNull { it.approxDurationMs?.toLongOrNull()?.takeIf { ms -> ms > 0L } }
+        val fallbackExpiryEpochSec =
+            Clock.System.now().epochSeconds + (streamingData.expiresInSeconds.toLong().coerceAtLeast(300L))
+        val expiresAtEpochSec =
+            parseExpiresAtEpochSec(variants.first().url, fallbackEpochSec = fallbackExpiryEpochSec)
+
+        return ResolvedVideoManifest(
+            assetId = videoId,
+            variants = variants,
+            durationMs = durationMs,
+            clientProfile = clientProfile,
+            expiresAtEpochSec = expiresAtEpochSec,
+        )
+    }
 
     /**
      * [getStream] with its origin (ADR-026): the parallel-race upgrade path

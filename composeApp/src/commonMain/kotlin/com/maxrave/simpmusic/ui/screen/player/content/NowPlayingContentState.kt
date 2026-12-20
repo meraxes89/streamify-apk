@@ -14,6 +14,8 @@ import com.maxrave.domain.data.model.streams.TimeLine
 import com.maxrave.domain.data.player.GenericCastState
 import com.maxrave.domain.mediaservice.handler.ControlState
 import com.maxrave.domain.mediaservice.version.MediaVersionSwitchState
+import com.maxrave.domain.mediaservice.version.VideoQualityPreference
+import com.maxrave.domain.mediaservice.version.VideoQualityState
 import com.maxrave.domain.repository.ActivePlaybackQuality
 import com.maxrave.domain.repository.QualityUpgradePhase
 import com.maxrave.simpmusic.extension.GradientOffset
@@ -205,6 +207,8 @@ data class NowPlayingContentState(
     val activeOutput: ActiveOutputUiState = ActiveOutputUiState(),
     /** Epoch-fenced audio↔video switch state (ADR-040). */
     val mediaVersionSwitchState: MediaVersionSwitchState = MediaVersionSwitchState(),
+    /** Unified companion video quality ladder & active variant state. */
+    val videoQualityState: VideoQualityState = VideoQualityState(),
 )
 
 /**
@@ -251,4 +255,8 @@ class NowPlayingContentActions(
     val onOpenOutputSheet: () -> Unit = {},
     /** Signals that the inline video surface rendered its first frame (ADR-040). */
     val onVideoFirstFrameRendered: () -> Unit = {},
+    /** Updates the companion video quality preference (zero-RPC live reload). */
+    val onSelectVideoQuality: (VideoQualityPreference) -> Unit = {},
+    /** Temporarily switches active track audio to the matching YouTube master for this video session. */
+    val onSyncAudioToVideo: () -> Unit = {},
 )

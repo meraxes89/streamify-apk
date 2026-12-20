@@ -107,6 +107,8 @@ data class MediaVersionSwitchState(
     val isVideoAvailableForCurrentTrack: Boolean = true,
     val failureReason: VideoFallbackReason? = null,
     val alignment: VideoAlignmentState = VideoAlignmentState(),
+    /** True only while the user tapped "Sync Audio" to temporarily use YouTube audio for this video session. */
+    val isAudioSyncOverrideActive: Boolean = false,
 ) {
     /** Drives `AppleMusicThinSlider(loading = ...)`. True from Frame 0 until ready + first frame. */
     val isScrubberLoading: Boolean
@@ -185,6 +187,7 @@ class MediaVersionSwitchCoordinator(
     private val firstFrameWatchdogMs: Long = FIRST_FRAME_WATCHDOG_MS,
     private val monotonicMillis: () -> Long = defaultMonotonicClock(),
     private val companionController: VideoCompanionController? = null,
+    private val onAudioSyncOverrideChanged: (queueItemId: String, useYouTubeAudio: Boolean) -> Unit = { _, _ -> },
 ) {
     private val _state = MutableStateFlow(MediaVersionSwitchState())
     val state: StateFlow<MediaVersionSwitchState> = _state.asStateFlow()
@@ -194,6 +197,7 @@ class MediaVersionSwitchCoordinator(
 
     private var switchEpoch: Long = 0L
     private var currentQueueItemId: String? = null
+    private var audioSyncOverrideTrackId: String? = null
     private var resolveJob: Job? = null
     private var watchdogJob: Job? = null
     private var commitStartedMonoMs: Long? = null
@@ -205,6 +209,7 @@ class MediaVersionSwitchCoordinator(
         isVideoAvailable: Boolean = true,
     ) {
         if (newQueueItemId == currentQueueItemId) return
+        clearAudioSyncOverride()
         currentQueueItemId = newQueueItemId
         switchEpoch++
         resolveJob?.cancel()
@@ -263,6 +268,10 @@ class MediaVersionSwitchCoordinator(
             _override.value = TrackMediaModeOverride(queueItemId = queueItemId, mode = requestedMode)
             if (requestedMode == MediaVersionMode.VIDEO) {
                 commitStartedMonoMs = monotonicMillis()
+                // BitChord parity: always lock audio to YouTube's own stream for this videoId
+                // while video mode is active so intros, outros, and tempo never mismatch.
+                val engagedOverride = audioSyncOverrideTrackId != queueItemId
+                audioSyncOverrideTrackId = queueItemId
                 _state.value =
                     MediaVersionSwitchState(
                         queueItemId = queueItemId,
@@ -271,10 +280,15 @@ class MediaVersionSwitchCoordinator(
                         phase = SwitchPhase.WAITING_FIRST_FRAME,
                         videoFrameRendered = false,
                         isVideoAvailableForCurrentTrack = _state.value.isVideoAvailableForCurrentTrack,
+                        isAudioSyncOverrideActive = true,
                     )
+                if (engagedOverride) {
+                    onAudioSyncOverrideChanged(queueItemId, true)
+                }
                 companion.startVideo(epoch = epoch, trackId = queueItemId, assetId = queueItemId)
                 startFirstFrameWatchdog(queueItemId = queueItemId, epoch = epoch)
             } else {
+                clearAudioSyncOverride()
                 companion.stopVideo(epoch = epoch)
                 _state.value =
                     MediaVersionSwitchState(
@@ -430,6 +444,25 @@ class MediaVersionSwitchCoordinator(
         _state.value = current.copy(alignment = alignment)
     }
 
+    /**
+     * Temporarily switches the active track's audio stream to the matching YouTube video master
+     * strictly for this video session. Automatically reverts to Hi-Fi on track change or video off.
+     */
+    fun requestSyncAudioOverride(queueItemId: String) {
+        val current = _state.value
+        if (current.queueItemId != queueItemId || current.targetMode != MediaVersionMode.VIDEO) return
+        if (audioSyncOverrideTrackId == queueItemId) return
+        audioSyncOverrideTrackId = queueItemId
+        _state.value = current.copy(isAudioSyncOverrideActive = true)
+        onAudioSyncOverrideChanged(queueItemId, true)
+    }
+
+    private fun clearAudioSyncOverride() {
+        val previous = audioSyncOverrideTrackId ?: return
+        audioSyncOverrideTrackId = null
+        onAudioSyncOverrideChanged(previous, false)
+    }
+
     /** Transitions the active track to [VideoSurfaceState.VideoFailedFallback] after a video-leg error. */
     fun onVideoStreamFailed(
         queueItemId: String,
@@ -442,6 +475,7 @@ class MediaVersionSwitchCoordinator(
         watchdogJob?.cancel()
         watchdogJob = null
         commitStartedMonoMs = null
+        clearAudioSyncOverride()
         companionController?.stopVideo(current.switchEpoch)
         _override.value = TrackMediaModeOverride(queueItemId = queueItemId, mode = MediaVersionMode.AUDIO)
         _state.value =
@@ -450,6 +484,7 @@ class MediaVersionSwitchCoordinator(
                 phase = SwitchPhase.FAILED,
                 videoFrameRendered = false,
                 failureReason = reason,
+                isAudioSyncOverrideActive = false,
             )
     }
 
@@ -467,6 +502,7 @@ class MediaVersionSwitchCoordinator(
                 commitStartedMonoMs = null
                 val companion = companionController
                 if (companion != null) {
+                    clearAudioSyncOverride()
                     companion.stopVideo(epoch)
                     _override.value = TrackMediaModeOverride(queueItemId = queueItemId, mode = MediaVersionMode.AUDIO)
                     _state.value =
@@ -475,6 +511,7 @@ class MediaVersionSwitchCoordinator(
                             phase = SwitchPhase.FAILED,
                             videoFrameRendered = false,
                             failureReason = VideoFallbackReason.FIRST_FRAME_TIMEOUT,
+                            isAudioSyncOverrideActive = false,
                         )
                 } else {
                     _state.value = _state.value.copy(phase = SwitchPhase.IDLE, videoFrameRendered = true)
