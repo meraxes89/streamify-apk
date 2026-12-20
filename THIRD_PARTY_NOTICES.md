@@ -9,14 +9,12 @@ Streamify includes adapted copies of the following third-party work.
 - **Pinned commit:** `ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10` (2026-11-22)
 - **License:** MIT (reproduced below)
 - **Files adapted:**
-  - `.claude/skills/ponytail/SKILL.md`
-  - `.claude/skills/ponytail-review/SKILL.md`
-  - `.claude/skills/ponytail-audit/SKILL.md`
-  - `.claude/skills/ponytail-debt/SKILL.md`
-  - `.claude/skills/ponytail-gain/SKILL.md`
-  - `.claude/skills/ponytail-help/SKILL.md`
-  - `.opencode/commands/ponytail*.md`
-  - `.claude/commands/ponytail*.md`
+  - `.agents/skills/ponytail/SKILL.md`
+  - `.agents/skills/ponytail-review/SKILL.md`
+  - `.agents/skills/ponytail-audit/SKILL.md`
+  - `.agents/skills/ponytail-debt/SKILL.md`
+  - `.agents/skills/ponytail-gain/SKILL.md`
+  - `.agents/skills/ponytail-help/SKILL.md`
 
 The Streamify copies are adapted for this repository: project precedence and
 non-negotiables, the no-auto-build rule, subsystem scoping, the `core`

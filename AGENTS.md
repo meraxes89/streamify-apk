@@ -14,8 +14,6 @@ repository. It is intentionally short; the project documents are the authority.
    Find the `Sxx` page before changing a subsystem.
 4. [docs/playbooks/PONYTAIL.md](docs/playbooks/PONYTAIL.md) — the vendored
    minimal-change contract and the six Ponytail skills.
-5. [.claude/CLAUDE.md](.claude/CLAUDE.md) — inherited module and API detail.
-   Treat it as reference; `CONTRIBUTING.md` and `docs/` win on conflict.
 
 Respond in English.
 
@@ -51,12 +49,11 @@ Keep backwards compatibility with prior releases in mind.
 
 ## Ponytail
 
-The repository vendors all six Ponytail skills in `.claude/skills/ponytail*`
-and runs **full** mode by default. OpenCode and Claude Code discover them
-automatically. Other `AGENTS.md` agents read the matching
-`.claude/skills/ponytail*/SKILL.md` directly when a Ponytail command is
-requested. Do not copy the skills into `.agents/skills/`: OpenCode scans that
-path too and the copy would shadow the canonical tree.
+The repository vendors all six Ponytail skills in `.agents/skills/ponytail*`
+and runs **full** mode by default. Antigravity and `agy` CLI discover
+`.agents/skills/` automatically upon cloning. Other `AGENTS.md` agents can read
+the matching `.agents/skills/ponytail*/SKILL.md` directly when a Ponytail skill
+is requested.
 
 Use `/ponytail-review` for a change review, `/ponytail-audit` for one
 subsystem, and `/ponytail-debt` for the shortcut ledger. These are read-only

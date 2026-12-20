@@ -9,7 +9,7 @@ table). Run `python3 scripts/<name>.py --help` where applicable.
 |---|---|
 | verify_docs.py | Documentation gate: markdown link integrity across the repo plus `doc-verified-against` staleness pins via `git merge-base --is-ancestor` |
 | docs_ledger_check.py | Tier-1 CI lint: workflow refs, release tags, relative links in curated docs, stale-claim denylists, ledger checkbox paths |
-| check_agent_skills.py | Verifies the six vendored Ponytail skills and the OpenCode/Claude command copies; no mirror, because OpenCode also scans `.agents/skills` |
+| check_agent_skills.py | Verifies the vendored agent skills under `.agents/skills/` |
 | jni_parity_check.py | JNI ABI parity tripwire. `--source`: every Kotlin `external fun` has a `Java_*` export and no ghost exports (handles name mangling incl. `com.streamify.core.native_.NativeAudioSink`). `--nm`: diffs exports against the built .so with llvm-nm |
 | jni_panic_boundary_check.py | Every `Java_*` export in Rust JNI TUs calls `catch_unwind` in-body; C++ TUs brace-match `JNI_SHIELD`. Exemptions only via `// panic-boundary-exempt: <reason>` |
 | check_feishin_resolver.py | Vendored resolver integrity (P5-A): file existence, provenance headers, self-contained imports, `getStreamUrl` contract |
@@ -46,7 +46,7 @@ seconds, not minutes, for them.
 python3 scripts/verify_docs.py
 ```
 
-It scans all markdown outside `legacy/`, `.claude/`, `node_modules/`, and
+It scans all markdown outside `legacy/`, `.agents/`, `node_modules/`, and
 build outputs; verifies every repo-relative link target exists; and for each
 `<!-- doc-verified-against: <sha> -->` pin checks (a) the pinned commit is an
 ancestor of `origin/main` — a pin pointing outside integration history is an
@@ -54,5 +54,5 @@ error — and (b) reports documents whose pin is older than the tip of
 `origin/main` as stale. Exit code 0 only when there are no errors.
 
 ---
-Verified against commit 7c60ae82. Staleness protocol: docs/adr/README.md.
-<!-- doc-verified-against: 23c38b641674e9ec874253e5083f4e9fd8f768f6 -->
+Verified against commit 47918a81. Staleness protocol: docs/adr/README.md.
+<!-- doc-verified-against: 47918a81df209067c9ef76dd997e08da00135310 -->
