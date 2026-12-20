@@ -44,7 +44,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,34 +76,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.vibrancy
 import com.maxrave.simpmusic.expect.ui.AppHaptic
-import com.maxrave.simpmusic.expect.ui.LocalWindowBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberAppHaptics
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 import kotlin.math.roundToInt
-
-/**
- * Root window [HazeState] provided by `App.kt` so [IosMenuPopover] and
- * [HeldContextMenu] can blur the same Compose window tree behind them.
- */
-val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
-
-/**
- * Fail-closed flag set to `true` ONLY by the root container that actually attaches
- * `Modifier.hazeSource(rootHazeState)` to a sibling below [IosMenuOverlayHost].
- * When `false`, menu glass and scrims fall back to opaque-tinted slabs instead of
- * sampling an empty [HazeState] and rendering invisibly.
- */
-val LocalGlassSourceReady = staticCompositionLocalOf { false }
 
 /** Pure-KMP color palette for iOS-style frosted menu panels. */
 @Immutable
@@ -122,26 +104,26 @@ data class IosMenuColors(
 
 private val DarkIosMenuColors = IosMenuColors(
     dark = true,
-    fill = Color(0xFF1E1E22).copy(alpha = 0.58f),
-    solidFill = Color(0xFF1C1C1E).copy(alpha = 0.90f),
-    rim = Color.White.copy(alpha = 0.12f),
-    solidRim = Color.White.copy(alpha = 0.16f),
-    label = Color.White.copy(alpha = 0.88f),
-    secondaryLabel = Color.White.copy(alpha = 0.64f),
-    separator = Color.White.copy(alpha = 0.10f),
-    pressed = Color.White.copy(alpha = 0.10f),
+    fill = GlassSurfaceTokens.popoverCardFill(dark = true, liveBlur = true),
+    solidFill = GlassSurfaceTokens.popoverCardFill(dark = true, liveBlur = false),
+    rim = Color.White.copy(alpha = 0.14f),
+    solidRim = Color.White.copy(alpha = 0.18f),
+    label = Color.White.copy(alpha = 0.92f),
+    secondaryLabel = Color.White.copy(alpha = 0.66f),
+    separator = Color.White.copy(alpha = 0.11f),
+    pressed = Color.White.copy(alpha = 0.14f),
 )
 
 private val LightIosMenuColors = IosMenuColors(
     dark = false,
-    fill = Color(0xFFF5F5F8).copy(alpha = 0.68f),
-    solidFill = Color(0xFFF2F2F7).copy(alpha = 0.94f),
-    rim = Color.Black.copy(alpha = 0.06f),
-    solidRim = Color.Black.copy(alpha = 0.08f),
+    fill = GlassSurfaceTokens.popoverCardFill(dark = false, liveBlur = true),
+    solidFill = GlassSurfaceTokens.popoverCardFill(dark = false, liveBlur = false),
+    rim = Color.Black.copy(alpha = 0.08f),
+    solidRim = Color.Black.copy(alpha = 0.10f),
     label = Color(0xFF1A1A1A),
-    secondaryLabel = Color(0xFF1A1A1A).copy(alpha = 0.55f),
+    secondaryLabel = Color(0xFF1A1A1A).copy(alpha = 0.58f),
     separator = Color.Black.copy(alpha = 0.09f),
-    pressed = Color.Black.copy(alpha = 0.07f),
+    pressed = Color.Black.copy(alpha = 0.09f),
 )
 
 @Composable
@@ -155,14 +137,18 @@ fun iosMenuColors(forceDark: Boolean = false): IosMenuColors =
 val IosMenuShape: Shape = RoundedCornerShape(30.dp)
 val IosMenuWidth = 256.dp
 private val IosMenuBlurRadius = 24.dp
+private val HeldScrimBlurRadius = 20.dp
 private val HeldPlateRadius = 20.dp
 private val HeldPlatePadding = 8.dp
 
 /**
- * Three-tier KMP frosted glass surface for menu cards:
- * 1. Solid high-contrast tinted slab (reduce-motion, active video/canvas, or no backdrop/haze).
- * 2. Live vibrancy `drawBackdrop` (preferred when [backdrop] is available).
- * 3. Haze 2.0 `hazeBlur` fallback (preferred when [hazeState] is available).
+ * Three-tier KMP frosted glass surface for menu cards driven by [GlassBackdropHost]:
+ * 1. Solid high-contrast tinted slab (reduce-motion, active video/canvas, or no live blur).
+ * 2. Live vibrancy `drawBackdrop` (preferred when [glassBackdrop]'s `windowBackdrop` is available).
+ * 3. Haze 2.0 `hazeBlur` fallback (preferred when [glassBackdrop]'s `hazeState` is available).
+ *
+ * Callers that already blur a sibling scrim behind the card pass `allowLiveBlur = false`
+ * to enforce the max-one-live-blur-per-pixel GPU budget.
  *
  * Shadow is intentionally NOT applied here — callers place a sibling shadow plate behind the
  * scaling glass node so HWUI/Skia do not re-rasterize the 30.dp shadow every frame.
@@ -172,18 +158,19 @@ fun Modifier.iosMenuGlass(
     colors: IosMenuColors = iosMenuColors(),
     shape: Shape = IosMenuShape,
     preferOpaqueOverVideo: Boolean = false,
-    backdrop: LayerBackdrop? = LocalWindowBackdrop.current,
-    hazeState: HazeState? = LocalHazeState.current,
-    glassSourceReady: Boolean = LocalGlassSourceReady.current,
+    glassBackdrop: GlassBackdrop = LocalGlassBackdrop.current,
+    allowLiveBlur: Boolean = true,
     fillOverride: Color? = null,
     rimOverride: Color? = null,
 ): Modifier {
     val reduceMotion = LocalReduceMotion.current
     val canLiveBlur =
-        glassSourceReady &&
+        allowLiveBlur &&
             !reduceMotion &&
             !preferOpaqueOverVideo &&
-            (backdrop != null || hazeState != null)
+            glassBackdrop.canLiveBlur
+    val backdrop = glassBackdrop.windowBackdrop
+    val hazeState = glassBackdrop.hazeState
 
     val surface = when {
         !canLiveBlur -> {
@@ -508,8 +495,7 @@ fun <T : Any> IosMenuPopover(
     onDismiss: () -> Unit,
     preferOpaqueOverVideo: Boolean = false,
     forceDark: Boolean = false,
-    backdrop: LayerBackdrop? = LocalWindowBackdrop.current,
-    hazeState: HazeState? = LocalHazeState.current,
+    glassBackdrop: GlassBackdrop = LocalGlassBackdrop.current,
     content: @Composable (T) -> Unit,
 ) {
     var last by remember { mutableStateOf<Pair<T, MenuOrigin.AnchoredButton?>?>(null) }
@@ -551,7 +537,8 @@ fun <T : Any> IosMenuPopover(
         }
     }
 
-    val scrim = Color.Black.copy(alpha = if (colors.dark) 0.30f else 0.14f)
+    val useLiveBlur = !reduceMotion && !preferOpaqueOverVideo && glassBackdrop.canLiveBlur
+    val scrim = GlassSurfaceTokens.popoverScrim(dark = colors.dark, liveBlur = useLiveBlur)
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
 
@@ -583,8 +570,8 @@ fun <T : Any> IosMenuPopover(
                         colors = colors,
                         shape = IosMenuShape,
                         preferOpaqueOverVideo = preferOpaqueOverVideo,
-                        backdrop = backdrop,
-                        hazeState = hazeState,
+                        glassBackdrop = glassBackdrop,
+                        allowLiveBlur = true,
                     ),
                 propagateMinConstraints = true,
             ) {
@@ -667,7 +654,7 @@ fun <T : Any> HeldContextMenu(
     onDismiss: () -> Unit,
     preferOpaqueOverVideo: Boolean = false,
     forceDark: Boolean = false,
-    hazeState: HazeState? = LocalHazeState.current,
+    glassBackdrop: GlassBackdrop = LocalGlassBackdrop.current,
     onPreviewClick: ((T) -> Unit)? = null,
     content: @Composable (T) -> Unit,
 ) {
@@ -727,18 +714,13 @@ fun <T : Any> HeldContextMenu(
         }
     }
 
-    val glassSourceReady = LocalGlassSourceReady.current
-    val useBlur = glassSourceReady && !reduceMotion && !preferOpaqueOverVideo && hazeState != null
-    val plateColor = (if (colors.dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)).copy(
-        alpha = if (useBlur) 0.72f else 0.92f,
-    )
+    val hazeState = glassBackdrop.hazeState
+    val useBlur = !reduceMotion && !preferOpaqueOverVideo && glassBackdrop.liveBlurSupported && hazeState != null
+    // Single live blur per pixel: the scrim blurs the full background, so the card and
+    // lifted plate use high-opacity frosted fills without stacking a second blur pass.
+    val plateColor = GlassSurfaceTokens.heldCardFill(dark = colors.dark, liveBlur = useBlur)
     val hairline = if (colors.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
-    val scrimColor = when {
-        !useBlur && colors.dark -> Color.Black.copy(alpha = 0.62f)
-        !useBlur -> Color.Black.copy(alpha = 0.36f)
-        colors.dark -> Color.Black.copy(alpha = 0.42f)
-        else -> Color.Black.copy(alpha = 0.16f)
-    }
+    val scrimColor = GlassSurfaceTokens.heldScrim(dark = colors.dark, liveBlur = useBlur)
 
     val plateShape = RoundedCornerShape(HeldPlateRadius)
     val pictureShape = RoundedCornerShape(HeldPlateRadius - HeldPlatePadding)
@@ -747,7 +729,7 @@ fun <T : Any> HeldContextMenu(
 
     val scrimStyle = remember(scrimColor) {
         HazeBlurStyle {
-            blurRadius(IosMenuBlurRadius)
+            blurRadius(HeldScrimBlurRadius)
             backgroundColor(Color.Black.copy(alpha = 0.25f))
             colorEffects(listOf(HazeColorEffect.tint(scrimColor)))
             fallbackColorEffect(HazeColorEffect.tint(scrimColor))
@@ -809,7 +791,7 @@ fun <T : Any> HeldContextMenu(
             }
             // Dedicated sibling shadow plate for the action card.
             Box(Modifier.iosMenuShadow(IosMenuShape))
-            // Action card sharing the frosted plate material.
+            // Action card sharing the frosted plate material (no second blur pass over the blurred scrim).
             Box(
                 Modifier
                     .pointerInput(Unit) {}
@@ -817,8 +799,8 @@ fun <T : Any> HeldContextMenu(
                         colors = colors,
                         shape = IosMenuShape,
                         preferOpaqueOverVideo = preferOpaqueOverVideo,
-                        backdrop = null,
-                        hazeState = hazeState,
+                        glassBackdrop = glassBackdrop,
+                        allowLiveBlur = false,
                         fillOverride = plateColor,
                         rimOverride = hairline,
                     ),

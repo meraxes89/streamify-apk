@@ -195,15 +195,15 @@ import com.maxrave.simpmusic.utils.libraryTabOf
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import com.maxrave.simpmusic.expect.ui.isLiveRenderEffectBlurSupported
+import com.maxrave.simpmusic.expect.ui.isSovereignFrostedBlurAllowed
+import com.maxrave.simpmusic.ui.component.menu.GlassBackdropHost
 import com.maxrave.simpmusic.ui.component.menu.IosMenuOverlayController
 import com.maxrave.simpmusic.ui.component.menu.IosMenuOverlayHost
-import com.maxrave.simpmusic.ui.component.menu.LocalGlassSourceReady
-import com.maxrave.simpmusic.ui.component.menu.LocalHazeState
 import com.maxrave.simpmusic.ui.component.menu.LocalMenuOriginRegistry
 import com.maxrave.simpmusic.ui.component.menu.LocalMenuOverlayController
 import com.maxrave.simpmusic.ui.component.menu.MenuOriginRegistry
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -622,8 +622,6 @@ private fun MainAppContent(
         if (isShowNowPlaylistScreen) userStarted = true
     }
 
-    val hazeState =
-        rememberHazeState()
     val menuOriginRegistry = remember { MenuOriginRegistry() }
     val menuOverlayController = remember { IosMenuOverlayController() }
 
@@ -993,8 +991,6 @@ private fun MainAppContent(
             // Decoupled from AppTheme so toggling liquid glass never rebuilds MaterialTheme color schemes.
             LocalLiquidGlassEnabled provides (isLiquidGlassEnabled == TRUE),
             LocalColdStartInteractiveReady provides (bootStage == BootStage.INTERACTIVE_READY),
-            LocalHazeState provides hazeState,
-            LocalGlassSourceReady provides true,
             LocalMenuOriginRegistry provides menuOriginRegistry,
             LocalMenuOverlayController provides menuOverlayController,
         ) {
@@ -1265,12 +1261,16 @@ private fun MainAppContent(
                 // pre-decoded handoff bitmap on open instead of decoding during the enter animation.
                 LocalPlayerArtworkHandoff provides artworkHandoff,
             ) {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .hazeSource(hazeState),
-        ) {
+        val liveBlurSupported =
+            remember { isLiveRenderEffectBlurSupported() } &&
+                isSovereignFrostedBlurAllowed() &&
+                !LocalReduceMotion.current
+        GlassBackdropHost(
+            liveBlurSupported = liveBlurSupported,
+            overlay = {
+                IosMenuOverlayHost(controller = menuOverlayController)
+            },
+            content = {
         Scaffold(
             // Watches for userStarted without consuming anything. Dialogs and sheets are windows or
             // layers of their own, so a press inside one (closing the update dialog, say) does not count.
@@ -2018,7 +2018,8 @@ private fun MainAppContent(
                         }
                     }
                     }
-                    IosMenuOverlayHost(controller = menuOverlayController)
+            },
+        )
                 }
             }
         }
