@@ -10,6 +10,15 @@
 #                       emulator legs whose own comments admitted they could
 #                       never boot (HV_UNSUPPORTED) — macOS runner time per
 #                       night for zero signal.
+#   tier1-emulator      Tier 1 emulator tier: ciMinified (R8) smoke subset —
+#                       launch smoke, journeys, all-screens smoke, critical
+#                       flows. Nightly schedule only (or workflow_dispatch
+#                       with run_tier1, from any branch); it deliberately no
+#                       longer runs on PRs / merge_group / push to main.
+#   tier2-emulator-deep Tier 2 emulator tier: FULL androidTest suite on the
+#                       ciMinified (R8) APK — all screens, deep flows,
+#                       lifecycle matrix. Same triggers as tier1-emulator,
+#                       gated by run_tier2 on dispatch.
 #   android-monkey-minified  Tier 2 chaos: ciMinified APK (R8, StrictMode
 #                       penaltyDeath via -PciStrictModeDeath=true) under a
 #                       15,000-event Monkey run + logcat fatal scan.
@@ -34,6 +43,15 @@ on:
   schedule:
     - cron: '0 0 * * *'
   workflow_dispatch:
+    inputs:
+      run_tier1:
+        description: "Run Tier 1 minified-emulator subset (API 34)"
+        type: boolean
+        default: true
+      run_tier2:
+        description: "Run Tier 2 deep emulator suite on ciMinified (API 34)"
+        type: boolean
+        default: true
 
 concurrency:
   group: nightly-${{ github.workflow }}
@@ -103,6 +121,31 @@ jobs:
             androidApp/build/reports/androidTests/connected/**
             composeApp/build/reports/androidTests/connected/**
           if-no-files-found: ignore
+
+  # Tier 1 emulator tier (Trap 4): R8 ciMinified smoke subset on KVM API 34.
+  # Nightly-only by design — no longer part of the ci.yml hub, so it never
+  # blocks PRs, merge_group, or push to main. On workflow_dispatch it runs
+  # from whatever branch/ref the dispatch targets. Lint + vivo parity ride
+  # along in this lane (include_parity).
+  tier1-emulator:
+    name: "Tier 1 minified emulator suite (API 34)"
+    if: ${{ github.event_name == 'schedule' || inputs.run_tier1 == true }}
+    uses: ./.github/workflows/_ci-emulator.yml
+    with:
+      suite: tier1
+      include_parity: true
+
+  # Tier 2 emulator tier: FULL androidTest suite (all-screens smoke, deep
+  # flows, lifecycle matrix) on the ciMinified (R8) APK. Complements the
+  # debug android-connected matrix above (API breadth) with R8 fidelity
+  # (minified breadth) in one nightly pass.
+  tier2-emulator-deep:
+    name: "Tier 2 deep emulator suite on ciMinified (API 34)"
+    if: ${{ github.event_name == 'schedule' || inputs.run_tier2 == true }}
+    uses: ./.github/workflows/_ci-emulator.yml
+    with:
+      suite: tier2
+      include_parity: false
 
   # Tier 2 chaos: minified APK + StrictMode death + Monkey. 15k events at
   # --throttle 30 is a ~7.5 min floor; budget accordingly. Blocking: a
@@ -348,7 +391,7 @@ jobs:
   aggregate-and-publish-logs:
     name: Aggregate & commit to testing-log
     runs-on: ubuntu-latest
-    needs: [android-connected, android-monkey-minified, desktop-boot-linux, desktop-boot-windows, desktop-boot-macos]
+    needs: [android-connected, tier1-emulator, tier2-emulator-deep, android-monkey-minified, desktop-boot-linux, desktop-boot-windows, desktop-boot-macos]
     if: always()
     steps:
       - uses: actions/checkout@v7

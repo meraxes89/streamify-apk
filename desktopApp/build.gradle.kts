@@ -1,12 +1,18 @@
 @file:Suppress("UnstableApiUsage")
 
 import org.apache.commons.io.FileUtils
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 // desktopApp — JVM application module for SimpMusic Desktop.
 //
@@ -122,6 +128,111 @@ dependencies {
     windowsAmd64(libs.compose.windows.x64)
 }
 
+// sqlite-jdbc is a ProGuard libraryjar: its driver class can be kept, but its
+// native libraries (org/sqlite/native/**) are resources and are never copied
+// into the shrunk jar, so the packaged app dies at vault init with
+// UnsatisfiedLinkError (the shrunk NativeDB loads, finds no library to bind
+// its native methods to). Simply copying the original jar next to the shrunk
+// jars is not sufficient: the compose distributable copies the named
+// proguard outputs (whose file names are content-hash mangled), so a plain
+// copy may never reach the packaged lib dir. Instead, merge the original
+// jar's native libraries into its mangled shrunk counterpart in place, so
+// classes and natives travel in one jar the distributable already copies;
+// if no shrunk counterpart exists yet, copy the original jar as before.
+// The jar is wired in as a plain file input via
+// the configuration-cache-compatible resolvedArtifacts provider
+// (Task.project at execution time is rejected with the configuration cache);
+// the task never reports up-to-date so the merge always lands.
+abstract class CopySqliteJdbcJarTask : DefaultTask() {
+    @get:InputFiles
+    abstract val sqliteJar: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val jar = sqliteJar.singleFile
+        val outDir = outputDir.get().asFile
+        // ProGuard outputs are content-hash mangled
+        // (<nameWithoutExtension>-<md5>.jar); find the shrunk counterpart by
+        // prefix instead of reproducing the plugin's hashing.
+        val target =
+            outDir
+                .listFiles()
+                ?.firstOrNull {
+                    it.isFile &&
+                        it.name.startsWith("${jar.nameWithoutExtension}-") &&
+                        it.name.endsWith(".jar", ignoreCase = true)
+                }
+        if (target == null) {
+            logger.lifecycle("copySqliteJdbcJarForPackaging: no shrunk sqlite-jdbc jar found, copying original")
+            jar.copyTo(File(outDir, jar.name), overwrite = true)
+            return
+        }
+        logger.lifecycle("copySqliteJdbcJarForPackaging: merging natives into ${target.name}")
+        val tmp = File(target.parentFile, "${jar.name}.merged")
+        ZipOutputStream(tmp.outputStream()).use { zout ->
+            val seen = mutableSetOf<String>()
+            ZipInputStream(jar.inputStream()).use { zin ->
+                generateSequence { zin.nextEntry }
+                    .filter { it.name.startsWith("org/sqlite/native/") && !it.isDirectory }
+                    .forEach { entry ->
+                        seen += entry.name
+                        zout.putNextEntry(ZipEntry(entry.name))
+                        zin.copyTo(zout)
+                        zout.closeEntry()
+                    }
+            }
+            ZipInputStream(target.inputStream()).use { zin ->
+                generateSequence { zin.nextEntry }
+                    .filter { it.name !in seen }
+                    .forEach { entry ->
+                        val name = entry.name
+                        zout.putNextEntry(ZipEntry(name))
+                        if (!entry.isDirectory) {
+                            zin.copyTo(zout)
+                        }
+                        zout.closeEntry()
+                        seen += name
+                    }
+            }
+        }
+        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+val copySqliteJdbcJar =
+    tasks.register<CopySqliteJdbcJarTask>("copySqliteJdbcJarForPackaging") {
+        outputDir.set(layout.buildDirectory.dir("compose/tmp/main-release/proguard"))
+        sqliteJar.from(
+            configurations
+                .getByName("jvmRuntimeClasspath")
+                .incoming
+                .artifacts
+                .resolvedArtifacts
+                .map { artifacts ->
+                    listOf(
+                        artifacts
+                            .first { artifact ->
+                                val componentId = artifact.id.componentIdentifier
+                                componentId is ModuleComponentIdentifier &&
+                                    componentId.group == "org.xerial" &&
+                                    componentId.module == "sqlite-jdbc"
+                            }.file,
+                    )
+                },
+        )
+        outputs.upToDateWhen { false }
+    }
+
+tasks
+    .matching { it.name == "proguardReleaseJars" }
+    .configureEach { finalizedBy(copySqliteJdbcJar) }
+tasks
+    .matching { it.name.contains("Distributable") }
+    .configureEach { dependsOn(copySqliteJdbcJar) }
+
 // Append SimpMusic-specific keys to Conveyor's generated config file and
 // — crucially — replace the auto-detected `app.inputs` classpath with
 // ProGuard's shrunk jar directory so the packaged AppImage carries
@@ -129,6 +240,7 @@ dependencies {
 // `dependsOn(proguardReleaseJars)` builds the shrunk jars first.
 tasks.named<hydraulic.conveyor.gradle.WriteConveyorConfigTask>("writeConveyorConfig") {
     dependsOn(tasks.named("proguardReleaseJars"))
+    dependsOn(copySqliteJdbcJar)
     val proguardJarsDir = layout.buildDirectory.dir("compose/tmp/main-release/proguard")
     doLast {
         destination.get().asFile.appendText(

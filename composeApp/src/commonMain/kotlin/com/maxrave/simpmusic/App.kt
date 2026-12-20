@@ -417,6 +417,17 @@ private fun MainAppContent(
 ) {
     val windowSize = currentWindowAdaptiveInfo().windowSizeClass
     val navController = rememberNavController()
+    // Publish the root controller for instrumented emulator tests
+    // (AppNavControllerHolder); production code never reads it back.
+    androidx.compose.runtime.SideEffect {
+        com.maxrave.simpmusic.ui.navigation.AppNavControllerHolder.current = navController
+    }
+    androidx.compose.runtime.DisposableEffect(navController) {
+        onDispose {
+            val holder = com.maxrave.simpmusic.ui.navigation.AppNavControllerHolder
+            if (holder.current === navController) holder.current = null
+        }
+    }
     val navigator = rememberStreamifyNavigator(navController)
     val seedStore = LocalNavigationSeedStore.current
     BindNavigationBackHandler(navController)

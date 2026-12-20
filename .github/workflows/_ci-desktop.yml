@@ -153,12 +153,22 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri || true
           command -v xvfb-run >/dev/null || { echo "FAIL: xvfb-run unavailable"; exit 1; }
-          APP_BIN=$(find desktopApp/build/compose/binaries/main/app -type f \( -name Streamify -o -name streamify \) 2>/dev/null | head -n 1)
+          APP_BIN=$(find desktopApp/build/compose/binaries/main/app -type f \( -name Streamify -o -name streamify \) 2>/dev/null | head -n 1 || true)
+          if [ -z "$APP_BIN" ]; then
+            APP_BIN=$(find desktopApp/build/compose/binaries -type f \( -name Streamify -o -name streamify \) 2>/dev/null | head -n 1 || true)
+          fi
           if [ -z "$APP_BIN" ]; then
             echo "FAIL: packaged launcher not found under compose/binaries/main/app:"
             find desktopApp/build/compose/binaries -maxdepth 5 2>/dev/null | head -n 50
             exit 1
           fi
+          LIB_DIR="$(dirname "$APP_BIN")/../lib/app"
+          if [ ! -d "$LIB_DIR" ]; then LIB_DIR="$(dirname "$APP_BIN")/../lib"; fi
+          echo "packaged lib dir ($LIB_DIR) sqlite jars:"
+          ls "$LIB_DIR" | grep -i sqlite || echo "none found"
+          SQLITE_JAR=$(ls "$LIB_DIR"/*sqlite-jdbc*.jar 2>/dev/null | head -n 1)
+          echo "native entries in packaged sqlite-jdbc jar:"
+          jar tf "$SQLITE_JAR" 2>/dev/null | grep "org/sqlite/native/Linux" | head -3 || echo "none"
           echo "smoke-booting packaged launcher: $APP_BIN"
           JAVA_TOOL_OPTIONS="-Dskiko.renderApi=SOFTWARE" \
             timeout 180 xvfb-run -a -s "-screen 0 1280x800x24" "$APP_BIN" --ci-smoke-test

@@ -145,6 +145,17 @@ android {
             initWith(getByName("release"))
             // Library subprojects only declare debug/release buildTypes.
             matchingFallbacks += listOf("release")
+            // CI-only keep (see proguard-ciMinified-rules.pro): the separately
+            // minified test APK references kotlin-stdlib by original name
+            // (androidx.test TestDirCalculator -> kotlin.LazyKt) and dies with
+            // NoClassDefFoundError if the app APK obfuscates kotlin.** away.
+            // Release keeps its own rules untouched.
+            proguardFiles("proguard-ciMinified-rules.pro")
+            testProguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+                "proguard-ciMinified-rules.pro",
+            )
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("Boolean", "CI_FAIL_FAST", "true")
@@ -270,6 +281,12 @@ dependencies {
     testImplementation(libs.junit)
     "androidTestImplementation"(libs.androidx.junit)
     "androidTestImplementation"(libs.espresso.core)
+    // Tier 1/2 emulator seed fixture (androidTest/.../tier1/Tier1Seed.kt) seeds
+    // Room rows and DataStore directly; room-runtime/datetime are in the app
+    // APK at runtime but only `implementation`-scoped in :data/:domain, so the
+    // test source set needs them on its own compile classpath. Test-only.
+    "androidTestImplementation"(libs.room.runtime)
+    "androidTestImplementation"(libs.kotlinx.datetime)
 }
 
 sentry {
