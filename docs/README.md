@@ -105,4 +105,4 @@ authoritative. Retired roadmaps, status ledgers, external reviews, the
 pre-multiplatform Rust analysis, the `universal_migration/` plan/ledger, and
 the KMP data-layer audit live there.
 
-<!-- doc-verified-against: 706bddc8929a22164f1014175e162eaeb1728713 -->
+<!-- doc-verified-against: 374b90a8da182101024e0eb5563186e292878471 -->

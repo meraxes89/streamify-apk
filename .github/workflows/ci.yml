@@ -184,11 +184,10 @@ jobs:
         run: python3 scripts/check_service_locator.py
 
       # Deterministic PR digest (advisory, zero-dependency Python script backed
-      # by docs/SYSTEMS.md). Writes to $GITHUB_STEP_SUMMARY on every PR and
-      # uploads the markdown so the non-blocking pr-digest job can update one
-      # sticky comment on same-repo PRs.
+      # by docs/SYSTEMS.md). Runs with always() so the digest summary and
+      # sticky comment still appear even if an earlier preflight gate fails.
       - name: PR digest (deterministic)
-        if: github.event_name == 'pull_request'
+        if: always() && github.event_name == 'pull_request'
         env:
           PR_BASE_REF: ${{ github.base_ref }}
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -202,7 +201,7 @@ jobs:
             --summary
 
       - name: Upload PR digest artifact
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
         with:
           name: pr-digest-md
@@ -235,12 +234,15 @@ jobs:
       pull-requests: write
     steps:
       - name: Download PR digest artifact
+        id: download_digest
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: pr-digest-md
           path: /tmp/pr-digest
 
       - name: Upsert sticky PR digest comment
+        if: steps.download_digest.outcome == 'success'
         uses: actions/github-script@v7
         with:
           script: |

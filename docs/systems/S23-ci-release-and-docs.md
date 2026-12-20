@@ -60,4 +60,4 @@ tests: []
 
 - Move pins forward as each doc's area is re-verified; do not bulk-bump without review.
 
-<!-- doc-verified-against: fbb747276a29e4c92e435983fe7f40b79d29a64f -->
+<!-- doc-verified-against: 374b90a8da182101024e0eb5563186e292878471 -->
