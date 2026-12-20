@@ -67,6 +67,7 @@ actual fun MediaPlayerViewWithSubtitle(
 ) {
     val engineRegistered by VideoCompanionEngine.isEngineRegistered.collectAsStateWithLifecycle()
     val useCompanion = useCompanionVideoEngine && engineRegistered
+    val companionVideoSize by VideoCompanionEngine.sharedVideoSize.collectAsStateWithLifecycle()
     LaunchedEffect(useCompanion) {
         if (!useCompanion) return@LaunchedEffect
         VideoCompanionEngine.sharedActivePlayer.collect { player ->
@@ -93,5 +94,6 @@ actual fun MediaPlayerViewWithSubtitle(
         surfaceRegistry = surfaceRegistry,
         surfacePriority = surfacePriority,
         showVideoShutter = showVideoShutter,
+        companionVideoSize = if (useCompanion) companionVideoSize else null,
     )
 }

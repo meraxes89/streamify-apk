@@ -1,19 +1,24 @@
 package com.maxrave.media3.video
 
 import android.content.Context
+import android.net.Uri
 import android.os.Looper
 import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.maxrave.common.StreamLeg
 import com.maxrave.domain.mediaservice.version.AudioClockEvent
 import com.maxrave.domain.mediaservice.version.AudioMasterClock
@@ -37,6 +42,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 
 /**
  * Ephemeral, silent companion video engine implementing [VideoCompanionController].
@@ -58,6 +64,7 @@ class VideoCompanionEngine(
     private val qualityCapProvider: () -> VideoQualityCap = { VideoQualityCap.AUTO },
     private val elapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val isBlockedByPlatform: (trackId: String) -> Boolean = { false },
+    private val okHttpClient: OkHttpClient = OkHttpClient(),
 ) : VideoCompanionController {
     /** Events pushed back to `MediaVersionSwitchCoordinator` (always fenced by `epoch`). */
     class Callbacks(
@@ -74,6 +81,11 @@ class VideoCompanionEngine(
     /** Observable silent player bound to `SurfaceRegistry` by the host UI layer. */
     val activePlayer: StateFlow<Player?> = _activePlayer.asStateFlow()
 
+    private val _videoSize = MutableStateFlow(VideoSize.UNKNOWN)
+
+    /** Observable video geometry reported by the silent companion decoder. */
+    val videoSize: StateFlow<VideoSize> = _videoSize.asStateFlow()
+
     private val driftController = DriftController()
 
     private var exoPlayer: ExoPlayer? = null
@@ -83,6 +95,7 @@ class VideoCompanionEngine(
     private var activeKey: VideoStreamCacheKey? = null
     private var activeVideoDurationMs: Long? = null
     private var switchStartedAtElapsedMs = 0L
+    private var seekStartedAtElapsedMs: Long? = null
     private var retried403 = false
     private var pendingCatchUp = false
     private var endedEarlyReported = false
@@ -99,6 +112,7 @@ class VideoCompanionEngine(
             assetIdProvider = { activeAssetId },
             switchStartedAtElapsedMsProvider = { switchStartedAtElapsedMs },
             onFirstFrameCallback = { epoch, _ ->
+                recordPendingSeekLanded()
                 val trackId = activeTrackId
                 if (trackId != null && epoch == activeEpoch) {
                     _events.tryEmit(VideoCompanionEvent.FirstFrame(trackId = trackId, epoch = epoch))
@@ -110,6 +124,12 @@ class VideoCompanionEngine(
 
     private val playerListener =
         object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (activeTrackId == null) return
+                _videoSize.value = videoSize
+                _sharedVideoSize.value = videoSize
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 val player = exoPlayer ?: return
                 val trackId = activeTrackId ?: return
@@ -118,6 +138,7 @@ class VideoCompanionEngine(
 
                 when (playbackState) {
                     Player.STATE_READY -> {
+                        recordPendingSeekLanded()
                         val mediaDuration = player.duration.takeIf { it > 0L }
                         if (mediaDuration != null && activeVideoDurationMs == null) {
                             activeVideoDurationMs = mediaDuration
@@ -199,9 +220,12 @@ class VideoCompanionEngine(
         activeAssetId = assetId
         activeVideoDurationMs = null
         switchStartedAtElapsedMs = elapsedRealtimeMs()
+        seekStartedAtElapsedMs = null
         retried403 = false
         pendingCatchUp = false
         endedEarlyReported = false
+        _videoSize.value = VideoSize.UNKNOWN
+        _sharedVideoSize.value = VideoSize.UNKNOWN
         driftController.reset()
 
         val key = VideoStreamCacheKey(assetId = assetId, leg = StreamLeg.VIDEO, qualityCap = qualityCapProvider())
@@ -267,23 +291,35 @@ class VideoCompanionEngine(
 
         val player = ensurePlayer()
         val rawStartMs = clock.extrapolatedPositionMs(elapsedRealtimeMs())
-        val startPosMs = clampToDuration(rawStartMs, resolved.durationMs)
+        val startPosMs = clampToDuration(rawStartMs + driftController.seekLeadMs, resolved.durationMs)
+        val containerMime = normalizeContainerMimeType(resolved.mimeType, resolved.url)
         val item =
             MediaItem
                 .Builder()
                 .setMediaId(assetId)
                 .setUri(resolved.url)
-                .apply { resolved.mimeType?.let { setMimeType(it) } }
+                .apply { containerMime?.let { setMimeType(it) } }
                 .build()
 
-        // Deterministic startup order: setMediaItem(item, startPosMs) ALWAYS before prepare().
-        player.setMediaItem(item, startPosMs)
+        val upstreamFactory = OkHttpDataSource.Factory(okHttpClient)
+        val rangedFactory =
+            BoundedRangeDataSource.Factory(
+                upstreamFactory = upstreamFactory,
+                chunkSizeBytes = BoundedRangeDataSource.DEFAULT_CHUNK_SIZE_BYTES,
+                extraHeaders = resolved.requestHeaders,
+            )
+        val mediaSource = ProgressiveMediaSource.Factory(rangedFactory).createMediaSource(item)
+
+        // Deterministic startup order: apply seek parameters and setMediaSource(startPosMs) BEFORE prepare().
+        applySeekParameters(player)
+        player.setMediaSource(mediaSource, startPosMs)
         player.playbackParameters = PlaybackParameters(clock.playbackSpeed)
         player.playWhenReady = clock.isPlaying && !clock.isBuffering
+        seekStartedAtElapsedMs = elapsedRealtimeMs()
         player.prepare()
         Logger.i(
             TAG,
-            "epoch=$epoch track=$trackId asset=$assetId PREPARING itag=${resolved.itag} startPos=$startPosMs playing=${player.playWhenReady}",
+            "epoch=$epoch track=$trackId asset=$assetId PREPARING itag=${resolved.itag} mime=$containerMime startPos=$startPosMs lead=${driftController.seekLeadMs}ms playing=${player.playWhenReady}",
         )
     }
 
@@ -309,7 +345,7 @@ class VideoCompanionEngine(
                 .build()
                 .apply {
                     volume = 0f
-                    setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                    setSeekParameters(SeekParameters.EXACT)
                     trackSelectionParameters =
                         trackSelectionParameters
                             .buildUpon()
@@ -418,10 +454,30 @@ class VideoCompanionEngine(
 
             is DriftAction.HardSnap -> {
                 diagnostics.logHardSnap(driftMs = driftMs, targetPositionMs = action.targetPositionMs)
+                applySeekParameters(player)
                 player.playbackParameters = PlaybackParameters(action.resetSpeed)
+                seekStartedAtElapsedMs = now
                 player.seekTo(action.targetPositionMs)
             }
         }
+    }
+
+    private fun applySeekParameters(player: ExoPlayer) {
+        val targetParams =
+            if (driftController.preferForwardBiasedSeek) {
+                FORWARD_BIASED_SEEK_PARAMETERS
+            } else {
+                SeekParameters.EXACT
+            }
+        player.setSeekParameters(targetParams)
+    }
+
+    private fun recordPendingSeekLanded() {
+        val startMs = seekStartedAtElapsedMs ?: return
+        seekStartedAtElapsedMs = null
+        val latencyMs = (elapsedRealtimeMs() - startMs).coerceAtLeast(0L)
+        driftController.recordSeekLanded(latencyMs)
+        exoPlayer?.let { applySeekParameters(it) }
     }
 
     private fun releaseInternal() {
@@ -435,6 +491,7 @@ class VideoCompanionEngine(
         activeAssetId = null
         activeKey = null
         activeVideoDurationMs = null
+        seekStartedAtElapsedMs = null
         pendingCatchUp = false
         endedEarlyReported = false
         driftController.reset()
@@ -447,6 +504,8 @@ class VideoCompanionEngine(
         exoPlayer = null
         _activePlayer.value = null
         _sharedActivePlayer.value = null
+        _videoSize.value = VideoSize.UNKNOWN
+        _sharedVideoSize.value = VideoSize.UNKNOWN
     }
 
     private fun clampToDuration(
@@ -471,6 +530,52 @@ class VideoCompanionEngine(
 
         private val _sharedActivePlayer = MutableStateFlow<Player?>(null)
         val sharedActivePlayer: StateFlow<Player?> = _sharedActivePlayer.asStateFlow()
+
+        private val _sharedVideoSize = MutableStateFlow(VideoSize.UNKNOWN)
+        val sharedVideoSize: StateFlow<VideoSize> = _sharedVideoSize.asStateFlow()
+
+        private val FORWARD_BIASED_SEEK_PARAMETERS =
+            SeekParameters(
+                0L,
+                DriftController.FORWARD_BIASED_TOLERANCE_AFTER_US,
+            )
+
+        /** Maps raw InnerTube MIME strings or URL query params to explicit container MIME types. */
+        internal fun normalizeContainerMimeType(
+            rawMimeType: String?,
+            url: String? = null,
+        ): String? {
+            val base = rawMimeType?.substringBefore(';')?.trim()?.lowercase()
+            return when {
+                base == MimeTypes.VIDEO_MP4 -> {
+                    MimeTypes.VIDEO_MP4
+                }
+
+                base == MimeTypes.VIDEO_WEBM -> {
+                    MimeTypes.VIDEO_WEBM
+                }
+
+                !base.isNullOrEmpty() -> {
+                    base
+                }
+
+                url != null -> {
+                    val mimeParam =
+                        runCatching { Uri.parse(url).getQueryParameter("mime") }
+                            .getOrNull()
+                            ?.lowercase()
+                    when {
+                        mimeParam?.startsWith("video/mp4") == true -> MimeTypes.VIDEO_MP4
+                        mimeParam?.startsWith("video/webm") == true -> MimeTypes.VIDEO_WEBM
+                        else -> null
+                    }
+                }
+
+                else -> {
+                    null
+                }
+            }
+        }
 
         private const val TAG = "VideoCompanion"
         private const val MIN_BUFFER_MS = 10_000

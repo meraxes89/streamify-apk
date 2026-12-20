@@ -27,6 +27,7 @@ data class ResolvedVideoStream(
     val itag: Int? = null,
     val durationMs: Long? = null,
     val expiresAtElapsedMs: Long,
+    val requestHeaders: Map<String, String> = emptyMap(),
 )
 
 /**
