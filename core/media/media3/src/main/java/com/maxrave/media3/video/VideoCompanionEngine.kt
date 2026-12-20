@@ -74,6 +74,7 @@ class VideoCompanionEngine(
     private val deviceCapabilitiesProvider: () -> DeviceVideoCapabilities = { DeviceVideoCapabilitiesScanner.get() },
     initialQualityPreference: VideoQualityPreference = VideoQualityPreference.Auto,
     private val onQualityPreferenceChanged: (VideoQualityPreference) -> Unit = {},
+    private val isSameMasterProvider: (trackId: String, assetId: String) -> Boolean = { trackId, assetId -> trackId == assetId },
 ) : VideoCompanionController {
     /** Events pushed back to `MediaVersionSwitchCoordinator` (always fenced by `epoch`). */
     class Callbacks(
@@ -159,7 +160,13 @@ class VideoCompanionEngine(
                         val mediaDuration = player.duration.takeIf { it > 0L }
                         if (mediaDuration != null && activeVideoDurationMs == null) {
                             activeVideoDurationMs = mediaDuration
-                            val alignment = classifyVideoAlignment(clock.durationMs, mediaDuration)
+                            val sameMaster = activeAssetId?.let { isSameMasterProvider(clock.mediaId, it) } ?: true
+                            val alignment =
+                                classifyVideoAlignment(
+                                    audioDurationMs = clock.durationMs,
+                                    videoDurationMs = mediaDuration,
+                                    isSameMaster = sameMaster,
+                                )
                             _events.tryEmit(VideoCompanionEvent.AlignmentChanged(trackId, epoch, alignment))
                             callbacks.onAlignmentChanged(trackId, epoch, alignment)
                         }
@@ -178,11 +185,13 @@ class VideoCompanionEngine(
                     Player.STATE_ENDED -> {
                         if (!endedEarlyReported && clock.isPlaying) {
                             endedEarlyReported = true
+                            val sameMaster = activeAssetId?.let { isSameMasterProvider(clock.mediaId, it) } ?: true
                             val alignment =
                                 classifyVideoAlignment(
                                     audioDurationMs = clock.durationMs,
                                     videoDurationMs = activeVideoDurationMs ?: player.duration.takeIf { it > 0L },
                                     endedEarly = true,
+                                    isSameMaster = sameMaster,
                                 )
                             _events.tryEmit(VideoCompanionEvent.AlignmentChanged(trackId, epoch, alignment))
                             callbacks.onAlignmentChanged(trackId, epoch, alignment)
@@ -373,7 +382,13 @@ class VideoCompanionEngine(
         activeManifest = manifest
         // Pre-buffering alignment metadata: known straight from InnerTube approxDurationMs.
         activeVideoDurationMs = manifest.durationMs
-        val alignment = classifyVideoAlignment(audioDurationMs = clock.durationMs, videoDurationMs = manifest.durationMs)
+        val sameMaster = isSameMasterProvider(clock.mediaId, assetId)
+        val alignment =
+            classifyVideoAlignment(
+                audioDurationMs = clock.durationMs,
+                videoDurationMs = manifest.durationMs,
+                isSameMaster = sameMaster,
+            )
         _events.tryEmit(VideoCompanionEvent.AlignmentChanged(trackId, epoch, alignment))
         callbacks.onAlignmentChanged(trackId, epoch, alignment)
 

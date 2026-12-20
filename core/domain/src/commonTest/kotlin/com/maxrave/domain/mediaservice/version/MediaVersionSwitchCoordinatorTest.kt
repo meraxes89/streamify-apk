@@ -423,5 +423,68 @@ class MediaVersionSwitchCoordinatorTest {
         assertEquals(VideoAlignmentKind.DIVERGENT_MASTER, classifyVideoAlignment(200_000L, 203_500L).kind)
         assertEquals(VideoAlignmentKind.UNKNOWN, classifyVideoAlignment(null, 200_000L).kind)
         assertEquals(VideoAlignmentKind.UNKNOWN, classifyVideoAlignment(200_000L, 0L).kind)
+
+        // VideoAlignmentMode provenance policy:
+        assertEquals(
+            VideoAlignmentMode.LOCKED_SAME_MASTER,
+            classifyVideoAlignment(200_000L, 215_000L, isSameMaster = true).mode,
+        )
+        assertEquals(
+            VideoAlignmentMode.CROSS_SOURCE_ALIGNED,
+            classifyVideoAlignment(200_000L, 202_500L, isSameMaster = false).mode,
+        )
+        assertEquals(
+            VideoAlignmentMode.CROSS_SOURCE_DIVERGENT,
+            classifyVideoAlignment(200_000L, 212_000L, isSameMaster = false).mode,
+        )
     }
+
+    @Test
+    fun v12_syncAudioOverrideIsScopedToActiveVideoSessionAndRevertsOnTrackChangeOrVideoOff() =
+        runTest {
+            val overrideEvents = mutableListOf<Pair<String, Boolean>>()
+            val companion =
+                object : VideoCompanionController {
+                    override fun startVideo(
+                        epoch: Long,
+                        trackId: String,
+                        assetId: String,
+                    ) = Unit
+
+                    override fun stopVideo(epoch: Long) = Unit
+                }
+            val coordinator =
+                MediaVersionSwitchCoordinator(
+                    scope = backgroundScope,
+                    resolveMediaItem = { _, _ -> null },
+                    sampleLivePlayback = { LivePlaybackSnapshot(positionMs = 0L, isPlaying = true, queueItemId = "q_1") },
+                    commitSwap = {},
+                    companionController = companion,
+                    onAudioSyncOverrideChanged = { id, useYt -> overrideEvents.add(id to useYt) },
+                )
+
+            coordinator.onQueueItemChanged("q_1")
+            coordinator.switchTo("q_1", MediaVersionMode.VIDEO)
+            // Hi-Fi stays untouched by default.
+            assertEquals(false, coordinator.state.value.isAudioSyncOverrideActive)
+            assertTrue(overrideEvents.isEmpty())
+
+            // User taps "Sync Audio".
+            coordinator.requestSyncAudioOverride("q_1")
+            assertEquals(true, coordinator.state.value.isAudioSyncOverrideActive)
+            assertEquals(listOf("q_1" to true), overrideEvents)
+
+            // Skipping to next track restores Hi-Fi automatically.
+            coordinator.onQueueItemChanged("q_2")
+            assertEquals(false, coordinator.state.value.isAudioSyncOverrideActive)
+            assertEquals(listOf("q_1" to true, "q_1" to false), overrideEvents)
+
+            // Video off also restores Hi-Fi automatically.
+            coordinator.switchTo("q_2", MediaVersionMode.VIDEO)
+            coordinator.requestSyncAudioOverride("q_2")
+            assertEquals(true, coordinator.state.value.isAudioSyncOverrideActive)
+            coordinator.switchTo("q_2", MediaVersionMode.AUDIO)
+            assertEquals(false, coordinator.state.value.isAudioSyncOverrideActive)
+            assertEquals("q_2" to false, overrideEvents.last())
+        }
 }

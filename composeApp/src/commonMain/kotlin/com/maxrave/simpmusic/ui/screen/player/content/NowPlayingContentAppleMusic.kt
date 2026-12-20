@@ -1,7 +1,10 @@
 package com.maxrave.simpmusic.ui.screen.player.content
 
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import com.maxrave.domain.mediaservice.version.SurfacePriority
-import com.maxrave.domain.mediaservice.version.VideoAlignmentKind
+import com.maxrave.domain.mediaservice.version.VideoAlignmentMode
+import com.maxrave.domain.mediaservice.version.VideoQualityPreference
 import com.maxrave.domain.mediaservice.version.VideoSurfaceState
 
 import androidx.compose.animation.AnimatedVisibility
@@ -1895,16 +1898,19 @@ private fun AppleMusicArtworkPage(
                                 VideoLoadingBackdrop(modifier = Modifier.fillMaxSize())
                             }
 
-                            // Honest disclosure pill when OMV/video duration diverges from Hi-Fi audio master.
-                            val isDivergentMaster =
-                                (surfaceState as? VideoSurfaceState.VideoRendering)?.alignment?.kind == VideoAlignmentKind.DIVERGENT_MASTER
+                            // Honest disclosure pill when cross-source audio (e.g. Hi-Fi) diverges from OMV cut.
+                            val alignmentState = (surfaceState as? VideoSurfaceState.VideoRendering)?.alignment
+                            val isDivergentMaster = alignmentState?.mode == VideoAlignmentMode.CROSS_SOURCE_DIVERGENT
+                            val isAudioSynced = state.mediaVersionSwitchState.isAudioSyncOverrideActive
                             var showAlignmentPill by remember(state.videoId, isDivergentMaster) {
                                 mutableStateOf(isDivergentMaster)
                             }
-                            LaunchedEffect(state.videoId, isDivergentMaster) {
-                                if (isDivergentMaster) {
+                            LaunchedEffect(state.videoId, isDivergentMaster, isAudioSynced) {
+                                if (isDivergentMaster && !isAudioSynced) {
                                     showAlignmentPill = true
-                                    delay(4_000L)
+                                    delay(6_000L)
+                                    showAlignmentPill = false
+                                } else {
                                     showAlignmentPill = false
                                 }
                             }
@@ -1917,23 +1923,44 @@ private fun AppleMusicArtworkPage(
                                         .align(Alignment.TopStart)
                                         .padding(10.dp),
                             ) {
-                                Text(
-                                    text = "Hi-Fi audio active \u2022 Video timing may differ",
-                                    style = typo().labelSmall,
-                                    color = Color.White,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier =
                                         Modifier
                                             .clip(CircleShape)
-                                            .background(Color.Black.copy(alpha = 0.62f))
-                                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                                )
+                                            .background(Color.Black.copy(alpha = 0.72f))
+                                            .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                ) {
+                                    Text(
+                                        text = "Hi-Fi audio \u2022 Video cut differs",
+                                        style = typo().labelSmall,
+                                        color = Color.White,
+                                    )
+                                    Text(
+                                        text = "Sync Audio",
+                                        style = typo().labelSmall,
+                                        color = Color.Black,
+                                        modifier =
+                                            Modifier
+                                                .clip(CircleShape)
+                                                .background(Color.White)
+                                                .clickable {
+                                                    actions.onSyncAudioToVideo()
+                                                    showAlignmentPill = false
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
                             }
 
-                            // Classic/M3E's over-video controls, ported: fullscreen, ±5s, subtitles.
+                            // Classic/M3E's over-video controls, ported: quality picker, fullscreen, ±5s, subtitles.
                             // A tap on the video toggles them; they auto-hide after 3s.
                             // Rendered INSIDE the video zone and drawn after the tap-catcher below,
                             // so its buttons are the topmost target — otherwise the catcher swallows
                             // every tap and the buttons look dead.
+                            var qualityMenuExpanded by remember { mutableStateOf(false) }
+                            val qualityState = state.videoQualityState
                             Crossfade(targetState = showVideoOverlay, label = "appleMusicVideoOverlay") { shown ->
                                 if (shown) {
                                     Box(
@@ -1942,11 +1969,65 @@ private fun AppleMusicArtworkPage(
                                                 .fillMaxSize()
                                                 .background(Color.Black.copy(alpha = 0.28f)),
                                     ) {
-                                        IconButton(
-                                            onClick = { actions.onEnterFullscreenVideo() },
-                                            modifier = Modifier.align(Alignment.TopEnd),
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
                                         ) {
-                                            Icon(imageVector = SimpIcons.Fullscreen, contentDescription = "", tint = Color.White)
+                                            if (qualityState.availableHeights.size >= 2) {
+                                                val qualityLabel =
+                                                    when (val pref = qualityState.preference) {
+                                                        VideoQualityPreference.Auto -> {
+                                                            val activeHeight = qualityState.activeVariant?.height
+                                                            if (activeHeight != null) "${activeHeight}p" else "Auto"
+                                                        }
+
+                                                        is VideoQualityPreference.Fixed -> {
+                                                            "${pref.maxHeight}p"
+                                                        }
+                                                    }
+                                                Box {
+                                                    Text(
+                                                        text = qualityLabel,
+                                                        style = typo().labelSmall,
+                                                        color = Color.White,
+                                                        modifier =
+                                                            Modifier
+                                                                .clip(CircleShape)
+                                                                .background(Color.Black.copy(alpha = 0.56f))
+                                                                .clickable { qualityMenuExpanded = true }
+                                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                    )
+                                                    DropdownMenu(
+                                                        expanded = qualityMenuExpanded,
+                                                        onDismissRequest = { qualityMenuExpanded = false },
+                                                    ) {
+                                                        val autoLabel =
+                                                            if (qualityState.isMeteredAutoCapActive) "Auto (480p)" else "Auto (1080p)"
+                                                        DropdownMenuItem(
+                                                            text = { Text(autoLabel) },
+                                                            onClick = {
+                                                                actions.onSelectVideoQuality(VideoQualityPreference.Auto)
+                                                                qualityMenuExpanded = false
+                                                            },
+                                                        )
+                                                        qualityState.availableHeights.forEach { height ->
+                                                            DropdownMenuItem(
+                                                                text = { Text("${height}p") },
+                                                                onClick = {
+                                                                    actions.onSelectVideoQuality(VideoQualityPreference.Fixed(height))
+                                                                    qualityMenuExpanded = false
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = { actions.onEnterFullscreenVideo() },
+                                            ) {
+                                                Icon(imageVector = SimpIcons.Fullscreen, contentDescription = "", tint = Color.White)
+                                            }
                                         }
                                         LeftToRight {
                                             Row(

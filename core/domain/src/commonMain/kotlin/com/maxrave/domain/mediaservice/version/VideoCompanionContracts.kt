@@ -91,39 +91,71 @@ enum class VideoAlignmentKind {
     UNKNOWN,
 }
 
+/** Provenance & alignment policy between the sovereign audio master and companion video. */
+enum class VideoAlignmentMode {
+    /** Main audio and companion video share the identical YouTube videoId (100% BitChord parity). */
+    LOCKED_SAME_MASTER,
+
+    /** Cross-source audio (e.g. JioSaavn/Tidal Hi-Fi) + YouTube video with `|Δduration| <= 3_000 ms`. */
+    CROSS_SOURCE_ALIGNED,
+
+    /** Cross-source audio (or ATV) + YouTube OMV with `|Δduration| > 3_000 ms` (or early end). */
+    CROSS_SOURCE_DIVERGENT,
+}
+
 /** Alignment metadata exposed to UI so Hi-Fi audio stays sovereign and honest. */
 data class VideoAlignmentState(
     val kind: VideoAlignmentKind = VideoAlignmentKind.UNKNOWN,
+    val mode: VideoAlignmentMode = VideoAlignmentMode.LOCKED_SAME_MASTER,
+    val isSameMaster: Boolean = true,
     val durationDeltaMs: Long = 0L,
     val timelineOffsetMs: Long = 0L,
     val endedEarly: Boolean = false,
 )
 
-/** Pure classifier comparing audio master and video durations without touching ExoPlayer. */
+/** Pure classifier comparing audio master provenance and durations without touching ExoPlayer. */
 fun classifyVideoAlignment(
     audioDurationMs: Long?,
     videoDurationMs: Long?,
     thresholdMs: Long = DEFAULT_LOCKSTEP_THRESHOLD_MS,
     timelineOffsetMs: Long = 0L,
     endedEarly: Boolean = false,
+    isSameMaster: Boolean = true,
 ): VideoAlignmentState {
     if (audioDurationMs == null || videoDurationMs == null || audioDurationMs <= 0L || videoDurationMs <= 0L) {
+        val mode =
+            if (isSameMaster) {
+                VideoAlignmentMode.LOCKED_SAME_MASTER
+            } else {
+                VideoAlignmentMode.CROSS_SOURCE_ALIGNED
+            }
         return VideoAlignmentState(
             kind = VideoAlignmentKind.UNKNOWN,
+            mode = mode,
+            isSameMaster = isSameMaster,
             durationDeltaMs = 0L,
             timelineOffsetMs = timelineOffsetMs,
             endedEarly = endedEarly,
         )
     }
     val deltaMs = videoDurationMs - audioDurationMs
+    val withinThreshold = !endedEarly && abs(deltaMs) <= thresholdMs
     val kind =
-        if (abs(deltaMs) <= thresholdMs) {
+        if (withinThreshold) {
             VideoAlignmentKind.LOCKSTEP_MATCH
         } else {
             VideoAlignmentKind.DIVERGENT_MASTER
         }
+    val mode =
+        when {
+            isSameMaster -> VideoAlignmentMode.LOCKED_SAME_MASTER
+            withinThreshold -> VideoAlignmentMode.CROSS_SOURCE_ALIGNED
+            else -> VideoAlignmentMode.CROSS_SOURCE_DIVERGENT
+        }
     return VideoAlignmentState(
         kind = kind,
+        mode = mode,
+        isSameMaster = isSameMaster,
         durationDeltaMs = deltaMs,
         timelineOffsetMs = timelineOffsetMs,
         endedEarly = endedEarly,

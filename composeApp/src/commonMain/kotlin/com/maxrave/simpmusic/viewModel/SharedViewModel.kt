@@ -55,6 +55,8 @@ import com.maxrave.domain.mediaservice.version.MediaVersionSwitchState
 import com.maxrave.domain.mediaservice.version.TrackMediaModeOverride
 import com.maxrave.domain.mediaservice.version.VideoCompanionController
 import com.maxrave.domain.mediaservice.version.VideoCompanionEvent
+import com.maxrave.domain.mediaservice.version.VideoQualityPreference
+import com.maxrave.domain.mediaservice.version.VideoQualityState
 import com.maxrave.domain.mediaservice.handler.DownloadHandler
 import com.maxrave.domain.mediaservice.handler.NowPlayingTrackState
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
@@ -296,7 +298,23 @@ class SharedViewModel(
             },
             onToast = { message -> makeToast(message) },
             companionController = videoCompanionController,
+            onAudioSyncOverrideChanged = { _, useYouTubeAudio ->
+                if (useYouTubeAudio) {
+                    makeToast("Audio synced to video for this track")
+                }
+            },
         )
+    }
+    val videoQualityState: StateFlow<VideoQualityState> =
+        videoCompanionController?.qualityState ?: MutableStateFlow(VideoQualityState())
+
+    fun setVideoQuality(preference: VideoQualityPreference) {
+        videoCompanionController?.setQuality(preference)
+    }
+
+    fun requestSyncAudioToVideo() {
+        val currentId = mediaVersionSwitchState.value.queueItemId ?: return
+        mediaVersionSwitchCoordinator.requestSyncAudioOverride(currentId)
     }
     val mediaVersionSwitchState: StateFlow<MediaVersionSwitchState>
         get() = mediaVersionSwitchCoordinator.state
