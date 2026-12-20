@@ -833,9 +833,14 @@ private fun provideResolvingDataSourceFactory(
         }
 
     return ResolvingDataSource.Factory(cacheDataSourceFactory) { dataSpec ->
-        val rawKey = dataSpec.key ?: dataSpec.uri.toString().takeIf { it.isNotBlank() } ?: error("No media id")
+        val rawUri = dataSpec.uri.toString()
+        val rawKey =
+            rawUri.takeIf { MediaStreamKey.isTypedStreamUri(it) }
+                ?: dataSpec.key
+                ?: rawUri.takeIf { it.isNotBlank() }
+                ?: error("No media id")
         val streamKey = MediaStreamKey.parse(rawKey)
-        val mediaId = streamKey.encodedKey
+        val mediaId = streamKey.cacheKey
         val videoId = streamKey.cleanId
         // Streamify Vault private playback: the item already points at a decrypted
         // local file (file:// uri under a synthetic vault_private:// mediaId, which
@@ -1183,7 +1188,6 @@ private fun provideMergingMediaSource(
             sessionPins = sessionPins,
         ),
         provideLiveStreamMediaSourceFactory(context, streamRepository, dataStoreManager),
-        dataStoreManager,
         context,
         downloadCache,
     )

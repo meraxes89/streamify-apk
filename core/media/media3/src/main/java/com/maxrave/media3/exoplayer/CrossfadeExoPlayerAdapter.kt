@@ -30,6 +30,7 @@ import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import com.maxrave.common.Config
 import com.maxrave.common.MERGING_DATA_TYPE
+import com.maxrave.common.MediaVersion
 import com.maxrave.domain.data.model.network.NetworkArbitrator
 import com.maxrave.domain.data.model.network.PassThroughNetworkArbitrator
 import com.maxrave.domain.data.model.network.PlayerRole
@@ -2836,6 +2837,17 @@ internal class CrossfadeExoPlayerAdapter(
      * Key difference: instead of extracting URL + creating PlayBin,
      * we create an ExoPlayer, set a MediaItem, and let MediaSourceFactory resolve the URL.
      */
+    private fun GenericMediaItem.withResolvedMediaVersion(): GenericMediaItem {
+        if (mediaVersion != null) return this
+        val defaultVersion =
+            if (watchVideoEnabled && metadata.description?.contains(MERGING_DATA_TYPE.VIDEO) == true) {
+                MediaVersion.AUDIO_VIDEO
+            } else {
+                MediaVersion.AUDIO_ONLY
+            }
+        return copy(mediaVersion = defaultVersion)
+    }
+
     private fun loadAndPlayTrackInternal(
         index: Int,
         startPositionMs: Long,
@@ -2916,13 +2928,17 @@ internal class CrossfadeExoPlayerAdapter(
                     // LiveStreamDetectedException while nobody was listening), so it is dropped and
                     // the track is built afresh, which now gives it an HLS source.
                     val cachedPlayerEntry =
-                        precachedPlayers.remove(videoId)?.let { cached ->
-                            cached.retryListener?.let { cached.player.removeListener(it) }
-                            if (cached.player.playerError == null) {
-                                cached
-                            } else {
-                                cached.player.release()
-                                null
+                        if (mediaItem.mediaVersion != null) {
+                            null
+                        } else {
+                            precachedPlayers.remove(videoId)?.let { cached ->
+                                cached.retryListener?.let { cached.player.removeListener(it) }
+                                if (cached.player.playerError == null) {
+                                    cached
+                                } else {
+                                    cached.player.release()
+                                    null
+                                }
                             }
                         }
                     val player: ExoPlayer
@@ -2940,7 +2956,7 @@ internal class CrossfadeExoPlayerAdapter(
                         val pwf = createExoPlayerInstance(mediaItem.mediaId)
                         player = pwf.player
                         playerFilter = pwf.filter
-                        player.setMediaItem(mediaItem.toMedia3MediaItem())
+                        player.setMediaItem(mediaItem.withResolvedMediaVersion().toMedia3MediaItem())
                         player.prepare()
                     }
 
@@ -3777,7 +3793,7 @@ internal class CrossfadeExoPlayerAdapter(
                         )
                     nextPlayer = pwf.player
                     nextFilter = pwf.filter
-                    nextPlayer.setMediaItem(nextMediaItem.toMedia3MediaItem(), incomingStartMs)
+                    nextPlayer.setMediaItem(nextMediaItem.withResolvedMediaVersion().toMedia3MediaItem(), incomingStartMs)
                     nextPlayer.prepare()
                 }
 
@@ -5242,7 +5258,7 @@ internal class CrossfadeExoPlayerAdapter(
             gainMixer.setTransition(PlayerSlot.SECONDARY, 0f)
             newPlayer.skipSilenceEnabled = internalSkipSilence
             newPlayer.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
-            newPlayer.setMediaItem(item.toMedia3MediaItem())
+            newPlayer.setMediaItem(item.withResolvedMediaVersion().toMedia3MediaItem())
             val startPos = oldPlayer.currentPosition.takeIf { it >= 0L } ?: cachedPosition
             val durationMs = oldPlayer.duration.takeIf { it > 0L } ?: cachedDuration
             val leadMs = (SAAVN_HOT_SWAP_LEAD_MS * internalPlaybackSpeed.coerceAtLeast(0.1f)).toLong()
@@ -5776,7 +5792,7 @@ internal class CrossfadeExoPlayerAdapter(
                                     ownsSession = false,
                                     role = PlayerRole.PRECACHE,
                                 )
-                            pwf.player.setMediaItem(mediaItem.toMedia3MediaItem())
+                            pwf.player.setMediaItem(mediaItem.withResolvedMediaVersion().toMedia3MediaItem())
                             val retryListener = precacheRetryListener(mediaItem.mediaId, pwf.player)
                             pwf.player.addListener(retryListener)
                             pwf.player.prepare()

@@ -44,6 +44,8 @@ import com.maxrave.domain.manager.DataStoreManager.Values.FALSE
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
 import com.maxrave.common.MERGING_DATA_TYPE
 import com.maxrave.common.MediaStreamKey
+import com.maxrave.common.MediaVersion
+import com.maxrave.common.StreamLeg
 import com.maxrave.domain.mediaservice.arbiter.PlaybackCommandArbiter
 import com.maxrave.domain.mediaservice.handler.ControlState
 import com.maxrave.domain.mediaservice.version.LivePlaybackSnapshot
@@ -215,24 +217,33 @@ class SharedViewModel(
                 if (cleanId.isBlank() || cleanId != queueItemId || isLocalUri) {
                     null
                 } else {
-                    val streamKey =
-                        MediaStreamKey.of(
+                    val targetVersion =
+                        if (targetMode == MediaVersionMode.VIDEO) {
+                            MediaVersion.AUDIO_VIDEO
+                        } else {
+                            MediaVersion.AUDIO_ONLY
+                        }
+                    val audioKey = MediaStreamKey.forLeg(cleanId, StreamLeg.AUDIO)
+                    val legKey =
+                        MediaStreamKey.forLeg(
                             rawId = cleanId,
-                            isVideo = targetMode == MediaVersionMode.VIDEO,
+                            leg = if (targetVersion == MediaVersion.AUDIO_VIDEO) StreamLeg.VIDEO else StreamLeg.AUDIO,
                         )
                     currentItem.copy(
-                        mediaId = streamKey.cleanId,
-                        uri = streamKey.encodedKey,
-                        customCacheKey = streamKey.encodedKey,
+                        mediaId = audioKey.cleanId,
+                        uri = legKey.streamUri,
+                        customCacheKey = audioKey.cacheKey,
                         metadata =
                             currentItem.metadata.copy(
                                 description =
-                                    if (streamKey.isVideo) {
+                                    if (targetVersion == MediaVersion.AUDIO_VIDEO) {
                                         MERGING_DATA_TYPE.VIDEO
                                     } else {
                                         MERGING_DATA_TYPE.SONG
                                     },
                             ),
+                        mediaVersion = targetVersion,
+                        switchGeneration = mediaVersionSwitchCoordinator.state.value.switchEpoch,
                     )
                 }
             },
