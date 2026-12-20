@@ -7,6 +7,102 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 
+/** Pure request descriptor produced by [BoundedRangeWindow] (free of Android types for JVM tests). */
+internal data class BoundedRangeRequest(
+    val position: Long,
+    val length: Long,
+    val headers: Map<String, String>,
+)
+
+/**
+ * Pure Kotlin state machine translating open-ended or oversized media reads into consecutive
+ * bounded HTTP range requests (1 MiB by default).
+ *
+ * Kept free of `android.net.Uri` so chunk sizing, `Content-Range` EOF termination, and header
+ * merging are unit-tested directly on plain JVM JUnit.
+ */
+internal class BoundedRangeWindow(
+    private val chunkSizeBytes: Long = BoundedRangeDataSource.DEFAULT_CHUNK_SIZE_BYTES,
+    private val extraHeaders: Map<String, String> = emptyMap(),
+) {
+    var cursor: Long = 0L
+        private set
+    var endExclusive: Long = C.LENGTH_UNSET.toLong()
+        private set
+    var discoveredTotal: Boolean = false
+        private set
+
+    private var baseHeaders: Map<String, String> = emptyMap()
+
+    fun begin(
+        position: Long,
+        length: Long,
+        queryTotalBytes: Long?,
+        requestHeaders: Map<String, String>,
+    ): Long {
+        require(chunkSizeBytes > 0L) { "chunkSizeBytes must be > 0, was $chunkSizeBytes" }
+        cursor = position
+        baseHeaders = requestHeaders
+        val validQueryTotal = queryTotalBytes?.takeIf { it > 0L }
+        endExclusive =
+            when {
+                length != C.LENGTH_UNSET.toLong() -> {
+                    val requestedEnd = cursor + length
+                    if (validQueryTotal != null) minOf(requestedEnd, validQueryTotal) else requestedEnd
+                }
+
+                validQueryTotal != null -> {
+                    validQueryTotal
+                }
+
+                else -> {
+                    C.LENGTH_UNSET.toLong()
+                }
+            }
+        discoveredTotal = endExclusive != C.LENGTH_UNSET.toLong()
+        return if (discoveredTotal) (endExclusive - cursor).coerceAtLeast(0L) else C.LENGTH_UNSET.toLong()
+    }
+
+    fun isAtEof(): Boolean = discoveredTotal && cursor >= endExclusive
+
+    fun nextRequest(): BoundedRangeRequest {
+        val remaining =
+            if (discoveredTotal) {
+                (endExclusive - cursor).coerceAtLeast(0L)
+            } else {
+                chunkSizeBytes
+            }
+        val length = minOf(chunkSizeBytes, remaining)
+        val mergedHeaders =
+            if (extraHeaders.isEmpty()) {
+                baseHeaders
+            } else {
+                LinkedHashMap(baseHeaders).apply { putAll(extraHeaders) }
+            }
+        return BoundedRangeRequest(position = cursor, length = length, headers = mergedHeaders)
+    }
+
+    fun onResponseHeaders(headers: Map<String, List<String>>) {
+        if (discoveredTotal) return
+        val totalFromHeaders = BoundedRangeDataSource.extractContentRangeTotal(headers)
+        if (totalFromHeaders != null) {
+            endExclusive = totalFromHeaders
+            discoveredTotal = true
+        }
+    }
+
+    fun onBytesRead(bytesRead: Int) {
+        cursor += bytesRead
+    }
+
+    fun reset() {
+        cursor = 0L
+        endExclusive = C.LENGTH_UNSET.toLong()
+        discoveredTotal = false
+        baseHeaders = emptyMap()
+    }
+}
+
 /**
  * Translates open-ended or oversized media reads into consecutive bounded HTTP range requests
  * (1 MiB by default) so googlevideo serves chunks at line rate instead of throttling an
@@ -25,57 +121,36 @@ class BoundedRangeDataSource(
     private val extraHeaders: Map<String, String> = emptyMap(),
     val trafficTag: String = TRAFFIC_CLASS_P1_TAG,
 ) : DataSource {
+    private val window = BoundedRangeWindow(chunkSizeBytes = chunkSizeBytes, extraHeaders = extraHeaders)
     private var baseSpec: DataSpec? = null
-    private var cursor = 0L
-    private var endExclusive = C.LENGTH_UNSET.toLong()
     private var chunkRemaining = 0L
     private var chunkOpen = false
-    private var discoveredTotal = false
 
     override fun addTransferListener(transferListener: TransferListener) {
         upstream.addTransferListener(transferListener)
     }
 
     override fun open(dataSpec: DataSpec): Long {
-        require(chunkSizeBytes > 0L) { "chunkSizeBytes must be > 0, was $chunkSizeBytes" }
         closeChunk()
-
         baseSpec = dataSpec
-        cursor = dataSpec.position
-        discoveredTotal = false
-
         val queryTotal =
             dataSpec.uri
                 .getQueryParameter("clen")
                 ?.toLongOrNull()
                 ?.takeIf { it > 0L }
-        endExclusive =
-            when {
-                dataSpec.length != C.LENGTH_UNSET.toLong() -> {
-                    val requestedEnd = cursor + dataSpec.length
-                    if (queryTotal != null) minOf(requestedEnd, queryTotal) else requestedEnd
-                }
-
-                queryTotal != null -> {
-                    queryTotal
-                }
-
-                else -> {
-                    C.LENGTH_UNSET.toLong()
-                }
-            }
-        discoveredTotal = endExclusive != C.LENGTH_UNSET.toLong()
-
-        if (discoveredTotal && cursor >= endExclusive) {
-            return 0L
-        }
-
+        val total =
+            window.begin(
+                position = dataSpec.position,
+                length = dataSpec.length,
+                queryTotalBytes = queryTotal,
+                requestHeaders = dataSpec.httpRequestHeaders,
+            )
+        if (window.isAtEof()) return 0L
         openNextChunk()
-
-        return if (discoveredTotal) {
-            (endExclusive - cursor).coerceAtLeast(0L)
+        return if (window.discoveredTotal) {
+            (window.endExclusive - window.cursor).coerceAtLeast(0L)
         } else {
-            C.LENGTH_UNSET.toLong()
+            total
         }
     }
 
@@ -85,81 +160,46 @@ class BoundedRangeDataSource(
         length: Int,
     ): Int {
         if (length == 0) return 0
-        if (discoveredTotal && cursor >= endExclusive) {
-            return C.RESULT_END_OF_INPUT
-        }
+        if (window.isAtEof()) return C.RESULT_END_OF_INPUT
 
         repeat(MAX_EMPTY_RANGES) {
             if (chunkRemaining == 0L) {
                 closeChunk()
-                if (discoveredTotal && cursor >= endExclusive) {
-                    return C.RESULT_END_OF_INPUT
-                }
+                if (window.isAtEof()) return C.RESULT_END_OF_INPUT
                 openNextChunk()
             }
             val maxRead = minOf(length.toLong(), chunkRemaining).toInt()
             val bytesRead = upstream.read(buffer, offset, maxRead)
             if (bytesRead != C.RESULT_END_OF_INPUT) {
-                cursor += bytesRead
+                window.onBytesRead(bytesRead)
                 chunkRemaining -= bytesRead
                 return bytesRead
             }
-            // Server ended this chunk early (or total size reached without Content-Range).
             chunkRemaining = 0L
-            if (!discoveredTotal) {
-                val totalFromHeaders = extractContentRangeTotal(upstream.responseHeaders)
-                if (totalFromHeaders != null) {
-                    endExclusive = totalFromHeaders
-                    discoveredTotal = true
-                }
-                if (discoveredTotal && cursor >= endExclusive) {
-                    return C.RESULT_END_OF_INPUT
-                }
-            }
+            window.onResponseHeaders(upstream.responseHeaders)
+            if (window.isAtEof()) return C.RESULT_END_OF_INPUT
         }
         return C.RESULT_END_OF_INPUT
     }
 
     private fun openNextChunk() {
         val specTemplate = requireNotNull(baseSpec)
-        val remaining =
-            if (discoveredTotal) {
-                (endExclusive - cursor).coerceAtLeast(0L)
-            } else {
-                chunkSizeBytes
-            }
-        val length = minOf(chunkSizeBytes, remaining)
-        val mergedHeaders =
-            if (extraHeaders.isEmpty()) {
-                specTemplate.httpRequestHeaders
-            } else {
-                LinkedHashMap(specTemplate.httpRequestHeaders).apply {
-                    putAll(extraHeaders)
-                }
-            }
+        val req = window.nextRequest()
         val chunkSpec =
             specTemplate
                 .buildUpon()
-                .setPosition(cursor)
-                .setLength(length)
-                .setHttpRequestHeaders(mergedHeaders)
+                .setPosition(req.position)
+                .setLength(req.length)
+                .setHttpRequestHeaders(req.headers)
                 .build()
 
         val openedBytes = upstream.open(chunkSpec)
         chunkOpen = true
-
-        if (!discoveredTotal) {
-            val totalFromHeaders = extractContentRangeTotal(upstream.responseHeaders)
-            if (totalFromHeaders != null) {
-                endExclusive = totalFromHeaders
-                discoveredTotal = true
-            }
-        }
-
+        window.onResponseHeaders(upstream.responseHeaders)
         chunkRemaining =
             when {
-                openedBytes > 0L -> minOf(length, openedBytes)
-                else -> length
+                openedBytes > 0L -> minOf(req.length, openedBytes)
+                else -> req.length
             }
     }
 
@@ -177,10 +217,8 @@ class BoundedRangeDataSource(
     override fun close() {
         closeChunk()
         baseSpec = null
-        cursor = 0L
-        endExclusive = C.LENGTH_UNSET.toLong()
         chunkRemaining = 0L
-        discoveredTotal = false
+        window.reset()
     }
 
     class Factory(
@@ -216,7 +254,7 @@ class BoundedRangeDataSource(
             return match.groupValues[1].toLongOrNull()?.takeIf { it >= 0L }
         }
 
-        private fun extractContentRangeTotal(headers: Map<String, List<String>>): Long? {
+        internal fun extractContentRangeTotal(headers: Map<String, List<String>>): Long? {
             for ((key, values) in headers) {
                 if (key.equals("Content-Range", ignoreCase = true)) {
                     for (value in values) {
