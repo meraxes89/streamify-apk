@@ -776,7 +776,7 @@ fun LyricsView(
                                 )
                             }
                             line.background?.let { backing ->
-                                val cleanBacking = remember(backing) { backing.withoutBracketPunctuation() }
+                                val cleanBacking = backing.displayLine
                                 val subBackingText =
                                     translatedBackingReveal.lines
                                         ?.getOrNull(index)
@@ -1032,7 +1032,7 @@ private fun BackingVoice(
     reduceMotion: Boolean,
     dofBlur: Dp = 0.dp,
 ) {
-    val clean = remember(backing) { backing.withoutBracketPunctuation() }
+    val clean = backing.displayLine
     val due by
         remember(clean, clock) {
             derivedStateOf {
@@ -1152,26 +1152,6 @@ private fun Modifier.revealBacking(
         scaleY = scale
         transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0.5f)
     }
-
-/** Strips the surrounding brackets a split backing vocal keeps from its source line. */
-private fun LyricLine.withoutBracketPunctuation(): LyricLine {
-    val strippedText =
-        text
-            .trim()
-            .removePrefix("(")
-            .removeSuffix(")")
-            .trim()
-    if (strippedText == text && '(' !in text && ')' !in text) return this
-    val newWords =
-        words
-            .mapIndexed { wordIndex, word ->
-                var wordText = word.text
-                if (wordIndex == 0) wordText = wordText.removePrefix("(")
-                if (wordIndex == words.lastIndex) wordText = wordText.removeSuffix(")")
-                if (wordText == word.text) word else word.copy(text = wordText)
-            }.filter { it.text.isNotEmpty() }
-    return copy(text = strippedText, words = newWords)
-}
 
 /**
  * Instrumental dots row (#538 P3): three dots filling over the silence, one

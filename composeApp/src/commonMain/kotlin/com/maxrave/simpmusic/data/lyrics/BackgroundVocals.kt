@@ -81,3 +81,78 @@ private fun bracketStart(text: String): Int? {
     }
     return null
 }
+
+/**
+ * One row of an LRC file, with the `[bg:…]` rows written under it.
+ *
+ * BetterLyrics and LRC files exported from TTML place the backing vocal on its
+ * own `[bg:…]` row immediately beneath its lead line, optionally word-timed.
+ */
+internal class LrcRow(
+    val line: String,
+) {
+    val backgrounds = ArrayList<String>()
+}
+
+/**
+ * Groups [lrc] rows by attaching each `[bg:…]` row to the last row before it
+ * that [isLead] accepts. A `[bg:…]` row before any lead row is dropped.
+ */
+internal fun lrcRows(
+    lrc: String,
+    isLead: (String) -> Boolean,
+): List<LrcRow> {
+    val rows = ArrayList<LrcRow>()
+    var lead: LrcRow? = null
+    for (line in lrc.lineSequence()) {
+        val body = BACKGROUND_TAG.matchEntire(line)?.groupValues?.get(1)
+        if (body != null) {
+            lead?.backgrounds?.add(body)
+            continue
+        }
+        val row = LrcRow(line)
+        rows += row
+        if (isLead(line)) lead = row
+    }
+    return rows
+}
+
+/**
+ * Attaches `[bg:…]` row bodies as this line's [LyricLine.background], merging
+ * multiple `[bg:…]` rows under one lead into a single backing line.
+ */
+internal fun LyricLine.withBackgroundRows(bodies: List<String>): LyricLine =
+    bodies.fold(this) { line, body ->
+        val backing = LrcLibLyrics.backgroundLine(body, line.timeMs) ?: return@fold line
+        val merged =
+            line.background?.let { earlier ->
+                LyricLine(
+                    timeMs = minOf(earlier.timeMs, backing.timeMs),
+                    text = earlier.text + " " + backing.text,
+                    words =
+                        if (earlier.isWordSynced && backing.isWordSynced) {
+                            earlier.words + backing.words
+                        } else {
+                            emptyList()
+                        },
+                )
+            } ?: backing
+        line.copy(background = merged)
+    }
+
+/** Strips the surrounding parentheses a split backing vocal keeps from its source line. */
+internal fun LyricLine.withoutBracketPunctuation(): LyricLine {
+    val strippedText = displayText
+    if (strippedText == text && '(' !in text && ')' !in text) return this
+    val newWords =
+        words
+            .mapIndexed { wordIndex, word ->
+                var wordText = word.text
+                if (wordIndex == 0) wordText = wordText.removePrefix("(")
+                if (wordIndex == words.lastIndex) wordText = wordText.removeSuffix(")")
+                if (wordText == word.text) word else word.copy(text = wordText)
+            }.filter { it.text.isNotEmpty() }
+    return copy(text = strippedText, words = newWords)
+}
+
+private val BACKGROUND_TAG = Regex("""^\s*\[bg:(.*)]\s*$""", RegexOption.IGNORE_CASE)

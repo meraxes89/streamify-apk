@@ -90,9 +90,10 @@ internal object LrcLibLyrics {
      */
     fun parseLrc(lrc: String): List<LyricLine> {
         val all =
-            lrc
-                .lineSequence()
-                .flatMap { line ->
+            lrcRows(lrc) { STAMP.find(it) != null }
+                .asSequence()
+                .flatMap { row ->
+                    val line = row.line
                     // `[00:12.00][00:45.00]Chorus` is one line sung at each stamp:
                     // the compressed form many LRC files use for a repeated chorus.
                     val stamps =
@@ -120,7 +121,7 @@ internal object LrcLibLyrics {
                             text = text.replace(WORD_STAMP, "").trim(),
                             words = parseWordRuns(text),
                             alignment = alignment,
-                        )
+                        ).withBackgroundRows(row.backgrounds)
                     }
                 }.sortedBy { it.timeMs }
                 .toList()
@@ -180,6 +181,20 @@ internal object LrcLibLyrics {
             runs.mapIndexed { index, (startMs, text) ->
                 TimedRun(startMs, runs.getOrNull(index + 1)?.first ?: startMs, text)
             },
+        )
+    }
+
+    internal fun backgroundLine(
+        body: String,
+        leadMs: Long,
+    ): LyricLine? {
+        val text = EnhancedLrc.decodeEntities(body.replace(WORD_STAMP, "")).trim()
+        if (text.isEmpty()) return null
+        val words = parseWordRuns(body)
+        return LyricLine(
+            timeMs = words.firstOrNull()?.startMs ?: leadMs,
+            text = text,
+            words = words,
         )
     }
 
