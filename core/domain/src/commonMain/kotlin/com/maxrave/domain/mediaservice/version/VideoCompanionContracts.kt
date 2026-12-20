@@ -151,6 +151,85 @@ sealed interface VideoCompanionEvent {
     ) : VideoCompanionEvent
 }
 
+/** Video codec family extracted from an InnerTube format's MIME/codecs string. */
+enum class VideoCodec {
+    H264,
+    VP9,
+    AV1,
+    UNKNOWN,
+}
+
+/** One selectable video stream rendition inside a [ResolvedVideoManifest]. */
+data class VideoVariant(
+    val itag: Int,
+    val url: String,
+    val mimeType: String,
+    val codecFamily: VideoCodec,
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+    val bitrateBps: Int,
+)
+
+/**
+ * Full extracted video manifest cached once per `assetId` so quality switches
+ * and expiry checks incur zero extra network probes.
+ */
+data class ResolvedVideoManifest(
+    val assetId: String,
+    val variants: List<VideoVariant>,
+    val durationMs: Long?,
+    val clientProfile: String,
+    val expiresAtEpochSec: Long,
+    val requestHeaders: Map<String, String> = emptyMap(),
+)
+
+/** Failure classification driving deterministic client rotation in `SingleFlightVideoResolver`. */
+enum class VideoResolveFailureKind {
+    REFUSED_OR_403,
+    AGE_RESTRICTED,
+    TRANSIENT_NETWORK,
+    NO_VIDEO_STREAM,
+}
+
+/** Typed failure thrown by manifest fetchers so the resolver applies the right escalation rule. */
+class VideoResolveException(
+    val kind: VideoResolveFailureKind,
+    override val message: String,
+    val clientProfile: String? = null,
+    override val cause: Throwable? = null,
+) : Exception(message, cause)
+
+/** Maps an InnerTube `mimeType` string (e.g. `video/mp4; codecs="avc1.640028"`) to [VideoCodec]. */
+fun classifyVideoCodec(rawMimeType: String?): VideoCodec {
+    val normalized = rawMimeType?.lowercase().orEmpty()
+    return when {
+        "av01" in normalized || "av1" in normalized -> VideoCodec.AV1
+        "vp09" in normalized || "vp9" in normalized -> VideoCodec.VP9
+        "avc1" in normalized || "h264" in normalized -> VideoCodec.H264
+        else -> VideoCodec.UNKNOWN
+    }
+}
+
+/** Strips codec parameters from a MIME type so ExoPlayer receives the container MIME directly. */
+fun normalizeVideoContainerMimeType(rawMimeType: String?): String =
+    when (val base = rawMimeType?.substringBefore(';')?.trim()?.lowercase()) {
+        "video/mp4", "video/webm" -> base
+        else -> if (!base.isNullOrEmpty()) base else "video/mp4"
+    }
+
+private val EXPIRE_QUERY_REGEX = Regex("""[?&]expire=(\d+)""")
+
+/** Parses the Unix `expire=` query param from a googlevideo URL, falling back to [fallbackEpochSec]. */
+fun parseExpiresAtEpochSec(
+    url: String?,
+    fallbackEpochSec: Long,
+): Long {
+    if (url.isNullOrEmpty()) return fallbackEpochSec
+    val match = EXPIRE_QUERY_REGEX.find(url) ?: return fallbackEpochSec
+    return match.groupValues[1].toLongOrNull()?.takeIf { it > 0L } ?: fallbackEpochSec
+}
+
 /**
  * Side-effect port invoked by [MediaVersionSwitchCoordinator] when running in
  * two-plane companion video mode (audio plane untouched).

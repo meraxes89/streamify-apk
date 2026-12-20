@@ -4,6 +4,7 @@ import com.maxrave.domain.data.entities.NewFormatEntity
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.mediaService.SponsorSkipSegments
 import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.mediaservice.version.ResolvedVideoManifest
 import com.maxrave.domain.utils.Resource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
@@ -25,6 +26,17 @@ interface StreamRepository {
         isVideo: Boolean,
         muxed: Boolean = false, // m3u8 or mp4 (both contain audio and video)
     ): Flow<String?>
+
+    /**
+     * Extracts a full [ResolvedVideoManifest] (all video variants, duration, client profile,
+     * and URL expiry) for the companion video engine. Defaulted null for non-video targets/fakes.
+     */
+    suspend fun getVideoManifest(
+        dataStoreManager: DataStoreManager,
+        videoId: String,
+        skipClients: Set<String> = emptySet(),
+        ageRestricted: Boolean = false,
+    ): ResolvedVideoManifest? = null
 
     /**
      * YouTube-only stream fetch for pinned-session provenance recovery

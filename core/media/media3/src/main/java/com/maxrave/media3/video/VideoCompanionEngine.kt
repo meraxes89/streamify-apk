@@ -19,14 +19,16 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import com.maxrave.common.StreamLeg
 import com.maxrave.domain.mediaservice.version.AudioClockEvent
 import com.maxrave.domain.mediaservice.version.AudioMasterClock
 import com.maxrave.domain.mediaservice.version.DiscontinuityReason
+import com.maxrave.domain.mediaservice.version.ResolvedVideoManifest
 import com.maxrave.domain.mediaservice.version.VideoAlignmentState
+import com.maxrave.domain.mediaservice.version.VideoCodec
 import com.maxrave.domain.mediaservice.version.VideoCompanionController
 import com.maxrave.domain.mediaservice.version.VideoCompanionEvent
 import com.maxrave.domain.mediaservice.version.VideoFallbackReason
+import com.maxrave.domain.mediaservice.version.VideoVariant
 import com.maxrave.domain.mediaservice.version.classifyVideoAlignment
 import com.maxrave.logger.Logger
 import kotlinx.coroutines.CancellationException
@@ -61,7 +63,6 @@ class VideoCompanionEngine(
     private val audioMasterClock: AudioMasterClock,
     private val resolver: SingleFlightVideoResolver,
     private val callbacks: Callbacks = Callbacks(),
-    private val qualityCapProvider: () -> VideoQualityCap = { VideoQualityCap.AUTO },
     private val elapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val isBlockedByPlatform: (trackId: String) -> Boolean = { false },
     private val okHttpClient: OkHttpClient = OkHttpClient(),
@@ -92,11 +93,11 @@ class VideoCompanionEngine(
     private var activeEpoch = 0L
     private var activeTrackId: String? = null
     private var activeAssetId: String? = null
-    private var activeKey: VideoStreamCacheKey? = null
+    private var activeManifest: ResolvedVideoManifest? = null
+    private var activeVariant: VideoVariant? = null
     private var activeVideoDurationMs: Long? = null
     private var switchStartedAtElapsedMs = 0L
     private var seekStartedAtElapsedMs: Long? = null
-    private var retried403 = false
     private var pendingCatchUp = false
     private var endedEarlyReported = false
 
@@ -180,18 +181,24 @@ class VideoCompanionEngine(
 
             override fun onPlayerError(error: PlaybackException) {
                 val trackId = activeTrackId ?: return
+                val assetId = activeAssetId ?: return
                 val epoch = activeEpoch
-                val key = activeKey
+                val clientProfile = activeManifest?.clientProfile
                 val httpCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
-                if ((httpCode == 403 || httpCode == 410) && !retried403 && key != null) {
-                    retried403 = true
-                    Logger.w(TAG, "epoch=$epoch track=$trackId http=$httpCode — invalidating cache and retrying once")
+                if (httpCode == 403 || httpCode == 410) {
+                    Logger.w(TAG, "epoch=$epoch track=$trackId http=$httpCode client=$clientProfile — rotating manifest client")
                     prepareJob?.cancel()
                     prepareJob =
                         scope.launch(Dispatchers.Main.immediate) {
-                            resolver.invalidate(key)
+                            val canRetry = resolver.invalidateAndRotate(assetId, clientProfile)
                             if (epoch != activeEpoch) return@launch
-                            prepareStream(epoch, trackId, key.assetId, key)
+                            if (canRetry) {
+                                prepareStream(epoch, trackId, assetId)
+                            } else {
+                                releaseInternal()
+                                _events.tryEmit(VideoCompanionEvent.Failed(trackId, epoch, VideoFallbackReason.STREAM_ERROR))
+                                callbacks.onFailed(trackId, epoch, VideoFallbackReason.STREAM_ERROR)
+                            }
                         }
                     return
                 }
@@ -218,23 +225,21 @@ class VideoCompanionEngine(
         activeEpoch = epoch
         activeTrackId = trackId
         activeAssetId = assetId
+        activeManifest = null
+        activeVariant = null
         activeVideoDurationMs = null
         switchStartedAtElapsedMs = elapsedRealtimeMs()
         seekStartedAtElapsedMs = null
-        retried403 = false
         pendingCatchUp = false
         endedEarlyReported = false
         _videoSize.value = VideoSize.UNKNOWN
         _sharedVideoSize.value = VideoSize.UNKNOWN
         driftController.reset()
 
-        val key = VideoStreamCacheKey(assetId = assetId, leg = StreamLeg.VIDEO, qualityCap = qualityCapProvider())
-        activeKey = key
-
         prepareJob?.cancel()
         prepareJob =
             scope.launch(Dispatchers.Main.immediate) {
-                prepareStream(epoch, trackId, assetId, key)
+                prepareStream(epoch, trackId, assetId)
             }
         ensureEventsCollector()
         ensureDriftLoop()
@@ -264,18 +269,18 @@ class VideoCompanionEngine(
         epoch: Long,
         trackId: String,
         assetId: String,
-        key: VideoStreamCacheKey,
     ) {
         val result =
             try {
-                resolver.resolve(key)
+                resolver.resolve(assetId)
             } catch (e: CancellationException) {
                 throw e
             }
         if (epoch != activeEpoch || activeTrackId != trackId) return
 
-        val resolved = result.getOrNull()
-        if (resolved == null) {
+        val manifest = result.getOrNull()
+        val variant = manifest?.let(::selectDefaultVariant)
+        if (manifest == null || variant == null) {
             Logger.w(TAG, "epoch=$epoch track=$trackId asset=$assetId resolve returned null/error=${result.exceptionOrNull()?.message}")
             releaseInternal()
             _events.tryEmit(VideoCompanionEvent.Failed(trackId, epoch, VideoFallbackReason.VIDEO_UNAVAILABLE))
@@ -284,20 +289,23 @@ class VideoCompanionEngine(
         }
 
         val clock = audioMasterClock.snapshot() ?: return
-        activeVideoDurationMs = resolved.durationMs
-        val alignment = classifyVideoAlignment(audioDurationMs = clock.durationMs, videoDurationMs = resolved.durationMs)
+        activeManifest = manifest
+        activeVariant = variant
+        // Pre-buffering alignment metadata: known straight from InnerTube approxDurationMs.
+        activeVideoDurationMs = manifest.durationMs
+        val alignment = classifyVideoAlignment(audioDurationMs = clock.durationMs, videoDurationMs = manifest.durationMs)
         _events.tryEmit(VideoCompanionEvent.AlignmentChanged(trackId, epoch, alignment))
         callbacks.onAlignmentChanged(trackId, epoch, alignment)
 
         val player = ensurePlayer()
         val rawStartMs = clock.extrapolatedPositionMs(elapsedRealtimeMs())
-        val startPosMs = clampToDuration(rawStartMs + driftController.seekLeadMs, resolved.durationMs)
-        val containerMime = normalizeContainerMimeType(resolved.mimeType, resolved.url)
+        val startPosMs = clampToDuration(rawStartMs + driftController.seekLeadMs, manifest.durationMs)
+        val containerMime = normalizeContainerMimeType(variant.mimeType, variant.url)
         val item =
             MediaItem
                 .Builder()
                 .setMediaId(assetId)
-                .setUri(resolved.url)
+                .setUri(variant.url)
                 .apply { containerMime?.let { setMimeType(it) } }
                 .build()
 
@@ -306,7 +314,7 @@ class VideoCompanionEngine(
             BoundedRangeDataSource.Factory(
                 upstreamFactory = upstreamFactory,
                 chunkSizeBytes = BoundedRangeDataSource.DEFAULT_CHUNK_SIZE_BYTES,
-                extraHeaders = resolved.requestHeaders,
+                extraHeaders = manifest.requestHeaders,
             )
         val mediaSource = ProgressiveMediaSource.Factory(rangedFactory).createMediaSource(item)
 
@@ -319,8 +327,15 @@ class VideoCompanionEngine(
         player.prepare()
         Logger.i(
             TAG,
-            "epoch=$epoch track=$trackId asset=$assetId PREPARING itag=${resolved.itag} mime=$containerMime startPos=$startPosMs lead=${driftController.seekLeadMs}ms playing=${player.playWhenReady}",
+            "epoch=$epoch track=$trackId asset=$assetId PREPARING client=${manifest.clientProfile} itag=${variant.itag} ${variant.height}p mime=$containerMime startPos=$startPosMs lead=${driftController.seekLeadMs}ms playing=${player.playWhenReady}",
         )
+    }
+
+    /** Temporary default until Commit 3 wires hardware-aware `VideoFormatSelector`. */
+    private fun selectDefaultVariant(manifest: ResolvedVideoManifest): VideoVariant? {
+        val eligible = manifest.variants.filter { it.height <= 1080 }
+        val pool = eligible.ifEmpty { manifest.variants }
+        return pool.firstOrNull { it.codecFamily == VideoCodec.H264 } ?: pool.firstOrNull()
     }
 
     private fun ensurePlayer(): ExoPlayer {
@@ -489,7 +504,8 @@ class VideoCompanionEngine(
         eventsJob = null
         activeTrackId = null
         activeAssetId = null
-        activeKey = null
+        activeManifest = null
+        activeVariant = null
         activeVideoDurationMs = null
         seekStartedAtElapsedMs = null
         pendingCatchUp = false

@@ -90,7 +90,6 @@ import com.maxrave.media3.cast.CastPlaybackPort
 import com.maxrave.media3.waveform.WaveformReader
 import com.maxrave.media3.cast.CastStreamResolver
 import com.maxrave.media3.video.AudioMasterClockAdapter
-import com.maxrave.media3.video.ResolvedVideoStream
 import com.maxrave.media3.video.SingleFlightVideoResolver
 import com.maxrave.media3.video.VideoCompanionEngine
 import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter
@@ -139,7 +138,6 @@ import kotlin.time.Duration.Companion.seconds
  */
 @UnstableApi
 private const val USE_COMPANION_VIDEO_ENGINE = true
-private const val DEFAULT_VIDEO_TTL_MS = 21_540_000L
 
 private val mediaServiceModule =
     module {
@@ -310,40 +308,14 @@ private val mediaServiceModule =
                 val dataStoreManager = get<DataStoreManager>()
                 SingleFlightVideoResolver(
                     parentScope = get(qualifier = named(PROCESS_SCOPE)),
-                    elapsedRealtimeMs = { android.os.SystemClock.elapsedRealtime() },
-                    fetcher = { key ->
-                        val nowElapsed = android.os.SystemClock.elapsedRealtime()
-                        val cachedRow = streamRepository.getNewFormat(key.assetId).lastOrNull()
-                        val cachedUrl = cachedRow?.videoUrl
-                        if (cachedUrl != null && cachedRow.expiredTime > now()) {
-                            val is403 = streamRepository.is403Url(cachedUrl).firstOrNull() != false
-                            if (!is403) {
-                                return@SingleFlightVideoResolver ResolvedVideoStream(
-                                    url = cachedUrl,
-                                    mimeType = cachedRow.mimeType?.substringBefore(';'),
-                                    itag = cachedRow.itag,
-                                    durationMs = null,
-                                    expiresAtElapsedMs = nowElapsed + DEFAULT_VIDEO_TTL_MS,
-                                )
-                            }
-                        }
-                        val freshUrl =
-                            streamRepository
-                                .getStream(
-                                    dataStoreManager = dataStoreManager,
-                                    videoId = key.assetId,
-                                    isDownloading = false,
-                                    isVideo = true,
-                                ).lastOrNull()
-                        freshUrl?.let {
-                            ResolvedVideoStream(
-                                url = it,
-                                mimeType = null,
-                                itag = null,
-                                durationMs = null,
-                                expiresAtElapsedMs = nowElapsed + DEFAULT_VIDEO_TTL_MS,
-                            )
-                        }
+                    nowEpochSec = { System.currentTimeMillis() / 1_000L },
+                    fetcher = { request ->
+                        streamRepository.getVideoManifest(
+                            dataStoreManager = dataStoreManager,
+                            videoId = request.assetId,
+                            skipClients = request.skipClients,
+                            ageRestricted = request.ageRestricted,
+                        )
                     },
                 )
             }
