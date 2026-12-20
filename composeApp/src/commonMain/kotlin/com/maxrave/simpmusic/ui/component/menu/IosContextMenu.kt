@@ -7,13 +7,15 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,8 +52,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -60,11 +65,16 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -86,6 +96,7 @@ import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Pure-KMP color palette for iOS-style frosted menu panels. */
@@ -111,7 +122,7 @@ private val DarkIosMenuColors = IosMenuColors(
     label = Color.White.copy(alpha = 0.92f),
     secondaryLabel = Color.White.copy(alpha = 0.66f),
     separator = Color.White.copy(alpha = 0.11f),
-    pressed = Color.White.copy(alpha = 0.14f),
+    pressed = Color.White.copy(alpha = 0.16f),
 )
 
 private val LightIosMenuColors = IosMenuColors(
@@ -123,7 +134,7 @@ private val LightIosMenuColors = IosMenuColors(
     label = Color(0xFF1A1A1A),
     secondaryLabel = Color(0xFF1A1A1A).copy(alpha = 0.58f),
     separator = Color.Black.copy(alpha = 0.09f),
-    pressed = Color.Black.copy(alpha = 0.09f),
+    pressed = Color.Black.copy(alpha = 0.10f),
 )
 
 @Composable
@@ -226,22 +237,38 @@ fun Modifier.iosMenuShadow(shape: Shape = IosMenuShape): Modifier = shadow(
 )
 
 /**
- * Adds dark-panel row glyphs onto the frosted surface using an isolated offscreen
- * layer with [BlendMode.Plus] so labels glow naturally over album artwork.
+ * Draws a cached top-lit vertical-gradient inner rim hairline (`#FFFFFF` 0.14f -> 0.04f)
+ * over dark frosted surfaces without allocating an offscreen FBO.
  */
-fun Modifier.additiveChrome(enabled: Boolean): Modifier =
+fun Modifier.additiveChrome(
+    enabled: Boolean,
+    cornerRadius: Dp = 30.dp,
+): Modifier =
     if (!enabled) {
         this
     } else {
-        this
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
+        this.drawWithCache {
+            val strokePx = 1.dp.toPx()
+            val inset = strokePx * 0.5f
+            val r = (cornerRadius.toPx() - inset).coerceAtLeast(0f)
+            val brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.14f),
+                1f to Color.White.copy(alpha = 0.04f),
+            )
+            onDrawWithContent {
                 drawContent()
-                drawRect(
-                    color = Color.White.copy(alpha = 0.14f),
-                    blendMode = BlendMode.SrcAtop,
+                drawRoundRect(
+                    brush = brush,
+                    topLeft = Offset(inset, inset),
+                    size = Size(
+                        (size.width - strokePx).coerceAtLeast(0f),
+                        (size.height - strokePx).coerceAtLeast(0f),
+                    ),
+                    cornerRadius = CornerRadius(r, r),
+                    style = Stroke(width = strokePx),
                 )
             }
+        }
     }
 
 /** Prevents vertical/horizontal drags on empty menu space from reaching `PlayerBottomSheet`. */
@@ -286,14 +313,17 @@ fun Modifier.absorbUncaughtCardTaps(): Modifier = pointerInput(Unit) {
 
 /**
  * Applies a soft `BlendMode.DstIn` fade at the top/bottom edges of a scrollable menu card
- * whenever more items exist off-screen so overflowed labels softly signal scrollability
- * instead of being hard-sliced at the card border.
+ * only when items actually overflow (`scrollState.maxValue > 0`), emitting zero offscreen
+ * layer for menus that fit without scrolling.
  */
+@Composable
 internal fun Modifier.iosMenuScrollFade(
     scrollState: ScrollState,
     edgeDp: Dp = 18.dp,
-): Modifier =
-    this
+): Modifier {
+    val needsFade by remember(scrollState) { derivedStateOf { scrollState.maxValue > 0 } }
+    if (!needsFade) return this
+    return this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
@@ -328,6 +358,53 @@ internal fun Modifier.iosMenuScrollFade(
                 )
             }
         }
+}
+
+/**
+ * Zero-recomposition press feedback for [IosMenuRow] and [IosMenuQuickAction].
+ * Draws a crisp press tint directly in the draw phase with a 100 ms release fade.
+ */
+private data class IosMenuRowIndication(val color: Color) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        IosMenuRowIndicationNode(interactionSource, color)
+}
+
+private class IosMenuRowIndicationNode(
+    private val interactionSource: InteractionSource,
+    private val color: Color,
+) : Modifier.Node(), DrawModifierNode {
+    private val alpha = Animatable(0f)
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> {
+                        launch {
+                            alpha.snapTo(1f)
+                            invalidateDraw()
+                        }
+                    }
+                    is PressInteraction.Release, is PressInteraction.Cancel -> {
+                        launch {
+                            alpha.animateTo(0f, tween(durationMillis = 100, easing = LinearEasing)) {
+                                invalidateDraw()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val currentAlpha = alpha.value
+        if (currentAlpha > 0f) {
+            drawRect(color = color.copy(alpha = color.alpha * currentAlpha))
+        }
+        drawContent()
+    }
+}
 
 /** Inset hairline divider separating action groups (17.dp vertical slot). */
 @Composable
@@ -371,7 +448,7 @@ fun RowScope.IosMenuQuickAction(
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val indication = remember(colors.pressed) { IosMenuRowIndication(colors.pressed) }
     val haptics = rememberAppHaptics()
     val color = if (enabled) colors.label else colors.secondaryLabel
     Column(
@@ -379,10 +456,9 @@ fun RowScope.IosMenuQuickAction(
             .weight(1f)
             .fillMaxHeight()
             .clip(RoundedCornerShape(16.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
             .clickable(
                 interactionSource = interaction,
-                indication = null,
+                indication = indication,
                 enabled = enabled,
                 onClick = {
                     haptics.play(AppHaptic.Select)
@@ -433,7 +509,7 @@ fun IosMenuRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val indication = remember(colors.pressed) { IosMenuRowIndication(colors.pressed) }
     val haptics = rememberAppHaptics()
     val alpha = if (enabled) 1f else 0.4f
     val foreground = labelColor ?: colors.label
@@ -442,12 +518,11 @@ fun IosMenuRow(
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
                         interactionSource = interaction,
-                        indication = null,
+                        indication = indication,
                         enabled = enabled,
                         onClick = {
                             haptics.play(AppHaptic.Select)
@@ -602,7 +677,8 @@ fun <T : Any> IosMenuPopover(
                         preferOpaqueOverVideo = preferOpaqueOverVideo,
                         glassBackdrop = glassBackdrop,
                         allowLiveBlur = true,
-                    ),
+                    )
+                    .additiveChrome(colors.dark),
                 propagateMinConstraints = true,
             ) {
                 val menuScrollState = rememberScrollState()
@@ -610,13 +686,6 @@ fun <T : Any> IosMenuPopover(
                     Modifier
                         .iosMenuScrollFade(menuScrollState)
                         .verticalScroll(menuScrollState)
-                        .then(
-                            if (colors.dark) {
-                                Modifier.additiveChrome(true)
-                            } else {
-                                Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            },
-                        )
                         .padding(vertical = 8.dp),
                 ) {
                     content(menuItem)
@@ -666,7 +735,11 @@ fun <T : Any> IosMenuPopover(
             shadowPlate.placeWithLayer(placement.xPx, placement.yPx, layerBlock = growth)
             panel.placeWithLayer(placement.xPx, placement.yPx) {
                 growth()
-                compositingStrategy = CompositingStrategy.Offscreen
+                compositingStrategy = if (progress.value < 0.999f) {
+                    CompositingStrategy.Offscreen
+                } else {
+                    CompositingStrategy.Auto
+                }
             }
         }
     }
@@ -840,7 +913,8 @@ fun <T : Any> HeldContextMenu(
                         allowLiveBlur = false,
                         fillOverride = plateColor,
                         rimOverride = hairline,
-                    ),
+                    )
+                    .additiveChrome(colors.dark),
                 propagateMinConstraints = true,
             ) {
                 val menuScrollState = rememberScrollState()
@@ -848,7 +922,6 @@ fun <T : Any> HeldContextMenu(
                     Modifier
                         .iosMenuScrollFade(menuScrollState)
                         .verticalScroll(menuScrollState)
-                        .additiveChrome(colors.dark)
                         .padding(vertical = 8.dp),
                 ) {
                     content(menuItem)
@@ -947,7 +1020,11 @@ fun <T : Any> HeldContextMenu(
             shadowPlaceable.placeWithLayer(menuX, menuY, layerBlock = menuGrowth)
             menuPlaceable.placeWithLayer(menuX, menuY) {
                 menuGrowth()
-                compositingStrategy = CompositingStrategy.Offscreen
+                compositingStrategy = if (progress.value < 0.999f) {
+                    CompositingStrategy.Offscreen
+                } else {
+                    CompositingStrategy.Auto
+                }
             }
         }
     }
