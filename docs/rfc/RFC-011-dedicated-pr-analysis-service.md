@@ -454,4 +454,4 @@ Qwen3.5-4B capped-reasoning as the Phase-0 default, (d) the sub-4-minute
 exit criteria above — after which this RFC returns with spike measurements
 for an accept/optimise/reject call before any all-PR rollout.
 
-<!-- doc-verified-against: e154d9d12a7c95aa35ab581539c9545fcd262b8c -->
+<!-- doc-verified-against: e61564ed1d560347fc4e99df3680c42d5c488a82 -->
