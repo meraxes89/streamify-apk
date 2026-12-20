@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.component
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.maxrave.simpmusic.data.lyrics.LyricAlignment
@@ -115,3 +116,61 @@ internal fun duetLanePadding(
             LyricAlignment.End -> inset to 0.dp
         }
     }
+
+/**
+ * Decoupled backing-vocal visibility and animation timings.
+ * Opening anticipates the first syllable so the reveal finishes on beat;
+ * closing runs without waiting for a list scroll handover delay.
+ */
+@Immutable
+internal data class BackingTimingPolicy(
+    val openLeadMs: Long = 350L,
+    val openDurationMs: Int = 340,
+    val closeGraceMs: Long = 60L,
+    val closeDurationMs: Int = 280,
+)
+
+@Immutable
+internal data class VoicePlaybackState(
+    val isVisible: Boolean,
+    val isActive: Boolean,
+    val isSung: Boolean,
+)
+
+internal fun evaluateBackingState(
+    playheadMs: Long,
+    backing: LyricLine,
+    leadActive: Boolean,
+    isFocusLine: Boolean,
+    synced: Boolean = true,
+    policy: BackingTimingPolicy = BackingTimingPolicy(),
+): VoicePlaybackState {
+    if (!synced) {
+        return VoicePlaybackState(isVisible = true, isActive = false, isSung = false)
+    }
+    if (backing.isWordSynced) {
+        val openStart = backing.timeMs - policy.openLeadMs
+        val closeStart = backing.endMs + policy.closeGraceMs
+        return VoicePlaybackState(
+            isVisible = playheadMs in openStart until closeStart,
+            isActive = playheadMs in backing.timeMs..backing.endMs,
+            isSung = playheadMs > backing.endMs,
+        )
+    }
+    val hasExplicitWindow = backing.endMs > backing.timeMs
+    return if (hasExplicitWindow) {
+        val openStart = backing.timeMs - policy.openLeadMs
+        val closeStart = backing.endMs + policy.closeGraceMs
+        VoicePlaybackState(
+            isVisible = playheadMs in openStart until closeStart,
+            isActive = playheadMs in backing.timeMs..backing.endMs,
+            isSung = playheadMs > backing.endMs,
+        )
+    } else {
+        VoicePlaybackState(
+            isVisible = leadActive || isFocusLine,
+            isActive = leadActive,
+            isSung = !leadActive && playheadMs > backing.endMs,
+        )
+    }
+}

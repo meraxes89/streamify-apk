@@ -129,9 +129,7 @@ private val GAP_DOT_GAP = 5.dp
 private const val GAP_RUNNING = -1f
 private const val BACKING_ALPHA = 0.72f
 private const val BACKING_REST_SCALE = 0.94f
-private const val BACKING_LEAD_MS = 250L
-private const val BACKING_OPEN_MS = 400
-private const val BACKING_CLOSE_MS = 450
+private val DEFAULT_BACKING_TIMING_POLICY = BackingTimingPolicy()
 private val SUB_BACKING_FONT_SIZE = 16.sp
 private val SUB_BACKING_LINE_HEIGHT = 21.sp
 private const val SUB_LYRIC_ALPHA = 0.85f
@@ -799,11 +797,8 @@ fun LyricsView(
                                     synced = isSynced,
                                     isActive = isActive,
                                     browsing = browsing,
-                                    sung = offset < 0,
                                     pendingAlpha = pendingAlpha,
-                                    index = index,
-                                    focusLine = focusLine,
-                                    runDurationMs = currentRun.durationMs,
+                                    isFocusLine = index == focusLine,
                                     reduceMotion = reduceMotion,
                                     dofBlur = blurDp,
                                 )
@@ -1078,50 +1073,39 @@ private fun BackingVoice(
     synced: Boolean,
     isActive: Boolean,
     browsing: Boolean,
-    sung: Boolean,
     pendingAlpha: Float,
-    index: Int,
-    focusLine: Int,
-    runDurationMs: Int,
+    isFocusLine: Boolean,
     reduceMotion: Boolean,
     dofBlur: Dp = 0.dp,
+    policy: BackingTimingPolicy = DEFAULT_BACKING_TIMING_POLICY,
 ) {
     val clean = backing.displayLine
-    val due by
-        remember(clean, clock) {
+    val backingState by
+        remember(clean, clock, isActive, isFocusLine, synced, policy) {
             derivedStateOf {
-                val now = clock.value
-                now >= clean.timeMs - BACKING_LEAD_MS && now < clean.endMs
+                evaluateBackingState(
+                    playheadMs = clock.value,
+                    backing = clean,
+                    leadActive = isActive,
+                    isFocusLine = isFocusLine,
+                    synced = synced,
+                    policy = policy,
+                )
             }
         }
-    val backingSung by
-        remember(clean, clock) {
-            derivedStateOf { clock.value >= clean.endMs }
-        }
-    val backingActive by
-        remember(clean, clock) {
-            derivedStateOf { clock.value in clean.animatesFromMs..clean.animatesUntilMs }
-        }
-    val wanted =
-        !synced ||
-            if (clean.isWordSynced) due else (isActive || index == focusLine)
     val openState: State<Float> =
         animateFloatAsState(
-            targetValue = if (wanted) 1f else 0f,
+            targetValue = if (backingState.isVisible) 1f else 0f,
             animationSpec =
                 when {
                     reduceMotion -> {
                         snap()
                     }
-                    wanted -> {
-                        tween(durationMillis = BACKING_OPEN_MS, easing = LYRIC_EASING)
+                    backingState.isVisible -> {
+                        tween(durationMillis = policy.openDurationMs, easing = LYRIC_EASING)
                     }
                     else -> {
-                        tween(
-                            BACKING_CLOSE_MS,
-                            delayMillis = if (index < focusLine) runDurationMs else 0,
-                            easing = FastOutSlowInEasing,
-                        )
+                        tween(durationMillis = policy.closeDurationMs, easing = FastOutSlowInEasing)
                     }
                 },
             label = "backingOpen",
@@ -1142,8 +1126,8 @@ private fun BackingVoice(
                 line = clean,
                 clock = clock,
                 style = backingStyle,
-                isActive = backingActive,
-                sung = backingSung,
+                isActive = backingState.isActive,
+                sung = backingState.isSung,
                 synced = synced,
                 browsing = browsing,
                 glowAlpha = 0f,
@@ -1173,8 +1157,8 @@ private fun BackingVoice(
                             fontSize = SUB_BACKING_FONT_SIZE,
                             lineHeight = SUB_BACKING_LINE_HEIGHT,
                         ),
-                    isActive = isActive,
-                    sung = sung,
+                    isActive = backingState.isActive,
+                    sung = backingState.isSung,
                     synced = synced,
                     browsing = browsing,
                     glowAlpha = 0f,
