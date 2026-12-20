@@ -7,11 +7,15 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,17 +44,18 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -60,12 +65,16 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -77,34 +86,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.vibrancy
 import com.maxrave.simpmusic.expect.ui.AppHaptic
-import com.maxrave.simpmusic.expect.ui.LocalWindowBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberAppHaptics
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-
-/**
- * Root window [HazeState] provided by `App.kt` so [IosMenuPopover] and
- * [HeldContextMenu] can blur the same Compose window tree behind them.
- */
-val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
-
-/**
- * Fail-closed flag set to `true` ONLY by the root container that actually attaches
- * `Modifier.hazeSource(rootHazeState)` to a sibling below [IosMenuOverlayHost].
- * When `false`, menu glass and scrims fall back to opaque-tinted slabs instead of
- * sampling an empty [HazeState] and rendering invisibly.
- */
-val LocalGlassSourceReady = staticCompositionLocalOf { false }
 
 /** Pure-KMP color palette for iOS-style frosted menu panels. */
 @Immutable
@@ -122,26 +115,26 @@ data class IosMenuColors(
 
 private val DarkIosMenuColors = IosMenuColors(
     dark = true,
-    fill = Color(0xFF1E1E22).copy(alpha = 0.58f),
-    solidFill = Color(0xFF1C1C1E).copy(alpha = 0.90f),
-    rim = Color.White.copy(alpha = 0.12f),
-    solidRim = Color.White.copy(alpha = 0.16f),
-    label = Color.White.copy(alpha = 0.88f),
-    secondaryLabel = Color.White.copy(alpha = 0.64f),
-    separator = Color.White.copy(alpha = 0.10f),
-    pressed = Color.White.copy(alpha = 0.10f),
+    fill = GlassSurfaceTokens.popoverCardFill(dark = true, liveBlur = true),
+    solidFill = GlassSurfaceTokens.popoverCardFill(dark = true, liveBlur = false),
+    rim = Color.White.copy(alpha = 0.14f),
+    solidRim = Color.White.copy(alpha = 0.18f),
+    label = Color.White.copy(alpha = 0.92f),
+    secondaryLabel = Color.White.copy(alpha = 0.66f),
+    separator = Color.White.copy(alpha = 0.11f),
+    pressed = Color.White.copy(alpha = 0.16f),
 )
 
 private val LightIosMenuColors = IosMenuColors(
     dark = false,
-    fill = Color(0xFFF5F5F8).copy(alpha = 0.68f),
-    solidFill = Color(0xFFF2F2F7).copy(alpha = 0.94f),
-    rim = Color.Black.copy(alpha = 0.06f),
-    solidRim = Color.Black.copy(alpha = 0.08f),
+    fill = GlassSurfaceTokens.popoverCardFill(dark = false, liveBlur = true),
+    solidFill = GlassSurfaceTokens.popoverCardFill(dark = false, liveBlur = false),
+    rim = Color.Black.copy(alpha = 0.08f),
+    solidRim = Color.Black.copy(alpha = 0.10f),
     label = Color(0xFF1A1A1A),
-    secondaryLabel = Color(0xFF1A1A1A).copy(alpha = 0.55f),
+    secondaryLabel = Color(0xFF1A1A1A).copy(alpha = 0.58f),
     separator = Color.Black.copy(alpha = 0.09f),
-    pressed = Color.Black.copy(alpha = 0.07f),
+    pressed = Color.Black.copy(alpha = 0.10f),
 )
 
 @Composable
@@ -155,14 +148,18 @@ fun iosMenuColors(forceDark: Boolean = false): IosMenuColors =
 val IosMenuShape: Shape = RoundedCornerShape(30.dp)
 val IosMenuWidth = 256.dp
 private val IosMenuBlurRadius = 24.dp
+private val HeldScrimBlurRadius = 20.dp
 private val HeldPlateRadius = 20.dp
 private val HeldPlatePadding = 8.dp
 
 /**
- * Three-tier KMP frosted glass surface for menu cards:
- * 1. Solid high-contrast tinted slab (reduce-motion, active video/canvas, or no backdrop/haze).
- * 2. Live vibrancy `drawBackdrop` (preferred when [backdrop] is available).
- * 3. Haze 2.0 `hazeBlur` fallback (preferred when [hazeState] is available).
+ * Three-tier KMP frosted glass surface for menu cards driven by [GlassBackdropHost]:
+ * 1. Solid high-contrast tinted slab (reduce-motion, active video/canvas, or no live blur).
+ * 2. Live vibrancy `drawBackdrop` (preferred when [glassBackdrop]'s `windowBackdrop` is available).
+ * 3. Haze 2.0 `hazeBlur` fallback (preferred when [glassBackdrop]'s `hazeState` is available).
+ *
+ * Callers that already blur a sibling scrim behind the card pass `allowLiveBlur = false`
+ * to enforce the max-one-live-blur-per-pixel GPU budget.
  *
  * Shadow is intentionally NOT applied here — callers place a sibling shadow plate behind the
  * scaling glass node so HWUI/Skia do not re-rasterize the 30.dp shadow every frame.
@@ -172,18 +169,19 @@ fun Modifier.iosMenuGlass(
     colors: IosMenuColors = iosMenuColors(),
     shape: Shape = IosMenuShape,
     preferOpaqueOverVideo: Boolean = false,
-    backdrop: LayerBackdrop? = LocalWindowBackdrop.current,
-    hazeState: HazeState? = LocalHazeState.current,
-    glassSourceReady: Boolean = LocalGlassSourceReady.current,
+    glassBackdrop: GlassBackdrop = LocalGlassBackdrop.current,
+    allowLiveBlur: Boolean = true,
     fillOverride: Color? = null,
     rimOverride: Color? = null,
 ): Modifier {
     val reduceMotion = LocalReduceMotion.current
     val canLiveBlur =
-        glassSourceReady &&
+        allowLiveBlur &&
             !reduceMotion &&
             !preferOpaqueOverVideo &&
-            (backdrop != null || hazeState != null)
+            glassBackdrop.canLiveBlur
+    val backdrop = glassBackdrop.windowBackdrop
+    val hazeState = glassBackdrop.hazeState
 
     val surface = when {
         !canLiveBlur -> {
@@ -239,22 +237,38 @@ fun Modifier.iosMenuShadow(shape: Shape = IosMenuShape): Modifier = shadow(
 )
 
 /**
- * Adds dark-panel row glyphs onto the frosted surface using an isolated offscreen
- * layer with [BlendMode.Plus] so labels glow naturally over album artwork.
+ * Draws a cached top-lit vertical-gradient inner rim hairline (`#FFFFFF` 0.14f -> 0.04f)
+ * over dark frosted surfaces without allocating an offscreen FBO.
  */
-fun Modifier.additiveChrome(enabled: Boolean): Modifier =
+fun Modifier.additiveChrome(
+    enabled: Boolean,
+    cornerRadius: Dp = 30.dp,
+): Modifier =
     if (!enabled) {
         this
     } else {
-        this
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
+        this.drawWithCache {
+            val strokePx = 1.dp.toPx()
+            val inset = strokePx * 0.5f
+            val r = (cornerRadius.toPx() - inset).coerceAtLeast(0f)
+            val brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.14f),
+                1f to Color.White.copy(alpha = 0.04f),
+            )
+            onDrawWithContent {
                 drawContent()
-                drawRect(
-                    color = Color.White.copy(alpha = 0.14f),
-                    blendMode = BlendMode.SrcAtop,
+                drawRoundRect(
+                    brush = brush,
+                    topLeft = Offset(inset, inset),
+                    size = Size(
+                        (size.width - strokePx).coerceAtLeast(0f),
+                        (size.height - strokePx).coerceAtLeast(0f),
+                    ),
+                    cornerRadius = CornerRadius(r, r),
+                    style = Stroke(width = strokePx),
                 )
             }
+        }
     }
 
 /** Prevents vertical/horizontal drags on empty menu space from reaching `PlayerBottomSheet`. */
@@ -272,15 +286,44 @@ fun Modifier.containMenuGestures(): Modifier = pointerInput(Unit) {
 }
 
 /**
- * Applies a soft `BlendMode.DstIn` fade at the top/bottom edges of a scrollable menu card
- * whenever more items exist off-screen so overflowed labels softly signal scrollability
- * instead of being hard-sliced at the card border.
+ * Absorbs uncaught taps on card padding, dividers, and disabled rows without
+ * interfering with child `clickable` rows or `verticalScroll` drags.
+ *
+ * Runs on [PointerEventPass.Main] (child → parent), so children always handle
+ * presses and scroll drags first; only unconsumed down/up events stop here.
  */
+fun Modifier.absorbUncaughtCardTaps(): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+        if (!down.isConsumed) {
+            down.consume()
+        }
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            val allUp = event.changes.all { !it.pressed }
+            event.changes.forEach { change ->
+                if (!change.pressed && !change.isConsumed) {
+                    change.consume()
+                }
+            }
+            if (allUp) break
+        }
+    }
+}
+
+/**
+ * Applies a soft `BlendMode.DstIn` fade at the top/bottom edges of a scrollable menu card
+ * only when items actually overflow (`scrollState.maxValue > 0`), emitting zero offscreen
+ * layer for menus that fit without scrolling.
+ */
+@Composable
 internal fun Modifier.iosMenuScrollFade(
     scrollState: ScrollState,
     edgeDp: Dp = 18.dp,
-): Modifier =
-    this
+): Modifier {
+    val needsFade by remember(scrollState) { derivedStateOf { scrollState.maxValue > 0 } }
+    if (!needsFade) return this
+    return this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
@@ -315,6 +358,53 @@ internal fun Modifier.iosMenuScrollFade(
                 )
             }
         }
+}
+
+/**
+ * Zero-recomposition press feedback for [IosMenuRow] and [IosMenuQuickAction].
+ * Draws a crisp press tint directly in the draw phase with a 100 ms release fade.
+ */
+private data class IosMenuRowIndication(val color: Color) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        IosMenuRowIndicationNode(interactionSource, color)
+}
+
+private class IosMenuRowIndicationNode(
+    private val interactionSource: InteractionSource,
+    private val color: Color,
+) : Modifier.Node(), DrawModifierNode {
+    private val alpha = Animatable(0f)
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> {
+                        launch {
+                            alpha.snapTo(1f)
+                            invalidateDraw()
+                        }
+                    }
+                    is PressInteraction.Release, is PressInteraction.Cancel -> {
+                        launch {
+                            alpha.animateTo(0f, tween(durationMillis = 100, easing = LinearEasing)) {
+                                invalidateDraw()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val currentAlpha = alpha.value
+        if (currentAlpha > 0f) {
+            drawRect(color = color.copy(alpha = color.alpha * currentAlpha))
+        }
+        drawContent()
+    }
+}
 
 /** Inset hairline divider separating action groups (17.dp vertical slot). */
 @Composable
@@ -358,7 +448,7 @@ fun RowScope.IosMenuQuickAction(
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val indication = remember(colors.pressed) { IosMenuRowIndication(colors.pressed) }
     val haptics = rememberAppHaptics()
     val color = if (enabled) colors.label else colors.secondaryLabel
     Column(
@@ -366,10 +456,9 @@ fun RowScope.IosMenuQuickAction(
             .weight(1f)
             .fillMaxHeight()
             .clip(RoundedCornerShape(16.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
             .clickable(
                 interactionSource = interaction,
-                indication = null,
+                indication = indication,
                 enabled = enabled,
                 onClick = {
                     haptics.play(AppHaptic.Select)
@@ -420,7 +509,7 @@ fun IosMenuRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val indication = remember(colors.pressed) { IosMenuRowIndication(colors.pressed) }
     val haptics = rememberAppHaptics()
     val alpha = if (enabled) 1f else 0.4f
     val foreground = labelColor ?: colors.label
@@ -429,12 +518,11 @@ fun IosMenuRow(
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
                         interactionSource = interaction,
-                        indication = null,
+                        indication = indication,
                         enabled = enabled,
                         onClick = {
                             haptics.play(AppHaptic.Select)
@@ -506,10 +594,11 @@ fun <T : Any> IosMenuPopover(
     item: T?,
     anchor: MenuOrigin.AnchoredButton?,
     onDismiss: () -> Unit,
+    isActive: Boolean = item != null,
+    onExitComplete: (() -> Unit)? = null,
     preferOpaqueOverVideo: Boolean = false,
     forceDark: Boolean = false,
-    backdrop: LayerBackdrop? = LocalWindowBackdrop.current,
-    hazeState: HazeState? = LocalHazeState.current,
+    glassBackdrop: GlassBackdrop = LocalGlassBackdrop.current,
     content: @Composable (T) -> Unit,
 ) {
     var last by remember { mutableStateOf<Pair<T, MenuOrigin.AnchoredButton?>?>(null) }
@@ -519,7 +608,7 @@ fun <T : Any> IosMenuPopover(
     }
     val shown = requested ?: last ?: return
     val (menuItem, menuAnchor) = shown
-    val open = item != null
+    val open = item != null && isActive
 
     val reduceMotion = LocalReduceMotion.current
     val haptics = rememberAppHaptics()
@@ -530,9 +619,6 @@ fun <T : Any> IosMenuPopover(
         if (open) {
             if (progress.value == 0f) {
                 haptics.play(AppHaptic.Tap)
-                // Two-frame settle guard so backdrop/haze capture is warm before the spring starts.
-                withFrameNanos { }
-                withFrameNanos { }
             }
             progress.animateTo(
                 1f,
@@ -548,10 +634,12 @@ fun <T : Any> IosMenuPopover(
                 tween(durationMillis = if (reduceMotion) 100 else 170, easing = FastOutSlowInEasing),
             )
             last = null
+            onExitComplete?.invoke()
         }
     }
 
-    val scrim = Color.Black.copy(alpha = if (colors.dark) 0.30f else 0.14f)
+    val useLiveBlur = !reduceMotion && !preferOpaqueOverVideo && glassBackdrop.canLiveBlur
+    val scrim = GlassSurfaceTokens.popoverScrim(dark = colors.dark, liveBlur = useLiveBlur)
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
 
@@ -559,33 +647,38 @@ fun <T : Any> IosMenuPopover(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { overlayOffset = it.positionInWindow() }
-            .containMenuGestures()
-            .then(if (open) Modifier else Modifier.pointerInput(Unit) { swallowAllPointers() }),
+            .then(if (open) Modifier.containMenuGestures() else Modifier),
         content = {
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
                     .background(scrim)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = open,
-                        onClick = onDismiss,
+                    .then(
+                        if (open) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismiss,
+                            )
+                        } else {
+                            Modifier
+                        },
                     ),
             )
             // Dedicated sibling shadow plate so scaling does not re-rasterize the glass corner mask.
             Box(Modifier.iosMenuShadow(IosMenuShape))
             Box(
                 Modifier
-                    .pointerInput(Unit) {}
+                    .then(if (open) Modifier.absorbUncaughtCardTaps() else Modifier)
                     .iosMenuGlass(
                         colors = colors,
                         shape = IosMenuShape,
                         preferOpaqueOverVideo = preferOpaqueOverVideo,
-                        backdrop = backdrop,
-                        hazeState = hazeState,
-                    ),
+                        glassBackdrop = glassBackdrop,
+                        allowLiveBlur = true,
+                    )
+                    .additiveChrome(colors.dark),
                 propagateMinConstraints = true,
             ) {
                 val menuScrollState = rememberScrollState()
@@ -593,13 +686,6 @@ fun <T : Any> IosMenuPopover(
                     Modifier
                         .iosMenuScrollFade(menuScrollState)
                         .verticalScroll(menuScrollState)
-                        .then(
-                            if (colors.dark) {
-                                Modifier.additiveChrome(true)
-                            } else {
-                                Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            },
-                        )
                         .padding(vertical = 8.dp),
                 ) {
                     content(menuItem)
@@ -649,7 +735,11 @@ fun <T : Any> IosMenuPopover(
             shadowPlate.placeWithLayer(placement.xPx, placement.yPx, layerBlock = growth)
             panel.placeWithLayer(placement.xPx, placement.yPx) {
                 growth()
-                compositingStrategy = CompositingStrategy.Offscreen
+                compositingStrategy = if (progress.value < 0.999f) {
+                    CompositingStrategy.Offscreen
+                } else {
+                    CompositingStrategy.Auto
+                }
             }
         }
     }
@@ -665,9 +755,11 @@ fun <T : Any> HeldContextMenu(
     item: T?,
     held: MenuOrigin.HeldItem?,
     onDismiss: () -> Unit,
+    isActive: Boolean = item != null && held != null,
+    onExitComplete: (() -> Unit)? = null,
     preferOpaqueOverVideo: Boolean = false,
     forceDark: Boolean = false,
-    hazeState: HazeState? = LocalHazeState.current,
+    glassBackdrop: GlassBackdrop = LocalGlassBackdrop.current,
     onPreviewClick: ((T) -> Unit)? = null,
     content: @Composable (T) -> Unit,
 ) {
@@ -684,7 +776,7 @@ fun <T : Any> HeldContextMenu(
     }
     val shown = requested ?: last ?: return
     val (menuItem, heldItem) = shown
-    val open = requested != null
+    val open = requested != null && isActive
 
     val reduceMotion = LocalReduceMotion.current
     val haptics = rememberAppHaptics()
@@ -724,21 +816,17 @@ fun <T : Any> HeldContextMenu(
             }
             last?.second?.dispose()
             last = null
+            onExitComplete?.invoke()
         }
     }
 
-    val glassSourceReady = LocalGlassSourceReady.current
-    val useBlur = glassSourceReady && !reduceMotion && !preferOpaqueOverVideo && hazeState != null
-    val plateColor = (if (colors.dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)).copy(
-        alpha = if (useBlur) 0.72f else 0.92f,
-    )
+    val hazeState = glassBackdrop.hazeState
+    val useBlur = !reduceMotion && !preferOpaqueOverVideo && glassBackdrop.liveBlurSupported && hazeState != null
+    // Single live blur per pixel: the scrim blurs the full background, so the card and
+    // lifted plate use high-opacity frosted fills without stacking a second blur pass.
+    val plateColor = GlassSurfaceTokens.heldCardFill(dark = colors.dark, liveBlur = useBlur)
     val hairline = if (colors.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
-    val scrimColor = when {
-        !useBlur && colors.dark -> Color.Black.copy(alpha = 0.62f)
-        !useBlur -> Color.Black.copy(alpha = 0.36f)
-        colors.dark -> Color.Black.copy(alpha = 0.42f)
-        else -> Color.Black.copy(alpha = 0.16f)
-    }
+    val scrimColor = GlassSurfaceTokens.heldScrim(dark = colors.dark, liveBlur = useBlur)
 
     val plateShape = RoundedCornerShape(HeldPlateRadius)
     val pictureShape = RoundedCornerShape(HeldPlateRadius - HeldPlatePadding)
@@ -747,7 +835,7 @@ fun <T : Any> HeldContextMenu(
 
     val scrimStyle = remember(scrimColor) {
         HazeBlurStyle {
-            blurRadius(IosMenuBlurRadius)
+            blurRadius(HeldScrimBlurRadius)
             backgroundColor(Color.Black.copy(alpha = 0.25f))
             colorEffects(listOf(HazeColorEffect.tint(scrimColor)))
             fallbackColorEffect(HazeColorEffect.tint(scrimColor))
@@ -758,8 +846,7 @@ fun <T : Any> HeldContextMenu(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { overlayOffset = it.positionInWindow() }
-            .containMenuGestures()
-            .then(if (open) Modifier else Modifier.pointerInput(Unit) { swallowAllPointers() }),
+            .then(if (open) Modifier.containMenuGestures() else Modifier),
         content = {
             // Backdrop blur + mandatory dim scrim so background rows & nav bar never bleed through.
             Box(
@@ -774,24 +861,29 @@ fun <T : Any> HeldContextMenu(
                         },
                     )
                     .background(scrimColor)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = open,
-                        onClick = onDismiss,
+                    .then(
+                        if (open) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismiss,
+                            )
+                        } else {
+                            Modifier
+                        },
                     ),
             )
             // Lifted row on frosted plate.
             Box(
                 Modifier
                     .then(if (reduceMotion) Modifier else Modifier.shadow(20.dp, plateShape, clip = false))
-                    .pointerInput(Unit) {}
+                    .then(if (open) Modifier.absorbUncaughtCardTaps() else Modifier)
                     .clip(plateShape)
                     .background(plateColor)
                     .border(0.5.dp, hairline, plateShape)
                     .then(
-                        if (onPreviewClick != null) {
-                            Modifier.clickable(enabled = open) { onPreviewClick(menuItem) }
+                        if (open && onPreviewClick != null) {
+                            Modifier.clickable { onPreviewClick(menuItem) }
                         } else {
                             Modifier
                         },
@@ -809,19 +901,20 @@ fun <T : Any> HeldContextMenu(
             }
             // Dedicated sibling shadow plate for the action card.
             Box(Modifier.iosMenuShadow(IosMenuShape))
-            // Action card sharing the frosted plate material.
+            // Action card sharing the frosted plate material (no second blur pass over the blurred scrim).
             Box(
                 Modifier
-                    .pointerInput(Unit) {}
+                    .then(if (open) Modifier.absorbUncaughtCardTaps() else Modifier)
                     .iosMenuGlass(
                         colors = colors,
                         shape = IosMenuShape,
                         preferOpaqueOverVideo = preferOpaqueOverVideo,
-                        backdrop = null,
-                        hazeState = hazeState,
+                        glassBackdrop = glassBackdrop,
+                        allowLiveBlur = false,
                         fillOverride = plateColor,
                         rimOverride = hairline,
-                    ),
+                    )
+                    .additiveChrome(colors.dark),
                 propagateMinConstraints = true,
             ) {
                 val menuScrollState = rememberScrollState()
@@ -829,7 +922,6 @@ fun <T : Any> HeldContextMenu(
                     Modifier
                         .iosMenuScrollFade(menuScrollState)
                         .verticalScroll(menuScrollState)
-                        .additiveChrome(colors.dark)
                         .padding(vertical = 8.dp),
                 ) {
                     content(menuItem)
@@ -928,16 +1020,12 @@ fun <T : Any> HeldContextMenu(
             shadowPlaceable.placeWithLayer(menuX, menuY, layerBlock = menuGrowth)
             menuPlaceable.placeWithLayer(menuX, menuY) {
                 menuGrowth()
-                compositingStrategy = CompositingStrategy.Offscreen
+                compositingStrategy = if (progress.value < 0.999f) {
+                    CompositingStrategy.Offscreen
+                } else {
+                    CompositingStrategy.Auto
+                }
             }
-        }
-    }
-}
-
-private suspend fun PointerInputScope.swallowAllPointers() {
-    awaitPointerEventScope {
-        while (true) {
-            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
     }
 }
