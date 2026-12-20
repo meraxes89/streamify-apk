@@ -23,15 +23,16 @@ class GlassBackdropTest {
 
     @Test
     fun darkAndLightSurfaceTokensPreserveReadabilityFloors() {
-        assertEquals(0.80f, GlassSurfaceTokens.popoverCardFill(dark = true, liveBlur = true).alpha)
-        assertEquals(0.94f, GlassSurfaceTokens.popoverCardFill(dark = true, liveBlur = false).alpha)
-        assertEquals(0.84f, GlassSurfaceTokens.popoverCardFill(dark = false, liveBlur = true).alpha)
-        assertEquals(0.96f, GlassSurfaceTokens.popoverCardFill(dark = false, liveBlur = false).alpha)
+        val alphaStep = 1f / 255f
+        assertEquals(0.80f, GlassSurfaceTokens.popoverCardFill(dark = true, liveBlur = true).alpha, alphaStep)
+        assertEquals(0.94f, GlassSurfaceTokens.popoverCardFill(dark = true, liveBlur = false).alpha, alphaStep)
+        assertEquals(0.84f, GlassSurfaceTokens.popoverCardFill(dark = false, liveBlur = true).alpha, alphaStep)
+        assertEquals(0.96f, GlassSurfaceTokens.popoverCardFill(dark = false, liveBlur = false).alpha, alphaStep)
 
-        assertEquals(0.86f, GlassSurfaceTokens.heldCardFill(dark = true, liveBlur = true).alpha)
-        assertEquals(0.95f, GlassSurfaceTokens.heldCardFill(dark = true, liveBlur = false).alpha)
-        assertEquals(0.90f, GlassSurfaceTokens.heldCardFill(dark = false, liveBlur = true).alpha)
-        assertEquals(0.96f, GlassSurfaceTokens.heldCardFill(dark = false, liveBlur = false).alpha)
+        assertEquals(0.86f, GlassSurfaceTokens.heldCardFill(dark = true, liveBlur = true).alpha, alphaStep)
+        assertEquals(0.95f, GlassSurfaceTokens.heldCardFill(dark = true, liveBlur = false).alpha, alphaStep)
+        assertEquals(0.90f, GlassSurfaceTokens.heldCardFill(dark = false, liveBlur = true).alpha, alphaStep)
+        assertEquals(0.96f, GlassSurfaceTokens.heldCardFill(dark = false, liveBlur = false).alpha, alphaStep)
 
         assertEquals(Color.Black.copy(alpha = 0.38f), GlassSurfaceTokens.popoverScrim(dark = true, liveBlur = true))
         assertEquals(Color.Black.copy(alpha = 0.52f), GlassSurfaceTokens.popoverScrim(dark = true, liveBlur = false))
