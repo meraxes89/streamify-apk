@@ -10,6 +10,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +46,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,7 +64,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -254,6 +254,32 @@ fun Modifier.containMenuGestures(): Modifier = pointerInput(Unit) {
                     change.consume()
                 }
             }
+        }
+    }
+}
+
+/**
+ * Absorbs uncaught taps on card padding, dividers, and disabled rows without
+ * interfering with child `clickable` rows or `verticalScroll` drags.
+ *
+ * Runs on [PointerEventPass.Main] (child → parent), so children always handle
+ * presses and scroll drags first; only unconsumed down/up events stop here.
+ */
+fun Modifier.absorbUncaughtCardTaps(): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+        if (!down.isConsumed) {
+            down.consume()
+        }
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            val allUp = event.changes.all { !it.pressed }
+            event.changes.forEach { change ->
+                if (!change.pressed && !change.isConsumed) {
+                    change.consume()
+                }
+            }
+            if (allUp) break
         }
     }
 }
@@ -493,6 +519,8 @@ fun <T : Any> IosMenuPopover(
     item: T?,
     anchor: MenuOrigin.AnchoredButton?,
     onDismiss: () -> Unit,
+    isActive: Boolean = item != null,
+    onExitComplete: (() -> Unit)? = null,
     preferOpaqueOverVideo: Boolean = false,
     forceDark: Boolean = false,
     glassBackdrop: GlassBackdrop = LocalGlassBackdrop.current,
@@ -505,7 +533,7 @@ fun <T : Any> IosMenuPopover(
     }
     val shown = requested ?: last ?: return
     val (menuItem, menuAnchor) = shown
-    val open = item != null
+    val open = item != null && isActive
 
     val reduceMotion = LocalReduceMotion.current
     val haptics = rememberAppHaptics()
@@ -516,9 +544,6 @@ fun <T : Any> IosMenuPopover(
         if (open) {
             if (progress.value == 0f) {
                 haptics.play(AppHaptic.Tap)
-                // Two-frame settle guard so backdrop/haze capture is warm before the spring starts.
-                withFrameNanos { }
-                withFrameNanos { }
             }
             progress.animateTo(
                 1f,
@@ -534,6 +559,7 @@ fun <T : Any> IosMenuPopover(
                 tween(durationMillis = if (reduceMotion) 100 else 170, easing = FastOutSlowInEasing),
             )
             last = null
+            onExitComplete?.invoke()
         }
     }
 
@@ -546,26 +572,30 @@ fun <T : Any> IosMenuPopover(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { overlayOffset = it.positionInWindow() }
-            .containMenuGestures()
-            .then(if (open) Modifier else Modifier.pointerInput(Unit) { swallowAllPointers() }),
+            .then(if (open) Modifier.containMenuGestures() else Modifier),
         content = {
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
                     .background(scrim)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = open,
-                        onClick = onDismiss,
+                    .then(
+                        if (open) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismiss,
+                            )
+                        } else {
+                            Modifier
+                        },
                     ),
             )
             // Dedicated sibling shadow plate so scaling does not re-rasterize the glass corner mask.
             Box(Modifier.iosMenuShadow(IosMenuShape))
             Box(
                 Modifier
-                    .pointerInput(Unit) {}
+                    .then(if (open) Modifier.absorbUncaughtCardTaps() else Modifier)
                     .iosMenuGlass(
                         colors = colors,
                         shape = IosMenuShape,
@@ -652,6 +682,8 @@ fun <T : Any> HeldContextMenu(
     item: T?,
     held: MenuOrigin.HeldItem?,
     onDismiss: () -> Unit,
+    isActive: Boolean = item != null && held != null,
+    onExitComplete: (() -> Unit)? = null,
     preferOpaqueOverVideo: Boolean = false,
     forceDark: Boolean = false,
     glassBackdrop: GlassBackdrop = LocalGlassBackdrop.current,
@@ -671,7 +703,7 @@ fun <T : Any> HeldContextMenu(
     }
     val shown = requested ?: last ?: return
     val (menuItem, heldItem) = shown
-    val open = requested != null
+    val open = requested != null && isActive
 
     val reduceMotion = LocalReduceMotion.current
     val haptics = rememberAppHaptics()
@@ -711,6 +743,7 @@ fun <T : Any> HeldContextMenu(
             }
             last?.second?.dispose()
             last = null
+            onExitComplete?.invoke()
         }
     }
 
@@ -740,8 +773,7 @@ fun <T : Any> HeldContextMenu(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { overlayOffset = it.positionInWindow() }
-            .containMenuGestures()
-            .then(if (open) Modifier else Modifier.pointerInput(Unit) { swallowAllPointers() }),
+            .then(if (open) Modifier.containMenuGestures() else Modifier),
         content = {
             // Backdrop blur + mandatory dim scrim so background rows & nav bar never bleed through.
             Box(
@@ -756,24 +788,29 @@ fun <T : Any> HeldContextMenu(
                         },
                     )
                     .background(scrimColor)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = open,
-                        onClick = onDismiss,
+                    .then(
+                        if (open) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismiss,
+                            )
+                        } else {
+                            Modifier
+                        },
                     ),
             )
             // Lifted row on frosted plate.
             Box(
                 Modifier
                     .then(if (reduceMotion) Modifier else Modifier.shadow(20.dp, plateShape, clip = false))
-                    .pointerInput(Unit) {}
+                    .then(if (open) Modifier.absorbUncaughtCardTaps() else Modifier)
                     .clip(plateShape)
                     .background(plateColor)
                     .border(0.5.dp, hairline, plateShape)
                     .then(
-                        if (onPreviewClick != null) {
-                            Modifier.clickable(enabled = open) { onPreviewClick(menuItem) }
+                        if (open && onPreviewClick != null) {
+                            Modifier.clickable { onPreviewClick(menuItem) }
                         } else {
                             Modifier
                         },
@@ -794,7 +831,7 @@ fun <T : Any> HeldContextMenu(
             // Action card sharing the frosted plate material (no second blur pass over the blurred scrim).
             Box(
                 Modifier
-                    .pointerInput(Unit) {}
+                    .then(if (open) Modifier.absorbUncaughtCardTaps() else Modifier)
                     .iosMenuGlass(
                         colors = colors,
                         shape = IosMenuShape,
@@ -912,14 +949,6 @@ fun <T : Any> HeldContextMenu(
                 menuGrowth()
                 compositingStrategy = CompositingStrategy.Offscreen
             }
-        }
-    }
-}
-
-private suspend fun PointerInputScope.swallowAllPointers() {
-    awaitPointerEventScope {
-        while (true) {
-            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
     }
 }
