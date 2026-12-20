@@ -12,6 +12,8 @@ import androidx.navigation.NavHostController
  * `App.kt` next to `rememberNavController()`. Production code never reads it.
  */
 object AppNavControllerHolder {
-    @Volatile
+    // No @Volatile: it is not available on every KMP target (Wasm), and this
+    // is only written/read on the main thread (Compose effects; tests use
+    // runOnMainSync), so plain visibility is sufficient.
     var current: NavHostController? = null
 }
