@@ -44,13 +44,19 @@ jobs:
         id: gate
         env:
           EVENT_NAME: ${{ github.event_name }}
-          IS_FORK: ${{ github.event.pull_request.head.repo.fork || false }}
+          # `!= false` so a deleted fork (head.repo == null) is treated as a
+          # fork and gated, instead of falling through as in-repo.
+          IS_FORK: ${{ github.event.pull_request.head.repo.fork != false }}
           ASSOC: ${{ github.event.pull_request.author_association || '' }}
           DRAFT: ${{ github.event.pull_request.draft || false }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          LABEL_NAME: ${{ github.event.label.name || '' }}
         run: |
           out() { echo "should_run=$1" >> "$GITHUB_OUTPUT"; echo "reason=$2" >> "$GITHUB_OUTPUT"; echo "$2" >> "$GITHUB_STEP_SUMMARY"; }
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then out true manual; exit 0; fi
+          # Any label change re-fires `labeled`; only ai-review is a reason to
+          # dispatch (everything else would just re-run the same head SHA).
+          if [ "$EVENT_NAME" = "labeled" ] && [ "$LABEL_NAME" != "ai-review" ]; then out false "label-$LABEL_NAME"; exit 0; fi
           if [ "$DRAFT" = "true" ]; then out false draft; exit 0; fi
           if [ "$IS_FORK" != "true" ]; then out true in-repo; exit 0; fi
           case "$ASSOC" in
