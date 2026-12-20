@@ -4,12 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import com.streamify.navigation.PlatformPredictiveBackHandler
 
@@ -133,6 +135,19 @@ fun IosMenuOverlayHost(
     val sessions = controller.sessions
     val activeSession = sessions.active
     val exitingSession = sessions.exiting
+    val glassBackdrop = LocalGlassBackdrop.current
+
+    // Capture the root content layer once per modal session open. Normal scrolling
+    // pays zero GraphicsLayer.record overhead because recording is only armed for
+    // the single frame between beginCapture and commitCapture.
+    LaunchedEffect(activeSession?.id, glassBackdrop.frozenBackdrop, glassBackdrop.liveBlurSupported) {
+        val session = activeSession ?: return@LaunchedEffect
+        val frozen = glassBackdrop.frozenBackdrop ?: return@LaunchedEffect
+        if (!glassBackdrop.liveBlurSupported) return@LaunchedEffect
+        frozen.beginCapture(session.id)
+        withFrameNanos { }
+        frozen.commitCapture(session.id)
+    }
 
     PlatformPredictiveBackHandler(
         enabled = activeSession != null,
@@ -147,7 +162,10 @@ fun IosMenuOverlayHost(
                 MenuSessionContent(
                     session = exitingSession,
                     onDismiss = {},
-                    onExitComplete = { sessions.onExitFinished(exitingSession.id) },
+                    onExitComplete = {
+                        sessions.onExitFinished(exitingSession.id)
+                        glassBackdrop.frozenBackdrop?.release(exitingSession.id)
+                    },
                 )
             }
         }

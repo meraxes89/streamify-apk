@@ -9,10 +9,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -44,7 +45,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,18 +58,24 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.DelegatableNode
@@ -83,12 +89,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.vibrancy
 import com.maxrave.simpmusic.expect.ui.AppHaptic
 import com.maxrave.simpmusic.expect.ui.rememberAppHaptics
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
@@ -115,8 +121,8 @@ data class IosMenuColors(
 
 private val DarkIosMenuColors = IosMenuColors(
     dark = true,
-    fill = GlassSurfaceTokens.popoverCardFill(dark = true, liveBlur = true),
-    solidFill = GlassSurfaceTokens.popoverCardFill(dark = true, liveBlur = false),
+    fill = MenuGlassSpecs.popoverCard(dark = true).tintColor,
+    solidFill = MenuGlassSpecs.popoverCard(dark = true).fallbackColor,
     rim = Color.White.copy(alpha = 0.14f),
     solidRim = Color.White.copy(alpha = 0.18f),
     label = Color.White.copy(alpha = 0.92f),
@@ -127,8 +133,8 @@ private val DarkIosMenuColors = IosMenuColors(
 
 private val LightIosMenuColors = IosMenuColors(
     dark = false,
-    fill = GlassSurfaceTokens.popoverCardFill(dark = false, liveBlur = true),
-    solidFill = GlassSurfaceTokens.popoverCardFill(dark = false, liveBlur = false),
+    fill = MenuGlassSpecs.popoverCard(dark = false).tintColor,
+    solidFill = MenuGlassSpecs.popoverCard(dark = false).fallbackColor,
     rim = Color.Black.copy(alpha = 0.08f),
     solidRim = Color.Black.copy(alpha = 0.10f),
     label = Color(0xFF1A1A1A),
@@ -147,113 +153,112 @@ fun iosMenuColors(forceDark: Boolean = false): IosMenuColors =
 
 val IosMenuShape: Shape = RoundedCornerShape(30.dp)
 val IosMenuWidth = 256.dp
-private val IosMenuBlurRadius = 24.dp
-private val HeldScrimBlurRadius = 20.dp
 private val HeldPlateRadius = 20.dp
 private val HeldPlatePadding = 8.dp
 
-/**
- * Three-tier KMP frosted glass surface for menu cards driven by [GlassBackdropHost]:
- * 1. Solid high-contrast tinted slab (reduce-motion, active video/canvas, or no live blur).
- * 2. Live vibrancy `drawBackdrop` (preferred when [glassBackdrop]'s `windowBackdrop` is available).
- * 3. Haze 2.0 `hazeBlur` fallback (preferred when [glassBackdrop]'s `hazeState` is available).
- *
- * Callers that already blur a sibling scrim behind the card pass `allowLiveBlur = false`
- * to enforce the max-one-live-blur-per-pixel GPU budget.
- *
- * Shadow is intentionally NOT applied here — callers place a sibling shadow plate behind the
- * scaling glass node so HWUI/Skia do not re-rasterize the 30.dp shadow every frame.
- */
-@Composable
-fun Modifier.iosMenuGlass(
-    colors: IosMenuColors = iosMenuColors(),
-    shape: Shape = IosMenuShape,
-    preferOpaqueOverVideo: Boolean = false,
-    glassBackdrop: GlassBackdrop = LocalGlassBackdrop.current,
-    allowLiveBlur: Boolean = true,
-    fillOverride: Color? = null,
-    rimOverride: Color? = null,
-): Modifier {
-    val reduceMotion = LocalReduceMotion.current
-    val canLiveBlur =
-        allowLiveBlur &&
-            !reduceMotion &&
-            !preferOpaqueOverVideo &&
-            glassBackdrop.canLiveBlur
-    val backdrop = glassBackdrop.windowBackdrop
-    val hazeState = glassBackdrop.hazeState
-
-    val surface = when {
-        !canLiveBlur -> {
-            this.clip(shape).background(fillOverride ?: colors.solidFill)
-        }
-        backdrop != null -> {
-            val fill = fillOverride ?: colors.fill
-            this.drawBackdrop(
-                backdrop = backdrop,
-                shape = { shape },
-                effects = {
-                    vibrancy()
-                    blur(IosMenuBlurRadius.toPx())
-                },
-                highlight = null,
-                shadow = null,
-                onDrawSurface = { drawRect(fill) },
-            )
-        }
-        hazeState != null -> {
-            val fill = fillOverride ?: colors.fill
-            val style = remember(fill, colors.solidFill) {
-                HazeBlurStyle {
-                    blurRadius(IosMenuBlurRadius)
-                    backgroundColor(colors.solidFill)
-                    colorEffects(listOf(HazeColorEffect.tint(fill)))
-                    fallbackColorEffect(HazeColorEffect.tint(colors.solidFill))
-                }
-            }
-            // Mandatory tinted coat over hazeBlur guarantees contrast even if haze returns empty frames.
-            this
-                .clip(shape)
-                .hazeBlur(input = HazeInput.Sources(hazeState), style = style)
-                .background(fill)
-        }
-        else -> {
-            this.clip(shape).background(fillOverride ?: colors.solidFill)
-        }
-    }
-
-    val rim = rimOverride ?: if (!canLiveBlur) colors.solidRim else colors.rim
-    return surface
-        .clip(shape)
-        .border(0.5.dp, rim, shape)
+/** Non-recomposition holder for a surface's window-space origin read in draw phase. */
+private class WindowOffsetHolder {
+    var offset: Offset = Offset.Zero
 }
 
-/** Casts the ambient + spot shadow for a menu card on a dedicated sibling box. */
-fun Modifier.iosMenuShadow(shape: Shape = IosMenuShape): Modifier = shadow(
-    elevation = 24.dp,
-    shape = shape,
-    ambientColor = Color.Black.copy(alpha = 0.30f),
-    spotColor = Color.Black.copy(alpha = 0.30f),
-)
+/**
+ * Single-owner glass backdrop layer rendered strictly as a sibling behind text/icons
+ * so `BlurEffect` never blurs foreground rows and tint alpha is applied **once**.
+ *
+ * Resolution order:
+ * 1. Opaque [GlassSurfaceSpec.fallbackColor] when reduce-motion, video/canvas, or glass unavailable.
+ * 2. [BackdropMode.FrozenSnapshot] cached `ImageBitmap` (0 live blur passes per frame; saturation boosted).
+ * 3. Haze 2.0 `hazeBlur` fallback with `backgroundColor = Color.Transparent` and zero trailing `.background()`.
+ */
+@Composable
+internal fun GlassBackdropLayer(
+    spec: GlassSurfaceSpec,
+    glassBackdrop: GlassBackdrop,
+    preferOpaqueOverVideo: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val glassAllowed = !reduceMotion && !preferOpaqueOverVideo && glassBackdrop.canRenderGlass
+    val frozen = glassBackdrop.frozenBackdrop
+    val snapshot = if (glassAllowed && spec.mode == BackdropMode.FrozenSnapshot) frozen?.snapshot else null
+    val hazeState = if (glassAllowed) glassBackdrop.hazeState else null
+
+    when {
+        !glassAllowed -> {
+            Box(modifier.background(spec.fallbackColor))
+        }
+        snapshot != null && frozen != null -> {
+            val offsetHolder = remember { WindowOffsetHolder() }
+            val saturationFilter = remember(spec.saturation) {
+                if (spec.saturation == 1f) {
+                    null
+                } else {
+                    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(spec.saturation) })
+                }
+            }
+            Box(
+                modifier
+                    .onGloballyPositioned { offsetHolder.offset = it.positionInWindow() }
+                    .graphicsLayer {
+                        val blurPx = spec.blurRadius.toPx()
+                        renderEffect = if (blurPx > 0f) {
+                            BlurEffect(blurPx, blurPx, TileMode.Clamp)
+                        } else {
+                            null
+                        }
+                    }
+                    .drawWithCache {
+                        onDrawBehind {
+                            val delta = offsetHolder.offset - frozen.hostOffsetInWindow
+                            drawImage(
+                                image = snapshot,
+                                dstOffset = IntOffset(
+                                    (-delta.x).roundToInt(),
+                                    (-delta.y).roundToInt(),
+                                ),
+                                dstSize = IntSize(snapshot.width, snapshot.height),
+                                colorFilter = saturationFilter,
+                            )
+                            drawRect(spec.tintColor)
+                        }
+                    },
+            )
+        }
+        hazeState != null && spec.blurRadius > 0.dp -> {
+            val style = remember(spec.blurRadius, spec.tintColor, spec.fallbackColor) {
+                HazeBlurStyle {
+                    blurRadius(spec.blurRadius)
+                    backgroundColor(Color.Transparent)
+                    colorEffects(listOf(HazeColorEffect.tint(spec.tintColor)))
+                    fallbackColorEffect(HazeColorEffect.tint(spec.fallbackColor))
+                }
+            }
+            Box(modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = style))
+        }
+        else -> {
+            Box(modifier.background(spec.activeOverlayColor(glassActive = spec.blurRadius == 0.dp)))
+        }
+    }
+}
 
 /**
- * Draws a cached top-lit vertical-gradient inner rim hairline (`#FFFFFF` 0.14f -> 0.04f)
- * over dark frosted surfaces without allocating an offscreen FBO.
+ * Draws a cached top-lit vertical-gradient hairline border from [spec] without
+ * allocating an offscreen FBO.
  */
-fun Modifier.additiveChrome(
-    enabled: Boolean,
+fun Modifier.glassBorder(
+    spec: GlassSurfaceSpec,
     cornerRadius: Dp = 30.dp,
 ): Modifier =
-    if (!enabled) {
+    if (spec.borderTopColor == Color.Transparent && spec.borderBottomColor == Color.Transparent) {
         this
     } else {
         this.drawWithCache {
-            val strokePx = 1.dp.toPx()
+            val strokePx = 0.75.dp.toPx()
             val inset = strokePx * 0.5f
             val r = (cornerRadius.toPx() - inset).coerceAtLeast(0f)
             val brush = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = 0.14f),
-                1f to Color.White.copy(alpha = 0.04f),
+                0f to spec.borderTopColor,
+                1f to spec.borderBottomColor,
             )
             onDrawWithContent {
                 drawContent()
@@ -271,93 +276,95 @@ fun Modifier.additiveChrome(
         }
     }
 
-/** Prevents vertical/horizontal drags on empty menu space from reaching `PlayerBottomSheet`. */
-fun Modifier.containMenuGestures(): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Final)
-            event.changes.forEach { change ->
-                if (change.position != change.previousPosition) {
+/** Casts the ambient + spot shadow for a menu card on a dedicated sibling box. */
+fun Modifier.iosMenuShadow(shape: Shape = IosMenuShape): Modifier = shadow(
+    elevation = 24.dp,
+    shape = shape,
+    ambientColor = Color.Black.copy(alpha = 0.30f),
+    spotColor = Color.Black.copy(alpha = 0.30f),
+)
+
+private val SwallowAllNestedScroll = object : NestedScrollConnection {
+    // Let child verticalScroll consume first; swallow ALL leftover drag & fling
+    // so overscroll never leaks to PlayerBottomSheet or LazyColumn underneath.
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+    ): Offset = available
+
+    override suspend fun onPostFling(
+        consumed: Velocity,
+        available: Velocity,
+    ): Velocity = available
+}
+
+/**
+ * Deterministic gesture containment matching Compose's input arena:
+ * - Never consumes moves on `PointerEventPass.Final` (so `verticalScroll` touch-slop detection works on attempt #1).
+ * - Never consumes `ACTION_DOWN` (so child `clickable` rows and `verticalScroll` arbitrate cleanly).
+ * - Uses [SwallowAllNestedScroll] to eat overscroll and only consumes unclaimed drags past touch slop
+ *   or unclaimed taps on empty card padding/dividers/scrim.
+ */
+fun Modifier.menuGestureBarrier(): Modifier = this
+    .nestedScroll(SwallowAllNestedScroll)
+    .pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+            val drag = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+                if (!change.isConsumed) {
                     change.consume()
+                }
+            }
+            if (drag != null) {
+                drag(drag.id) { change ->
+                    if (!change.isConsumed) change.consume()
+                }
+            } else {
+                val up = currentEvent.changes.firstOrNull { it.id == down.id }
+                if (up != null && !up.pressed && !up.isConsumed) {
+                    up.consume()
                 }
             }
         }
     }
-}
 
 /**
- * Absorbs uncaught taps on card padding, dividers, and disabled rows without
- * interfering with child `clickable` rows or `verticalScroll` drags.
- *
- * Runs on [PointerEventPass.Main] (child → parent), so children always handle
- * presses and scroll drags first; only unconsumed down/up events stop here.
+ * Zero-FBO edge feather at the top/bottom of a scrollable menu card.
+ * Reads [scrollState] strictly inside `drawWithContent` (0 recompositions per frame,
+ * 0 `CompositingStrategy.Offscreen` allocations).
  */
-fun Modifier.absorbUncaughtCardTaps(): Modifier = pointerInput(Unit) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
-        if (!down.isConsumed) {
-            down.consume()
-        }
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Main)
-            val allUp = event.changes.all { !it.pressed }
-            event.changes.forEach { change ->
-                if (!change.pressed && !change.isConsumed) {
-                    change.consume()
-                }
-            }
-            if (allUp) break
-        }
-    }
-}
-
-/**
- * Applies a soft `BlendMode.DstIn` fade at the top/bottom edges of a scrollable menu card
- * only when items actually overflow (`scrollState.maxValue > 0`), emitting zero offscreen
- * layer for menus that fit without scrolling.
- */
-@Composable
-internal fun Modifier.iosMenuScrollFade(
+internal fun Modifier.iosMenuEdgeFeather(
     scrollState: ScrollState,
-    edgeDp: Dp = 18.dp,
-): Modifier {
-    val needsFade by remember(scrollState) { derivedStateOf { scrollState.maxValue > 0 } }
-    if (!needsFade) return this
-    return this
-        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            val h = size.height
-            if (h <= 0f) return@drawWithContent
-            val edgePx = edgeDp.toPx().coerceAtMost(h * 0.25f)
-            if (edgePx <= 0f) return@drawWithContent
-            if (scrollState.canScrollBackward) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        1f to Color.Black,
-                        startY = 0f,
-                        endY = edgePx,
-                    ),
-                    size = Size(size.width, edgePx),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-            if (scrollState.canScrollForward) {
-                val startY = h - edgePx
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.Black,
-                        1f to Color.Transparent,
-                        startY = startY,
-                        endY = h,
-                    ),
-                    topLeft = Offset(0f, startY),
-                    size = Size(size.width, edgePx),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-        }
+    featherColor: Color,
+    featherHeight: Dp = 16.dp,
+): Modifier = drawWithContent {
+    drawContent()
+    if (scrollState.maxValue <= 0) return@drawWithContent
+    val h = featherHeight.toPx().coerceAtMost(size.height * 0.25f)
+    if (h <= 0f) return@drawWithContent
+    if (scrollState.canScrollBackward) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(featherColor, Color.Transparent),
+                startY = 0f,
+                endY = h,
+            ),
+            size = Size(size.width, h),
+        )
+    }
+    if (scrollState.canScrollForward) {
+        val startY = size.height - h
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, featherColor),
+                startY = startY,
+                endY = size.height,
+            ),
+            topLeft = Offset(0f, startY),
+            size = Size(size.width, h),
+        )
+    }
 }
 
 /**
@@ -638,8 +645,14 @@ fun <T : Any> IosMenuPopover(
         }
     }
 
-    val useLiveBlur = !reduceMotion && !preferOpaqueOverVideo && glassBackdrop.canLiveBlur
-    val scrim = GlassSurfaceTokens.popoverScrim(dark = colors.dark, liveBlur = useLiveBlur)
+    val cardSpec = remember(colors.dark) { MenuGlassSpecs.popoverCard(dark = colors.dark) }
+    val scrimSpec = remember(colors.dark) { MenuGlassSpecs.popoverScrim(dark = colors.dark) }
+    val useGlass = !reduceMotion && !preferOpaqueOverVideo && glassBackdrop.canRenderGlass
+    val scrim = scrimSpec.activeOverlayColor(glassActive = useGlass)
+    val featherColor = remember(cardSpec, useGlass) {
+        val base = cardSpec.activeOverlayColor(glassActive = useGlass)
+        base.copy(alpha = (base.alpha + 0.14f).coerceAtMost(0.85f))
+    }
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
 
@@ -647,7 +660,7 @@ fun <T : Any> IosMenuPopover(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { overlayOffset = it.positionInWindow() }
-            .then(if (open) Modifier.containMenuGestures() else Modifier),
+            .then(if (open) Modifier.menuGestureBarrier() else Modifier),
         content = {
             Box(
                 Modifier
@@ -670,21 +683,21 @@ fun <T : Any> IosMenuPopover(
             Box(Modifier.iosMenuShadow(IosMenuShape))
             Box(
                 Modifier
-                    .then(if (open) Modifier.absorbUncaughtCardTaps() else Modifier)
-                    .iosMenuGlass(
-                        colors = colors,
-                        shape = IosMenuShape,
-                        preferOpaqueOverVideo = preferOpaqueOverVideo,
-                        glassBackdrop = glassBackdrop,
-                        allowLiveBlur = true,
-                    )
-                    .additiveChrome(colors.dark),
+                    .clip(IosMenuShape)
+                    .then(if (open) Modifier.menuGestureBarrier() else Modifier)
+                    .glassBorder(cardSpec, cornerRadius = 30.dp),
                 propagateMinConstraints = true,
             ) {
+                GlassBackdropLayer(
+                    spec = cardSpec,
+                    glassBackdrop = glassBackdrop,
+                    preferOpaqueOverVideo = preferOpaqueOverVideo,
+                    modifier = Modifier.matchParentSize(),
+                )
                 val menuScrollState = rememberScrollState()
                 Column(
                     Modifier
-                        .iosMenuScrollFade(menuScrollState)
+                        .iosMenuEdgeFeather(menuScrollState, featherColor = featherColor)
                         .verticalScroll(menuScrollState)
                         .padding(vertical = 8.dp),
                 ) {
@@ -820,47 +833,30 @@ fun <T : Any> HeldContextMenu(
         }
     }
 
-    val hazeState = glassBackdrop.hazeState
-    val useBlur = !reduceMotion && !preferOpaqueOverVideo && glassBackdrop.liveBlurSupported && hazeState != null
-    // Single live blur per pixel: the scrim blurs the full background, so the card and
-    // lifted plate use high-opacity frosted fills without stacking a second blur pass.
-    val plateColor = GlassSurfaceTokens.heldCardFill(dark = colors.dark, liveBlur = useBlur)
-    val hairline = if (colors.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
-    val scrimColor = GlassSurfaceTokens.heldScrim(dark = colors.dark, liveBlur = useBlur)
+    val cardSpec = remember(colors.dark) { MenuGlassSpecs.heldCard(dark = colors.dark) }
+    val scrimSpec = remember(colors.dark) { MenuGlassSpecs.heldScrim(dark = colors.dark) }
+    val useGlass = !reduceMotion && !preferOpaqueOverVideo && glassBackdrop.canRenderGlass
+    val featherColor = remember(cardSpec, useGlass) {
+        val base = cardSpec.activeOverlayColor(glassActive = useGlass)
+        base.copy(alpha = (base.alpha + 0.14f).coerceAtMost(0.85f))
+    }
 
     val plateShape = RoundedCornerShape(HeldPlateRadius)
     val pictureShape = RoundedCornerShape(HeldPlateRadius - HeldPlatePadding)
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
 
-    val scrimStyle = remember(scrimColor) {
-        HazeBlurStyle {
-            blurRadius(HeldScrimBlurRadius)
-            backgroundColor(Color.Black.copy(alpha = 0.25f))
-            colorEffects(listOf(HazeColorEffect.tint(scrimColor)))
-            fallbackColorEffect(HazeColorEffect.tint(scrimColor))
-        }
-    }
-
     Layout(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { overlayOffset = it.positionInWindow() }
-            .then(if (open) Modifier.containMenuGestures() else Modifier),
+            .then(if (open) Modifier.menuGestureBarrier() else Modifier),
         content = {
-            // Backdrop blur + mandatory dim scrim so background rows & nav bar never bleed through.
+            // Single-owner frosted scrim sampling the cached FrozenSnapshot (or Haze fallback).
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
-                    .then(
-                        if (useBlur && hazeState != null) {
-                            Modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = scrimStyle)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .background(scrimColor)
                     .then(
                         if (open) {
                             Modifier.clickable(
@@ -872,55 +868,66 @@ fun <T : Any> HeldContextMenu(
                             Modifier
                         },
                     ),
-            )
-            // Lifted row on frosted plate.
+            ) {
+                GlassBackdropLayer(
+                    spec = scrimSpec,
+                    glassBackdrop = glassBackdrop,
+                    preferOpaqueOverVideo = preferOpaqueOverVideo,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            // Lifted row on frosted plate sharing the exact same cached snapshot.
             Box(
                 Modifier
                     .then(if (reduceMotion) Modifier else Modifier.shadow(20.dp, plateShape, clip = false))
-                    .then(if (open) Modifier.absorbUncaughtCardTaps() else Modifier)
                     .clip(plateShape)
-                    .background(plateColor)
-                    .border(0.5.dp, hairline, plateShape)
+                    .then(if (open) Modifier.menuGestureBarrier() else Modifier)
+                    .glassBorder(cardSpec, cornerRadius = HeldPlateRadius)
                     .then(
                         if (open && onPreviewClick != null) {
                             Modifier.clickable { onPreviewClick(menuItem) }
                         } else {
                             Modifier
                         },
-                    )
-                    .padding(HeldPlatePadding),
+                    ),
             ) {
-                heldItem.snapshot?.let { image ->
-                    Image(
-                        bitmap = image,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.fillMaxSize().clip(pictureShape),
-                    )
+                GlassBackdropLayer(
+                    spec = cardSpec,
+                    glassBackdrop = glassBackdrop,
+                    preferOpaqueOverVideo = preferOpaqueOverVideo,
+                    modifier = Modifier.matchParentSize(),
+                )
+                Box(Modifier.fillMaxSize().padding(HeldPlatePadding)) {
+                    heldItem.snapshot?.let { image ->
+                        Image(
+                            bitmap = image,
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.fillMaxSize().clip(pictureShape),
+                        )
+                    }
                 }
             }
             // Dedicated sibling shadow plate for the action card.
             Box(Modifier.iosMenuShadow(IosMenuShape))
-            // Action card sharing the frosted plate material (no second blur pass over the blurred scrim).
+            // Action card sharing the frosted FrozenSnapshot material (0 extra live blur passes).
             Box(
                 Modifier
-                    .then(if (open) Modifier.absorbUncaughtCardTaps() else Modifier)
-                    .iosMenuGlass(
-                        colors = colors,
-                        shape = IosMenuShape,
-                        preferOpaqueOverVideo = preferOpaqueOverVideo,
-                        glassBackdrop = glassBackdrop,
-                        allowLiveBlur = false,
-                        fillOverride = plateColor,
-                        rimOverride = hairline,
-                    )
-                    .additiveChrome(colors.dark),
+                    .clip(IosMenuShape)
+                    .then(if (open) Modifier.menuGestureBarrier() else Modifier)
+                    .glassBorder(cardSpec, cornerRadius = 30.dp),
                 propagateMinConstraints = true,
             ) {
+                GlassBackdropLayer(
+                    spec = cardSpec,
+                    glassBackdrop = glassBackdrop,
+                    preferOpaqueOverVideo = preferOpaqueOverVideo,
+                    modifier = Modifier.matchParentSize(),
+                )
                 val menuScrollState = rememberScrollState()
                 Column(
                     Modifier
-                        .iosMenuScrollFade(menuScrollState)
+                        .iosMenuEdgeFeather(menuScrollState, featherColor = featherColor)
                         .verticalScroll(menuScrollState)
                         .padding(vertical = 8.dp),
                 ) {
