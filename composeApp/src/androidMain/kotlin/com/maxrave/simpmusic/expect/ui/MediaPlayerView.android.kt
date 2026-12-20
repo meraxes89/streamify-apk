@@ -3,6 +3,7 @@ package com.maxrave.simpmusic.expect.ui
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -10,13 +11,17 @@ import androidx.compose.ui.text.TextStyle
 import com.maxrave.domain.data.model.metadata.Lyrics
 import com.maxrave.domain.data.model.streams.TimeLine
 import com.maxrave.domain.mediaservice.version.SurfacePriority
+import com.maxrave.media3.ui.DefaultSurfaceRegistry
 import com.maxrave.media3.ui.MediaPlayerView
 import com.maxrave.media3.ui.MediaPlayerViewWithSubtitle
-import com.maxrave.media3.ui.SurfaceRegistry
+import com.maxrave.media3.video.VideoCompanionEngine
 import com.maxrave.simpmusic.extension.findActivity
 import com.maxrave.simpmusic.extension.getScreenSizeInfo
 import com.maxrave.simpmusic.ui.theme.typo
 import org.koin.compose.getKoin
+
+/** Process-shared surface registry coordinating INLINE < FULLSCREEN < PIP ownership. */
+private val sharedSurfaceRegistry = DefaultSurfaceRegistry()
 
 @Composable
 actual fun MediaPlayerView(
@@ -59,12 +64,18 @@ actual fun MediaPlayerViewWithSubtitle(
     showVideoShutter: Boolean?,
     useCompanionVideoEngine: Boolean,
 ) {
-    val surfaceRegistry =
+    val companionEngine =
         if (useCompanionVideoEngine) {
-            getKoin().getOrNull<SurfaceRegistry>()
+            getKoin().getOrNull<VideoCompanionEngine>()
         } else {
             null
         }
+    LaunchedEffect(companionEngine) {
+        companionEngine?.activePlayer?.collect { player ->
+            sharedSurfaceRegistry.bindPlayer(player)
+        }
+    }
+    val surfaceRegistry = if (companionEngine != null) sharedSurfaceRegistry else null
     MediaPlayerViewWithSubtitle(
         playerName = playerName,
         modifier = modifier,

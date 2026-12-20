@@ -20,6 +20,7 @@ import com.maxrave.domain.mediaservice.version.AudioMasterClock
 import com.maxrave.domain.mediaservice.version.DiscontinuityReason
 import com.maxrave.domain.mediaservice.version.VideoAlignmentState
 import com.maxrave.domain.mediaservice.version.VideoCompanionController
+import com.maxrave.domain.mediaservice.version.VideoCompanionEvent
 import com.maxrave.domain.mediaservice.version.VideoFallbackReason
 import com.maxrave.domain.mediaservice.version.classifyVideoAlignment
 import com.maxrave.logger.Logger
@@ -28,8 +29,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -61,6 +65,9 @@ class VideoCompanionEngine(
         val onAlignmentChanged: (trackId: String, epoch: Long, alignment: VideoAlignmentState) -> Unit = { _, _, _ -> },
         val onFailed: (trackId: String, epoch: Long, reason: VideoFallbackReason) -> Unit = { _, _, _ -> },
     )
+
+    private val _events = MutableSharedFlow<VideoCompanionEvent>(extraBufferCapacity = 32)
+    override val events: SharedFlow<VideoCompanionEvent> = _events.asSharedFlow()
 
     private val _activePlayer = MutableStateFlow<Player?>(null)
 
@@ -94,6 +101,7 @@ class VideoCompanionEngine(
             onFirstFrameCallback = { epoch, _ ->
                 val trackId = activeTrackId
                 if (trackId != null && epoch == activeEpoch) {
+                    _events.tryEmit(VideoCompanionEvent.FirstFrame(trackId = trackId, epoch = epoch))
                     callbacks.onFirstFrame(trackId, epoch)
                 }
             },
@@ -113,11 +121,9 @@ class VideoCompanionEngine(
                         val mediaDuration = player.duration.takeIf { it > 0L }
                         if (mediaDuration != null && activeVideoDurationMs == null) {
                             activeVideoDurationMs = mediaDuration
-                            callbacks.onAlignmentChanged(
-                                trackId,
-                                epoch,
-                                classifyVideoAlignment(clock.durationMs, mediaDuration),
-                            )
+                            val alignment = classifyVideoAlignment(clock.durationMs, mediaDuration)
+                            _events.tryEmit(VideoCompanionEvent.AlignmentChanged(trackId, epoch, alignment))
+                            callbacks.onAlignmentChanged(trackId, epoch, alignment)
                         }
                         if (pendingCatchUp && clock.isPlaying && !clock.isBuffering) {
                             pendingCatchUp = false
@@ -140,6 +146,7 @@ class VideoCompanionEngine(
                                     videoDurationMs = activeVideoDurationMs ?: player.duration.takeIf { it > 0L },
                                     endedEarly = true,
                                 )
+                            _events.tryEmit(VideoCompanionEvent.AlignmentChanged(trackId, epoch, alignment))
                             callbacks.onAlignmentChanged(trackId, epoch, alignment)
                         }
                     }
@@ -168,6 +175,7 @@ class VideoCompanionEngine(
                     return
                 }
                 releaseInternal()
+                _events.tryEmit(VideoCompanionEvent.Failed(trackId, epoch, VideoFallbackReason.STREAM_ERROR))
                 callbacks.onFailed(trackId, epoch, VideoFallbackReason.STREAM_ERROR)
             }
         }
@@ -182,6 +190,7 @@ class VideoCompanionEngine(
         if (isBlockedByPlatform(trackId)) {
             Logger.i(TAG, "epoch=$epoch track=$trackId skipped (live or cast active)")
             stopVideo(epoch)
+            _events.tryEmit(VideoCompanionEvent.Failed(trackId, epoch, VideoFallbackReason.VIDEO_UNAVAILABLE))
             callbacks.onFailed(trackId, epoch, VideoFallbackReason.VIDEO_UNAVAILABLE)
             return
         }
@@ -245,17 +254,16 @@ class VideoCompanionEngine(
         if (resolved == null) {
             Logger.w(TAG, "epoch=$epoch track=$trackId asset=$assetId resolve returned null/error=${result.exceptionOrNull()?.message}")
             releaseInternal()
+            _events.tryEmit(VideoCompanionEvent.Failed(trackId, epoch, VideoFallbackReason.VIDEO_UNAVAILABLE))
             callbacks.onFailed(trackId, epoch, VideoFallbackReason.VIDEO_UNAVAILABLE)
             return
         }
 
         val clock = audioMasterClock.snapshot() ?: return
         activeVideoDurationMs = resolved.durationMs
-        callbacks.onAlignmentChanged(
-            trackId,
-            epoch,
-            classifyVideoAlignment(audioDurationMs = clock.durationMs, videoDurationMs = resolved.durationMs),
-        )
+        val alignment = classifyVideoAlignment(audioDurationMs = clock.durationMs, videoDurationMs = resolved.durationMs)
+        _events.tryEmit(VideoCompanionEvent.AlignmentChanged(trackId, epoch, alignment))
+        callbacks.onAlignmentChanged(trackId, epoch, alignment)
 
         val player = ensurePlayer()
         val rawStartMs = clock.extrapolatedPositionMs(elapsedRealtimeMs())

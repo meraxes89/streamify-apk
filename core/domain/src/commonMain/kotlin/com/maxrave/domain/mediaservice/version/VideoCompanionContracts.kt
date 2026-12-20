@@ -131,11 +131,34 @@ fun classifyVideoAlignment(
 
 const val DEFAULT_LOCKSTEP_THRESHOLD_MS = 3_000L
 
+/** Events emitted by [VideoCompanionController] back to [MediaVersionSwitchCoordinator]. */
+sealed interface VideoCompanionEvent {
+    data class FirstFrame(
+        val trackId: String,
+        val epoch: Long,
+    ) : VideoCompanionEvent
+
+    data class AlignmentChanged(
+        val trackId: String,
+        val epoch: Long,
+        val alignment: VideoAlignmentState,
+    ) : VideoCompanionEvent
+
+    data class Failed(
+        val trackId: String,
+        val epoch: Long,
+        val reason: VideoFallbackReason,
+    ) : VideoCompanionEvent
+}
+
 /**
  * Side-effect port invoked by [MediaVersionSwitchCoordinator] when running in
  * two-plane companion video mode (audio plane untouched).
  */
 interface VideoCompanionController {
+    val events: SharedFlow<VideoCompanionEvent>?
+        get() = null
+
     fun startVideo(
         epoch: Long,
         trackId: String,

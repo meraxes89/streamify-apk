@@ -54,6 +54,7 @@ import com.maxrave.domain.mediaservice.version.MediaVersionSwitchCoordinator
 import com.maxrave.domain.mediaservice.version.MediaVersionSwitchState
 import com.maxrave.domain.mediaservice.version.TrackMediaModeOverride
 import com.maxrave.domain.mediaservice.version.VideoCompanionController
+import com.maxrave.domain.mediaservice.version.VideoCompanionEvent
 import com.maxrave.domain.mediaservice.handler.DownloadHandler
 import com.maxrave.domain.mediaservice.handler.NowPlayingTrackState
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
@@ -206,7 +207,38 @@ class SharedViewModel(
     }
     private val commandArbiter: PlaybackCommandArbiter by inject()
     private val videoCompanionController: VideoCompanionController? by lazy {
-        getKoin().getOrNull()
+        getKoin().getOrNull<VideoCompanionController>()?.also { controller ->
+            controller.events?.let { events ->
+                viewModelScope.launch {
+                    events.collect { event ->
+                        when (event) {
+                            is VideoCompanionEvent.FirstFrame -> {
+                                mediaVersionSwitchCoordinator.onVideoFirstFrameRendered(
+                                    queueItemId = event.trackId,
+                                    switchGeneration = event.epoch,
+                                )
+                            }
+
+                            is VideoCompanionEvent.AlignmentChanged -> {
+                                mediaVersionSwitchCoordinator.onAlignmentChanged(
+                                    queueItemId = event.trackId,
+                                    alignment = event.alignment,
+                                    switchGeneration = event.epoch,
+                                )
+                            }
+
+                            is VideoCompanionEvent.Failed -> {
+                                mediaVersionSwitchCoordinator.onVideoStreamFailed(
+                                    queueItemId = event.trackId,
+                                    reason = event.reason,
+                                    switchGeneration = event.epoch,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     val mediaVersionSwitchCoordinator: MediaVersionSwitchCoordinator by lazy {
         MediaVersionSwitchCoordinator(
