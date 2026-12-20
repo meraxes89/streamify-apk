@@ -1,6 +1,7 @@
 package com.maxrave.domain.mediaservice.version
 
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.jvm.JvmInline
 import kotlin.math.abs
 
@@ -238,6 +239,9 @@ interface VideoCompanionController {
     val events: SharedFlow<VideoCompanionEvent>?
         get() = null
 
+    val qualityState: StateFlow<VideoQualityState>?
+        get() = null
+
     fun startVideo(
         epoch: Long,
         trackId: String,
@@ -247,4 +251,6 @@ interface VideoCompanionController {
     fun stopVideo(epoch: Long)
 
     fun suspendVideo(epoch: Long) = Unit
+
+    fun setQuality(preference: VideoQualityPreference) = Unit
 }

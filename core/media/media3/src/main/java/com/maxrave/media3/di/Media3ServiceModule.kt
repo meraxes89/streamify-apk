@@ -70,6 +70,7 @@ import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlaybackServiceStarter
 import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
 import com.maxrave.domain.mediaservice.version.VideoCompanionController
+import com.maxrave.domain.mediaservice.version.VideoQualityPreference
 import com.maxrave.domain.repository.ActiveAudioSource
 import com.maxrave.domain.repository.CacheRepository
 import com.maxrave.domain.repository.HomeRepository
@@ -321,12 +322,24 @@ private val mediaServiceModule =
             }
 
             single<VideoCompanionEngine> {
+                val appContext = androidContext()
+                val processScope = get<CoroutineScope>(qualifier = named(PROCESS_SCOPE))
+                val dataStoreManager = get<DataStoreManager>()
+                val connectivityManager =
+                    appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
                 VideoCompanionEngine(
-                    context = androidContext(),
-                    scope = get(qualifier = named(PROCESS_SCOPE)),
+                    context = appContext,
+                    scope = processScope,
                     audioMasterClock = get<AudioMasterClockAdapter>(),
                     resolver = get<SingleFlightVideoResolver>(),
                     isBlockedByPlatform = { trackId -> LiveStreamRegistry.isLive(trackId) },
+                    isMeteredProvider = { connectivityManager?.isActiveNetworkMetered == true },
+                    initialQualityPreference = VideoQualityPreference.Auto,
+                    onQualityPreferenceChanged = { preference ->
+                        processScope.launch {
+                            dataStoreManager.setVideoQuality(preference.toStorageValue())
+                        }
+                    },
                 )
             } binds arrayOf(VideoCompanionController::class)
         }

@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.maxrave.domain.mediaservice.version.AudioClockEvent
 import com.maxrave.domain.mediaservice.version.AudioMasterClock
+import com.maxrave.domain.mediaservice.version.DeviceVideoCapabilities
 import com.maxrave.domain.mediaservice.version.DiscontinuityReason
 import com.maxrave.domain.mediaservice.version.ResolvedVideoManifest
 import com.maxrave.domain.mediaservice.version.VideoAlignmentState
@@ -28,6 +29,9 @@ import com.maxrave.domain.mediaservice.version.VideoCodec
 import com.maxrave.domain.mediaservice.version.VideoCompanionController
 import com.maxrave.domain.mediaservice.version.VideoCompanionEvent
 import com.maxrave.domain.mediaservice.version.VideoFallbackReason
+import com.maxrave.domain.mediaservice.version.VideoFormatSelector
+import com.maxrave.domain.mediaservice.version.VideoQualityPreference
+import com.maxrave.domain.mediaservice.version.VideoQualityState
 import com.maxrave.domain.mediaservice.version.VideoVariant
 import com.maxrave.domain.mediaservice.version.classifyVideoAlignment
 import com.maxrave.logger.Logger
@@ -66,6 +70,10 @@ class VideoCompanionEngine(
     private val elapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val isBlockedByPlatform: (trackId: String) -> Boolean = { false },
     private val okHttpClient: OkHttpClient = OkHttpClient(),
+    private val isMeteredProvider: () -> Boolean = { false },
+    private val deviceCapabilitiesProvider: () -> DeviceVideoCapabilities = { DeviceVideoCapabilitiesScanner.get() },
+    initialQualityPreference: VideoQualityPreference = VideoQualityPreference.Auto,
+    private val onQualityPreferenceChanged: (VideoQualityPreference) -> Unit = {},
 ) : VideoCompanionController {
     /** Events pushed back to `MediaVersionSwitchCoordinator` (always fenced by `epoch`). */
     class Callbacks(
@@ -86,6 +94,14 @@ class VideoCompanionEngine(
 
     /** Observable video geometry reported by the silent companion decoder. */
     val videoSize: StateFlow<VideoSize> = _videoSize.asStateFlow()
+
+    private val _qualityState = MutableStateFlow(VideoQualityState(preference = initialQualityPreference))
+
+    /** Unified quality ladder & active variant state consumed by the NowPlaying overlay picker. */
+    override val qualityState: StateFlow<VideoQualityState> = _qualityState.asStateFlow()
+
+    private val blacklistedVariants = HashSet<Pair<Int, VideoCodec>>()
+    private var currentPreference: VideoQualityPreference = initialQualityPreference
 
     private val driftController = DriftController()
 
@@ -202,6 +218,33 @@ class VideoCompanionEngine(
                         }
                     return
                 }
+                if (isDecoderError(error) && activeVariant != null && activeManifest != null) {
+                    val failed = activeVariant!!
+                    val manifest = activeManifest!!
+                    blacklistedVariants.add(failed.height to failed.codecFamily)
+                    val stepDownPreference =
+                        if (failed.height > VideoFormatSelector.UNMETERED_AUTO_MAX_HEIGHT) {
+                            VideoQualityPreference.Fixed(VideoFormatSelector.UNMETERED_AUTO_MAX_HEIGHT)
+                        } else {
+                            currentPreference
+                        }
+                    val fallbackVariant =
+                        VideoFormatSelector.select(
+                            manifest = manifest,
+                            preference = stepDownPreference,
+                            isMetered = isMeteredProvider(),
+                            capabilities = deviceCapabilitiesProvider(),
+                            blacklistedVariants = blacklistedVariants,
+                        )
+                    if (fallbackVariant != null) {
+                        Logger.w(
+                            TAG,
+                            "epoch=$epoch track=$trackId decoder error (${error.errorCodeName}) on ${failed.height}p/${failed.codecFamily} — stepping down to ${fallbackVariant.height}p/${fallbackVariant.codecFamily}",
+                        )
+                        loadVariantIntoPlayer(epoch, trackId, assetId, manifest, fallbackVariant)
+                        return
+                    }
+                }
                 releaseInternal()
                 _events.tryEmit(VideoCompanionEvent.Failed(trackId, epoch, VideoFallbackReason.STREAM_ERROR))
                 callbacks.onFailed(trackId, epoch, VideoFallbackReason.STREAM_ERROR)
@@ -265,6 +308,35 @@ class VideoCompanionEngine(
             }
     }
 
+    override fun setQuality(preference: VideoQualityPreference) {
+        currentPreference = preference
+        onQualityPreferenceChanged(preference)
+        val manifest = activeManifest
+        val trackId = activeTrackId
+        val assetId = activeAssetId
+        if (manifest == null || trackId == null || assetId == null) {
+            publishQualityState(manifest = null, activeVariant = null)
+            return
+        }
+        val nextVariant =
+            VideoFormatSelector.select(
+                manifest = manifest,
+                preference = preference,
+                isMetered = isMeteredProvider(),
+                capabilities = deviceCapabilitiesProvider(),
+                blacklistedVariants = blacklistedVariants,
+            ) ?: return
+        if (nextVariant.itag == activeVariant?.itag && nextVariant.url == activeVariant?.url) {
+            publishQualityState(manifest, activeVariant)
+            return
+        }
+        // Pause drift ticks while swapping variants in-place (zero RPCs).
+        driftJob?.cancel()
+        driftJob = null
+        loadVariantIntoPlayer(activeEpoch, trackId, assetId, manifest, nextVariant)
+        ensureDriftLoop()
+    }
+
     private suspend fun prepareStream(
         epoch: Long,
         trackId: String,
@@ -279,7 +351,16 @@ class VideoCompanionEngine(
         if (epoch != activeEpoch || activeTrackId != trackId) return
 
         val manifest = result.getOrNull()
-        val variant = manifest?.let(::selectDefaultVariant)
+        val variant =
+            manifest?.let {
+                VideoFormatSelector.select(
+                    manifest = it,
+                    preference = currentPreference,
+                    isMetered = isMeteredProvider(),
+                    capabilities = deviceCapabilitiesProvider(),
+                    blacklistedVariants = blacklistedVariants,
+                )
+            }
         if (manifest == null || variant == null) {
             Logger.w(TAG, "epoch=$epoch track=$trackId asset=$assetId resolve returned null/error=${result.exceptionOrNull()?.message}")
             releaseInternal()
@@ -290,12 +371,25 @@ class VideoCompanionEngine(
 
         val clock = audioMasterClock.snapshot() ?: return
         activeManifest = manifest
-        activeVariant = variant
         // Pre-buffering alignment metadata: known straight from InnerTube approxDurationMs.
         activeVideoDurationMs = manifest.durationMs
         val alignment = classifyVideoAlignment(audioDurationMs = clock.durationMs, videoDurationMs = manifest.durationMs)
         _events.tryEmit(VideoCompanionEvent.AlignmentChanged(trackId, epoch, alignment))
         callbacks.onAlignmentChanged(trackId, epoch, alignment)
+
+        loadVariantIntoPlayer(epoch, trackId, assetId, manifest, variant)
+    }
+
+    private fun loadVariantIntoPlayer(
+        epoch: Long,
+        trackId: String,
+        assetId: String,
+        manifest: ResolvedVideoManifest,
+        variant: VideoVariant,
+    ) {
+        val clock = audioMasterClock.snapshot() ?: return
+        activeVariant = variant
+        publishQualityState(manifest, variant)
 
         val player = ensurePlayer()
         val rawStartMs = clock.extrapolatedPositionMs(elapsedRealtimeMs())
@@ -327,16 +421,29 @@ class VideoCompanionEngine(
         player.prepare()
         Logger.i(
             TAG,
-            "epoch=$epoch track=$trackId asset=$assetId PREPARING client=${manifest.clientProfile} itag=${variant.itag} ${variant.height}p mime=$containerMime startPos=$startPosMs lead=${driftController.seekLeadMs}ms playing=${player.playWhenReady}",
+            "epoch=$epoch track=$trackId asset=$assetId PREPARING client=${manifest.clientProfile} itag=${variant.itag} ${variant.height}p/${variant.codecFamily} mime=$containerMime startPos=$startPosMs lead=${driftController.seekLeadMs}ms playing=${player.playWhenReady}",
         )
     }
 
-    /** Temporary default until Commit 3 wires hardware-aware `VideoFormatSelector`. */
-    private fun selectDefaultVariant(manifest: ResolvedVideoManifest): VideoVariant? {
-        val eligible = manifest.variants.filter { it.height <= 1080 }
-        val pool = eligible.ifEmpty { manifest.variants }
-        return pool.firstOrNull { it.codecFamily == VideoCodec.H264 } ?: pool.firstOrNull()
+    private fun publishQualityState(
+        manifest: ResolvedVideoManifest?,
+        activeVariant: VideoVariant?,
+    ) {
+        val state =
+            VideoQualityState(
+                availableHeights = manifest?.let(VideoFormatSelector::availableHeights).orEmpty(),
+                preference = currentPreference,
+                activeVariant = activeVariant,
+                isMeteredAutoCapActive = currentPreference == VideoQualityPreference.Auto && isMeteredProvider(),
+            )
+        _qualityState.value = state
+        _sharedQualityState.value = state
     }
+
+    private fun isDecoderError(error: PlaybackException): Boolean =
+        error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
 
     private fun ensurePlayer(): ExoPlayer {
         exoPlayer?.let { return it }
@@ -522,6 +629,7 @@ class VideoCompanionEngine(
         _sharedActivePlayer.value = null
         _videoSize.value = VideoSize.UNKNOWN
         _sharedVideoSize.value = VideoSize.UNKNOWN
+        publishQualityState(manifest = null, activeVariant = null)
     }
 
     private fun clampToDuration(
@@ -549,6 +657,9 @@ class VideoCompanionEngine(
 
         private val _sharedVideoSize = MutableStateFlow(VideoSize.UNKNOWN)
         val sharedVideoSize: StateFlow<VideoSize> = _sharedVideoSize.asStateFlow()
+
+        private val _sharedQualityState = MutableStateFlow(VideoQualityState())
+        val sharedQualityState: StateFlow<VideoQualityState> = _sharedQualityState.asStateFlow()
 
         private val FORWARD_BIASED_SEEK_PARAMETERS =
             SeekParameters(
