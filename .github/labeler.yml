@@ -8,44 +8,38 @@ area:android:
       - any-glob-to-any-file:
           - 'androidApp/**'
           - 'vivoAndroidApp/**'
-          - 'composeApp/src/androidMain/**'
+          - 'composeApp/src/android*/**'
           - 'cast/**'
 
 area:desktop:
   - changed-files:
       - any-glob-to-any-file:
           - 'desktopApp/**'
-          - 'composeApp/src/desktopMain/**'
+          - 'composeApp/src/desktop*/**'
           - 'conveyor.conf'
 
 area:wasm:
   - changed-files:
       - any-glob-to-any-file:
           - 'wasmApp/**'
-          - 'composeApp/src/wasmJsMain/**'
+          - 'composeApp/src/wasm*/**'
           - 'room-wasm-stub/**'
 
 area:ios:
   - changed-files:
       - any-glob-to-any-file:
           - 'composeApp/src/iosMain/**'
-          - 'native/include/apple_remote_command.h'
-          - 'native/include/ios_audio_session.h'
-          - 'native/os/apple_remote_command.mm'
-          - 'native/audio/ios_audio_session.mm'
 
-area:engine:
+area:core:
   - changed-files:
       - any-glob-to-any-file:
-          - 'rust/**'
-          - 'Cargo.toml'
-          - 'Cargo.lock'
+          - 'core/**'
 
-area:dsp:
+area:server:
   - changed-files:
       - any-glob-to-any-file:
-          - 'native/**'
-          - 'CMakeLists.txt'
+          - 'server-rs/**'
+          - 'workers/**'
 
 area:backend:
   - changed-files:
@@ -59,11 +53,18 @@ area:ui:
           - 'composeApp/**'
           - 'streamify-modules/**'
 
+area:graphics:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'streamify-modules/streamify-graphics/**'
+          - 'docs/gpu/**'
+
 ci:
   - changed-files:
       - any-glob-to-any-file:
           - '.github/workflows/**'
           - '.github/*.yml'
+          - 'scripts/**'
 
 documentation:
   - changed-files:
@@ -76,4 +77,6 @@ dependencies:
   - changed-files:
       - any-glob-to-any-file:
           - 'gradle/libs.versions.toml'
-          - 'rust/Cargo.lock'
+          - 'gradle/verification-metadata.xml'
+          - 'server-rs/Cargo.toml'
+          - 'server-rs/Cargo.lock'

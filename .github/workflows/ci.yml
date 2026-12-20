@@ -183,6 +183,88 @@ jobs:
       - name: Koin service-locator guardrail
         run: python3 scripts/check_service_locator.py
 
+      # Deterministic PR digest (advisory, zero-dependency Python script backed
+      # by docs/SYSTEMS.md). Writes to $GITHUB_STEP_SUMMARY on every PR and
+      # uploads the markdown so the non-blocking pr-digest job can update one
+      # sticky comment on same-repo PRs.
+      - name: PR digest (deterministic)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python3 scripts/pr_digest.py \
+            --base "origin/${PR_BASE_REF}" \
+            --head HEAD \
+            --base-ref "${PR_BASE_REF}" \
+            --title "${PR_TITLE}" \
+            --output /tmp/pr-digest.md \
+            --summary
+
+      - name: Upload PR digest artifact
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-digest-md
+          path: /tmp/pr-digest.md
+          retention-days: 1
+
+      # Staged workflow lint: catches YAML/expression bugs on .github/workflows.
+      # Kept continue-on-error on initial rollout until pre-existing findings
+      # (if any) are cleared; switch to blocking once green on main.
+      - name: Workflow lint (actionlint, staged)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash | bash -s -- latest /tmp
+          /tmp/actionlint -color
+
+  # Non-blocking sticky PR comment for same-repo PRs only. Keeps least-privilege
+  # contents: read on every build/test job and is NOT in ci-gate's needs list.
+  pr-digest:
+    name: "PR Digest Comment"
+    needs: [preflight]
+    if: >-
+      always() &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Download PR digest artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pr-digest-md
+          path: /tmp/pr-digest
+
+      - name: Upsert sticky PR digest comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- streamify-pr-digest -->';
+            const body = fs.readFileSync('/tmp/pr-digest/pr-digest.md', 'utf8');
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find(
+              (c) => c.user?.type === 'Bot' && c.body?.includes(marker)
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner, repo, comment_id: existing.id, body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number, body,
+              });
+            }
+
   # =========================================================================
   # TIER 2: Modular Domain Shards (Reusable Workflows, parallel dispatch)
   # =========================================================================
