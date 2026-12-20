@@ -268,6 +268,10 @@ class MediaVersionSwitchCoordinator(
             _override.value = TrackMediaModeOverride(queueItemId = queueItemId, mode = requestedMode)
             if (requestedMode == MediaVersionMode.VIDEO) {
                 commitStartedMonoMs = monotonicMillis()
+                // BitChord parity: always lock audio to YouTube's own stream for this videoId
+                // while video mode is active so intros, outros, and tempo never mismatch.
+                val engagedOverride = audioSyncOverrideTrackId != queueItemId
+                audioSyncOverrideTrackId = queueItemId
                 _state.value =
                     MediaVersionSwitchState(
                         queueItemId = queueItemId,
@@ -276,8 +280,11 @@ class MediaVersionSwitchCoordinator(
                         phase = SwitchPhase.WAITING_FIRST_FRAME,
                         videoFrameRendered = false,
                         isVideoAvailableForCurrentTrack = _state.value.isVideoAvailableForCurrentTrack,
-                        isAudioSyncOverrideActive = audioSyncOverrideTrackId == queueItemId,
+                        isAudioSyncOverrideActive = true,
                     )
+                if (engagedOverride) {
+                    onAudioSyncOverrideChanged(queueItemId, true)
+                }
                 companion.startVideo(epoch = epoch, trackId = queueItemId, assetId = queueItemId)
                 startFirstFrameWatchdog(queueItemId = queueItemId, epoch = epoch)
             } else {

@@ -298,9 +298,43 @@ class SharedViewModel(
             },
             onToast = { message -> makeToast(message) },
             companionController = videoCompanionController,
-            onAudioSyncOverrideChanged = { _, useYouTubeAudio ->
-                if (useYouTubeAudio) {
-                    makeToast("Audio synced to video for this track")
+            onAudioSyncOverrideChanged = { trackId, useYouTubeAudio ->
+                viewModelScope.launch {
+                    val currentItem = mediaPlayerHandler.nowPlayingState.value.mediaItem
+                    val cleanId = currentItem.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+                    if (cleanId != trackId) return@launch
+                    val isLocalUri =
+                        currentItem.uri?.startsWith("file://") == true ||
+                            currentItem.uri?.startsWith("content://") == true
+                    if (isLocalUri) return@launch
+
+                    val audioKey = MediaStreamKey.forLeg(cleanId, StreamLeg.AUDIO)
+                    val targetUri =
+                        if (useYouTubeAudio) {
+                            streamRepository.getYouTubeStreamOnly(dataStoreManager, trackId) ?: return@launch
+                        } else {
+                            audioKey.streamUri
+                        }
+
+                    // Re-check identity & override state after the suspend call so rapid skips never race.
+                    val liveItem = mediaPlayerHandler.nowPlayingState.value.mediaItem
+                    val liveCleanId = liveItem.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+                    if (liveCleanId != trackId) return@launch
+                    if (mediaVersionSwitchState.value.isAudioSyncOverrideActive != useYouTubeAudio) return@launch
+
+                    val positionMs = mediaPlayerHandler.player.currentPosition.coerceAtLeast(0L)
+                    val playWhenReady = mediaPlayerHandler.player.playWhenReady
+                    mediaPlayerHandler.player.replaceCurrentMediaItem(
+                        mediaItem =
+                            liveItem.copy(
+                                mediaId = audioKey.cleanId,
+                                uri = targetUri,
+                                customCacheKey = audioKey.cacheKey,
+                                mediaVersion = MediaVersion.AUDIO_ONLY,
+                            ),
+                        startPositionMs = positionMs,
+                        playWhenReady = playWhenReady,
+                    )
                 }
             },
         )
