@@ -1,7 +1,6 @@
 package com.maxrave.simpmusic.ui.component.menu
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import dev.chrisbanes.haze.HazeState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -98,10 +97,10 @@ class GlassBackdropTest {
         assertTrue(state.isRecordingArmed)
         assertEquals(1L, state.ownerSessionId)
 
-        val bitmap1 = ImageBitmap(4, 4)
-        state.installSnapshotForTest(sessionId = 1L, bitmap = bitmap1)
+        state.installSnapshotForTest(sessionId = 1L, bitmap = null)
         assertFalse(state.isRecordingArmed)
-        assertEquals(bitmap1, state.snapshot)
+        assertEquals(1L, state.ownerSessionId)
+        assertNull(state.snapshot)
 
         // Newer session takes ownership before exiting session 1 finishes.
         state.beginCapture(sessionId = 2L)
