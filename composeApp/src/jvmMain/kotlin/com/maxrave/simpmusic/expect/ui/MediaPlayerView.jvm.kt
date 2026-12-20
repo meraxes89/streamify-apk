@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import com.maxrave.domain.data.model.metadata.Lyrics
 import com.maxrave.domain.data.model.streams.TimeLine
+import com.maxrave.domain.mediaservice.version.SurfacePriority
 import com.maxrave.media_jvm_ui.ui.MediaPlayerViewWithSubtitleJvm
 import com.maxrave.media_jvm_ui.ui.MediaPlayerViewWithUrl
 import com.maxrave.media_jvm_ui.ui.rememberVideoAspectRatioJvm
@@ -43,6 +44,9 @@ actual fun MediaPlayerViewWithSubtitle(
     translatedTextStyle: TextStyle,
     useTextureView: Boolean,
     onFirstFrame: () -> Unit,
+    surfacePriority: SurfacePriority,
+    showVideoShutter: Boolean?,
+    useCompanionVideoEngine: Boolean,
 ) {
     MediaPlayerViewWithSubtitleJvm(
         playerName = playerName,

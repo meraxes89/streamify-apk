@@ -53,6 +53,8 @@ import com.maxrave.domain.mediaservice.version.MediaVersionMode
 import com.maxrave.domain.mediaservice.version.MediaVersionSwitchCoordinator
 import com.maxrave.domain.mediaservice.version.MediaVersionSwitchState
 import com.maxrave.domain.mediaservice.version.TrackMediaModeOverride
+import com.maxrave.domain.mediaservice.version.VideoCompanionController
+import com.maxrave.domain.mediaservice.version.VideoCompanionEvent
 import com.maxrave.domain.mediaservice.handler.DownloadHandler
 import com.maxrave.domain.mediaservice.handler.NowPlayingTrackState
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
@@ -175,6 +177,7 @@ class SharedViewModel(
     private val lyricsCanvasRepository: LyricsCanvasRepository,
     private val cacheRepository: CacheRepository,
     private val discordRepository: DiscordRepository,
+    private val videoCompanionController: VideoCompanionController? = null,
 ) : BaseViewModel() {
     private var isFirstLiked: Boolean = false
     private var isFirstMiniplayer: Boolean = false
@@ -204,6 +207,37 @@ class SharedViewModel(
         getKoin().getOrNull()
     }
     private val commandArbiter: PlaybackCommandArbiter by inject()
+    private val companionEventsJob: Job? =
+        videoCompanionController?.events?.let { events ->
+            viewModelScope.launch {
+                events.collect { event ->
+                    when (event) {
+                        is VideoCompanionEvent.FirstFrame -> {
+                            mediaVersionSwitchCoordinator.onVideoFirstFrameRendered(
+                                queueItemId = event.trackId,
+                                switchGeneration = event.epoch,
+                            )
+                        }
+
+                        is VideoCompanionEvent.AlignmentChanged -> {
+                            mediaVersionSwitchCoordinator.onAlignmentChanged(
+                                queueItemId = event.trackId,
+                                alignment = event.alignment,
+                                switchGeneration = event.epoch,
+                            )
+                        }
+
+                        is VideoCompanionEvent.Failed -> {
+                            mediaVersionSwitchCoordinator.onVideoStreamFailed(
+                                queueItemId = event.trackId,
+                                reason = event.reason,
+                                switchGeneration = event.epoch,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     val mediaVersionSwitchCoordinator: MediaVersionSwitchCoordinator by lazy {
         MediaVersionSwitchCoordinator(
             scope = viewModelScope,
@@ -261,6 +295,7 @@ class SharedViewModel(
                 )
             },
             onToast = { message -> makeToast(message) },
+            companionController = videoCompanionController,
         )
     }
     val mediaVersionSwitchState: StateFlow<MediaVersionSwitchState>

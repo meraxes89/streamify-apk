@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.maxrave.common.Config.MAIN_PLAYER
+import com.maxrave.domain.mediaservice.version.SurfacePriority
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.extension.LeftToRight
@@ -193,6 +194,8 @@ fun FullscreenPlayer(
             isInPipMode = isInPipMode,
             mainTextStyle = typo().bodyLarge,
             translatedTextStyle = typo().bodyMedium,
+            surfacePriority = if (isInPipMode) SurfacePriority.PIP else SurfacePriority.FULLSCREEN,
+            useCompanionVideoEngine = true,
         )
         if (!isInPipMode) {
             Row(Modifier.fillMaxSize()) {

@@ -3,8 +3,13 @@ package com.maxrave.media3.ui
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.os.Build
+import android.view.TextureView
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +44,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -68,10 +74,13 @@ import com.maxrave.domain.data.model.metadata.Lyrics
 import com.maxrave.domain.data.model.streams.TimeLine
 import com.maxrave.domain.data.model.ui.ScreenSizeInfo
 import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.mediaservice.version.SurfaceOwnerToken
+import com.maxrave.domain.mediaservice.version.SurfacePriority
 import com.maxrave.logger.Logger
 import com.maxrave.media3.ui.extension.KeepScreenOn
 import org.koin.compose.koinInject
 import org.koin.core.qualifier.named
+import java.util.UUID
 import kotlin.math.roundToInt
 
 private val RICH_SYNC_TIMESTAMP_REGEX = Regex("""<\d{2}:\d{2}\.\d{2,3}>\s*""")
@@ -256,6 +265,9 @@ fun MediaPlayerViewWithSubtitle(
     translatedTextStyle: TextStyle,
     useTextureView: Boolean = false,
     onFirstFrame: () -> Unit = {},
+    surfaceRegistry: SurfaceRegistry? = null,
+    surfacePriority: SurfacePriority = SurfacePriority.INLINE,
+    showVideoShutter: Boolean? = null,
 ) {
     val player: Player = koinInject(named(playerName))
 
@@ -450,53 +462,111 @@ fun MediaPlayerViewWithSubtitle(
         contentAlignment = Alignment.Center,
     ) {
         KeepScreenOn()
-        Crossfade(showArtwork) {
-            if (it) {
-                AsyncImage(
-                    model =
-                        ImageRequest
-                            .Builder(LocalContext.current)
-                            .data(
-                                artworkUri,
-                            ).diskCachePolicy(CachePolicy.ENABLED)
-                            .diskCacheKey(
-                                artworkUri,
-                            ).crossfade(550)
-                            .build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.FillHeight,
-                    modifier =
-                        Modifier
-                            .fillMaxHeight()
-                            .align(Alignment.Center),
+        if (surfaceRegistry != null) {
+            // Companion video mode: persistent TextureView owned by SurfaceRegistry.
+            // Never wrapped in Crossfade(showArtwork), so transient track updates cannot tear down the surface.
+            val ownerToken = remember { SurfaceOwnerToken(UUID.randomUUID().toString()) }
+            DisposableEffect(surfaceRegistry, ownerToken) {
+                onDispose {
+                    surfaceRegistry.release(ownerToken)
+                }
+            }
+            Box(
+                modifier =
+                    Modifier
+                        .wrapContentSize()
+                        .aspectRatio(presentationState.videoSizeDp?.let { it.width / it.height } ?: 16f / 9)
+                        .align(Alignment.Center),
+            ) {
+                AndroidView(
+                    factory = { viewContext ->
+                        TextureView(viewContext).also { textureView ->
+                            surfaceRegistry.claim(ownerToken, surfacePriority, textureView)
+                        }
+                    },
+                    update = { textureView ->
+                        surfaceRegistry.claim(ownerToken, surfacePriority, textureView)
+                    },
+                    modifier = Modifier.matchParentSize(),
                 )
-            } else {
-                var sawCoverSurface by remember(player) { mutableStateOf(presentationState.coverSurface) }
-                LaunchedEffect(presentationState.coverSurface) {
-                    if (presentationState.coverSurface) {
-                        sawCoverSurface = true
-                    } else if (sawCoverSurface) {
-                        sawCoverSurface = false
-                        onFirstFrame()
+                AnimatedVisibility(
+                    visible = showVideoShutter ?: false,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(220)),
+                    modifier = Modifier.matchParentSize(),
+                ) {
+                    Box(Modifier.matchParentSize().background(Color.Black)) {
+                        if (artworkUri != null) {
+                            AsyncImage(
+                                model =
+                                    ImageRequest
+                                        .Builder(LocalContext.current)
+                                        .data(artworkUri)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .diskCacheKey(artworkUri)
+                                        .crossfade(300)
+                                        .build(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
                     }
                 }
-                PlayerSurface(
-                    player = player,
-                    surfaceType = if (useTextureView) SURFACE_TYPE_TEXTURE_VIEW else SURFACE_TYPE_SURFACE_VIEW,
-                    modifier =
-                        Modifier
-                            .wrapContentSize()
-                            // The size the player already has, not a listener waiting for a change:
-                            // the Full build's session player is a CastPlayer, which only reports a
-                            // size that differs from its last one, so a view composed mid-video
-                            // (Now Playing reopened after fullscreen) never heard it and sat at 16:9.
-                            .aspectRatio(presentationState.videoSizeDp?.let { it.width / it.height } ?: 16f / 9)
-                            .align(Alignment.Center),
-                )
+            }
+        } else {
+            Crossfade(showArtwork) {
+                if (it) {
+                    AsyncImage(
+                        model =
+                            ImageRequest
+                                .Builder(LocalContext.current)
+                                .data(
+                                    artworkUri,
+                                ).diskCachePolicy(CachePolicy.ENABLED)
+                                .diskCacheKey(
+                                    artworkUri,
+                                ).crossfade(550)
+                                .build(),
+                        contentDescription = null,
+                        contentScale = ContentScale.FillHeight,
+                        modifier =
+                            Modifier
+                                .fillMaxHeight()
+                                .align(Alignment.Center),
+                    )
+                } else {
+                    var sawCoverSurface by remember(player) { mutableStateOf(presentationState.coverSurface) }
+                    LaunchedEffect(presentationState.coverSurface) {
+                        if (presentationState.coverSurface) {
+                            sawCoverSurface = true
+                        } else if (sawCoverSurface) {
+                            sawCoverSurface = false
+                            onFirstFrame()
+                        }
+                    }
+                    Box(
+                        modifier =
+                            Modifier
+                                .wrapContentSize()
+                                // The size the player already has, not a listener waiting for a change:
+                                // the Full build's session player is a CastPlayer, which only reports a
+                                // size that differs from its last one, so a view composed mid-video
+                                // (Now Playing reopened after fullscreen) never heard it and sat at 16:9.
+                                .aspectRatio(presentationState.videoSizeDp?.let { it.width / it.height } ?: 16f / 9)
+                                .align(Alignment.Center),
+                    ) {
+                        PlayerSurface(
+                            player = player,
+                            surfaceType = if (useTextureView) SURFACE_TYPE_TEXTURE_VIEW else SURFACE_TYPE_SURFACE_VIEW,
+                            modifier = Modifier.matchParentSize(),
+                        )
 
-                if (presentationState.coverSurface) {
-                    // Cover the surface that is being prepared with a shutter
-                    Box(Modifier.background(Color.Black))
+                        if (presentationState.coverSurface) {
+                            // Cover the surface that is being prepared with a shutter
+                            Box(Modifier.matchParentSize().background(Color.Black))
+                        }
+                    }
                 }
             }
         }

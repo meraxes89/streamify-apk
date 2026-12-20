@@ -74,6 +74,7 @@ enum class VideoFallbackReason {
     VIDEO_UNAVAILABLE,
     STREAM_ERROR,
     LEASE_REJECTED,
+    FIRST_FRAME_TIMEOUT,
 }
 
 /** Single-source surface state machine driving TextureView mount, shutter, and scrubber pulse. */
@@ -87,6 +88,7 @@ sealed interface VideoSurfaceState {
 
     data class VideoRendering(
         val key: CanonicalTrackKey,
+        val alignment: VideoAlignmentState = VideoAlignmentState(),
     ) : VideoSurfaceState
 
     data class VideoFailedFallback(
@@ -104,6 +106,7 @@ data class MediaVersionSwitchState(
     val videoFrameRendered: Boolean = false,
     val isVideoAvailableForCurrentTrack: Boolean = true,
     val failureReason: VideoFallbackReason? = null,
+    val alignment: VideoAlignmentState = VideoAlignmentState(),
 ) {
     /** Drives `AppleMusicThinSlider(loading = ...)`. True from Frame 0 until ready + first frame. */
     val isScrubberLoading: Boolean
@@ -139,7 +142,7 @@ data class MediaVersionSwitchState(
                 }
 
                 targetMode == MediaVersionMode.VIDEO -> {
-                    VideoSurfaceState.VideoRendering(key = key)
+                    VideoSurfaceState.VideoRendering(key = key, alignment = alignment)
                 }
 
                 else -> {
@@ -181,6 +184,7 @@ class MediaVersionSwitchCoordinator(
     private val resolveDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val firstFrameWatchdogMs: Long = FIRST_FRAME_WATCHDOG_MS,
     private val monotonicMillis: () -> Long = defaultMonotonicClock(),
+    private val companionController: VideoCompanionController? = null,
 ) {
     private val _state = MutableStateFlow(MediaVersionSwitchState())
     val state: StateFlow<MediaVersionSwitchState> = _state.asStateFlow()
@@ -208,6 +212,7 @@ class MediaVersionSwitchCoordinator(
         watchdogJob?.cancel()
         watchdogJob = null
         commitStartedMonoMs = null
+        companionController?.stopVideo(switchEpoch)
         if (_override.value?.queueItemId != newQueueItemId) {
             _override.value = null
         }
@@ -252,6 +257,37 @@ class MediaVersionSwitchCoordinator(
         watchdogJob?.cancel()
         watchdogJob = null
         commitStartedMonoMs = null
+
+        val companion = companionController
+        if (companion != null) {
+            _override.value = TrackMediaModeOverride(queueItemId = queueItemId, mode = requestedMode)
+            if (requestedMode == MediaVersionMode.VIDEO) {
+                commitStartedMonoMs = monotonicMillis()
+                _state.value =
+                    MediaVersionSwitchState(
+                        queueItemId = queueItemId,
+                        switchEpoch = epoch,
+                        targetMode = MediaVersionMode.VIDEO,
+                        phase = SwitchPhase.WAITING_FIRST_FRAME,
+                        videoFrameRendered = false,
+                        isVideoAvailableForCurrentTrack = _state.value.isVideoAvailableForCurrentTrack,
+                    )
+                companion.startVideo(epoch = epoch, trackId = queueItemId, assetId = queueItemId)
+                startFirstFrameWatchdog(queueItemId = queueItemId, epoch = epoch)
+            } else {
+                companion.stopVideo(epoch = epoch)
+                _state.value =
+                    MediaVersionSwitchState(
+                        queueItemId = queueItemId,
+                        switchEpoch = epoch,
+                        targetMode = MediaVersionMode.AUDIO,
+                        phase = SwitchPhase.IDLE,
+                        videoFrameRendered = false,
+                        isVideoAvailableForCurrentTrack = _state.value.isVideoAvailableForCurrentTrack,
+                    )
+            }
+            return
+        }
 
         _state.value =
             MediaVersionSwitchState(
@@ -382,16 +418,31 @@ class MediaVersionSwitchCoordinator(
         _state.value = current.copy(phase = SwitchPhase.IDLE, videoFrameRendered = true, failureReason = null)
     }
 
+    /** Updates alignment metadata for the active video generation without touching audio. */
+    fun onAlignmentChanged(
+        queueItemId: String,
+        alignment: VideoAlignmentState,
+        switchGeneration: Long? = null,
+    ) {
+        val current = _state.value
+        if (current.queueItemId != queueItemId) return
+        if (switchGeneration != null && switchGeneration != current.switchEpoch) return
+        _state.value = current.copy(alignment = alignment)
+    }
+
     /** Transitions the active track to [VideoSurfaceState.VideoFailedFallback] after a video-leg error. */
     fun onVideoStreamFailed(
         queueItemId: String,
         reason: VideoFallbackReason = VideoFallbackReason.STREAM_ERROR,
+        switchGeneration: Long? = null,
     ) {
         val current = _state.value
         if (current.queueItemId != queueItemId) return
+        if (switchGeneration != null && switchGeneration != current.switchEpoch) return
         watchdogJob?.cancel()
         watchdogJob = null
         commitStartedMonoMs = null
+        companionController?.stopVideo(current.switchEpoch)
         _override.value = TrackMediaModeOverride(queueItemId = queueItemId, mode = MediaVersionMode.AUDIO)
         _state.value =
             current.copy(
@@ -414,7 +465,20 @@ class MediaVersionSwitchCoordinator(
                 if (_state.value.phase != SwitchPhase.WAITING_FIRST_FRAME) return@launch
                 telemetry.onFirstFrameTimeout(queueItemId = queueItemId, switchEpoch = epoch)
                 commitStartedMonoMs = null
-                _state.value = _state.value.copy(phase = SwitchPhase.IDLE, videoFrameRendered = true)
+                val companion = companionController
+                if (companion != null) {
+                    companion.stopVideo(epoch)
+                    _override.value = TrackMediaModeOverride(queueItemId = queueItemId, mode = MediaVersionMode.AUDIO)
+                    _state.value =
+                        _state.value.copy(
+                            targetMode = MediaVersionMode.AUDIO,
+                            phase = SwitchPhase.FAILED,
+                            videoFrameRendered = false,
+                            failureReason = VideoFallbackReason.FIRST_FRAME_TIMEOUT,
+                        )
+                } else {
+                    _state.value = _state.value.copy(phase = SwitchPhase.IDLE, videoFrameRendered = true)
+                }
             }
     }
 

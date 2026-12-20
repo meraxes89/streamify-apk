@@ -3,17 +3,26 @@ package com.maxrave.simpmusic.expect.ui
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.data.model.metadata.Lyrics
 import com.maxrave.domain.data.model.streams.TimeLine
+import com.maxrave.domain.mediaservice.version.SurfacePriority
+import com.maxrave.media3.ui.DefaultSurfaceRegistry
 import com.maxrave.media3.ui.MediaPlayerView
 import com.maxrave.media3.ui.MediaPlayerViewWithSubtitle
+import com.maxrave.media3.video.VideoCompanionEngine
 import com.maxrave.simpmusic.extension.findActivity
 import com.maxrave.simpmusic.extension.getScreenSizeInfo
 import com.maxrave.simpmusic.ui.theme.typo
+
+/** Process-shared surface registry coordinating INLINE < FULLSCREEN < PIP ownership. */
+private val sharedSurfaceRegistry = DefaultSurfaceRegistry()
 
 @Composable
 actual fun MediaPlayerView(
@@ -52,7 +61,19 @@ actual fun MediaPlayerViewWithSubtitle(
     translatedTextStyle: TextStyle,
     useTextureView: Boolean,
     onFirstFrame: () -> Unit,
+    surfacePriority: SurfacePriority,
+    showVideoShutter: Boolean?,
+    useCompanionVideoEngine: Boolean,
 ) {
+    val engineRegistered by VideoCompanionEngine.isEngineRegistered.collectAsStateWithLifecycle()
+    val useCompanion = useCompanionVideoEngine && engineRegistered
+    LaunchedEffect(useCompanion) {
+        if (!useCompanion) return@LaunchedEffect
+        VideoCompanionEngine.sharedActivePlayer.collect { player ->
+            sharedSurfaceRegistry.bindPlayer(player)
+        }
+    }
+    val surfaceRegistry = if (useCompanion) sharedSurfaceRegistry else null
     MediaPlayerViewWithSubtitle(
         playerName = playerName,
         modifier = modifier,
@@ -69,5 +90,8 @@ actual fun MediaPlayerViewWithSubtitle(
         translatedTextStyle = typo().bodyMedium,
         useTextureView = useTextureView,
         onFirstFrame = onFirstFrame,
+        surfaceRegistry = surfaceRegistry,
+        surfacePriority = surfacePriority,
+        showVideoShutter = showVideoShutter,
     )
 }

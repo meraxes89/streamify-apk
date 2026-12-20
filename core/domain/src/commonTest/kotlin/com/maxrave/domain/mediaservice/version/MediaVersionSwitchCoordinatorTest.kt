@@ -291,4 +291,137 @@ class MediaVersionSwitchCoordinatorTest {
             assertEquals(MediaVersionMode.AUDIO, coordinator.override.value?.mode)
             assertFalse(coordinator.state.value.showVideoLoadingShutter)
         }
+
+    @Test
+    fun v9_companionModeNeverCallsCommitSwapAndHandlesTimeoutAsFallback() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val arbiter = PlaybackCommandArbiter()
+            val started = mutableListOf<Triple<Long, String, String>>()
+            val stopped = mutableListOf<Long>()
+            var commitCount = 0
+            var resolveCount = 0
+            val companion =
+                object : VideoCompanionController {
+                    override fun startVideo(
+                        epoch: Long,
+                        trackId: String,
+                        assetId: String,
+                    ) {
+                        started += Triple(epoch, trackId, assetId)
+                    }
+
+                    override fun stopVideo(epoch: Long) {
+                        stopped += epoch
+                    }
+                }
+            val coordinator =
+                MediaVersionSwitchCoordinator(
+                    scope = TestScope(dispatcher),
+                    arbiter = arbiter,
+                    resolveMediaItem = { _, _ ->
+                        resolveCount++
+                        sampleItem("should_not_run")
+                    },
+                    sampleLivePlayback = { LivePlaybackSnapshot(positionMs = 0L, playWhenReady = true) },
+                    commitSwap = { commitCount++ },
+                    resolveDispatcher = dispatcher,
+                    companionController = companion,
+                )
+
+            coordinator.onQueueItemChanged("q_1", globalWatchVideo = false)
+            coordinator.switchTo("q_1", MediaVersionMode.VIDEO)
+            testScheduler.runCurrent()
+
+            assertEquals(0, commitCount)
+            assertEquals(0, resolveCount)
+            assertEquals(1, started.size)
+            val activeEpoch = started.single().first
+            assertIs<VideoSurfaceState.PreparingVideo>(coordinator.state.value.videoSurfaceState)
+
+            // Stale error/alignment from a different generation must be ignored.
+            coordinator.onVideoStreamFailed("q_1", VideoFallbackReason.STREAM_ERROR, switchGeneration = activeEpoch - 1L)
+            coordinator.onAlignmentChanged(
+                "q_1",
+                VideoAlignmentState(kind = VideoAlignmentKind.DIVERGENT_MASTER, durationDeltaMs = 15_000L),
+                switchGeneration = activeEpoch - 1L,
+            )
+            assertIs<VideoSurfaceState.PreparingVideo>(coordinator.state.value.videoSurfaceState)
+            assertEquals(VideoAlignmentKind.UNKNOWN, coordinator.state.value.alignment.kind)
+
+            // Watchdog expiry in companion mode must fail cleanly to fallback, never lift a black shutter.
+            testScheduler.advanceTimeBy(MediaVersionSwitchCoordinator.FIRST_FRAME_WATCHDOG_MS)
+            testScheduler.runCurrent()
+            val fallback = assertIs<VideoSurfaceState.VideoFailedFallback>(coordinator.state.value.videoSurfaceState)
+            assertEquals(VideoFallbackReason.FIRST_FRAME_TIMEOUT, fallback.reason)
+            assertEquals(MediaVersionMode.AUDIO, coordinator.override.value?.mode)
+            assertTrue(stopped.contains(activeEpoch))
+        }
+
+    @Test
+    fun v10_companionModeAlignmentAndTrackChangeLifecycle() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val arbiter = PlaybackCommandArbiter()
+            val stopped = mutableListOf<Long>()
+            val companion =
+                object : VideoCompanionController {
+                    override fun startVideo(
+                        epoch: Long,
+                        trackId: String,
+                        assetId: String,
+                    ) = Unit
+
+                    override fun stopVideo(epoch: Long) {
+                        stopped += epoch
+                    }
+                }
+            val coordinator =
+                MediaVersionSwitchCoordinator(
+                    scope = TestScope(dispatcher),
+                    arbiter = arbiter,
+                    resolveMediaItem = { _, _ -> null },
+                    sampleLivePlayback = { LivePlaybackSnapshot(positionMs = 0L, playWhenReady = true) },
+                    commitSwap = {},
+                    resolveDispatcher = dispatcher,
+                    companionController = companion,
+                )
+
+            coordinator.onQueueItemChanged("q_1")
+            coordinator.switchTo("q_1", MediaVersionMode.VIDEO)
+            val epoch = coordinator.state.value.switchEpoch
+            coordinator.onVideoFirstFrameRendered("q_1", switchGeneration = epoch)
+            val alignment = classifyVideoAlignment(audioDurationMs = 200_000L, videoDurationMs = 212_000L)
+            coordinator.onAlignmentChanged("q_1", alignment, switchGeneration = epoch)
+
+            val rendering = assertIs<VideoSurfaceState.VideoRendering>(coordinator.state.value.videoSurfaceState)
+            assertEquals(VideoAlignmentKind.DIVERGENT_MASTER, rendering.alignment.kind)
+            assertEquals(12_000L, rendering.alignment.durationDeltaMs)
+
+            coordinator.onQueueItemChanged("q_2")
+            assertEquals(VideoAlignmentKind.UNKNOWN, coordinator.state.value.alignment.kind)
+            assertTrue(stopped.isNotEmpty())
+        }
+
+    @Test
+    fun v11_audioClockExtrapolationAndAlignmentClassifier() {
+        val playing =
+            AudioClockSnapshot(
+                mediaId = "q_1",
+                positionMs = 10_000L,
+                durationMs = 200_000L,
+                isPlaying = true,
+                isBuffering = false,
+                playbackSpeed = 1.5f,
+                capturedAtElapsedMs = 1_000L,
+            )
+        assertEquals(13_000L, playing.extrapolatedPositionMs(3_000L))
+        assertEquals(10_000L, playing.copy(isPlaying = false).extrapolatedPositionMs(3_000L))
+        assertEquals(10_000L, playing.copy(isBuffering = true).extrapolatedPositionMs(3_000L))
+
+        assertEquals(VideoAlignmentKind.LOCKSTEP_MATCH, classifyVideoAlignment(200_000L, 202_500L).kind)
+        assertEquals(VideoAlignmentKind.DIVERGENT_MASTER, classifyVideoAlignment(200_000L, 203_500L).kind)
+        assertEquals(VideoAlignmentKind.UNKNOWN, classifyVideoAlignment(null, 200_000L).kind)
+        assertEquals(VideoAlignmentKind.UNKNOWN, classifyVideoAlignment(200_000L, 0L).kind)
+    }
 }
