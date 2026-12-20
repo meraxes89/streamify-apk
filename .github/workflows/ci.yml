@@ -31,11 +31,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      run_tier1:
-        description: "Run Tier 1 minified-emulator gate (manual pre-merge validation; PRs unaffected)"
-        type: boolean
-        default: false
 
 # Branch-isolated concurrency:
 # Isolate runs by branch (head_ref on PRs, ref_name on push).
@@ -200,19 +195,12 @@ jobs:
       needs.preflight.outputs.run_android == 'true'
     uses: ./.github/workflows/_ci-android.yml
 
-  # Tier 1 (Trap 4): R8 ciMinified APK on a KVM emulator. Merge-queue/main
-  # only — PRs keep the Tier 0 budget; the queue head pays for realism.
-  # Skipped on PRs, and ci-gate treats skipped as pass.
-  tier1-emulator:
-    name: "Tier 1 Minified Emulator"
-    needs: [preflight]
-    if: |
-      always() &&
-      needs.preflight.result == 'success' &&
-      needs.preflight.outputs.run_android == 'true' &&
-      (github.event_name == 'merge_group' || github.event_name == 'push' ||
-       (github.event_name == 'workflow_dispatch' && inputs.run_tier1 == true))
-    uses: ./.github/workflows/_ci-emulator.yml
+  # NOTE: the minified-emulator test tiers (Trap 4) intentionally do NOT run
+  # in this hub anymore — not on PRs, merge_group, or push to main. Both
+  # emulator tiers run solely in nightly-deep-matrix.yml (nightly schedule +
+  # workflow_dispatch from any branch via its run_tier1/run_tier2 inputs).
+  # Merges are gated here by the Tier 0 shards + ci-gate only; emulator
+  # regressions surface in the nightly run, not by blocking the queue.
 
   desktop:
     name: "Desktop"
@@ -339,7 +327,7 @@ jobs:
     name: "CI gate (blocking)"
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [preflight, android, desktop, wasm, graphics, supabase-rls, tier1-emulator]
+    needs: [preflight, android, desktop, wasm, graphics, supabase-rls]
     if: always()
     steps:
       - name: Evaluate all shards (pass on success or skipped, fail otherwise)

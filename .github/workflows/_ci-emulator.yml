@@ -1,20 +1,42 @@
 # ============================================================================
-# _ci-emulator.yml — Tier 1 minified-emulator gate (Trap 4).
+# _ci-emulator.yml — minified-emulator test tiers (Trap 4).
 #
-# Callable ONLY via workflow_call, from ci.yml on merge_group / push-to-main
-# (never on PRs: PR latency stays at the Tier 0 budget). Builds the
-# `ciMinified` variant (release R8/shrink, debuggable, CI_FAIL_FAST +
-# CI_OFFLINE_SEED on), instruments it on a KVM x86_64 emulator, then fails
-# on any FATAL EXCEPTION / ANR / native fatal signal in logcat.
+# Callable ONLY via workflow_call, from nightly-deep-matrix.yml. The emulator
+# tiers deliberately do NOT run in the ci.yml hub anymore (not on PRs,
+# merge_group, or push to main): both tiers execute solely in the nightly
+# workflow — on its schedule, or via workflow_dispatch from any branch
+# (run_tier1 / run_tier2 inputs there). Builds the `ciMinified` variant
+# (release R8/shrink, debuggable, CI_FAIL_FAST + CI_OFFLINE_SEED on),
+# instruments it on a KVM x86_64 emulator, then fails on any FATAL EXCEPTION
+# / ANR / native fatal signal in logcat.
+#
+# Inputs:
+#   suite           tier1 (smoke subset: LaunchSmoke + Tier1Journeys +
+#                   all-screens smoke + critical flows) or tier2 (full
+#                   androidTest suite on the minified APK).
+#   include_parity  when true (Tier 1 lane), also runs crash-only lint and
+#                   the vivo release-APK parity check; Tier 2 disables both
+#                   to avoid paying the lint/vivo cost per deep run.
 #
 # vivoAndroidApp has no x86_64 ABI, so it cannot run here; it gets an
 # assembleRelease + APK-integrity parity check instead (full boot coverage
 # for the signed vivo APK is Tier 3's job via device-lab style checks).
 # ============================================================================
-name: CI Tier 1 Minified Emulator
+name: CI Minified Emulator Tiers
 
 on:
   workflow_call:
+    inputs:
+      suite:
+        description: "Emulator suite to run: tier1 (subset) or tier2 (full)"
+        type: string
+        required: false
+        default: tier1
+      include_parity:
+        description: "Also run crash-only lint + vivo APK parity"
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -23,7 +45,7 @@ jobs:
   emulator-minified:
     name: "R8 ciMinified emulator journeys (API 34)"
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -50,6 +72,7 @@ jobs:
       # is populated from the first report via :androidApp:updateLintCiMinifiedBaseline
       # — then remove continue-on-error so fatal crash checks block the queue.
       - name: Crash-only Android Lint on ciMinified
+        if: ${{ inputs.include_parity }}
         continue-on-error: true
         run: |
           ./gradlew :androidApp:lintCiMinified \
@@ -57,7 +80,7 @@ jobs:
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Upload lint reports
-        if: always()
+        if: ${{ inputs.include_parity && always() }}
         uses: actions/upload-artifact@v7
         with:
           name: tier1-lint-reports
@@ -65,6 +88,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Assemble + verify vivo release APK parity (no x86_64 ABI)
+        if: ${{ inputs.include_parity }}
         run: |
           ./gradlew :vivoAndroidApp:assembleRelease \
             -PisFullBuild=true -PskipExternalNativeBuild=true \
@@ -83,7 +107,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run Tier 1 journeys on minified APK + deep-link & logcat crash check
+      - name: Run emulator journeys on minified APK + deep-link & logcat crash check
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -95,14 +119,16 @@ jobs:
           disable-animations: true
           # android-emulator-runner runs `script:` line-by-line in fresh shells
           # (no variable persistence — upstream #391), so the journey logic
-          # lives in a file invoked as a single command.
-          script: bash scripts/tier1-emulator-journeys.sh
+          # lives in a file invoked as a single command. The suite argument
+          # selects the Tier 1 subset class filter or the full Tier 2 suite;
+          # the script whitelists the values it accepts.
+          script: bash scripts/tier1-emulator-journeys.sh "${{ inputs.suite }}"
 
-      - name: Upload Tier 1 diagnostics on failure
+      - name: Upload emulator diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: tier1-emulator-diagnostics
+          name: emulator-diagnostics-${{ inputs.suite }}
           path: |
             instrument.log
             deep-link.log

@@ -281,6 +281,12 @@ dependencies {
     testImplementation(libs.junit)
     "androidTestImplementation"(libs.androidx.junit)
     "androidTestImplementation"(libs.espresso.core)
+    // Tier 1/2 emulator seed fixture (androidTest/.../tier1/Tier1Seed.kt) seeds
+    // Room rows and DataStore directly; room-runtime/datetime are in the app
+    // APK at runtime but only `implementation`-scoped in :data/:domain, so the
+    // test source set needs them on its own compile classpath. Test-only.
+    "androidTestImplementation"(libs.room.runtime)
+    "androidTestImplementation"(libs.kotlinx.datetime)
 }
 
 sentry {
