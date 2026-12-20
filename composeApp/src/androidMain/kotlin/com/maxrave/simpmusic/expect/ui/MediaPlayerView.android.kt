@@ -9,11 +9,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import com.maxrave.domain.data.model.metadata.Lyrics
 import com.maxrave.domain.data.model.streams.TimeLine
+import com.maxrave.domain.mediaservice.version.SurfacePriority
 import com.maxrave.media3.ui.MediaPlayerView
 import com.maxrave.media3.ui.MediaPlayerViewWithSubtitle
+import com.maxrave.media3.ui.SurfaceRegistry
 import com.maxrave.simpmusic.extension.findActivity
 import com.maxrave.simpmusic.extension.getScreenSizeInfo
 import com.maxrave.simpmusic.ui.theme.typo
+import org.koin.compose.getKoin
 
 @Composable
 actual fun MediaPlayerView(
@@ -52,7 +55,16 @@ actual fun MediaPlayerViewWithSubtitle(
     translatedTextStyle: TextStyle,
     useTextureView: Boolean,
     onFirstFrame: () -> Unit,
+    surfacePriority: SurfacePriority,
+    showVideoShutter: Boolean?,
+    useCompanionVideoEngine: Boolean,
 ) {
+    val surfaceRegistry =
+        if (useCompanionVideoEngine) {
+            getKoin().getOrNull<SurfaceRegistry>()
+        } else {
+            null
+        }
     MediaPlayerViewWithSubtitle(
         playerName = playerName,
         modifier = modifier,
@@ -69,5 +81,8 @@ actual fun MediaPlayerViewWithSubtitle(
         translatedTextStyle = typo().bodyMedium,
         useTextureView = useTextureView,
         onFirstFrame = onFirstFrame,
+        surfaceRegistry = surfaceRegistry,
+        surfacePriority = surfacePriority,
+        showVideoShutter = showVideoShutter,
     )
 }

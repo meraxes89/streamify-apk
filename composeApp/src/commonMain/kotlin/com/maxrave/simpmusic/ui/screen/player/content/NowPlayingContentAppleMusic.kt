@@ -1,5 +1,7 @@
 package com.maxrave.simpmusic.ui.screen.player.content
 
+import com.maxrave.domain.mediaservice.version.SurfacePriority
+import com.maxrave.domain.mediaservice.version.VideoAlignmentKind
 import com.maxrave.domain.mediaservice.version.VideoSurfaceState
 
 import androidx.compose.animation.AnimatedVisibility
@@ -1855,6 +1857,8 @@ private fun AppleMusicArtworkPage(
                                         alpha = videoRevealAlpha * (1f - morphProgress() * 2f).coerceIn(0f, 1f)
                                     },
                         ) {
+                            val surfaceState = state.mediaVersionSwitchState.videoSurfaceState
+                            val showShutter = surfaceState is VideoSurfaceState.PreparingVideo && surfaceState.showShutter
                             TimelineMediaPlayerViewWithSubtitle(
                                 timelineFlow = state.timelineFlow,
                                 isSheetCollapsed = state.isSheetCollapsed,
@@ -1872,11 +1876,13 @@ private fun AppleMusicArtworkPage(
                                 translatedTextStyle = typo().bodyMedium,
                                 useTextureView = true,
                                 onFirstFrame = actions.onVideoFirstFrameRendered,
+                                surfacePriority = SurfacePriority.INLINE,
+                                showVideoShutter = showShutter,
+                                useCompanionVideoEngine = true,
                             )
 
-                            val surfaceState = state.mediaVersionSwitchState.videoSurfaceState
                             AnimatedVisibility(
-                                visible = surfaceState is VideoSurfaceState.PreparingVideo && surfaceState.showShutter,
+                                visible = showShutter,
                                 enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(180, easing = FastOutSlowInEasing)),
                                 exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(280, easing = FastOutSlowInEasing)),
                                 modifier =
@@ -1887,6 +1893,40 @@ private fun AppleMusicArtworkPage(
                                         },
                             ) {
                                 VideoLoadingBackdrop(modifier = Modifier.fillMaxSize())
+                            }
+
+                            // Honest disclosure pill when OMV/video duration diverges from Hi-Fi audio master.
+                            val isDivergentMaster =
+                                (surfaceState as? VideoSurfaceState.VideoRendering)?.alignment?.kind == VideoAlignmentKind.DIVERGENT_MASTER
+                            var showAlignmentPill by remember(state.videoId, isDivergentMaster) {
+                                mutableStateOf(isDivergentMaster)
+                            }
+                            LaunchedEffect(state.videoId, isDivergentMaster) {
+                                if (isDivergentMaster) {
+                                    showAlignmentPill = true
+                                    delay(4_000L)
+                                    showAlignmentPill = false
+                                }
+                            }
+                            AnimatedVisibility(
+                                visible = showAlignmentPill,
+                                enter = fadeIn(tween(180)),
+                                exit = fadeOut(tween(240)),
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(10.dp),
+                            ) {
+                                Text(
+                                    text = "Hi-Fi audio active \u2022 Video timing may differ",
+                                    style = typo().labelSmall,
+                                    color = Color.White,
+                                    modifier =
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.62f))
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
                             }
 
                             // Classic/M3E's over-video controls, ported: fullscreen, ±5s, subtitles.

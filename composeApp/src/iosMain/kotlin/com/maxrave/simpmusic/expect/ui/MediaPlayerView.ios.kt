@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import com.maxrave.domain.data.model.metadata.Lyrics
 import com.maxrave.domain.data.model.streams.TimeLine
+import com.maxrave.domain.mediaservice.version.SurfacePriority
 
 @Composable
 actual fun MediaPlayerView(
@@ -35,6 +36,9 @@ actual fun MediaPlayerViewWithSubtitle(
     translatedTextStyle: TextStyle,
     useTextureView: Boolean,
     onFirstFrame: () -> Unit,
+    surfacePriority: SurfacePriority,
+    showVideoShutter: Boolean?,
+    useCompanionVideoEngine: Boolean,
 ) {
     Box(modifier = modifier)
 }

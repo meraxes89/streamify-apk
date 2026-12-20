@@ -53,6 +53,7 @@ import com.maxrave.domain.mediaservice.version.MediaVersionMode
 import com.maxrave.domain.mediaservice.version.MediaVersionSwitchCoordinator
 import com.maxrave.domain.mediaservice.version.MediaVersionSwitchState
 import com.maxrave.domain.mediaservice.version.TrackMediaModeOverride
+import com.maxrave.domain.mediaservice.version.VideoCompanionController
 import com.maxrave.domain.mediaservice.handler.DownloadHandler
 import com.maxrave.domain.mediaservice.handler.NowPlayingTrackState
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
@@ -204,6 +205,9 @@ class SharedViewModel(
         getKoin().getOrNull()
     }
     private val commandArbiter: PlaybackCommandArbiter by inject()
+    private val videoCompanionController: VideoCompanionController? by lazy {
+        getKoin().getOrNull()
+    }
     val mediaVersionSwitchCoordinator: MediaVersionSwitchCoordinator by lazy {
         MediaVersionSwitchCoordinator(
             scope = viewModelScope,
@@ -261,6 +265,7 @@ class SharedViewModel(
                 )
             },
             onToast = { message -> makeToast(message) },
+            companionController = videoCompanionController,
         )
     }
     val mediaVersionSwitchState: StateFlow<MediaVersionSwitchState>

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.data.model.metadata.Lyrics
 import com.maxrave.domain.data.model.streams.TimeLine
+import com.maxrave.domain.mediaservice.version.SurfacePriority
 import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.maxrave.simpmusic.extension.hsvToColor
 import com.maxrave.simpmusic.ui.component.PlayPauseButton
@@ -303,6 +304,9 @@ internal fun TimelineMediaPlayerViewWithSubtitle(
     translatedTextStyle: TextStyle,
     useTextureView: Boolean = false,
     onFirstFrame: () -> Unit = {},
+    surfacePriority: SurfacePriority = SurfacePriority.INLINE,
+    showVideoShutter: Boolean? = null,
+    useCompanionVideoEngine: Boolean = false,
 ) {
     val gatedFlow =
         remember(timelineFlow, isSheetCollapsed) { timelineFlow.skipWhenCollapsed(isSheetCollapsed) }
@@ -321,6 +325,9 @@ internal fun TimelineMediaPlayerViewWithSubtitle(
         translatedTextStyle = translatedTextStyle,
         useTextureView = useTextureView,
         onFirstFrame = onFirstFrame,
+        surfacePriority = surfacePriority,
+        showVideoShutter = showVideoShutter,
+        useCompanionVideoEngine = useCompanionVideoEngine,
     )
 }
 
