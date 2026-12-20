@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -126,7 +128,6 @@ private val GAP_DOT_SIZE = 13.dp
 private val GAP_DOT_GAP = 5.dp
 private const val GAP_RUNNING = -1f
 private const val BACKING_ALPHA = 0.72f
-private val BACKING_RISE = 6.dp
 private const val BACKING_REST_SCALE = 0.94f
 private const val BACKING_LEAD_MS = 250L
 private const val BACKING_OPEN_MS = 400
@@ -610,9 +611,9 @@ fun LyricsView(
                         label = "lyricGlow",
                     )
 
+                val metrics = if (appleStyle) LyricLayoutMetrics.AppleMusic else LyricLayoutMetrics.Classic
                 val alignEnd = duet && line.alignment == LyricAlignment.End
-                val laneStartPad = if (duet && !alignEnd) DUET_LANE else 0.dp
-                val laneEndPad = if (duet && alignEnd) DUET_LANE else 0.dp
+                val (laneStartPad, laneEndPad) = duetLanePadding(duet, line.alignment, metrics.duetLaneInset)
                 val gutter = if (appleStyle) AppleMusicLyricPaddingX else 12.dp
                 val rowVerticalPad = if (appleStyle) AppleMusicLyricGap else 12.dp
 
@@ -698,7 +699,7 @@ fun LyricsView(
                                 synced = isSynced,
                                 browsing = browsing,
                                 glowAlpha = glowAlpha,
-                                glowRoom = if (appleStyle) GLOW_ROOM else 0.dp,
+                                glowRoom = metrics.glowRoom,
                                 dofBlur = blurDp,
                                 alignEnd = alignEnd,
                                 laneLocked = duet,
@@ -708,72 +709,76 @@ fun LyricsView(
                             val subStyle =
                                 if (appleStyle) {
                                     leadStyle.copy(
-                                        fontSize = AppleMusicSubLineFontSize,
-                                        lineHeight = AppleMusicSubLineHeight,
+                                        fontSize = metrics.subFontSize,
+                                        lineHeight = metrics.subLineHeight,
                                         fontWeight = FontWeight.Bold,
                                     )
                                 } else {
                                     typo().bodyMedium.copy(
-                                        fontSize = AppleMusicSubLineFontSize,
-                                        lineHeight = AppleMusicSubLineHeight,
+                                        fontSize = metrics.subFontSize,
+                                        lineHeight = metrics.subLineHeight,
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }
-                            val subRoom = if (appleStyle) GLOW_ROOM else 0.dp
-                            val subTuck = if (appleStyle) SUB_LYRIC_TUCK else 0.dp
                             val romanizedWords =
                                 romanizedReveal.lines?.getOrNull(index)?.takeIf { it.differsFrom(line.text) }
                             if (romanizedWords != null) {
-                                PanelVoice(
-                                    line = line.asSubLyricLine(romanizedWords),
-                                    clock = clock,
-                                    style = subStyle,
-                                    isActive = isActive,
-                                    sung = offset < 0,
-                                    synced = isSynced,
-                                    browsing = browsing,
-                                    glowAlpha = 0f,
-                                    glowRoom = 0.dp,
-                                    dofBlur = blurDp,
-                                    alignEnd = alignEnd,
-                                    laneLocked = true,
-                                    rise = false,
-                                    pendingAlpha = pendingAlpha,
+                                LyricVoiceSlot(
+                                    metrics = metrics,
                                     modifier =
                                         Modifier
-                                            .fillMaxWidth()
                                             .revealBelow(romanizedReveal.progress)
-                                            .padding(start = subRoom, end = subRoom, bottom = subRoom)
-                                            .offset(y = -subTuck)
+                                            .offset(y = -metrics.subTuck)
                                             .graphicsLayer { alpha = SUB_LYRIC_ALPHA },
-                                )
+                                ) {
+                                    PanelVoice(
+                                        line = line.asSubLyricLine(romanizedWords),
+                                        clock = clock,
+                                        style = subStyle,
+                                        isActive = isActive,
+                                        sung = offset < 0,
+                                        synced = isSynced,
+                                        browsing = browsing,
+                                        glowAlpha = 0f,
+                                        glowRoom = 0.dp,
+                                        dofBlur = blurDp,
+                                        alignEnd = alignEnd,
+                                        laneLocked = true,
+                                        rise = false,
+                                        pendingAlpha = pendingAlpha,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                             val translatedWords =
                                 translatedReveal.lines?.getOrNull(index)?.takeIf { it.differsFrom(line.text) }
                             if (translatedWords != null) {
-                                PanelVoice(
-                                    line = line.asSubLyricLine(translatedWords),
-                                    clock = clock,
-                                    style = subStyle,
-                                    isActive = isActive,
-                                    sung = offset < 0,
-                                    synced = isSynced,
-                                    browsing = browsing,
-                                    glowAlpha = 0f,
-                                    glowRoom = 0.dp,
-                                    dofBlur = blurDp,
-                                    alignEnd = alignEnd,
-                                    laneLocked = true,
-                                    rise = false,
-                                    pendingAlpha = pendingAlpha,
+                                LyricVoiceSlot(
+                                    metrics = metrics,
                                     modifier =
                                         Modifier
-                                            .fillMaxWidth()
                                             .revealBelow(translatedReveal.progress)
-                                            .padding(start = subRoom, end = subRoom, bottom = subRoom)
-                                            .offset(y = -subTuck)
+                                            .offset(y = -metrics.subTuck)
                                             .graphicsLayer { alpha = SUB_LYRIC_ALPHA },
-                                )
+                                ) {
+                                    PanelVoice(
+                                        line = line.asSubLyricLine(translatedWords),
+                                        clock = clock,
+                                        style = subStyle,
+                                        isActive = isActive,
+                                        sung = offset < 0,
+                                        synced = isSynced,
+                                        browsing = browsing,
+                                        glowAlpha = 0f,
+                                        glowRoom = 0.dp,
+                                        dofBlur = blurDp,
+                                        alignEnd = alignEnd,
+                                        laneLocked = true,
+                                        rise = false,
+                                        pendingAlpha = pendingAlpha,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                             line.background?.let { backing ->
                                 val cleanBacking = backing.displayLine
@@ -786,8 +791,7 @@ fun LyricsView(
                                     subBackingText = subBackingText,
                                     subRevealProgress = translatedBackingReveal.progress,
                                     subStyle = subStyle,
-                                    subRoom = subRoom,
-                                    subTuck = subTuck,
+                                    metrics = metrics,
                                     clock = clock,
                                     baseStyle = leadStyle,
                                     alignEnd = alignEnd,
@@ -907,7 +911,7 @@ private fun PanelVoice(
     modifier: Modifier = Modifier,
 ) {
     val voice = voiceStyle(style, line.text, alignEnd, laneLocked)
-    if (line.isWordSynced) {
+    if (line.isWordSynced && !browsing) {
         val tail by
             animateFloatAsState(
                 targetValue = if (sung) 1f else pendingAlpha,
@@ -1005,6 +1009,57 @@ internal fun TextStyle.scaledFontUnits(factor: Float): TextStyle =
     )
 
 /**
+ * Shared layout metrics keeping lead, sub-lead, backing, and sub-backing aligned
+ * on the same horizontal edges and glow headroom across both lyric renderers.
+ */
+@Immutable
+private data class LyricLayoutMetrics(
+    val glowRoom: Dp,
+    val subTuck: Dp,
+    val duetLaneInset: Dp,
+    val subFontSize: androidx.compose.ui.unit.TextUnit,
+    val subLineHeight: androidx.compose.ui.unit.TextUnit,
+) {
+    companion object {
+        val AppleMusic =
+            LyricLayoutMetrics(
+                glowRoom = GLOW_ROOM,
+                subTuck = SUB_LYRIC_TUCK,
+                duetLaneInset = DUET_LANE,
+                subFontSize = AppleMusicSubLineFontSize,
+                subLineHeight = AppleMusicSubLineHeight,
+            )
+        val Classic =
+            LyricLayoutMetrics(
+                glowRoom = 0.dp,
+                subTuck = 0.dp,
+                duetLaneInset = DUET_LANE,
+                subFontSize = AppleMusicSubLineFontSize,
+                subLineHeight = AppleMusicSubLineHeight,
+            )
+    }
+}
+
+@Composable
+private fun LyricVoiceSlot(
+    metrics: LyricLayoutMetrics,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(
+                    start = metrics.glowRoom,
+                    end = metrics.glowRoom,
+                    bottom = metrics.glowRoom,
+                ),
+        content = content,
+    )
+}
+
+/**
  * The answering vocal under its lead: smaller, a shade behind, opening ahead
  * of its first word and folding away after — see BitChord's backing reveal,
  * including optional translated sub-backing voice underneath.
@@ -1015,8 +1070,7 @@ private fun BackingVoice(
     subBackingText: String?,
     subRevealProgress: State<Float>,
     subStyle: TextStyle,
-    subRoom: Dp,
-    subTuck: Dp,
+    metrics: LyricLayoutMetrics,
     clock: State<Long>,
     baseStyle: TextStyle,
     alignEnd: Boolean,
@@ -1051,7 +1105,7 @@ private fun BackingVoice(
     val wanted =
         !synced ||
             if (clean.isWordSynced) due else (isActive || index == focusLine)
-    val open by
+    val openState: State<Float> =
         animateFloatAsState(
             targetValue = if (wanted) 1f else 0f,
             animationSpec =
@@ -1072,17 +1126,18 @@ private fun BackingVoice(
                 },
             label = "backingOpen",
         )
-    val density = LocalDensity.current
     val backingStyle = baseStyle.scaledFontUnits(0.676f)
     Column(
         modifier =
             Modifier.revealBacking(
-                open = open,
+                progressProvider = { openState.value },
                 alignEnd = alignEnd,
-                risePx = with(density) { BACKING_RISE.toPx() },
             ),
     ) {
-        Box(modifier = Modifier.alpha(BACKING_ALPHA)) {
+        LyricVoiceSlot(
+            metrics = metrics,
+            modifier = Modifier.graphicsLayer { alpha = BACKING_ALPHA },
+        ) {
             PanelVoice(
                 line = clean,
                 clock = clock,
@@ -1098,59 +1153,70 @@ private fun BackingVoice(
                 laneLocked = laneLocked,
                 rise = false,
                 pendingAlpha = UNSUNG_ALPHA,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         if (subBackingText != null) {
-            PanelVoice(
-                line = clean.asSubLyricLine(subBackingText),
-                clock = clock,
-                style =
-                    subStyle.copy(
-                        fontSize = SUB_BACKING_FONT_SIZE,
-                        lineHeight = SUB_BACKING_LINE_HEIGHT,
-                    ),
-                isActive = isActive,
-                sung = sung,
-                synced = synced,
-                browsing = browsing,
-                glowAlpha = 0f,
-                glowRoom = 0.dp,
-                dofBlur = dofBlur,
-                alignEnd = alignEnd,
-                laneLocked = laneLocked,
-                rise = false,
-                pendingAlpha = pendingAlpha,
+            LyricVoiceSlot(
+                metrics = metrics,
                 modifier =
                     Modifier
-                        .fillMaxWidth()
                         .revealBelow(subRevealProgress)
-                        .padding(start = subRoom, end = subRoom, bottom = subRoom)
-                        .offset(y = -subTuck)
+                        .offset(y = -metrics.subTuck)
                         .graphicsLayer { alpha = BACKING_ALPHA * SUB_LYRIC_ALPHA },
-            )
+            ) {
+                PanelVoice(
+                    line = clean.asSubLyricLine(subBackingText),
+                    clock = clock,
+                    style =
+                        subStyle.copy(
+                            fontSize = SUB_BACKING_FONT_SIZE,
+                            lineHeight = SUB_BACKING_LINE_HEIGHT,
+                        ),
+                    isActive = isActive,
+                    sung = sung,
+                    synced = synced,
+                    browsing = browsing,
+                    glowAlpha = 0f,
+                    glowRoom = 0.dp,
+                    dofBlur = dofBlur,
+                    alignEnd = alignEnd,
+                    laneLocked = laneLocked,
+                    rise = false,
+                    pendingAlpha = pendingAlpha,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
 
-/** Folds [open] 0..1 into height, rise, scale and alpha about the lane edge. */
+/**
+ * Folds [progressProvider] (0..1) into height, downward slide, scale, and alpha
+ * strictly in layout/layer phases so open/close causes zero recompositions.
+ */
 private fun Modifier.revealBacking(
-    open: Float,
+    progressProvider: () -> Float,
     alignEnd: Boolean,
-    risePx: Float,
 ): Modifier =
     layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
+        val open = progressProvider().coerceIn(0f, 1f)
         val height = (placeable.height * open).roundToInt().coerceAtLeast(0)
-        layout(placeable.width, height) {
-            placeable.placeRelative(0, 0)
+        if (height == 0 && open <= 0.001f) {
+            layout(placeable.width, 0) {}
+        } else {
+            layout(placeable.width, height) {
+                placeable.placeWithLayer(0, 0) {
+                    transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0f)
+                    val scale = BACKING_REST_SCALE + (1f - BACKING_REST_SCALE) * open
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = (open * 1.6f).coerceAtMost(1f)
+                    translationY = -(1f - open) * (placeable.height * 0.18f)
+                }
+            }
         }
-    }.graphicsLayer {
-        alpha = (open * 1.6f).coerceAtMost(1f)
-        translationY = risePx * (1f - open)
-        val scale = BACKING_REST_SCALE + (1f - BACKING_REST_SCALE) * open
-        scaleX = scale
-        scaleY = scale
-        transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0.5f)
     }
 
 /**

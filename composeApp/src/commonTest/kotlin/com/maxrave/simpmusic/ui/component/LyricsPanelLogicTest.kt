@@ -2,8 +2,10 @@ package com.maxrave.simpmusic.ui.component
 
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import com.maxrave.simpmusic.data.lyrics.LyricAlignment
 import com.maxrave.simpmusic.data.lyrics.LyricLine
 import com.maxrave.simpmusic.data.lyrics.LyricWord
 import kotlin.test.Test
@@ -117,6 +119,16 @@ class LyricsPanelLogicTest {
         assertEquals(23.sp * 0.676f, scaled.fontSize)
         assertEquals(TextUnit.Unspecified, scaled.lineHeight)
         assertFalse(scaled.lineHeight.isSpecified)
+    }
+
+    @Test
+    fun duetLanePaddingReservesOppositeMargin() {
+        assertEquals(0.dp to 0.dp, duetLanePadding(duet = false, alignment = LyricAlignment.Start, inset = 44.dp))
+        assertEquals(0.dp to 0.dp, duetLanePadding(duet = false, alignment = LyricAlignment.End, inset = 44.dp))
+        // Primary (Start) line hugs start edge, reserves end lane.
+        assertEquals(0.dp to 44.dp, duetLanePadding(duet = true, alignment = LyricAlignment.Start, inset = 44.dp))
+        // Secondary (End) line hugs end edge, reserves start lane.
+        assertEquals(44.dp to 0.dp, duetLanePadding(duet = true, alignment = LyricAlignment.End, inset = 44.dp))
     }
 
     @Test

@@ -1,5 +1,8 @@
 package com.maxrave.simpmusic.ui.component
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.maxrave.simpmusic.data.lyrics.LyricAlignment
 import com.maxrave.simpmusic.data.lyrics.LyricLine
 
 //
@@ -93,3 +96,22 @@ internal fun LyricLine.asSubLyricLine(subText: String): LyricLine =
         sungUntilMs = sungUntilMs,
         alignment = alignment,
     )
+
+/**
+ * Opposite-lane duet gutter clearance (`start` to `end`).
+ * Primary (`Start`) lines hug the start edge and reserve [inset] on the end;
+ * secondary (`End`) lines hug the end edge and reserve [inset] on the start.
+ */
+internal fun duetLanePadding(
+    duet: Boolean,
+    alignment: LyricAlignment,
+    inset: Dp,
+): Pair<Dp, Dp> =
+    if (!duet) {
+        0.dp to 0.dp
+    } else {
+        when (alignment) {
+            LyricAlignment.Start -> 0.dp to inset
+            LyricAlignment.End -> inset to 0.dp
+        }
+    }
