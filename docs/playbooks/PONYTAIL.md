@@ -8,8 +8,7 @@ The skills are guidance, not a CI gate, and they add no build dependency.
   `ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10` (2026-11-22).
 - License: MIT. Attribution and the full text are in
   [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
-- Canonical copies: `.claude/skills/ponytail*`. Commands:
-  `.opencode/commands/ponytail*.md` and `.claude/commands/ponytail*.md`.
+- Canonical copies: `.agents/skills/ponytail*`.
 - Default mode: **full**. There is no persistent `lite`/`ultra`/`off` switch
   in the vendored setup; that requires the upstream plugin, which this repo
   does not install.
@@ -118,17 +117,13 @@ A deliberate simplification with a known ceiling gets one code comment:
 
 ## How each agent loads it
 
-- **OpenCode** auto-discovers `.claude/skills/` and `.opencode/commands/`.
-  After a clone, start a new session or run `/reload`.
-- **Claude Code** auto-discovers `.claude/skills/` and `.claude/commands/`.
+- **Antigravity and `agy` CLI** auto-discover `.agents/skills/` upon cloning.
 - **Other `AGENTS.md` agents** read the root [AGENTS.md](../../AGENTS.md), then
-  read the matching `.claude/skills/ponytail*/SKILL.md` directly. Do not copy
-  the skills into `.agents/skills/`: OpenCode scans that path too and gives it
-  precedence, so a stale copy would shadow the canonical tree.
+  read the matching `.agents/skills/ponytail*/SKILL.md` directly.
 
-No global install, `opencode.json`, environment variable, or mirror is
-required. Run `python3 scripts/check_agent_skills.py` to verify the six skills
-and both command copies; it is not a CI gate yet.
+No global install, environment variable, or mirror is required. Run
+`python3 scripts/check_agent_skills.py` to verify the vendored skills; it is
+not a CI gate yet.
 
 ## Optional upstream plugin
 
