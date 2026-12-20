@@ -2020,7 +2020,6 @@ private fun MainAppContent(
                     }
             },
         )
-                }
             }
         }
         }
