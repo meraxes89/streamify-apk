@@ -195,4 +195,100 @@ class MediaVersionSwitchCoordinatorTest {
             assertEquals(SwitchPhase.IDLE, coordinator.state.value.phase)
             assertEquals(1, timeoutCount)
         }
+
+    @Test
+    fun v6_videoSurfaceStateTransitionsOnSameTrack() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val arbiter = PlaybackCommandArbiter()
+            val coordinator =
+                MediaVersionSwitchCoordinator(
+                    scope = TestScope(dispatcher),
+                    arbiter = arbiter,
+                    resolveMediaItem = { id, mode -> sampleItem("${id}_${mode.name}") },
+                    sampleLivePlayback = { LivePlaybackSnapshot(positionMs = 1_000L, playWhenReady = true) },
+                    commitSwap = {},
+                    resolveDispatcher = dispatcher,
+                )
+
+            coordinator.onQueueItemChanged("q_1", globalWatchVideo = false)
+            assertIs<VideoSurfaceState.AudioOnly>(coordinator.state.value.videoSurfaceState)
+
+            coordinator.switchTo("q_1", MediaVersionMode.VIDEO, globalWatchVideo = false)
+            testScheduler.runCurrent()
+            val preparing = assertIs<VideoSurfaceState.PreparingVideo>(coordinator.state.value.videoSurfaceState)
+            assertEquals("q_1", preparing.key.trackId)
+            assertTrue(preparing.showShutter)
+
+            coordinator.onVideoFirstFrameRendered("q_1", switchGeneration = preparing.key.switchGeneration)
+            val rendering = assertIs<VideoSurfaceState.VideoRendering>(coordinator.state.value.videoSurfaceState)
+            assertEquals("q_1", rendering.key.trackId)
+
+            coordinator.switchTo("q_1", MediaVersionMode.AUDIO, globalWatchVideo = false)
+            testScheduler.runCurrent()
+            assertIs<VideoSurfaceState.AudioOnly>(coordinator.state.value.videoSurfaceState)
+        }
+
+    @Test
+    fun v7_staleGenerationFirstFrameCallbackIsIgnored() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val arbiter = PlaybackCommandArbiter()
+            val coordinator =
+                MediaVersionSwitchCoordinator(
+                    scope = TestScope(dispatcher),
+                    arbiter = arbiter,
+                    resolveMediaItem = { id, mode -> sampleItem("${id}_${mode.name}") },
+                    sampleLivePlayback = { LivePlaybackSnapshot(positionMs = 2_000L, playWhenReady = true) },
+                    commitSwap = {},
+                    resolveDispatcher = dispatcher,
+                )
+
+            coordinator.onQueueItemChanged("q_1", globalWatchVideo = false)
+            coordinator.switchTo("q_1", MediaVersionMode.VIDEO)
+            testScheduler.runCurrent()
+            val firstGen = coordinator.state.value.switchEpoch
+
+            // Start a newer switch on the same track.
+            coordinator.switchTo("q_1", MediaVersionMode.VIDEO)
+            testScheduler.runCurrent()
+            val secondGen = coordinator.state.value.switchEpoch
+            assertTrue(secondGen > firstGen)
+
+            // Late frame from firstGen must NOT dismiss secondGen's shutter.
+            coordinator.onVideoFirstFrameRendered("q_1", switchGeneration = firstGen)
+            assertIs<VideoSurfaceState.PreparingVideo>(coordinator.state.value.videoSurfaceState)
+
+            // Matching generation dismisses the shutter cleanly.
+            coordinator.onVideoFirstFrameRendered("q_1", switchGeneration = secondGen)
+            assertIs<VideoSurfaceState.VideoRendering>(coordinator.state.value.videoSurfaceState)
+        }
+
+    @Test
+    fun v8_videoStreamFailureTransitionsToFallback() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val arbiter = PlaybackCommandArbiter()
+            val coordinator =
+                MediaVersionSwitchCoordinator(
+                    scope = TestScope(dispatcher),
+                    arbiter = arbiter,
+                    resolveMediaItem = { id, mode -> sampleItem("${id}_${mode.name}") },
+                    sampleLivePlayback = { LivePlaybackSnapshot(positionMs = 15_000L, playWhenReady = true) },
+                    commitSwap = {},
+                    resolveDispatcher = dispatcher,
+                )
+
+            coordinator.onQueueItemChanged("q_1", globalWatchVideo = false)
+            coordinator.switchTo("q_1", MediaVersionMode.VIDEO)
+            testScheduler.runCurrent()
+            assertIs<VideoSurfaceState.PreparingVideo>(coordinator.state.value.videoSurfaceState)
+
+            coordinator.onVideoStreamFailed("q_1", VideoFallbackReason.STREAM_ERROR)
+            val fallback = assertIs<VideoSurfaceState.VideoFailedFallback>(coordinator.state.value.videoSurfaceState)
+            assertEquals("q_1", fallback.key.trackId)
+            assertEquals(VideoFallbackReason.STREAM_ERROR, fallback.reason)
+            assertEquals(MediaVersionMode.AUDIO, coordinator.override.value?.mode)
+            assertFalse(coordinator.state.value.showVideoLoadingShutter)
+        }
 }
