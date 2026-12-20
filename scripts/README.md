@@ -54,5 +54,5 @@ error — and (b) reports documents whose pin is older than the tip of
 `origin/main` as stale. Exit code 0 only when there are no errors.
 
 ---
-Verified against commit 7c60ae82. Staleness protocol: docs/adr/README.md.
-<!-- doc-verified-against: 23c38b641674e9ec874253e5083f4e9fd8f768f6 -->
+Verified against commit 47918a81. Staleness protocol: docs/adr/README.md.
+<!-- doc-verified-against: 47918a81df209067c9ef76dd997e08da00135310 -->
