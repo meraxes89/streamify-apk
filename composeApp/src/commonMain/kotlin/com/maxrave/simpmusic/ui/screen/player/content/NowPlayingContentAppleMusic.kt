@@ -55,6 +55,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -172,6 +173,7 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.toView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.displayName
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicMesh
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicTypography
+import com.maxrave.simpmusic.ui.screen.player.LocalPlayerSheetState
 import com.maxrave.simpmusic.ui.screen.player.rememberPlayerArtworkHandoffPainter
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
@@ -185,7 +187,10 @@ import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.UIEvent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
+import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.back
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -764,21 +769,23 @@ fun NowPlayingContentAppleMusic(
                 }
             }
 
-            // How the page is dismissed, and it differs by platform because the page itself does.
+            // How the page is dismissed depends on its host container, not the OS.
             //
-            // On Android this is a bottom sheet, so a grabber is the native way out and tapping it
-            // dismisses. On Desktop the same content is a side panel that never slides anywhere — a
-            // grabber there is a handle for a gesture that does not exist, which is why this style
-            // shipped with no visible way to close the panel at all while Classic and M3 Expressive
-            // both draw state.dismissIcon in their top bar.
+            // In compact/portrait layouts App.kt mounts Now Playing inside PlayerBottomSheet
+            // (LocalPlayerSheetState != null), where a grabber is the native way out and tapping
+            // it collapses the sheet. On Desktop and tablet landscape App.kt mounts it inside the
+            // right-hand LandscapePlayerPanel (LocalPlayerSheetState == null) with ArrowForwardIos;
+            // a vertical grabber there points to a gesture that does not exist.
             // MAIN only: Queue and Lyrics each have their own header, and a floating button over
             // those reads as belonging to the list rather than to the panel.
-            if (getPlatform() == Platform.Desktop) {
+            if (LocalPlayerSheetState.current == null) {
                 if (viewState == AppleMusicView.MAIN) {
                     LiquidGlassIconButton(
                         backdrop = panelBackdrop,
                         imageVector = state.dismissIcon,
                         shape = RoundedCornerShape(24.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        contentDescription = stringResource(Res.string.back),
                         // Same as AnalyticsScreen's back button: a 48dp circle catches only a short arc
                         // of the default directional sweep and reads as rimless. 1.dp is the smallest
                         // step that stays visible without looking like a plain border.
@@ -786,6 +793,7 @@ fun NowPlayingContentAppleMusic(
                         modifier =
                             Modifier
                                 .align(Alignment.TopStart)
+                                .padding(top = with(localDensity) { WindowInsets.statusBars.getTop(localDensity).toDp() })
                                 .padding(DISMISS_BUTTON_INSET)
                                 .size(DISMISS_BUTTON_SIZE),
                         onClick = { actions.onDismiss() },
@@ -1808,12 +1816,13 @@ private fun AppleMusicArtworkPage(
                     // the whole screen: screen-centred, half of a 16:9 video sat behind the
                     // control cluster and its subtitles landed on the dock.
                     // The frame takes the video's own shape, fitted into that region, but never
-                    // starts above the top chrome — status bar + grabber on Android, the glass
-                    // dismiss button on Desktop — plus a gap: a tall video would otherwise run into
-                    // them and put the fullscreen button under the status bar.
+                    // starts above the top chrome — status bar + grabber in the bottom sheet, or
+                    // the glass dismiss button in the side panel (Desktop and tablet landscape) —
+                    // plus a gap: a tall video would otherwise run into them and put the fullscreen
+                    // button under the status bar.
                     val topChrome =
                         with(localDensity) { WindowInsets.statusBars.getTop(localDensity).toDp() } +
-                            (if (getPlatform() == Platform.Desktop) DISMISS_BUTTON_INSET + DISMISS_BUTTON_SIZE else GRABBER_HEIGHT) +
+                            (if (LocalPlayerSheetState.current == null) DISMISS_BUTTON_INSET + DISMISS_BUTTON_SIZE else GRABBER_HEIGHT) +
                             VIDEO_FRAME_TOP_GAP
                     BoxWithConstraints(
                         modifier =
