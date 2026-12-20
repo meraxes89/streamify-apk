@@ -1,5 +1,7 @@
 package com.maxrave.simpmusic.ui.screen.player.content
 
+import com.maxrave.domain.mediaservice.version.VideoSurfaceState
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -254,12 +256,17 @@ fun NowPlayingContentAppleMusic(
     // artwork's own frame (see AppleMusicMainView), so it neither blacks the page out nor hides the
     // controls.
     val fullscreenCanvas = state.screenData.canvasData?.let { !it.isAnimatedArtwork() } == true
+    val videoSurfaceState = state.mediaVersionSwitchState.videoSurfaceState
+    val wantsVideoSurface =
+        videoSurfaceState is VideoSurfaceState.PreparingVideo ||
+            videoSurfaceState is VideoSurfaceState.VideoRendering
     // A letterboxed video backdrop: the one backdrop the PlayerChrome blend stays off over (#558).
     val isVideoBackdrop =
-        state.screenData.canvasData == null && state.screenData.isVideo && state.shouldShowVideo
+        state.screenData.canvasData == null &&
+            (wantsVideoSurface || (state.screenData.isVideo && state.shouldShowVideo))
     val showCanvasBackdrop =
         viewState == AppleMusicView.MAIN &&
-            (fullscreenCanvas || (state.screenData.canvasData == null && state.screenData.isVideo && state.shouldShowVideo))
+            (fullscreenCanvas || isVideoBackdrop)
 
     val deviceVolumeController = rememberDeviceVolumeController()
     val typography = rememberAppleMusicTypography()
@@ -870,7 +877,13 @@ private fun AppleMusicMainView(
     val canvasData = state.screenData.canvasData
     val animatedArtwork = canvasData?.takeIf { it.isAnimatedArtwork() }
     val fullscreenCanvas = canvasData != null && animatedArtwork == null
-    val isVideoBackdrop = canvasData == null && state.screenData.isVideo && state.shouldShowVideo
+    val videoSurfaceState = state.mediaVersionSwitchState.videoSurfaceState
+    val wantsVideoSurface =
+        videoSurfaceState is VideoSurfaceState.PreparingVideo ||
+            videoSurfaceState is VideoSurfaceState.VideoRendering
+    val isVideoBackdrop =
+        canvasData == null &&
+            (wantsVideoSurface || (state.screenData.isVideo && state.shouldShowVideo))
 
     // Same fade/half-blended-frame fix M3E uses: fast fade-in, relaxed fade-out. Only a fullscreen
     // canvas ever hides the controls — every other artwork sits above them, not behind them.
@@ -1861,8 +1874,9 @@ private fun AppleMusicArtworkPage(
                                 onFirstFrame = actions.onVideoFirstFrameRendered,
                             )
 
+                            val surfaceState = state.mediaVersionSwitchState.videoSurfaceState
                             AnimatedVisibility(
-                                visible = state.mediaVersionSwitchState.showVideoLoadingShutter,
+                                visible = surfaceState is VideoSurfaceState.PreparingVideo && surfaceState.showShutter,
                                 enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(180, easing = FastOutSlowInEasing)),
                                 exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(280, easing = FastOutSlowInEasing)),
                                 modifier =

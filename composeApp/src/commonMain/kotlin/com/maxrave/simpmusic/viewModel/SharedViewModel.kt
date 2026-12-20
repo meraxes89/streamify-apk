@@ -273,12 +273,17 @@ class SharedViewModel(
     }
 
     fun onVideoFirstFrameRendered() {
+        val currentItem = mediaPlayerHandler.nowPlayingState.value.mediaItem
         val currentId =
-            mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId
+            currentItem.mediaId
                 .removePrefix(MERGING_DATA_TYPE.VIDEO)
                 .takeIf { it.isNotBlank() }
                 ?: return
-        mediaVersionSwitchCoordinator.onVideoFirstFrameRendered(currentId)
+        val generation = currentItem.switchGeneration.takeIf { it > 0L }
+        mediaVersionSwitchCoordinator.onVideoFirstFrameRendered(
+            queueItemId = currentId,
+            switchGeneration = generation,
+        )
     }
     private val vaultQuarantineCoordinator: com.streamify.vault.bridge.VaultPlaybackQuarantineCoordinator? by lazy {
         getKoin().getOrNull()
@@ -804,8 +809,12 @@ class SharedViewModel(
         }
         viewModelScope.launch {
             mediaPlayerHandler.nowPlayingState
-                .distinctUntilChangedBy {
-                    it.songEntity?.videoId
+                .distinctUntilChangedBy { state ->
+                    Triple(
+                        state.songEntity?.videoId,
+                        state.mediaItem.mediaVersion,
+                        state.mediaItem.switchGeneration,
+                    )
                 }.collectLatest { state ->
                     canvasJob?.cancel()
                     _nowPlayingState.value = state

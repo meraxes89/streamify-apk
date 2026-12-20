@@ -1,5 +1,7 @@
 package com.maxrave.domain.mediaservice.version
 
+import com.maxrave.common.CanonicalTrackKey
+import com.maxrave.common.MediaVersion
 import com.maxrave.domain.data.player.GenericMediaItem
 import com.maxrave.domain.mediaservice.arbiter.CommandEnvelope
 import com.maxrave.domain.mediaservice.arbiter.CommandResult
@@ -67,6 +69,32 @@ interface MediaVersionSwitchTelemetry {
     companion object NoOp : MediaVersionSwitchTelemetry
 }
 
+/** Explicit reason when video playback falls back to audio-only. */
+enum class VideoFallbackReason {
+    VIDEO_UNAVAILABLE,
+    STREAM_ERROR,
+    LEASE_REJECTED,
+}
+
+/** Single-source surface state machine driving TextureView mount, shutter, and scrubber pulse. */
+sealed interface VideoSurfaceState {
+    data object AudioOnly : VideoSurfaceState
+
+    data class PreparingVideo(
+        val key: CanonicalTrackKey,
+        val showShutter: Boolean = true,
+    ) : VideoSurfaceState
+
+    data class VideoRendering(
+        val key: CanonicalTrackKey,
+    ) : VideoSurfaceState
+
+    data class VideoFailedFallback(
+        val key: CanonicalTrackKey,
+        val reason: VideoFallbackReason,
+    ) : VideoSurfaceState
+}
+
 /** Single-source UI state driving scrubber sheen, backdrop crossfade, and loading shutter. */
 data class MediaVersionSwitchState(
     val queueItemId: String? = null,
@@ -75,6 +103,7 @@ data class MediaVersionSwitchState(
     val phase: SwitchPhase = SwitchPhase.IDLE,
     val videoFrameRendered: Boolean = false,
     val isVideoAvailableForCurrentTrack: Boolean = true,
+    val failureReason: VideoFallbackReason? = null,
 ) {
     /** Drives `AppleMusicThinSlider(loading = ...)`. True from Frame 0 until ready + first frame. */
     val isScrubberLoading: Boolean
@@ -92,6 +121,32 @@ data class MediaVersionSwitchState(
                         phase == SwitchPhase.SWAPPING_PLAYER ||
                         (phase == SwitchPhase.WAITING_FIRST_FRAME && !videoFrameRendered)
                 )
+
+    /** Unified surface state derived from the single coordinator state. */
+    val videoSurfaceState: VideoSurfaceState
+        get() {
+            val id = queueItemId ?: return VideoSurfaceState.AudioOnly
+            val version =
+                if (targetMode == MediaVersionMode.VIDEO) MediaVersion.AUDIO_VIDEO else MediaVersion.AUDIO_ONLY
+            val key = CanonicalTrackKey(trackId = id, version = version, switchGeneration = switchEpoch)
+            return when {
+                phase == SwitchPhase.FAILED && failureReason != null -> {
+                    VideoSurfaceState.VideoFailedFallback(key = key, reason = failureReason)
+                }
+
+                targetMode == MediaVersionMode.VIDEO && showVideoLoadingShutter -> {
+                    VideoSurfaceState.PreparingVideo(key = key, showShutter = true)
+                }
+
+                targetMode == MediaVersionMode.VIDEO -> {
+                    VideoSurfaceState.VideoRendering(key = key)
+                }
+
+                else -> {
+                    VideoSurfaceState.AudioOnly
+                }
+            }
+        }
 }
 
 /** Resolves effective mode for [queueItemId] without mutating global watch-video preference. */
@@ -309,10 +364,14 @@ class MediaVersionSwitchCoordinator(
             }
     }
 
-    /** Lifts the loading shutter once the video surface renders its first frame. */
-    fun onVideoFirstFrameRendered(queueItemId: String) {
+    /** Lifts the loading shutter once the video surface renders its first frame for the active generation. */
+    fun onVideoFirstFrameRendered(
+        queueItemId: String,
+        switchGeneration: Long? = null,
+    ) {
         val current = _state.value
         if (current.queueItemId != queueItemId) return
+        if (switchGeneration != null && switchGeneration != current.switchEpoch) return
         if (current.phase != SwitchPhase.WAITING_FIRST_FRAME) return
         watchdogJob?.cancel()
         watchdogJob = null
@@ -320,7 +379,7 @@ class MediaVersionSwitchCoordinator(
             telemetry.onCommitGapMs(queueItemId, (monotonicMillis() - started).coerceAtLeast(0L))
         }
         commitStartedMonoMs = null
-        _state.value = current.copy(phase = SwitchPhase.IDLE, videoFrameRendered = true)
+        _state.value = current.copy(phase = SwitchPhase.IDLE, videoFrameRendered = true, failureReason = null)
     }
 
     private fun startFirstFrameWatchdog(
