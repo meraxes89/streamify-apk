@@ -1,0 +1,124 @@
+# Thin trigger for the dedicated PR analyzer (RFC-011 Phase 1).
+#
+# This workflow holds NO review logic and NO reviewer credentials. It
+# only forwards a PR event to the analyzer repo via workflow_dispatch,
+# authenticating as the *dispatcher* GitHub App (Actions: write on
+# sireendrive1/streamify-pr-analysis only). The analyzer does the fetch,
+# inference and comment upsert from there.
+#
+# SECURITY: runs on pull_request_target (needs the dispatch secret on
+# forks). It NEVER checks out or executes PR content - no actions/checkout
+# at all, only event metadata and read-only API calls. Keep it that way.
+#
+# FORK GATE:
+#   - in-repo PRs (same repository): always dispatched
+#   - fork PRs: dispatched only for trusted associations
+#     (OWNER/MEMBER/COLLABORATOR) or when labelled `ai-review`
+#   - drafts are skipped until marked ready for review
+name: PR Analysis Dispatch
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number to analyze
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-analysis-dispatch-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Gate (draft / fork trust / label)
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          # `!= false` so a deleted fork (head.repo == null) is treated as a
+          # fork and gated, instead of falling through as in-repo.
+          IS_FORK: ${{ github.event.pull_request.head.repo.fork != false }}
+          ASSOC: ${{ github.event.pull_request.author_association || '' }}
+          DRAFT: ${{ github.event.pull_request.draft || false }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          LABEL_NAME: ${{ github.event.label.name || '' }}
+        run: |
+          out() { echo "should_run=$1" >> "$GITHUB_OUTPUT"; echo "reason=$2" >> "$GITHUB_OUTPUT"; echo "$2" >> "$GITHUB_STEP_SUMMARY"; }
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then out true manual; exit 0; fi
+          # Any label change re-fires `labeled`; only ai-review is a reason to
+          # dispatch (everything else would just re-run the same head SHA).
+          if [ "$EVENT_NAME" = "labeled" ] && [ "$LABEL_NAME" != "ai-review" ]; then out false "label-$LABEL_NAME"; exit 0; fi
+          if [ "$DRAFT" = "true" ]; then out false draft; exit 0; fi
+          if [ "$IS_FORK" != "true" ]; then out true in-repo; exit 0; fi
+          case "$ASSOC" in
+            OWNER|MEMBER|COLLABORATOR) out true "trusted-fork ($ASSOC)"; exit 0 ;;
+          esac
+          case ",$LABELS," in
+            *,ai-review,*) out true labelled-fork; exit 0 ;;
+          esac
+          out false "untrusted-fork ($ASSOC) - label ai-review to opt in"
+
+      - name: Resolve PR metadata (read-only API)
+        id: pr
+        if: steps.gate.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR_NUMBER" | jq -r '
+            "head_sha=" + .head.sha,
+            "base_sha=" + .base.sha,
+            "is_fork=" + ((.head.repo.fork // false) | tostring),
+            "assoc=" + (.author_association // "NONE")' >> "$GITHUB_OUTPUT"
+
+      # Rollout guard: until the dispatcher App exists (RFC-011 Phase 1),
+      # this workflow is a no-op instead of a red check on every PR.
+      - name: Dispatcher App not configured yet
+        if: steps.gate.outputs.should_run == 'true' && vars.DISPATCH_APP_ID == ''
+        run: echo "::notice::DISPATCH_APP_ID is not set; skipping dispatch (RFC-011 Phase 1 rollout)."
+
+      - name: Mint dispatcher token
+        id: token
+        if: steps.gate.outputs.should_run == 'true' && vars.DISPATCH_APP_ID != ''
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.DISPATCH_APP_ID }}
+          private-key: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
+          owner: sireendrive1
+          repositories: streamify-pr-analysis
+          permission-actions: write
+
+      - name: Dispatch analyzer (pinned tag)
+        if: steps.gate.outputs.should_run == 'true' && steps.token.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          TARGET_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          BASE_SHA: ${{ steps.pr.outputs.base_sha }}
+          IS_FORK: ${{ steps.pr.outputs.is_fork }}
+          ASSOC: ${{ steps.pr.outputs.assoc }}
+        run: |
+          payload=$(jq -n \
+            --arg target "$TARGET_REPO" --arg pr "$PR_NUMBER" \
+            --arg head "$HEAD_SHA" --arg base "$BASE_SHA" \
+            --arg fork "$IS_FORK" --arg assoc "$ASSOC" --arg delivery "$GITHUB_RUN_ID" \
+            '{ref: "v1.0.0",
+              inputs: {target_repo: $target, pr_number: ($pr | tonumber),
+                       head_sha: $head, base_sha: $base,
+                       is_fork: ($fork == "true"), author_association: $assoc,
+                       delivery_id: $delivery, force: false}}')
+          echo "$payload" | gh api --method POST \
+            repos/sireendrive1/streamify-pr-analysis/actions/workflows/pr-analysis.yml/dispatches \
+            --input -
+          echo "dispatched PR #$PR_NUMBER ($HEAD_SHA) fork=$IS_FORK"
