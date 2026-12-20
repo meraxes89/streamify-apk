@@ -113,4 +113,60 @@ class LyricsParsersTest {
         // Double-escaped stays single-decoded: &amp;#x27; is a literal &#x27; text.
         assertEquals("&#x27;", EnhancedLrc.decodeEntities("&amp;#x27;"))
     }
+
+    @Test
+    fun lrcParsesBgRowsAndIgnoresOrphanLeadingBg() {
+        val lines =
+            LrcLibLyrics.parseLrc(
+                """
+                [bg:<00:01.00>(orphan)]
+                [00:10.00]<00:10.00>Praise <00:10.50>him
+                [bg:<00:11.00>(let <00:11.40>all)]
+                [bg:<00:12.00>(sing)]
+                """.trimIndent(),
+            )
+        val lead = lines.first { it.text == "Praise him" }
+        val backing = lead.background
+        assertNotNull(backing)
+        assertEquals(11_000L, backing.timeMs)
+        assertEquals("(let all) (sing)", backing.text)
+        assertEquals(listOf("(let", "all)", "(sing)"), backing.words.map { it.text })
+    }
+
+    @Test
+    fun displayLineStripsOuterBracketsAndLeavesOriginalIntact() {
+        val raw =
+            LyricLine(
+                timeMs = 1_000L,
+                text = "(ooh yeah)",
+                words =
+                    listOf(
+                        LyricWord(1_000L, 1_300L, "(ooh"),
+                        LyricWord(1_300L, 1_700L, "yeah)"),
+                    ),
+            )
+        assertEquals("ooh yeah", raw.displayText)
+        assertEquals("(ooh yeah)", raw.text)
+        val clean = raw.displayLine
+        assertEquals("ooh yeah", clean.text)
+        assertEquals(listOf("ooh", "yeah"), clean.words.map { it.text })
+
+        val plain = LyricLine(timeMs = 2_000L, text = "no brackets")
+        assertTrue(plain.displayLine === plain)
+    }
+
+    @Test
+    fun withBackgroundVocalsKeepsStructuredBgRowOverTrailingBracket() {
+        val lines =
+            LrcLibLyrics
+                .parseLrc(
+                    """
+                    [00:10.00]Lead line (ignored)
+                    [bg:<00:11.00>(real backing)]
+                    """.trimIndent(),
+                ).withBackgroundVocals()
+        val lead = lines.first { it.text.startsWith("Lead line") }
+        assertEquals("Lead line (ignored)", lead.text)
+        assertEquals("(real backing)", lead.background?.text)
+    }
 }

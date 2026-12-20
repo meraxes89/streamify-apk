@@ -2,8 +2,10 @@ package com.maxrave.simpmusic.ui.component
 
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import com.maxrave.simpmusic.data.lyrics.LyricAlignment
 import com.maxrave.simpmusic.data.lyrics.LyricLine
 import com.maxrave.simpmusic.data.lyrics.LyricWord
 import kotlin.test.Test
@@ -117,6 +119,88 @@ class LyricsPanelLogicTest {
         assertEquals(23.sp * 0.676f, scaled.fontSize)
         assertEquals(TextUnit.Unspecified, scaled.lineHeight)
         assertFalse(scaled.lineHeight.isSpecified)
+    }
+
+    @Test
+    fun duetLanePaddingReservesOppositeMargin() {
+        assertEquals(0.dp to 0.dp, duetLanePadding(duet = false, alignment = LyricAlignment.Start, inset = 44.dp))
+        assertEquals(0.dp to 0.dp, duetLanePadding(duet = false, alignment = LyricAlignment.End, inset = 44.dp))
+        // Primary (Start) line hugs start edge, reserves end lane.
+        assertEquals(0.dp to 44.dp, duetLanePadding(duet = true, alignment = LyricAlignment.Start, inset = 44.dp))
+        // Secondary (End) line hugs end edge, reserves start lane.
+        assertEquals(44.dp to 0.dp, duetLanePadding(duet = true, alignment = LyricAlignment.End, inset = 44.dp))
+    }
+
+    @Test
+    fun evaluateBackingStateWordSyncedTracksIndependentWindow() {
+        val backing =
+            LyricLine(
+                timeMs = 2_000L,
+                text = "ooh yeah",
+                words =
+                    listOf(
+                        LyricWord(2_000L, 2_400L, "ooh"),
+                        LyricWord(2_400L, 3_000L, "yeah"),
+                    ),
+            )
+        val policy = BackingTimingPolicy(openLeadMs = 350L, closeGraceMs = 60L)
+        // Before open lead: hidden, inactive, unsung even when lead is active.
+        assertEquals(
+            VoicePlaybackState(isVisible = false, isActive = false, isSung = false),
+            evaluateBackingState(1_649L, backing, leadActive = true, isFocusLine = true, policy = policy),
+        )
+        // At open lead: visible ahead of first syllable, not yet active.
+        assertEquals(
+            VoicePlaybackState(isVisible = true, isActive = false, isSung = false),
+            evaluateBackingState(1_650L, backing, leadActive = false, isFocusLine = false, policy = policy),
+        )
+        // During backing vocal: visible and active regardless of leadActive.
+        assertEquals(
+            VoicePlaybackState(isVisible = true, isActive = true, isSung = false),
+            evaluateBackingState(2_500L, backing, leadActive = false, isFocusLine = false, policy = policy),
+        )
+        // Inside close grace period: still visible, marked sung.
+        assertEquals(
+            VoicePlaybackState(isVisible = true, isActive = false, isSung = true),
+            evaluateBackingState(3_059L, backing, leadActive = false, isFocusLine = false, policy = policy),
+        )
+        // Past close grace: hidden immediately, marked sung.
+        assertEquals(
+            VoicePlaybackState(isVisible = false, isActive = false, isSung = true),
+            evaluateBackingState(3_060L, backing, leadActive = true, isFocusLine = true, policy = policy),
+        )
+    }
+
+    @Test
+    fun evaluateBackingStateLineSyncedUsesExplicitWindowOrLeadFocus() {
+        val explicit = LyricLine(timeMs = 4_000L, text = "echo", sungUntilMs = 5_000L)
+        assertEquals(
+            VoicePlaybackState(isVisible = true, isActive = true, isSung = false),
+            evaluateBackingState(4_500L, explicit, leadActive = false, isFocusLine = false),
+        )
+        assertEquals(
+            VoicePlaybackState(isVisible = false, isActive = false, isSung = true),
+            evaluateBackingState(5_060L, explicit, leadActive = true, isFocusLine = true),
+        )
+
+        val untimed = LyricLine(timeMs = 4_000L, text = "echo")
+        assertEquals(
+            VoicePlaybackState(isVisible = true, isActive = true, isSung = false),
+            evaluateBackingState(4_000L, untimed, leadActive = true, isFocusLine = false),
+        )
+        assertEquals(
+            VoicePlaybackState(isVisible = true, isActive = false, isSung = true),
+            evaluateBackingState(4_100L, untimed, leadActive = false, isFocusLine = true),
+        )
+        assertEquals(
+            VoicePlaybackState(isVisible = false, isActive = false, isSung = false),
+            evaluateBackingState(3_900L, untimed, leadActive = false, isFocusLine = false),
+        )
+
+        assertEquals(
+            VoicePlaybackState(isVisible = true, isActive = false, isSung = false),
+            evaluateBackingState(0L, untimed, leadActive = false, isFocusLine = false, synced = false),
+        )
     }
 
     @Test

@@ -259,6 +259,26 @@ data class LyricLine(
         growingWords.any {
             positionMs >= it.startMs && positionMs <= it.restsAtMs
         }
+
+    /**
+     * This line's text with outer backing-vocal parentheses stripped once for
+     * display, leaving [text] intact for LRC export and provider fidelity.
+     */
+    val displayText: String by lazy(LazyThreadSafetyMode.NONE) {
+        text
+            .trim()
+            .removePrefix("(")
+            .removeSuffix(")")
+            .trim()
+    }
+
+    /**
+     * Pre-stripped view of this line (text + word tokens) computed once per
+     * instance for backing-vocal rendering so composables never strip brackets.
+     */
+    val displayLine: LyricLine by lazy(LazyThreadSafetyMode.NONE) {
+        withoutBracketPunctuation()
+    }
 }
 
 /**
