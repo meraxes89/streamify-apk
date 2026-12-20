@@ -1,6 +1,6 @@
 ========================================================================
-STREAMIFY NIGHTLY DEEP MATRIX RUN #51
-COMMIT: 6f19b01f3d92a5f2706a63573321991bf3772802
+STREAMIFY NIGHTLY DEEP MATRIX RUN #52
+COMMIT: 2d6577e581a8c9c81e207be8454174ee2d8414d1
 ========================================================================
 Starting a Gradle Daemon (subsequent builds will be faster)
 Calculating task graph as no cached configuration is available for tasks: connectedDebugAndroidTest
@@ -36,7 +36,6 @@ Solution: To suppress this warning, add 'kotlin.native.ignoreDisabledTargets=tru
 
 
 > Configure project :androidApp
-w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/build.gradle.kts:35:9: 'var multiDexEnabled: Boolean?' is deprecated. Legacy multidex (minSdk <= 19) is deprecated in AGP 9.4 and will be unsupported in AGP 11. Native multidex is always supported for minSdk 21+.
 Full build detected, enabling Sentry Auth Token
 Failed to load SENTRY_AUTH_TOKEN from local.properties: /home/runner/work/streamify-apk/streamify-apk/local.properties (No such file or directory)
 WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
@@ -51,6 +50,12 @@ Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to t
 WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
 To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
 Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: BuildType 'ciMinified' is both debuggable and has 'isMinifyEnabled' set to true.
+All code optimizations and obfuscation are disabled for debuggable builds.
+Add android.sync.suppressAgpWarnings=DEBUGGABLE_AND_MINIFIED_ENABLED to the gradle.properties file to suppress this warning.
 
 > Configure project :cast
 WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
@@ -85,10 +90,6 @@ WARNING: The 'androidHostTest' source directory exists, but android host tests a
 Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
 WARNING: The 'androidDeviceTest' source directory exists, but android device tests are not enabled. To enable android device tests, add `withDeviceTest {}` to your android target configuration in the Gradle build file.
 Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
-
-> Configure project :composeApp
-Full build detected, enabling Sentry DSN
-Failed to load secrets from local.properties: /home/runner/work/streamify-apk/streamify-apk/local.properties (No such file or directory)
 
 > Configure project :crashlytics
 WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
@@ -219,6 +220,12 @@ Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to t
 WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
 To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
 Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: BuildType 'ciMinified' is both debuggable and has 'isMinifyEnabled' set to true.
+All code optimizations and obfuscation are disabled for debuggable builds.
+Add android.sync.suppressAgpWarnings=DEBUGGABLE_AND_MINIFIED_ENABLED to the gradle.properties file to suppress this warning.
 
 > Configure project :streamify-modules:streamify-graphics
 w: ⚠️ Default Kotlin Hierarchy Template Not Applied Correctly
@@ -1177,14 +1184,14 @@ This is a build performance and scalability issue.
 See https://github.com/gradle/gradle/issues/2298
 Run with --info for a stacktrace.
 
-> Task :aiService:androidPreBuild UP-TO-DATE
-> Task :cast:preBuild UP-TO-DATE
 > Task :androidApp:preBuild UP-TO-DATE
+> Task :cast:preBuild UP-TO-DATE
+> Task :aiService:androidPreBuild UP-TO-DATE
+> Task :aiService:preAndroidMainBuild UP-TO-DATE
 > Task :autoEqService:androidPreBuild UP-TO-DATE
 > Task :autoEqService:preAndroidMainBuild UP-TO-DATE
-> Task :androidApp:preDebugBuild UP-TO-DATE
-> Task :aiService:preAndroidMainBuild UP-TO-DATE
 > Task :cast:preDebugBuild UP-TO-DATE
+> Task :androidApp:preDebugBuild UP-TO-DATE
 > Task :autoEqService:generateAndroidMainEmptyResourceFiles
 > Task :aiService:generateAndroidMainEmptyResourceFiles
 > Task :common:androidPreBuild UP-TO-DATE
@@ -1234,25 +1241,26 @@ Run with --info for a stacktrace.
 > Task :loginSync:generateAndroidMainEmptyResourceFiles
 > Task :lyricsService:androidPreBuild UP-TO-DATE
 > Task :lyricsService:preAndroidMainBuild UP-TO-DATE
+> Task :lyricsService:generateAndroidMainEmptyResourceFiles
+> Task :media3:preBuild UP-TO-DATE
+> Task :media3:preDebugBuild UP-TO-DATE
 
 > Task :composeApp:prepareLibraryDefinitionsAndroidMain
 No dependencies found for variant: androidMain
 
-> Task :media3:preBuild UP-TO-DATE
-> Task :media3:preDebugBuild UP-TO-DATE
-> Task :lyricsService:generateAndroidMainEmptyResourceFiles
 > Task :media3-ui:preBuild UP-TO-DATE
 > Task :media3-ui:preDebugBuild UP-TO-DATE
 > Task :media3:generateDebugResValues
 > Task :media3-ui:generateDebugResValues
+> Task :media3-ui:generateDebugResources
 > Task :media3:generateDebugResources
-> Task :media3:packageDebugResources
+> Task :media3-ui:packageDebugResources
 > Task :spotify:androidPreBuild UP-TO-DATE
 > Task :spotify:preAndroidMainBuild UP-TO-DATE
 > Task :spotify:generateAndroidMainEmptyResourceFiles
 > Task :streamify-amazon-catalog:androidPreBuild UP-TO-DATE
 > Task :streamify-amazon-catalog:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-amazon-catalog:generateAndroidMainEmptyResourceFiles
+> Task :media3:packageDebugResources
 > Task :streamify-blend:androidPreBuild UP-TO-DATE
 > Task :streamify-blend:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-blend:generateAndroidMainEmptyResourceFiles
@@ -1261,81 +1269,80 @@ No dependencies found for variant: androidMain
 > Task :streamify-continuity:generateAndroidMainEmptyResourceFiles
 > Task :streamify-ffmpeg-compat-shim:androidPreBuild UP-TO-DATE
 > Task :streamify-ffmpeg-compat-shim:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-ffmpeg-compat-shim:generateAndroidMainEmptyResourceFiles
+> Task :streamify-amazon-catalog:generateAndroidMainEmptyResourceFiles
 > Task :streamify-home-brain:androidPreBuild UP-TO-DATE
 > Task :streamify-home-brain:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-home-brain:generateAndroidMainEmptyResourceFiles
+> Task :streamify-ffmpeg-compat-shim:generateAndroidMainEmptyResourceFiles
 > Task :streamify-lyrics-slyr:androidPreBuild UP-TO-DATE
 > Task :streamify-lyrics-slyr:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-lyrics-slyr:generateAndroidMainEmptyResourceFiles
+> Task :streamify-home-brain:generateAndroidMainEmptyResourceFiles
 > Task :streamify-media-hal:androidPreBuild UP-TO-DATE
 > Task :streamify-media-hal:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-media-hal:generateAndroidMainEmptyResourceFiles
+> Task :streamify-lyrics-slyr:generateAndroidMainEmptyResourceFiles
 > Task :streamify-motion:androidPreBuild UP-TO-DATE
 > Task :streamify-motion:preAndroidMainBuild UP-TO-DATE
-> Task :composeApp:convertXmlValueResourcesForCommonMain
-> Task :media3-ui:generateDebugResources
-> Task :streamify-motion:generateAndroidMainEmptyResourceFiles
+> Task :streamify-media-hal:generateAndroidMainEmptyResourceFiles
 > Task :streamify-navigation:androidPreBuild UP-TO-DATE
 > Task :streamify-navigation:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-navigation:generateAndroidMainEmptyResourceFiles
+> Task :streamify-motion:generateAndroidMainEmptyResourceFiles
 > Task :streamify-notifications:androidPreBuild UP-TO-DATE
 > Task :streamify-notifications:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-notifications:generateAndroidMainEmptyResourceFiles
+> Task :streamify-navigation:generateAndroidMainEmptyResourceFiles
 > Task :streamify-playback-contract:androidPreBuild UP-TO-DATE
 > Task :streamify-playback-contract:preAndroidMainBuild UP-TO-DATE
-> Task :media3-ui:packageDebugResources
-> Task :streamify-playback-contract:generateAndroidMainEmptyResourceFiles
+> Task :streamify-notifications:generateAndroidMainEmptyResourceFiles
 > Task :streamify-sdui-compose:androidPreBuild UP-TO-DATE
-> Task :streamify-sdui-contract:androidPreBuild UP-TO-DATE
 > Task :streamify-sdui-compose:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-playback-contract:generateAndroidMainEmptyResourceFiles
+> Task :streamify-sdui-contract:androidPreBuild UP-TO-DATE
 > Task :streamify-sdui-contract:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-sdui-compose:generateAndroidMainEmptyResourceFiles
 > Task :streamify-sdui-core:androidPreBuild UP-TO-DATE
-> Task :streamify-sdui-core:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-sdui-contract:generateAndroidMainEmptyResourceFiles
+> Task :streamify-sdui-core:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-search-core:androidPreBuild UP-TO-DATE
 > Task :streamify-search-core:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-sdui-core:generateAndroidMainEmptyResourceFiles
 > Task :streamify-search-core:generateAndroidMainEmptyResourceFiles
 > Task :streamify-supabase:androidPreBuild UP-TO-DATE
-> Task :streamify-supabase:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-supabase:generateAndroidMainEmptyResourceFiles
 > Task :streamify-vault-storage:androidPreBuild UP-TO-DATE
+> Task :streamify-supabase:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-vault-storage:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-vault-storage:generateAndroidMainEmptyResourceFiles
+> Task :streamify-supabase:generateAndroidMainEmptyResourceFiles
 > Task :streamify-vault-ui:androidPreBuild UP-TO-DATE
-> Task :streamify-sdui-core:generateAndroidMainEmptyResourceFiles
 > Task :streamify-vault-ui:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-vault-storage:generateAndroidMainEmptyResourceFiles
 > Task :streamify-modules:streamify-graphics:androidPreBuild UP-TO-DATE
 > Task :streamify-modules:streamify-graphics:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-vault-ui:generateAndroidMainEmptyResourceFiles
+> Task :composeApp:convertXmlValueResourcesForCommonMain
 > Task :streamify-modules:streamify-graphics:generateAndroidMainEmptyResourceFiles
+> Task :streamify-vault-ui:generateAndroidMainEmptyResourceFiles
 > Task :cast:processDebugNavigationResources
+> Task :composeApp:copyNonXmlValueResourcesForCommonMain
 > Task :composeApp:generateAndroidMainEmptyResourceFiles
 > Task :crashlytics:processDebugNavigationResources
-> Task :composeApp:copyNonXmlValueResourcesForCommonMain
 > Task :media3:processDebugNavigationResources
-> Task :media3-ui:processDebugNavigationResources
 > Task :composeApp:prepareComposeResourcesTaskForCommonMain
+> Task :media3-ui:processDebugNavigationResources
 > Task :composeApp:copyAndroidMainComposeResourcesToAndroidAssets
 > Task :composeApp:packageAndroidMainResources
 > Task :androidApp:packageDebugResources
-> Task :cast:parseDebugLocalResources
-> Task :androidApp:processDebugNavigationResources
 > Task :androidApp:dataBindingMergeDependencyArtifactsDebug
+> Task :androidApp:processDebugNavigationResources
 > Task :composeApp:parseAndroidMainLocalResources
-> Task :cast:generateDebugRFile
+> Task :cast:parseDebugLocalResources
 > Task :composeApp:generateAndroidMainRFile
-> Task :media3:parseDebugLocalResources
+> Task :cast:generateDebugRFile
 > Task :crashlytics:parseDebugLocalResources
-> Task :media3:generateDebugRFile
+> Task :media3:parseDebugLocalResources
 > Task :crashlytics:generateDebugRFile
+> Task :media3:generateDebugRFile
 > Task :media3-ui:parseDebugLocalResources
 > Task :androidApp:generateDebugBuildConfig
 > Task :common:kmpPartiallyResolvedDependenciesChecker
+> Task :common:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :media3-ui:generateDebugRFile
 > Task :cast:preReleaseBuild UP-TO-DATE
-> Task :common:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :cast:generateReleaseResValues
 > Task :cast:generateReleaseResources
 > Task :cast:packageReleaseResources
@@ -1410,10 +1417,14 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/ktorExt/src
 > Task :streamify-ffmpeg-compat-shim:bundleAndroidMainClassesToCompileJar
 > Task :streamify-blend:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-blend:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :ktorExt:bundleAndroidMainClassesToCompileJar
+> Task :streamify-continuity:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-continuity:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-playback-contract:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-playback-contract:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :streamify-home-brain:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-home-brain:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :common:bundleAndroidMainClassesToCompileJar
-> Task :ktorExt:bundleAndroidMainClassesToCompileJar
 > Task :domain:kspAndroidMain SKIPPED
 > Task :cast:compileReleaseKotlin
 > Task :cast:compileReleaseJavaWithJavac NO-SOURCE
@@ -1423,8 +1434,8 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/ktorExt/src
 > Task :lastfm:compileAndroidMain
 > Task :lastfm:bundleAndroidMainClassesToCompileJar
 > Task :streamify-amazon-catalog:compileAndroidMain
-> Task :streamify-home-brain:compileAndroidMain
-> Task :domain:compileAndroidMain
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/amazon-catalog/src/commonMain/kotlin/com/streamify/amazon/catalog/AmazonCredits.kt:77:20 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/amazon-catalog/src/commonMain/kotlin/com/streamify/amazon/catalog/AmazonCredits.kt:83:16 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
 
 > Task :listenTogether:compileAndroidMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/listenTogether/src/commonMain/kotlin/org/simpmusic/listentogether/Protocol.kt:97:6 This declaration needs opt-in. Its usage should be marked with '@kotlinx.serialization.ExperimentalSerializationApi' or '@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)'
@@ -1536,20 +1547,14 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/listenToget
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/listenTogether/src/commonMain/kotlin/org/simpmusic/listentogether/Protocol.kt:400:6 This declaration needs opt-in. Its usage should be marked with '@kotlinx.serialization.ExperimentalSerializationApi' or '@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)'
 
 > Task :listenTogether:bundleAndroidMainClassesToCompileJar
-
-> Task :streamify-amazon-catalog:compileAndroidMain
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/amazon-catalog/src/commonMain/kotlin/com/streamify/amazon/catalog/AmazonCredits.kt:77:20 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/amazon-catalog/src/commonMain/kotlin/com/streamify/amazon/catalog/AmazonCredits.kt:83:16 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
+> Task :streamify-home-brain:compileAndroidMain
+> Task :domain:compileAndroidMain
 
 > Task :loginSync:compileAndroidMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/loginSync/src/commonMain/kotlin/org/simpmusic/loginsync/LoginSyncClient.kt:125:17 Expression is unused.
 
 > Task :loginSync:bundleAndroidMainClassesToCompileJar
 > Task :streamify-amazon-catalog:bundleAndroidMainClassesToCompileJar
-> Task :streamify-continuity:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-continuity:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-playback-contract:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-playback-contract:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :spotify:compileAndroidMain
 > Task :spotify:bundleAndroidMainClassesToCompileJar
 > Task :streamify-lyrics-slyr:kmpPartiallyResolvedDependenciesChecker
@@ -1558,7 +1563,7 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/loginSync/s
 > Task :streamify-playback-contract:bundleAndroidMainClassesToCompileJar
 
 > Task :domain:compileAndroidMain
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/handler/MediaPlayerHandler.kt:406:13 Unnecessary safe call on a non-null receiver of type 'QueueData'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/handler/MediaPlayerHandler.kt:429:13 Unnecessary safe call on a non-null receiver of type 'QueueData'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/domain/src/commonMain/kotlin/com/maxrave/domain/utils/ModelToEntity.kt:155:79 Unnecessary safe call on a non-null receiver of type 'String'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/domain/src/commonMain/kotlin/com/maxrave/domain/utils/ModelToEntity.kt:164:72 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
 
@@ -1573,37 +1578,38 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/lyrics
 
 > Task :streamify-continuity:compileAndroidMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/androidMain/kotlin/com/streamify/continuity/CoordinatorLock.android.kt:5:10 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:234:50 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:391:49 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:392:44 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:658:50 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:662:110 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:663:61 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:671:21 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:673:61 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:674:77 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:692:113 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:696:119 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:714:117 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:736:61 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:737:120 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:738:60 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:747:119 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:769:61 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:770:120 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:804:50 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:805:49 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:806:46 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:807:68 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:808:89 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:871:13 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:873:46 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:874:68 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:920:53 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:931:50 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:966:53 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:1042:53 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:1059:53 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:284:50 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:443:49 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:444:44 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:733:50 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:737:110 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:738:61 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:746:21 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:748:61 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:749:77 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:767:113 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:771:119 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:789:117 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:811:61 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:812:120 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:813:60 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:822:119 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:844:61 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:845:120 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:849:25 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:887:50 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:888:49 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:889:46 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:890:68 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:891:89 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:955:13 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:957:46 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:958:68 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:1005:53 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:1016:50 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:1051:53 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:1132:53 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/ConnectSessionCoordinator.kt:1164:53 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/CoordinatorLock.kt:7:10 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/arbiter/PlaybackCommandArbitrator.kt:132:54 Expression is unused.
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/continuity/src/commonMain/kotlin/com/streamify/continuity/arbiter/PlaybackCommandArbitrator.kt:133:52 Expression is unused.
@@ -1624,7 +1630,7 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/lyricsServi
 > Task :media3-ui:compileReleaseKotlin
 w: The argument '-Xmulti-dollar-interpolation' is redundant for the current language version 2.4.
 w: The argument '-Xwhen-guards' is redundant for the current language version 2.4.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3-ui/src/main/java/com/maxrave/media3/ui/MediaPlayerView.kt:441:37 Unnecessary safe call on a non-null receiver of type 'ComponentActivity'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3-ui/src/main/java/com/maxrave/media3/ui/MediaPlayerView.kt:444:37 Unnecessary safe call on a non-null receiver of type 'ComponentActivity'.
 
 > Task :media3-ui:compileReleaseJavaWithJavac NO-SOURCE
 > Task :media3-ui:bundleLibCompileToJarRelease
@@ -1640,16 +1646,37 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/media-
 > Task :streamify-media-hal:bundleAndroidMainClassesToCompileJar
 > Task :streamify-motion:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-motion:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :kotlinYtmusicScraper:compileAndroidMain
 > Task :streamify-motion:compileAndroidMain
 > Task :streamify-motion:bundleAndroidMainClassesToCompileJar
 > Task :streamify-navigation:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-navigation:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :kotlinYtmusicScraper:compileAndroidMain
 > Task :media3:compileReleaseKotlin
 > Task :streamify-navigation:compileAndroidMain
 > Task :streamify-navigation:bundleAndroidMainClassesToCompileJar
 > Task :streamify-notifications:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-notifications:checkKotlinGradlePluginConfigurationErrors SKIPPED
+
+> Task :streamify-notifications:compileAndroidMain
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/notifications/src/androidMain/kotlin/com/streamify/notifications/Ed25519Verifier.android.kt:7:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/notifications/src/commonMain/kotlin/com/streamify/notifications/Ed25519Verifier.kt:10:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+
+> Task :streamify-notifications:bundleAndroidMainClassesToCompileJar
+> Task :streamify-sdui-compose:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-sdui-compose:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-sdui-compose:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-sdui-compose:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-sdui-compose:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :streamify-sdui-compose:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :streamify-sdui-compose:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-sdui-compose:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-sdui-compose:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :streamify-sdui-compose:generateResourceAccessorsForCommonMain SKIPPED
+> Task :streamify-sdui-compose:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :streamify-sdui-compose:generateComposeResClass SKIPPED
+> Task :streamify-sdui-compose:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :streamify-sdui-contract:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-sdui-contract:checkKotlinGradlePluginConfigurationErrors SKIPPED
 
 > Task :media3:compileReleaseKotlin
 w: The argument '-Xmulti-dollar-interpolation' is redundant for the current language version 2.4.
@@ -1674,55 +1701,24 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/ma
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/carapp/SearchCarScreen.kt:43:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/carapp/SimpMusicCarAppService.kt:142:61 'class MediaSessionCompat : Any' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/carapp/SimpMusicCarAppService.kt:142:80 'class Token : Any, Parcelable' is deprecated. Deprecated in Java.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:274:17 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:284:25 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:1086:13 'constructor(): AviExtractor' is deprecated. Deprecated in Java.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:1192:18 'fun setEnableAudioTrackPlaybackParams(p0: Boolean): DefaultAudioSink.Builder' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:294:17 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:304:25 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:1096:13 'constructor(): AviExtractor' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:1202:18 'fun setEnableAudioTrackPlaybackParams(p0: Boolean): DefaultAudioSink.Builder' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/BluetoothCodecTracker.kt:122:44 'val codecType: Int' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/BluetoothCodecTracker.kt:126:21 'val codecType: Int' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/BluetoothCodecTracker.kt:127:52 Redundant call of conversion method.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:348:8 Annotation 'androidx.media3.common.util.UnstableApi' is not annotated with '@RequiresOptIn'. '@OptIn' has no effect.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:606:13 'lateinit' is unnecessary: definitely initialized in constructors.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:3825:59 Redundant call of conversion method.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:5407:24 Unnecessary safe call on a non-null receiver of type 'SaavnSessionPins'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/SimpleMediaService.kt:71:44 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/SimpleMediaService.kt:71:73 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:356:8 Annotation 'androidx.media3.common.util.UnstableApi' is not annotated with '@RequiresOptIn'. '@OptIn' has no effect.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:618:13 'lateinit' is unnecessary: definitely initialized in constructors.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:3937:59 Redundant call of conversion method.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:5524:24 Unnecessary safe call on a non-null receiver of type 'SaavnSessionPins'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/network/AdaptiveLoadControl.kt:197:5 Override 'fun onTracksSelected(parameters: LoadControl.Parameters, trackGroups: TrackGroupArray, trackSelections: Array<out ExoTrackSelection>): Unit' has incorrect nullability/mutability in its signature compared to the overridden declaration 'fun onTracksSelected(p0: LoadControl.Parameters, p1: TrackGroupArray, p2: Array<(out) ExoTrackSelection?>): Unit'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/SimpleMediaService.kt:73:44 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/SimpleMediaService.kt:73:73 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/callback/SimpleMediaSessionCallback.kt:73:37 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/callback/SimpleMediaSessionCallback.kt:107:14 'constructor(p0: MediaSession): MediaSession.ConnectionResult.AcceptedResultBuilder' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/callback/SimpleMediaSessionCallback.kt:118:18 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/callback/SimpleMediaSessionCallback.kt:144:22 'fun onPlayerCommandRequest(p0: MediaSession, p1: MediaSession.ControllerInfo, p2: Int): Int' is deprecated. Deprecated in Java.
-
-> Task :media3:compileReleaseJavaWithJavac NO-SOURCE
-
-> Task :streamify-notifications:compileAndroidMain
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/notifications/src/androidMain/kotlin/com/streamify/notifications/Ed25519Verifier.android.kt:7:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/notifications/src/commonMain/kotlin/com/streamify/notifications/Ed25519Verifier.kt:10:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-
-> Task :media3:bundleLibCompileToJarRelease
-> Task :streamify-sdui-compose:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-sdui-compose:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-sdui-compose:convertXmlValueResourcesForAndroidMain NO-SOURCE
-> Task :streamify-sdui-compose:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
-> Task :streamify-sdui-compose:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
-> Task :streamify-sdui-compose:generateResourceAccessorsForAndroidMain SKIPPED
-> Task :streamify-sdui-compose:convertXmlValueResourcesForCommonMain NO-SOURCE
-> Task :streamify-sdui-compose:copyNonXmlValueResourcesForCommonMain NO-SOURCE
-> Task :streamify-sdui-compose:prepareComposeResourcesTaskForCommonMain NO-SOURCE
-> Task :streamify-sdui-compose:generateResourceAccessorsForCommonMain SKIPPED
-> Task :streamify-sdui-compose:generateActualResourceCollectorsForAndroidMain SKIPPED
-> Task :streamify-sdui-compose:generateComposeResClass SKIPPED
-> Task :streamify-sdui-compose:generateExpectResourceCollectorsForCommonMain SKIPPED
-> Task :streamify-sdui-contract:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-sdui-contract:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-notifications:bundleAndroidMainClassesToCompileJar
-> Task :streamify-sdui-core:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-sdui-core:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-search-core:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-search-core:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-search-core:compileAndroidMain
-> Task :streamify-search-core:bundleAndroidMainClassesToCompileJar
-> Task :streamify-supabase:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-supabase:checkKotlinGradlePluginConfigurationErrors SKIPPED
 
 > Task :streamify-home-brain:compileAndroidMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/home-brain/src/commonMain/kotlin/com/streamify/brain/affect/AffectEngine.kt:148:29 Condition is always 'true'.
@@ -1781,18 +1777,26 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/home-b
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/home-brain/src/commonMain/kotlin/com/streamify/brain/ranking/ScoringKernel.kt:223:49 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Pillar2DecisionContext'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/home-brain/src/commonMain/kotlin/com/streamify/brain/ranking/ScoringKernel.kt:246:33 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Pillar2DecisionContext'.
 
+> Task :media3:compileReleaseJavaWithJavac NO-SOURCE
+> Task :media3:bundleLibCompileToJarRelease
+> Task :streamify-sdui-core:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-sdui-core:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-search-core:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-search-core:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :streamify-home-brain:bundleAndroidMainClassesToCompileJar
+> Task :streamify-search-core:compileAndroidMain
+> Task :streamify-search-core:bundleAndroidMainClassesToCompileJar
+> Task :streamify-supabase:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-supabase:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :streamify-sdui-contract:compileAndroidMain
 > Task :streamify-sdui-contract:bundleAndroidMainClassesToCompileJar
 > Task :streamify-blend:compileAndroidMain
 > Task :streamify-blend:bundleAndroidMainClassesToCompileJar
 > Task :streamify-vault-storage:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-vault-storage:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-sdui-core:compileAndroidMain
-> Task :streamify-sdui-core:bundleAndroidMainClassesToCompileJar
 
 > Task :kotlinYtmusicScraper:compileAndroidMain
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/kotlinYtmusicScraper/src/androidMain/kotlin/com/maxrave/kotlinytmusicscraper/extractor/BraveNewPipeUtils.kt:97:49 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/kotlinYtmusicScraper/src/androidMain/kotlin/com/maxrave/kotlinytmusicscraper/extractor/BraveNewPipeUtils.kt:114:49 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/kotlinYtmusicScraper/src/androidMain/kotlin/com/maxrave/kotlinytmusicscraper/extractor/NewPipeUtils.kt:84:28 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt:445:39 Unnecessary safe call on a non-null receiver of type 'List<SearchResponse.ContinuationContents.MusicShelfContinuation.Content>'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt:699:33 Unnecessary safe call on a non-null receiver of type 'BrowseResponse.Header'.
@@ -1846,6 +1850,8 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/kotlinYtmus
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/parser/PlaylistParser.kt:419:54 Unnecessary safe call on a non-null receiver of type 'MusicResponsiveListItemRenderer'.
 
 > Task :kotlinYtmusicScraper:bundleAndroidMainClassesToCompileJar
+> Task :streamify-sdui-core:compileAndroidMain
+> Task :streamify-sdui-core:bundleAndroidMainClassesToCompileJar
 > Task :streamify-vault-storage:generateCommonMainVaultDatabaseInterface
 > Task :streamify-sdui-compose:compileAndroidMain
 > Task :streamify-sdui-compose:bundleAndroidMainClassesToCompileJar
@@ -1875,7 +1881,6 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/kotlinYtmus
 > Task :streamify-modules:streamify-graphics:generateActualResourceCollectorsForAndroidMain SKIPPED
 > Task :streamify-modules:streamify-graphics:generateComposeResClass SKIPPED
 > Task :streamify-modules:streamify-graphics:generateExpectResourceCollectorsForCommonMain SKIPPED
-> Task :streamify-supabase:compileAndroidMain
 
 > Task :streamify-modules:streamify-graphics:compileAndroidMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/androidMain/kotlin/com/streamify/graphics/di/GraphicsEnvironmentBridge.android.kt:16:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
@@ -1888,13 +1893,6 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/stream
 > Task :streamify-modules:streamify-graphics:bundleAndroidMainClassesToCompileJar
 > Task :composeApp:javaPreCompileAndroidMain
 
-> Task :crashlytics:compileDebugKotlin
-w: file:///home/runner/work/streamify-apk/streamify-apk/crashlytics/src/main/java/org/simpmusic/crashlytics/Crashlytics.kt:24:17 'var isSendDefaultPii: Boolean' is deprecated. Deprecated in Java.
-
-> Task :crashlytics:javaPreCompileDebug
-> Task :crashlytics:compileDebugJavaWithJavac NO-SOURCE
-> Task :crashlytics:bundleLibCompileToJarDebug
-
 > Task :streamify-supabase:compileAndroidMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/androidMain/kotlin/com/streamify/supabase/PlatformTokenStore.android.kt:91:10 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/androidMain/kotlin/com/streamify/supabase/StreamifyAuthManager.android.kt:28:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
@@ -1902,20 +1900,44 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supaba
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/StreamifyAuthManager.kt:11:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/SupabaseWrappedSync.kt:46:27 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/SupabaseWrappedSync.kt:159:56 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/realtime/SupabaseRealtimeClient.kt:336:54 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/realtime/SupabaseRealtimeClient.kt:488:65 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/realtime/SupabaseRealtimeClient.kt:340:54 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/realtime/SupabaseRealtimeClient.kt:532:65 Expression is unused.
 
+> Task :crashlytics:compileDebugKotlin
+w: file:///home/runner/work/streamify-apk/streamify-apk/crashlytics/src/main/java/org/simpmusic/crashlytics/Crashlytics.kt:22:17 'var isSendDefaultPii: Boolean' is deprecated. Deprecated in Java.
+
+> Task :crashlytics:javaPreCompileDebug
+> Task :crashlytics:compileDebugJavaWithJavac NO-SOURCE
+> Task :crashlytics:bundleLibCompileToJarDebug
 > Task :streamify-supabase:bundleAndroidMainClassesToCompileJar
 > Task :cast:javaPreCompileDebug
 > Task :media3:javaPreCompileDebug
+
+> Task :streamify-vault-storage:compileAndroidMain
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:69:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:183:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:199:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:215:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:225:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:235:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:245:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:259:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/VaultRemoteDtos.kt:236:26 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/sync/VaultDeltaSyncEngine.kt:112:36 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/sync/VaultDeltaSyncEngine.kt:189:77 Unnecessary safe call on a non-null receiver of type 'Local_files'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/transfer/ChainedTransferManager.kt:911:65 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Throwable'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/transfer/ChainedTransferManager.kt:912:46 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Throwable'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/spi/VaultPorts.kt:158:55 'suspend fun ByteReadChannel.readRemaining(): Source' is deprecated. Use readBuffer().
+
 > Task :cast:compileDebugKotlin
 > Task :cast:compileDebugJavaWithJavac NO-SOURCE
 > Task :cast:bundleLibCompileToJarDebug
+> Task :streamify-vault-storage:bundleAndroidMainClassesToCompileJar
 
 > Task :media3-ui:compileDebugKotlin
 w: The argument '-Xmulti-dollar-interpolation' is redundant for the current language version 2.4.
 w: The argument '-Xwhen-guards' is redundant for the current language version 2.4.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3-ui/src/main/java/com/maxrave/media3/ui/MediaPlayerView.kt:441:37 Unnecessary safe call on a non-null receiver of type 'ComponentActivity'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3-ui/src/main/java/com/maxrave/media3/ui/MediaPlayerView.kt:444:37 Unnecessary safe call on a non-null receiver of type 'ComponentActivity'.
 
 > Task :media3-ui:javaPreCompileDebug
 > Task :media3-ui:compileDebugJavaWithJavac NO-SOURCE
@@ -1981,6 +2003,7 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3-ui/src
 > Task :lastfm:processAndroidMainManifest
 > Task :listenTogether:processAndroidMainManifest
 > Task :loginSync:processAndroidMainManifest
+> Task :data:kspAndroidMain
 > Task :lyricsService:processAndroidMainManifest
 > Task :media3:extractDeepLinksDebug
 > Task :media3:processDebugManifest
@@ -2006,24 +2029,6 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3-ui/src
 > Task :streamify-vault-storage:processAndroidMainManifest
 > Task :streamify-vault-ui:processAndroidMainManifest
 > Task :streamify-modules:streamify-graphics:processAndroidMainManifest
-
-> Task :streamify-vault-storage:compileAndroidMain
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:69:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:183:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:199:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:215:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:225:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:235:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:245:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:259:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/VaultRemoteDtos.kt:236:26 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/sync/VaultDeltaSyncEngine.kt:112:36 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/sync/VaultDeltaSyncEngine.kt:189:77 Unnecessary safe call on a non-null receiver of type 'Local_files'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/transfer/ChainedTransferManager.kt:911:65 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Throwable'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/transfer/ChainedTransferManager.kt:912:46 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Throwable'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/spi/VaultPorts.kt:158:55 'suspend fun ByteReadChannel.readRemaining(): Source' is deprecated. Use readBuffer().
-
-> Task :streamify-vault-storage:bundleAndroidMainClassesToCompileJar
 > Task :androidApp:processDebugMainManifest
 > Task :androidApp:processDebugManifest
 > Task :androidApp:processDebugManifestForPackage
@@ -2037,7 +2042,6 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-
 > Task :media3:compileDebugLibraryResources
 > Task :media3-ui:mapDebugSourceSetPaths
 > Task :media3-ui:compileDebugLibraryResources
-> Task :data:kspAndroidMain
 
 > Task :streamify-vault-ui:compileAndroidMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-ui/src/commonMain/kotlin/com/streamify/vault/ui/VaultUiViewModel.kt:137:25 Expression is unused.
@@ -2045,6 +2049,40 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-ui/src/commonMain/kotlin/com/streamify/vault/ui/transfers/VaultTransfersScreen.kt:180:25 Expression is unused.
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-ui/src/commonMain/kotlin/com/streamify/vault/ui/util/VaultUiFormatters.kt:53:26 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-ui/src/commonMain/kotlin/com/streamify/vault/ui/util/VaultUiFormatters.kt:57:21 'val dayOfMonth: Int' is deprecated. Use the 'day' property instead.
+
+> Task :streamify-vault-ui:bundleAndroidMainClassesToCompileJar
+> Task :androidApp:preDebugAndroidTestBuild SKIPPED
+> Task :androidApp:dataBindingMergeDependencyArtifactsDebugAndroidTest
+> Task :androidApp:generateDebugAndroidTestResValues
+> Task :androidApp:generateDebugAndroidTestResources
+> Task :androidApp:mergeDebugAndroidTestResources
+> Task :androidApp:dataBindingGenBaseClassesDebugAndroidTest
+> Task :androidApp:mergeDebugAndroidTestManifest
+> Task :androidApp:processDebugAndroidTestManifest
+> Task :androidApp:generateDebugAndroidTestBuildConfig
+> Task :androidApp:packageDebugAndroidTestResources
+> Task :androidApp:processDebugAndroidTestNavigationResources
+> Task :androidApp:parseDebugAndroidTestLocalResources
+> Task :androidApp:generateDebugAndroidTestRFile
+> Task :androidApp:javaPreCompileDebugAndroidTest
+> Task :androidApp:generateDebugAssets UP-TO-DATE
+> Task :cast:generateDebugAssets UP-TO-DATE
+> Task :cast:mergeDebugAssets
+> Task :composeApp:generateAndroidMainAssets UP-TO-DATE
+> Task :composeApp:mergeAndroidMainAssets
+> Task :crashlytics:generateDebugAssets UP-TO-DATE
+> Task :crashlytics:mergeDebugAssets
+> Task :media3:generateDebugAssets UP-TO-DATE
+> Task :media3:mergeDebugAssets
+> Task :media3-ui:generateDebugAssets UP-TO-DATE
+> Task :media3-ui:mergeDebugAssets
+
+> Task :data:kspAndroidMain
+w: [ksp] /home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/DatabaseDao.kt:474: The DAO function return type (kotlin.collections.List<kotlin.String?>) with the nullable type argument is meaningless because for now Room will never put a null value in a result.
+w: [ksp] /home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/DatabaseDao.kt:480: The DAO function return type (kotlin.collections.List<kotlin.String?>) with the nullable type argument is meaningless because for now Room will never put a null value in a result.
+w: [ksp] /home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/DatabaseDao.kt:486: The DAO function return type (kotlin.collections.List<kotlin.String?>) with the nullable type argument is meaningless because for now Room will never put a null value in a result.
+
+> Task :androidApp:mergeDebugAssets
 
 > Task :media3:compileDebugKotlin
 w: The argument '-Xmulti-dollar-interpolation' is redundant for the current language version 2.4.
@@ -2069,61 +2107,30 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/ma
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/carapp/SearchCarScreen.kt:43:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/carapp/SimpMusicCarAppService.kt:142:61 'class MediaSessionCompat : Any' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/carapp/SimpMusicCarAppService.kt:142:80 'class Token : Any, Parcelable' is deprecated. Deprecated in Java.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:274:17 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:284:25 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:1086:13 'constructor(): AviExtractor' is deprecated. Deprecated in Java.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:1192:18 'fun setEnableAudioTrackPlaybackParams(p0: Boolean): DefaultAudioSink.Builder' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:294:17 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:304:25 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:1096:13 'constructor(): AviExtractor' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt:1202:18 'fun setEnableAudioTrackPlaybackParams(p0: Boolean): DefaultAudioSink.Builder' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/BluetoothCodecTracker.kt:122:44 'val codecType: Int' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/BluetoothCodecTracker.kt:126:21 'val codecType: Int' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/BluetoothCodecTracker.kt:127:52 Redundant call of conversion method.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:348:8 Annotation 'androidx.media3.common.util.UnstableApi' is not annotated with '@RequiresOptIn'. '@OptIn' has no effect.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:606:13 'lateinit' is unnecessary: definitely initialized in constructors.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:3825:59 Redundant call of conversion method.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:5407:24 Unnecessary safe call on a non-null receiver of type 'SaavnSessionPins'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/SimpleMediaService.kt:71:44 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/SimpleMediaService.kt:71:73 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:356:8 Annotation 'androidx.media3.common.util.UnstableApi' is not annotated with '@RequiresOptIn'. '@OptIn' has no effect.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:618:13 'lateinit' is unnecessary: definitely initialized in constructors.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:3937:59 Redundant call of conversion method.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt:5524:24 Unnecessary safe call on a non-null receiver of type 'SaavnSessionPins'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/network/AdaptiveLoadControl.kt:197:5 Override 'fun onTracksSelected(parameters: LoadControl.Parameters, trackGroups: TrackGroupArray, trackSelections: Array<out ExoTrackSelection>): Unit' has incorrect nullability/mutability in its signature compared to the overridden declaration 'fun onTracksSelected(p0: LoadControl.Parameters, p1: TrackGroupArray, p2: Array<(out) ExoTrackSelection?>): Unit'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/SimpleMediaService.kt:73:44 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/SimpleMediaService.kt:73:73 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/callback/SimpleMediaSessionCallback.kt:73:37 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/callback/SimpleMediaSessionCallback.kt:107:14 'constructor(p0: MediaSession): MediaSession.ConnectionResult.AcceptedResultBuilder' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/callback/SimpleMediaSessionCallback.kt:118:18 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/service/callback/SimpleMediaSessionCallback.kt:144:22 'fun onPlayerCommandRequest(p0: MediaSession, p1: MediaSession.ControllerInfo, p2: Int): Int' is deprecated. Deprecated in Java.
 
-> Task :streamify-vault-ui:bundleAndroidMainClassesToCompileJar
-> Task :androidApp:preDebugAndroidTestBuild SKIPPED
-> Task :media3:compileDebugJavaWithJavac NO-SOURCE
-> Task :androidApp:processDebugResources
-> Task :androidApp:generateDebugAndroidTestResValues
-> Task :androidApp:generateDebugAndroidTestResources
-
-> Task :data:kspAndroidMain
-w: [ksp] /home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/DatabaseDao.kt:474: The DAO function return type (kotlin.collections.List<kotlin.String?>) with the nullable type argument is meaningless because for now Room will never put a null value in a result.
-w: [ksp] /home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/DatabaseDao.kt:480: The DAO function return type (kotlin.collections.List<kotlin.String?>) with the nullable type argument is meaningless because for now Room will never put a null value in a result.
-w: [ksp] /home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/DatabaseDao.kt:486: The DAO function return type (kotlin.collections.List<kotlin.String?>) with the nullable type argument is meaningless because for now Room will never put a null value in a result.
-
-> Task :androidApp:dataBindingMergeDependencyArtifactsDebugAndroidTest
-> Task :androidApp:mergeDebugAndroidTestResources
-> Task :media3:bundleLibCompileToJarDebug
-> Task :androidApp:packageDebugAndroidTestResources
-> Task :androidApp:processDebugAndroidTestNavigationResources
-> Task :androidApp:dataBindingGenBaseClassesDebugAndroidTest
-> Task :androidApp:javaPreCompileDebugAndroidTest
-> Task :androidApp:generateDebugAssets UP-TO-DATE
-> Task :cast:generateDebugAssets UP-TO-DATE
-> Task :androidApp:parseDebugAndroidTestLocalResources
-> Task :androidApp:mergeDebugAndroidTestManifest
-> Task :androidApp:processDebugAndroidTestManifest
-> Task :androidApp:generateDebugAndroidTestBuildConfig
-> Task :composeApp:generateAndroidMainAssets UP-TO-DATE
-> Task :androidApp:generateDebugAndroidTestRFile
-> Task :crashlytics:generateDebugAssets UP-TO-DATE
-> Task :cast:mergeDebugAssets
-> Task :media3:generateDebugAssets UP-TO-DATE
-> Task :crashlytics:mergeDebugAssets
-> Task :media3-ui:generateDebugAssets UP-TO-DATE
-> Task :media3:mergeDebugAssets
-> Task :media3-ui:mergeDebugAssets
-> Task :composeApp:mergeAndroidMainAssets
-> Task :androidApp:mergeDebugAssets
+> Task :data:copyRoomSchemas NO-SOURCE
 > Task :androidApp:compressDebugAssets
+> Task :androidApp:processDebugResources
+> Task :media3:compileDebugJavaWithJavac NO-SOURCE
+> Task :media3:bundleLibCompileToJarDebug
 > Task :aiService:compressAndroidMainJavaRes
 > Task :autoEqService:compressAndroidMainJavaRes
 > Task :cast:compressDebugJavaRes
@@ -2160,16 +2167,15 @@ w: [ksp] /home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/
 > Task :streamify-vault-storage:compressAndroidMainJavaRes
 > Task :streamify-vault-ui:compressAndroidMainJavaRes
 > Task :streamify-modules:streamify-graphics:compressAndroidMainJavaRes
-> Task :data:copyRoomSchemas NO-SOURCE
 > Task :androidApp:checkDebugDuplicateClasses
 > Task :androidApp:generateDebugGlobalSynthetics
 > Task :crashlytics:bundleLibRuntimeToDirDebug
 > Task :androidApp:desugarDebugFileDependencies
 > Task :androidApp:l8DexDesugarLibDebug
 > Task :media3:bundleLibRuntimeToDirDebug
+> Task :media3-ui:bundleLibRuntimeToDirDebug
 > Task :data:compileAndroidMain
 > Task :androidApp:mergeExtDexDebug
-> Task :media3-ui:bundleLibRuntimeToDirDebug
 > Task :cast:bundleLibRuntimeToDirDebug
 
 > Task :data:compileAndroidMain
@@ -2177,8 +2183,8 @@ w: The argument '-Xmulti-dollar-interpolation' is redundant for the current lang
 w: The argument '-Xwhen-guards' is redundant for the current language version 2.4.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/ExpectMediaHandler.android.kt:15:44 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt:154:5 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt:1593:47 Redundant call of conversion method.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt:3072:20 Condition is always 'true'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt:1604:47 Redundant call of conversion method.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt:3086:20 Condition is always 'true'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/di/MediaHandlerModule.kt:20:16 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/librarysync/SyncEngine.kt:150:79 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:74:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
@@ -2227,11 +2233,12 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1291:73 Unnecessary safe call on a non-null receiver of type 'PlayerResponse.VideoDetails'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1292:78 Unnecessary safe call on a non-null receiver of type 'PlayerResponse.VideoDetails'.
 
-> Task :kotlinYtmusicScraper:bundleLibRuntimeToDirAndroidMain
 > Task :data:bundleAndroidMainClassesToCompileJar
+> Task :kotlinYtmusicScraper:bundleLibRuntimeToDirAndroidMain
+> Task :streamify-media-hal:bundleLibRuntimeToDirAndroidMain
+> Task :composeApp:compileAndroidMain
 > Task :data:compressAndroidMainJavaRes
 > Task :data:bundleLibRuntimeToDirAndroidMain
-> Task :streamify-media-hal:bundleLibRuntimeToDirAndroidMain
 > Task :streamify-vault-ui:bundleLibRuntimeToDirAndroidMain
 > Task :streamify-supabase:bundleLibRuntimeToDirAndroidMain
 > Task :streamify-modules:streamify-graphics:bundleLibRuntimeToDirAndroidMain
@@ -2247,12 +2254,11 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain
 > Task :streamify-notifications:bundleLibRuntimeToDirAndroidMain
 > Task :streamify-lyrics-slyr:bundleLibRuntimeToDirAndroidMain
 > Task :streamify-continuity:bundleLibRuntimeToDirAndroidMain
-> Task :composeApp:compileAndroidMain
-> Task :streamify-blend:bundleLibRuntimeToDirAndroidMain
 > Task :streamify-amazon-catalog:bundleLibRuntimeToDirAndroidMain
-> Task :streamify-home-brain:bundleLibRuntimeToDirAndroidMain
+> Task :streamify-blend:bundleLibRuntimeToDirAndroidMain
 > Task :streamify-search-core:bundleLibRuntimeToDirAndroidMain
 > Task :streamify-sdui-core:bundleLibRuntimeToDirAndroidMain
+> Task :streamify-home-brain:bundleLibRuntimeToDirAndroidMain
 > Task :lastfm:bundleLibRuntimeToDirAndroidMain
 > Task :spotify:bundleLibRuntimeToDirAndroidMain
 > Task :loginSync:bundleLibRuntimeToDirAndroidMain
@@ -2384,48 +2390,51 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain
 > Task :androidApp:generateDebugAndroidTestAssets UP-TO-DATE
 > Task :androidApp:mergeDebugAndroidTestAssets
 > Task :androidApp:compressDebugAndroidTestAssets
+> Task :androidApp:generateDebugAndroidTestGlobalSynthetics
 > Task :androidApp:checkDebugAndroidTestDuplicateClasses
 > Task :androidApp:desugarDebugAndroidTestFileDependencies
-> Task :androidApp:mergeDebugNativeLibs
-> Task :androidApp:generateDebugAndroidTestGlobalSynthetics
 > Task :androidApp:checkDebugAndroidTestAarMetadata
 > Task :androidApp:mapDebugAndroidTestSourceSetPaths
 > Task :androidApp:compileDebugAndroidTestNavigationResources
+> Task :androidApp:mergeDebugNativeLibs
 
 > Task :androidApp:stripDebugDebugSymbols
 Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libdatastore_shared_counter.so, libimage_processing_util_jni.so, libjnidispatch.so, libquickjs.so, libsentry-android.so, libsentry.so, libsodium.so, libsqliteJni.so, libsurface_util_jni.so. Run with --info option to learn more.
 
-> Task :androidApp:mergeDebugAndroidTestJniLibFolders
-> Task :androidApp:mergeDebugAndroidTestNativeLibs NO-SOURCE
-> Task :androidApp:stripDebugAndroidTestDebugSymbols NO-SOURCE
+> Task :androidApp:processDebugAndroidTestResources
 > Task :androidApp:validateSigningDebugAndroidTest
+> Task :androidApp:mergeDebugAndroidTestJniLibFolders
 > Task :androidApp:writeDebugAndroidTestSigningConfigVersions
 > Task :cast:preDebugAndroidTestBuild UP-TO-DATE
 > Task :cast:generateDebugAndroidTestResValues
 > Task :cast:generateDebugAndroidTestResources
 > Task :cast:packageDebugAndroidTestResources
 > Task :cast:processDebugAndroidTestNavigationResources
+> Task :androidApp:mergeDebugAndroidTestNativeLibs NO-SOURCE
+> Task :androidApp:stripDebugAndroidTestDebugSymbols NO-SOURCE
 > Task :cast:parseDebugAndroidTestLocalResources
+> Task :cast:javaPreCompileDebugAndroidTest
+> Task :cast:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :androidApp:mergeExtDexDebugAndroidTest
 > Task :cast:generateDebugAndroidTestRFile
 > Task :cast:compileDebugAndroidTestKotlin NO-SOURCE
-> Task :cast:javaPreCompileDebugAndroidTest
 > Task :cast:compileDebugAndroidTestJavaWithJavac NO-SOURCE
-> Task :cast:generateDebugAndroidTestAssets UP-TO-DATE
-> Task :androidApp:processDebugAndroidTestResources
-> Task :cast:mergeDebugAndroidTestAssets
-> Task :cast:compressDebugAndroidTestAssets
 > Task :cast:compressDebugAndroidTestJavaRes NO-SOURCE
 > Task :cast:generateDebugAndroidTestGlobalSynthetics
-> Task :androidApp:mergeExtDexDebugAndroidTest
+> Task :cast:mergeDebugAndroidTestAssets
+> Task :cast:compressDebugAndroidTestAssets
 > Task :cast:desugarDebugAndroidTestFileDependencies
-> Task :cast:checkDebugAndroidTestAarMetadata FAILED
 > Task :cast:mergeDebugAndroidTestJavaResource
 > Task :cast:checkDebugAndroidTestDuplicateClasses
+> Task :cast:checkDebugAndroidTestAarMetadata FAILED
+> Task :cast:mergeLibDexDebugAndroidTest
+> Task :cast:mergeExtDexDebugAndroidTest
 
 > Task :composeApp:compileAndroidMain
 w: The argument '-Xcontext-parameters' is redundant for the current language version 2.4.
 w: The argument '-Xmulti-dollar-interpolation' is redundant for the current language version 2.4.
 w: The argument '-Xwhen-guards' is redundant for the current language version 2.4.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/androidMain/kotlin/com/maxrave/simpmusic/expect/ui/AppHaptics.android.kt:41:73 'static field HAPTIC_FEEDBACK_ENABLED: String' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/androidMain/kotlin/com/maxrave/simpmusic/expect/ui/Cookies.android.kt:107:1 Annotation `@ParameterName(name = "token")` is missing on actual declaration.
 All annotations from the 'expect' declaration 'com.maxrave.simpmusic.expect.ui.DiscordWebView' must be present and have the same arguments on the 'actual' declaration 'com.maxrave.simpmusic.expect.ui.DiscordWebView', otherwise they might behave incorrectly.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/androidMain/kotlin/com/maxrave/simpmusic/expect/ui/DeviceVolumeController.android.kt:49:44 The corresponding parameter in the supertype 'DeviceVolumeController' is named 'fraction'. This may cause problems when calling this function with named arguments.
@@ -2435,13 +2444,13 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/androidMa
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/androidMain/kotlin/com/maxrave/simpmusic/expect/ui/VaultPreviewIo.android.kt:118:33 Unnecessary non-null assertion (!!) on a non-null receiver of type 'PdfRenderer'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/androidMain/kotlin/com/maxrave/simpmusic/expect/ui/VaultPreviewIo.android.kt:121:25 Unnecessary non-null assertion (!!) on a non-null receiver of type 'PdfRenderer'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/androidMain/kotlin/com/maxrave/simpmusic/viewModel/SettingsViewModel.android.kt:163:49 Java type mismatch: inferred type is 'String?', but 'String' was expected.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/App.kt:408:22 'fun currentWindowAdaptiveInfo(supportLargeAndXLargeWidth: Boolean = ...): WindowAdaptiveInfo' is deprecated. Please use V2 version of this function to support L and XL width size classes.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/App.kt:418:22 'fun currentWindowAdaptiveInfo(supportLargeAndXLargeWidth: Boolean = ...): WindowAdaptiveInfo' is deprecated. Please use V2 version of this function to support L and XL width size classes.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/RemoteGreetingManager.kt:89:40 'val monthNumber: Int' is deprecated. Use the 'month' property instead.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/RemoteGreetingManager.kt:90:38 'val dayOfMonth: Int' is deprecated. Use the 'day' property instead.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/bestpart/BestPartPicker.kt:302:25 Expression is unused.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/search/UnfilteredYtMusicSearchSource.kt:172:49 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/AddLyricsSheet.kt:93:22 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/BlendUiComponents.kt:813:29 'when' is exhaustive so 'else' is redundant here.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/BlendUiComponents.kt:909:29 'when' is exhaustive so 'else' is redundant here.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/CommentsBottomSheet.kt:135:22 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/CommentsBottomSheet.kt:632:13 'fun BasicTextField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., readOnly: Boolean = ..., textStyle: TextStyle = ..., keyboardOptions: KeyboardOptions = ..., keyboardActions: KeyboardActions = ..., singleLine: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., visualTransformation: VisualTransformation = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., interactionSource: MutableInteractionSource? = ..., cursorBrush: Brush = ..., decorationBox: ComposableFunction1<ComposableFunction0<Unit>, Unit> = ...): Unit' is deprecated. Use the BasicTextField(state: TextFieldState, ...) overload instead. To migrate: create a TextFieldState via rememberTextFieldState(initialText) in composition or TextFieldState(initialText) in a state holder; read text from state.text and update it programmatically via state.edit { ... } or state.setTextAndPlaceCursorAtEnd(text); observe text changes for side effects via snapshotFlow { state.text }.collect { ... }; and replace onValueChange input filtering with InputTransformation, visualTransformation with OutputTransformation (or BasicSecureTextField for passwords), singleLine/maxLines/minLines with TextFieldLineLimits, decorationBox with TextFieldDecorator, and keyboardActions with KeyboardActionHandler. See https://developer.android.com/develop/ui/compose/text/migrate-state-based for full migration guidance.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ConnectDeviceSheet.kt:82:22 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
@@ -2464,26 +2473,26 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMai
                 from an observable source, and ensure that the usage is invalidated correctly if
                 the locale changes.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/LyricsView.kt:1436:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:346:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:988:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:988:58 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:995:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:1363:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:1363:58 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:1451:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:2210:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:2355:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:2651:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:2697:21 'fun BasicTextField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., readOnly: Boolean = ..., textStyle: TextStyle = ..., keyboardOptions: KeyboardOptions = ..., keyboardActions: KeyboardActions = ..., singleLine: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., visualTransformation: VisualTransformation = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., interactionSource: MutableInteractionSource? = ..., cursorBrush: Brush = ..., decorationBox: ComposableFunction1<ComposableFunction0<Unit>, Unit> = ...): Unit' is deprecated. Use the BasicTextField(state: TextFieldState, ...) overload instead. To migrate: create a TextFieldState via rememberTextFieldState(initialText) in composition or TextFieldState(initialText) in a state holder; read text from state.text and update it programmatically via state.edit { ... } or state.setTextAndPlaceCursorAtEnd(text); observe text changes for side effects via snapshotFlow { state.text }.collect { ... }; and replace onValueChange input filtering with InputTransformation, visualTransformation with OutputTransformation (or BasicSecureTextField for passwords), singleLine/maxLines/minLines with TextFieldLineLimits, decorationBox with TextFieldDecorator, and keyboardActions with KeyboardActionHandler. See https://developer.android.com/develop/ui/compose/text/migrate-state-based for full migration guidance.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:2904:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:2986:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:2998:13 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3152:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3196:13 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3370:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3458:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3524:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3603:22 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:362:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:1004:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:1004:58 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:1011:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:1379:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:1379:58 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:1473:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:2633:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:2778:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3074:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3120:21 'fun BasicTextField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., readOnly: Boolean = ..., textStyle: TextStyle = ..., keyboardOptions: KeyboardOptions = ..., keyboardActions: KeyboardActions = ..., singleLine: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., visualTransformation: VisualTransformation = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., interactionSource: MutableInteractionSource? = ..., cursorBrush: Brush = ..., decorationBox: ComposableFunction1<ComposableFunction0<Unit>, Unit> = ...): Unit' is deprecated. Use the BasicTextField(state: TextFieldState, ...) overload instead. To migrate: create a TextFieldState via rememberTextFieldState(initialText) in composition or TextFieldState(initialText) in a state holder; read text from state.text and update it programmatically via state.edit { ... } or state.setTextAndPlaceCursorAtEnd(text); observe text changes for side effects via snapshotFlow { state.text }.collect { ... }; and replace onValueChange input filtering with InputTransformation, visualTransformation with OutputTransformation (or BasicSecureTextField for passwords), singleLine/maxLines/minLines with TextFieldLineLimits, decorationBox with TextFieldDecorator, and keyboardActions with KeyboardActionHandler. See https://developer.android.com/develop/ui/compose/text/migrate-state-based for full migration guidance.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3327:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3409:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3421:13 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3575:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3619:13 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3793:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3881:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:3947:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/ModalBottomSheet.kt:4026:22 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/SeededDetailSkeleton.kt:96:44 Unnecessary safe call on a non-null receiver of type 'DestinationSeed'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/SeededDetailSkeleton.kt:96:62 Unnecessary safe call on a non-null receiver of type 'DestinationSeed'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/SeededDetailSkeleton.kt:99:35 Unnecessary safe call on a non-null receiver of type 'DestinationSeed'.
@@ -2506,6 +2515,7 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMai
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/StreamifyUpdateDialog.kt:108:27 'val dayOfMonth: Int' is deprecated. Use the 'day' property instead.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/SweptLyricLine.kt:291:21 Expression is unused.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/lyrics/ShareLyricsSheet.kt:104:22 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/menu/IosContextMenu.kt:770:40 Condition is always 'true'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/selection/SelectedSongsBottomSheet.kt:76:22 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/taste/TasteCard.kt:282:88 'val current: Locale' is deprecated. This method of accessing locale isn't backed by snapshot state, meaning
                 that updates to the locale won't notify any readers of this API. To correctly
@@ -2531,13 +2541,13 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMai
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/ListenTogetherScreen.kt:1266:9 'fun BasicTextField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., readOnly: Boolean = ..., textStyle: TextStyle = ..., keyboardOptions: KeyboardOptions = ..., keyboardActions: KeyboardActions = ..., singleLine: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., visualTransformation: VisualTransformation = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., interactionSource: MutableInteractionSource? = ..., cursorBrush: Brush = ..., decorationBox: ComposableFunction1<ComposableFunction0<Unit>, Unit> = ...): Unit' is deprecated. Use the BasicTextField(state: TextFieldState, ...) overload instead. To migrate: create a TextFieldState via rememberTextFieldState(initialText) in composition or TextFieldState(initialText) in a state holder; read text from state.text and update it programmatically via state.edit { ... } or state.setTextAndPlaceCursorAtEnd(text); observe text changes for side effects via snapshotFlow { state.text }.collect { ... }; and replace onValueChange input filtering with InputTransformation, visualTransformation with OutputTransformation (or BasicSecureTextField for passwords), singleLine/maxLines/minLines with TextFieldLineLimits, decorationBox with TextFieldDecorator, and keyboardActions with KeyboardActionHandler. See https://developer.android.com/develop/ui/compose/text/migrate-state-based for full migration guidance.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/ListenTogetherScreen.kt:1297:5 'fun BasicTextField(value: TextFieldValue, onValueChange: (TextFieldValue) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., readOnly: Boolean = ..., textStyle: TextStyle = ..., keyboardOptions: KeyboardOptions = ..., keyboardActions: KeyboardActions = ..., singleLine: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., visualTransformation: VisualTransformation = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., interactionSource: MutableInteractionSource? = ..., cursorBrush: Brush = ..., decorationBox: ComposableFunction1<ComposableFunction0<Unit>, Unit> = ...): Unit' is deprecated. Use the BasicTextField(state: TextFieldState, ...) overload instead. To migrate: create a TextFieldState via rememberTextFieldState(initialText, initialSelection) in composition or TextFieldState(initialText, initialSelection) in a state holder; read text and selection from state.text and state.selection, and update them programmatically via state.edit { ... } or state.setTextAndPlaceCursorAtEnd(text); observe changes for side effects via snapshotFlow { state.text }.collect { ... }; and replace onValueChange input filtering with InputTransformation, visualTransformation with OutputTransformation (or BasicSecureTextField for passwords), singleLine/maxLines/minLines with TextFieldLineLimits, decorationBox with TextFieldDecorator, and keyboardActions with KeyboardActionHandler. See https://developer.android.com/develop/ui/compose/text/migrate-state-based for full migration guidance.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/ListenTogetherSettingsScreen.kt:194:21 'fun BasicTextField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., readOnly: Boolean = ..., textStyle: TextStyle = ..., keyboardOptions: KeyboardOptions = ..., keyboardActions: KeyboardActions = ..., singleLine: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., visualTransformation: VisualTransformation = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., interactionSource: MutableInteractionSource? = ..., cursorBrush: Brush = ..., decorationBox: ComposableFunction1<ComposableFunction0<Unit>, Unit> = ...): Unit' is deprecated. Use the BasicTextField(state: TextFieldState, ...) overload instead. To migrate: create a TextFieldState via rememberTextFieldState(initialText) in composition or TextFieldState(initialText) in a state holder; read text from state.text and update it programmatically via state.edit { ... } or state.setTextAndPlaceCursorAtEnd(text); observe text changes for side effects via snapshotFlow { state.text }.collect { ... }; and replace onValueChange input filtering with InputTransformation, visualTransformation with OutputTransformation (or BasicSecureTextField for passwords), singleLine/maxLines/minLines with TextFieldLineLimits, decorationBox with TextFieldDecorator, and keyboardActions with KeyboardActionHandler. See https://developer.android.com/develop/ui/compose/text/migrate-state-based for full migration guidance.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:2212:38 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:2931:49 'val md_theme_dark_primary: Color' is deprecated. Legacy storage bar color only — use MaterialTheme.colorScheme.primary in new code.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:3012:37 'val md_theme_dark_primary: Color' is deprecated. Legacy storage bar color only — use MaterialTheme.colorScheme.primary in new code.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:3850:58 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:3850:69 Elvis operator (?:) always returns the left operand of non-nullable type 'Any'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:4141:13 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:4266:17 'fun BasicTextField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., readOnly: Boolean = ..., textStyle: TextStyle = ..., keyboardOptions: KeyboardOptions = ..., keyboardActions: KeyboardActions = ..., singleLine: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., visualTransformation: VisualTransformation = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., interactionSource: MutableInteractionSource? = ..., cursorBrush: Brush = ..., decorationBox: ComposableFunction1<ComposableFunction0<Unit>, Unit> = ...): Unit' is deprecated. Use the BasicTextField(state: TextFieldState, ...) overload instead. To migrate: create a TextFieldState via rememberTextFieldState(initialText) in composition or TextFieldState(initialText) in a state holder; read text from state.text and update it programmatically via state.edit { ... } or state.setTextAndPlaceCursorAtEnd(text); observe text changes for side effects via snapshotFlow { state.text }.collect { ... }; and replace onValueChange input filtering with InputTransformation, visualTransformation with OutputTransformation (or BasicSecureTextField for passwords), singleLine/maxLines/minLines with TextFieldLineLimits, decorationBox with TextFieldDecorator, and keyboardActions with KeyboardActionHandler. See https://developer.android.com/develop/ui/compose/text/migrate-state-based for full migration guidance.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:2215:38 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:2934:49 'val md_theme_dark_primary: Color' is deprecated. Legacy storage bar color only — use MaterialTheme.colorScheme.primary in new code.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:3015:37 'val md_theme_dark_primary: Color' is deprecated. Legacy storage bar color only — use MaterialTheme.colorScheme.primary in new code.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:3853:58 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:3853:69 Elvis operator (?:) always returns the left operand of non-nullable type 'Any'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:4144:13 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt:4269:17 'fun BasicTextField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., readOnly: Boolean = ..., textStyle: TextStyle = ..., keyboardOptions: KeyboardOptions = ..., keyboardActions: KeyboardActions = ..., singleLine: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., visualTransformation: VisualTransformation = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., interactionSource: MutableInteractionSource? = ..., cursorBrush: Brush = ..., decorationBox: ComposableFunction1<ComposableFunction0<Unit>, Unit> = ...): Unit' is deprecated. Use the BasicTextField(state: TextFieldState, ...) overload instead. To migrate: create a TextFieldState via rememberTextFieldState(initialText) in composition or TextFieldState(initialText) in a state holder; read text from state.text and update it programmatically via state.edit { ... } or state.setTextAndPlaceCursorAtEnd(text); observe text changes for side effects via snapshotFlow { state.text }.collect { ... }; and replace onValueChange input filtering with InputTransformation, visualTransformation with OutputTransformation (or BasicSecureTextField for passwords), singleLine/maxLines/minLines with TextFieldLineLimits, decorationBox with TextFieldDecorator, and keyboardActions with KeyboardActionHandler. See https://developer.android.com/develop/ui/compose/text/migrate-state-based for full migration guidance.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/analytics/AnalyticsFormat.kt:96:13 'when' is exhaustive so 'else' is redundant here.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/analytics/AnalyticsFormat.kt:123:9 'when' is exhaustive so 'else' is redundant here.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/analytics/AnalyticsFormat.kt:147:13 'when' is exhaustive so 'else' is redundant here.
@@ -2561,9 +2571,9 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMai
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/library/LibraryDynamicPlaylistScreen.kt:603:17 'when' is exhaustive so 'else' is redundant here.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/library/LibraryDynamicPlaylistScreen.kt:795:13 'fun SearchBar(inputField: ComposableFunction0<Unit>, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, modifier: Modifier = ..., shape: Shape = ..., colors: SearchBarColors = ..., tonalElevation: Dp = ..., shadowElevation: Dp = ..., windowInsets: WindowInsets = ..., content: ComposableFunction1<ColumnScope, Unit>): Unit' is deprecated. Use SearchBar with SearchBarState, and ExpandedFullScreenSearchBar or ExpandedDockedSearchBar to display results.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/library/LibraryDynamicPlaylistScreen.kt:803:43 'fun InputField(query: String, onQueryChange: (String) -> Unit, onSearch: (String) -> Unit, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., placeholder: ComposableFunction0<Unit>? = ..., leadingIcon: ComposableFunction0<Unit>? = ..., trailingIcon: ComposableFunction0<Unit>? = ..., colors: TextFieldColors = ..., interactionSource: MutableInteractionSource? = ...): Unit' is deprecated. Use SearchBarDefaults.InputField with TextFieldState and SearchBarState.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/library/LocalPlaylistScreen.kt:1906:61 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/library/LocalPlaylistScreen.kt:2054:21 'fun SearchBar(inputField: ComposableFunction0<Unit>, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, modifier: Modifier = ..., shape: Shape = ..., colors: SearchBarColors = ..., tonalElevation: Dp = ..., shadowElevation: Dp = ..., windowInsets: WindowInsets = ..., content: ComposableFunction1<ColumnScope, Unit>): Unit' is deprecated. Use SearchBar with SearchBarState, and ExpandedFullScreenSearchBar or ExpandedDockedSearchBar to display results.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/library/LocalPlaylistScreen.kt:2066:51 'fun InputField(query: String, onQueryChange: (String) -> Unit, onSearch: (String) -> Unit, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., placeholder: ComposableFunction0<Unit>? = ..., leadingIcon: ComposableFunction0<Unit>? = ..., trailingIcon: ComposableFunction0<Unit>? = ..., colors: TextFieldColors = ..., interactionSource: MutableInteractionSource? = ...): Unit' is deprecated. Use SearchBarDefaults.InputField with TextFieldState and SearchBarState.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/library/LocalPlaylistScreen.kt:1918:61 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/library/LocalPlaylistScreen.kt:2073:21 'fun SearchBar(inputField: ComposableFunction0<Unit>, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, modifier: Modifier = ..., shape: Shape = ..., colors: SearchBarColors = ..., tonalElevation: Dp = ..., shadowElevation: Dp = ..., windowInsets: WindowInsets = ..., content: ComposableFunction1<ColumnScope, Unit>): Unit' is deprecated. Use SearchBar with SearchBarState, and ExpandedFullScreenSearchBar or ExpandedDockedSearchBar to display results.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/library/LocalPlaylistScreen.kt:2085:51 'fun InputField(query: String, onQueryChange: (String) -> Unit, onSearch: (String) -> Unit, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., placeholder: ComposableFunction0<Unit>? = ..., leadingIcon: ComposableFunction0<Unit>? = ..., trailingIcon: ComposableFunction0<Unit>? = ..., colors: TextFieldColors = ..., interactionSource: MutableInteractionSource? = ...): Unit' is deprecated. Use SearchBarDefaults.InputField with TextFieldState and SearchBarState.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/login/GoogleOnboardingAuthScreen.kt:300:45 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/AdminDashboardScreen.kt:261:13 'fun ScrollableTabRow(selectedTabIndex: Int, modifier: Modifier = ..., containerColor: Color = ..., contentColor: Color = ..., edgePadding: Dp = ..., indicator: ComposableFunction1<List<TabPosition>, Unit> = ..., divider: ComposableFunction0<Unit> = ..., tabs: ComposableFunction0<Unit>): Unit' is deprecated. Replaced with PrimaryScrollableTabRow and SecondaryScrollableTabRow tab variants.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/AdminDashboardScreen.kt:400:17 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
@@ -2582,27 +2592,28 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMai
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/SearchScreen.kt:1590:9 'fun SearchBar(inputField: ComposableFunction0<Unit>, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, modifier: Modifier = ..., shape: Shape = ..., colors: SearchBarColors = ..., tonalElevation: Dp = ..., shadowElevation: Dp = ..., windowInsets: WindowInsets = ..., content: ComposableFunction1<ColumnScope, Unit>): Unit' is deprecated. Use SearchBar with SearchBarState, and ExpandedFullScreenSearchBar or ExpandedDockedSearchBar to display results.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/SearchScreen.kt:1592:35 'fun InputField(query: String, onQueryChange: (String) -> Unit, onSearch: (String) -> Unit, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., placeholder: ComposableFunction0<Unit>? = ..., leadingIcon: ComposableFunction0<Unit>? = ..., trailingIcon: ComposableFunction0<Unit>? = ..., colors: TextFieldColors = ..., interactionSource: MutableInteractionSource? = ...): Unit' is deprecated. Use SearchBarDefaults.InputField with TextFieldState and SearchBarState.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/SearchScreen.kt:1976:34 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/NowPlayingScreen.kt:169:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/NowPlayingScreen.kt:254:25 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentAppleMusic.kt:249:29 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentAppleMusic.kt:891:49 Unnecessary safe call on a non-null receiver of type 'NowPlayingScreenData.LyricsData'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentAppleMusic.kt:1321:34 Condition is always 'true'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentM3Expressive.kt:501:41 Unnecessary safe call on a non-null receiver of type 'Lyrics'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentM3Expressive.kt:572:33 There is more than one label with such a name in this scope.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentM3Expressive.kt:618:45 There is more than one label with such a name in this scope.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentM3Expressive.kt:654:61 Unnecessary safe call on a non-null receiver of type 'NowPlayingScreenData.LyricsData'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentSoundCloud.kt:876:17 Unnecessary safe call on a non-null receiver of type 'Int'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentSpotify.kt:1022:45 Unnecessary safe call on a non-null receiver of type 'Lyrics'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentSpotify.kt:1235:37 There is more than one label with such a name in this scope.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentSpotify.kt:1282:49 There is more than one label with such a name in this scope.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentSpotify.kt:1316:65 Unnecessary safe call on a non-null receiver of type 'NowPlayingScreenData.LyricsData'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentState.kt:44:34 Unnecessary safe call on a non-null receiver of type 'Pair<Lyrics, LyricsProvider>'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/NowPlayingScreen.kt:171:9 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/NowPlayingScreen.kt:256:25 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentAppleMusic.kt:282:29 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentAppleMusic.kt:1257:49 Unnecessary safe call on a non-null receiver of type 'NowPlayingScreenData.LyricsData'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentAppleMusic.kt:1771:34 Condition is always 'true'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentM3Expressive.kt:502:41 Unnecessary safe call on a non-null receiver of type 'Lyrics'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentM3Expressive.kt:573:33 There is more than one label with such a name in this scope.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentM3Expressive.kt:619:45 There is more than one label with such a name in this scope.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentM3Expressive.kt:655:61 Unnecessary safe call on a non-null receiver of type 'NowPlayingScreenData.LyricsData'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentSoundCloud.kt:882:17 Unnecessary safe call on a non-null receiver of type 'Int'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentSpotify.kt:1025:45 Unnecessary safe call on a non-null receiver of type 'Lyrics'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentSpotify.kt:1238:37 There is more than one label with such a name in this scope.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentSpotify.kt:1285:49 There is more than one label with such a name in this scope.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentSpotify.kt:1319:65 Unnecessary safe call on a non-null receiver of type 'NowPlayingScreenData.LyricsData'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/NowPlayingContentState.kt:45:34 Unnecessary safe call on a non-null receiver of type 'Pair<Lyrics, LyricsProvider>'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/applemusic/AppleMusicMeshBackdrop.kt:176:31 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-288.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/applemusic/AppleMusicOutputSheet.kt:119:29 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/applemusic/AppleMusicOutputSheet.kt:186:22 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/applemusic/AppleMusicOutputSheet.kt:303:48 Condition is always 'true'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/applemusic/AppleMusicOutputSheet.kt:312:29 'fun Slider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., valueRange: ClosedFloatingPointRange<Float> = ..., steps: Int = ..., onValueChangeFinished: (() -> Unit)? = ..., colors: SliderColors = ..., interactionSource: MutableInteractionSource = ...): Unit' is deprecated. Use the Slider overload that accepts SliderState, onValueChange, and onValueChangeFinished instead.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/applemusic/AppleMusicQueueView.kt:106:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/applemusic/AppleMusicQueueView.kt:120:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/applemusic/AppleMusicQueueView.kt:189:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/content/applemusic/AudioPipelineDialog.kt:185:29 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/vault/VaultFormatters.kt:38:17 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/vault/VaultFormatters.kt:52:16 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
@@ -2617,41 +2628,44 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMai
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/vault/VaultWorkspaceChrome.kt:305:25 'fun BasicTextField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., readOnly: Boolean = ..., textStyle: TextStyle = ..., keyboardOptions: KeyboardOptions = ..., keyboardActions: KeyboardActions = ..., singleLine: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., visualTransformation: VisualTransformation = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., interactionSource: MutableInteractionSource? = ..., cursorBrush: Brush = ..., decorationBox: ComposableFunction1<ComposableFunction0<Unit>, Unit> = ...): Unit' is deprecated. Use the BasicTextField(state: TextFieldState, ...) overload instead. To migrate: create a TextFieldState via rememberTextFieldState(initialText) in composition or TextFieldState(initialText) in a state holder; read text from state.text and update it programmatically via state.edit { ... } or state.setTextAndPlaceCursorAtEnd(text); observe text changes for side effects via snapshotFlow { state.text }.collect { ... }; and replace onValueChange input filtering with InputTransformation, visualTransformation with OutputTransformation (or BasicSecureTextField for passwords), singleLine/maxLines/minLines with TextFieldLineLimits, decorationBox with TextFieldDecorator, and keyboardActions with KeyboardActionHandler. See https://developer.android.com/develop/ui/compose/text/migrate-state-based for full migration guidance.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/HomeViewModel.kt:172:25 Condition is always 'false'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/LibrarySyncViewModels.kt:64:24 'fun CoroutineScope.launch(context: NonCancellable, start: CoroutineStart = ..., block: suspend CoroutineScope.() -> Unit): Job' is deprecated. Passing a NonCancellable to `launch` breaks structured concurrency, leading to hard-to-diagnose errors. This pattern should be avoided. This overload will be deprecated with an error in the future.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/LocalPlaylistViewModel.kt:1145:43 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/LocalPlaylistViewModel.kt:1151:43 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/PlaylistCollaborationViewModel.kt:869:45 Unnecessary safe call on a non-null receiver of type 'Deferred<Result<Boolean>>'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/SharedViewModel.kt:329:62 Unnecessary safe call on a non-null receiver of type 'GenericMediaItem'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/SharedViewModel.kt:332:72 Unnecessary safe call on a non-null receiver of type 'GenericMediaItem'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/SharedViewModel.kt:488:48 Unnecessary non-null assertion (!!) on a non-null receiver of type 'ConnectQueueWindowItem'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/SharedViewModel.kt:893:89 Unnecessary safe call on a non-null receiver of type 'GenericMediaItem'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/SharedViewModel.kt:1610:77 Unnecessary safe call on a non-null receiver of type 'GenericMediaItem'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/SharedViewModel.kt:405:62 Unnecessary safe call on a non-null receiver of type 'GenericMediaItem'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/SharedViewModel.kt:408:72 Unnecessary safe call on a non-null receiver of type 'GenericMediaItem'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/SharedViewModel.kt:564:48 Unnecessary non-null assertion (!!) on a non-null receiver of type 'ConnectQueueWindowItem'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/SharedViewModel.kt:981:89 Unnecessary safe call on a non-null receiver of type 'GenericMediaItem'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/SharedViewModel.kt:1698:77 Unnecessary safe call on a non-null receiver of type 'GenericMediaItem'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/base/BaseViewModel.kt:38:39 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/viewModel/base/BaseViewModel.kt:38:68 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:139:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:370:80 Unnecessary safe call on a non-null receiver of type 'GenericMediaItem'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:438:59 Unnecessary safe call on a non-null receiver of type 'GenericMediaItem'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:534:37 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:965:47 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:990:18 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:358:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:628:99 Unnecessary safe call on a non-null receiver of type 'GenericMediaItem'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:738:59 Unnecessary safe call on a non-null receiver of type 'GenericMediaItem'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:833:37 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:868:39 Unnecessary safe call on a non-null receiver of type 'MediaPlayerHandler'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:1330:18 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:1366:18 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/bridge/ConnectPlaybackBridge.kt:1582:37 Unnecessary safe call on a non-null receiver of type 'HandoffTrackPayload'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/di/ContinuityModule.kt:35:19 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/di/ContinuityModule.kt:74:19 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/router/PlaybackGateway.kt:24:31 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/di/ContinuityModule.kt:75:19 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/continuity/router/PlaybackGateway.kt:28:31 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/notifications/ui/NotificationDiagnosticsDialog.kt:146:85 Redundant call of conversion method.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/StreamifySyncEngine.kt:1401:47 Unnecessary safe call on a non-null receiver of type 'String'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/StreamifySyncEngine.kt:1583:81 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/StreamifySyncEngine.kt:1619:57 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/StreamifySyncEngine.kt:2003:16 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/StreamifySyncEngine.kt:2321:13 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/StreamifySyncEngine.kt:2488:61 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/StreamifySyncEngine.kt:2489:75 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/StreamifySyncEngine.kt:2669:40 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/StreamifySyncEngine.kt:2338:13 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/StreamifySyncEngine.kt:2505:61 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/StreamifySyncEngine.kt:2506:75 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/StreamifySyncEngine.kt:2686:40 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/sync/v5/di/SyncV5Module.kt:216:59 'fun w(withTag: String, throwable: Throwable? = ..., message: () -> String): Unit' is deprecated. Prefer the throwable-first overload and pass the tag using the named `tag` parameter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/telemetry/PlaybackContextTracker.kt:87:32 Condition is always 'true'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/vault/bridge/VaultPlaybackQuarantineCoordinator.kt:58:29 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/vault/bridge/VaultPlaybackQuarantineCoordinator.kt:111:29 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/wrapped/audio/WrappedSoundtrackCoordinator.kt:34:37 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/commonMain/kotlin/com/streamify/wrapped/audio/WrappedSoundtrackCoordinator.kt:272:33 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/nonWasmMain/kotlin/com/streamify/sync/playlist/RoomPlaylistSyncStore.kt:100:45 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__reactivecircus_android-emulator-runner-1797649626559.json
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/nonWasmMain/kotlin/com/streamify/sync/playlist/RoomPlaylistSyncStore.kt:105:45 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/nonWasmMain/kotlin/com/streamify/sync/playlist/RoomPlaylistSyncStore.kt:410:20 'fun w(withTag: String, throwable: Throwable? = ..., message: () -> String): Unit' is deprecated. Prefer the throwable-first overload and pass the tag using the named `tag` parameter.
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__reactivecircus_android-emulator-runner-1797735138201.json
 
 [Incubating] Problems report is available at: file:///home/runner/work/streamify-apk/streamify-apk/build/reports/problems/problems-report.html
 
@@ -2882,6 +2896,11 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/9.8.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 8m 7s
-532 actionable tasks: 532 executed
+BUILD FAILED in 7m 24s
+534 actionable tasks: 534 executed
+Configuration cache entry stored.
+on.
+
+BUILD FAILED in 8m 28s
+534 actionable tasks: 534 executed
 Configuration cache entry stored.
