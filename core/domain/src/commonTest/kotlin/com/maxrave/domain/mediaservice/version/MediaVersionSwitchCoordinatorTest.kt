@@ -263,4 +263,32 @@ class MediaVersionSwitchCoordinatorTest {
             coordinator.onVideoFirstFrameRendered("q_1", switchGeneration = secondGen)
             assertIs<VideoSurfaceState.VideoRendering>(coordinator.state.value.videoSurfaceState)
         }
+
+    @Test
+    fun v8_videoStreamFailureTransitionsToFallback() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val arbiter = PlaybackCommandArbiter()
+            val coordinator =
+                MediaVersionSwitchCoordinator(
+                    scope = TestScope(dispatcher),
+                    arbiter = arbiter,
+                    resolveMediaItem = { id, mode -> sampleItem("${id}_${mode.name}") },
+                    sampleLivePlayback = { LivePlaybackSnapshot(positionMs = 15_000L, playWhenReady = true) },
+                    commitSwap = {},
+                    resolveDispatcher = dispatcher,
+                )
+
+            coordinator.onQueueItemChanged("q_1", globalWatchVideo = false)
+            coordinator.switchTo("q_1", MediaVersionMode.VIDEO)
+            testScheduler.runCurrent()
+            assertIs<VideoSurfaceState.PreparingVideo>(coordinator.state.value.videoSurfaceState)
+
+            coordinator.onVideoStreamFailed("q_1", VideoFallbackReason.STREAM_ERROR)
+            val fallback = assertIs<VideoSurfaceState.VideoFailedFallback>(coordinator.state.value.videoSurfaceState)
+            assertEquals("q_1", fallback.key.trackId)
+            assertEquals(VideoFallbackReason.STREAM_ERROR, fallback.reason)
+            assertEquals(MediaVersionMode.AUDIO, coordinator.override.value?.mode)
+            assertFalse(coordinator.state.value.showVideoLoadingShutter)
+        }
 }

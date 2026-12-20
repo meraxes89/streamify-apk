@@ -82,6 +82,12 @@ interface MediaPlayerInterface {
         setMediaItem(mediaItem, startPositionMs, playWhenReady)
     }
 
+    /**
+     * Enables or disables video track rendering without tearing down or rebuilding the
+     * active [GenericMediaItem] (zero audio glitch, zero video bandwidth when disabled).
+     */
+    fun setVideoRenderingEnabled(enabled: Boolean) = Unit
+
     fun addMediaItem(mediaItem: GenericMediaItem)
 
     fun addMediaItem(

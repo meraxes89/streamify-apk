@@ -382,6 +382,26 @@ class MediaVersionSwitchCoordinator(
         _state.value = current.copy(phase = SwitchPhase.IDLE, videoFrameRendered = true, failureReason = null)
     }
 
+    /** Transitions the active track to [VideoSurfaceState.VideoFailedFallback] after a video-leg error. */
+    fun onVideoStreamFailed(
+        queueItemId: String,
+        reason: VideoFallbackReason = VideoFallbackReason.STREAM_ERROR,
+    ) {
+        val current = _state.value
+        if (current.queueItemId != queueItemId) return
+        watchdogJob?.cancel()
+        watchdogJob = null
+        commitStartedMonoMs = null
+        _override.value = TrackMediaModeOverride(queueItemId = queueItemId, mode = MediaVersionMode.AUDIO)
+        _state.value =
+            current.copy(
+                targetMode = MediaVersionMode.AUDIO,
+                phase = SwitchPhase.FAILED,
+                videoFrameRendered = false,
+                failureReason = reason,
+            )
+    }
+
     private fun startFirstFrameWatchdog(
         queueItemId: String,
         epoch: Long,

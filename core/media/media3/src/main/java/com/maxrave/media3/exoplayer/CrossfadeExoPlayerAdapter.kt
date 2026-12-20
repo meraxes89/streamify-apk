@@ -30,7 +30,9 @@ import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import com.maxrave.common.Config
 import com.maxrave.common.MERGING_DATA_TYPE
+import com.maxrave.common.MediaStreamKey
 import com.maxrave.common.MediaVersion
+import com.maxrave.common.StreamLeg
 import com.maxrave.domain.data.model.network.NetworkArbitrator
 import com.maxrave.domain.data.model.network.PassThroughNetworkArbitrator
 import com.maxrave.domain.data.model.network.PlayerRole
@@ -804,6 +806,11 @@ internal class CrossfadeExoPlayerAdapter(
     // MergingMediaSourceFactory uses to build a merged audio+video source.
     @Volatile
     private var watchVideoEnabled = false
+
+    @Volatile
+    private var videoRenderingEnabled = true
+
+    private val videoLegFallbackTracker = VideoLegFallbackTracker()
 
     /** User setting: leave transitions inside an album alone. */
     @Volatile
@@ -1941,6 +1948,19 @@ internal class CrossfadeExoPlayerAdapter(
         }
     }
 
+    override fun setVideoRenderingEnabled(enabled: Boolean) {
+        videoRenderingEnabled = enabled
+        if (!isSessionActive) return
+        mainHandler.post {
+            val player = currentPlayer ?: return@post
+            player.trackSelectionParameters =
+                player.trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled)
+                    .build()
+        }
+    }
+
     override fun addMediaItem(mediaItem: GenericMediaItem) {
         val previousSize = playlist.size
         playlist.add(mediaItem)
@@ -2838,6 +2858,11 @@ internal class CrossfadeExoPlayerAdapter(
      * we create an ExoPlayer, set a MediaItem, and let MediaSourceFactory resolve the URL.
      */
     private fun GenericMediaItem.withResolvedMediaVersion(): GenericMediaItem {
+        val cleanId =
+            mediaId.takeIf { it.isNotBlank() }?.let { MediaStreamKey.parse(it).cleanId }
+        if (cleanId != null && videoLegFallbackTracker.isUnreachable(cleanId)) {
+            return copy(mediaVersion = MediaVersion.AUDIO_ONLY)
+        }
         if (mediaVersion != null) return this
         val defaultVersion =
             if (watchVideoEnabled && metadata.description?.contains(MERGING_DATA_TYPE.VIDEO) == true) {
@@ -2957,6 +2982,11 @@ internal class CrossfadeExoPlayerAdapter(
                         player = pwf.player
                         playerFilter = pwf.filter
                         player.setMediaItem(mediaItem.withResolvedMediaVersion().toMedia3MediaItem())
+                        player.trackSelectionParameters =
+                            player.trackSelectionParameters
+                                .buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !videoRenderingEnabled)
+                                .build()
                         player.prepare()
                     }
 
@@ -3240,6 +3270,28 @@ internal class CrossfadeExoPlayerAdapter(
                             loadAndPlayTrackInternal(localCurrentMediaItemIndex, 0L, shouldPlay = true)
                         }
                         return
+                    }
+                    val activeItem = playlist.getOrNull(localCurrentMediaItemIndex)
+                    val activeResolvedVersion = activeItem?.withResolvedMediaVersion()?.mediaVersion
+                    if (activeItem != null && activeResolvedVersion == MediaVersion.AUDIO_VIDEO && currentVideoId != null) {
+                        val cleanId = MediaStreamKey.parse(currentVideoId).cleanId
+                        if (!videoLegFallbackTracker.isUnreachable(cleanId)) {
+                            val resumePos = player.currentPosition.takeIf { it >= 0L } ?: cachedPosition
+                            val wasPlaying = internalPlayWhenReady
+                            val audioKey = MediaStreamKey.forLeg(cleanId, StreamLeg.AUDIO)
+                            Logger.w(TAG, "Video leg failed for $cleanId (${error.errorCodeName}); falling back to AUDIO_ONLY at ${resumePos}ms")
+                            videoLegFallbackTracker.markUnreachable(cleanId)
+                            val fallbackItem =
+                                activeItem.copy(
+                                    mediaId = audioKey.cleanId,
+                                    uri = audioKey.streamUri,
+                                    customCacheKey = audioKey.cacheKey,
+                                    metadata = activeItem.metadata.copy(description = MERGING_DATA_TYPE.SONG),
+                                    mediaVersion = MediaVersion.AUDIO_ONLY,
+                                )
+                            replaceCurrentMediaItem(fallbackItem, resumePos, wasPlaying)
+                            return
+                        }
                     }
                     val errDur = player.duration.takeIf { it > 0L } ?: cachedDuration
                     val errPos = player.currentPosition.takeIf { it >= 0L } ?: cachedPosition
