@@ -81,9 +81,15 @@ jobs:
             "is_fork=" + ((.head.repo.fork // false) | tostring),
             "assoc=" + (.author_association // "NONE")' >> "$GITHUB_OUTPUT"
 
+      # Rollout guard: until the dispatcher App exists (RFC-011 Phase 1),
+      # this workflow is a no-op instead of a red check on every PR.
+      - name: Dispatcher App not configured yet
+        if: steps.gate.outputs.should_run == 'true' && vars.DISPATCH_APP_ID == ''
+        run: echo "::notice::DISPATCH_APP_ID is not set; skipping dispatch (RFC-011 Phase 1 rollout)."
+
       - name: Mint dispatcher token
         id: token
-        if: steps.gate.outputs.should_run == 'true'
+        if: steps.gate.outputs.should_run == 'true' && vars.DISPATCH_APP_ID != ''
         uses: actions/create-github-app-token@v2
         with:
           app-id: ${{ vars.DISPATCH_APP_ID }}
@@ -93,7 +99,7 @@ jobs:
           permission-actions: write
 
       - name: Dispatch analyzer (pinned tag)
-        if: steps.gate.outputs.should_run == 'true'
+        if: steps.gate.outputs.should_run == 'true' && steps.token.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
