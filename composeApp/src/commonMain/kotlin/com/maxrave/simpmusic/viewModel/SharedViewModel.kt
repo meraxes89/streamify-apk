@@ -177,6 +177,7 @@ class SharedViewModel(
     private val lyricsCanvasRepository: LyricsCanvasRepository,
     private val cacheRepository: CacheRepository,
     private val discordRepository: DiscordRepository,
+    private val videoCompanionController: VideoCompanionController? = null,
 ) : BaseViewModel() {
     private var isFirstLiked: Boolean = false
     private var isFirstMiniplayer: Boolean = false
@@ -206,40 +207,37 @@ class SharedViewModel(
         getKoin().getOrNull()
     }
     private val commandArbiter: PlaybackCommandArbiter by inject()
-    private val videoCompanionController: VideoCompanionController? by lazy {
-        getKoin().getOrNull<VideoCompanionController>()?.also { controller ->
-            controller.events?.let { events ->
-                viewModelScope.launch {
-                    events.collect { event ->
-                        when (event) {
-                            is VideoCompanionEvent.FirstFrame -> {
-                                mediaVersionSwitchCoordinator.onVideoFirstFrameRendered(
-                                    queueItemId = event.trackId,
-                                    switchGeneration = event.epoch,
-                                )
-                            }
+    private val companionEventsJob: Job? =
+        videoCompanionController?.events?.let { events ->
+            viewModelScope.launch {
+                events.collect { event ->
+                    when (event) {
+                        is VideoCompanionEvent.FirstFrame -> {
+                            mediaVersionSwitchCoordinator.onVideoFirstFrameRendered(
+                                queueItemId = event.trackId,
+                                switchGeneration = event.epoch,
+                            )
+                        }
 
-                            is VideoCompanionEvent.AlignmentChanged -> {
-                                mediaVersionSwitchCoordinator.onAlignmentChanged(
-                                    queueItemId = event.trackId,
-                                    alignment = event.alignment,
-                                    switchGeneration = event.epoch,
-                                )
-                            }
+                        is VideoCompanionEvent.AlignmentChanged -> {
+                            mediaVersionSwitchCoordinator.onAlignmentChanged(
+                                queueItemId = event.trackId,
+                                alignment = event.alignment,
+                                switchGeneration = event.epoch,
+                            )
+                        }
 
-                            is VideoCompanionEvent.Failed -> {
-                                mediaVersionSwitchCoordinator.onVideoStreamFailed(
-                                    queueItemId = event.trackId,
-                                    reason = event.reason,
-                                    switchGeneration = event.epoch,
-                                )
-                            }
+                        is VideoCompanionEvent.Failed -> {
+                            mediaVersionSwitchCoordinator.onVideoStreamFailed(
+                                queueItemId = event.trackId,
+                                reason = event.reason,
+                                switchGeneration = event.epoch,
+                            )
                         }
                     }
                 }
             }
         }
-    }
     val mediaVersionSwitchCoordinator: MediaVersionSwitchCoordinator by lazy {
         MediaVersionSwitchCoordinator(
             scope = viewModelScope,

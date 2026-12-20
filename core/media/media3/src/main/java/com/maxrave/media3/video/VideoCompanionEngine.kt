@@ -320,6 +320,7 @@ class VideoCompanionEngine(
                 }
         exoPlayer = player
         _activePlayer.value = player
+        _sharedActivePlayer.value = player
         return player
     }
 
@@ -445,6 +446,7 @@ class VideoCompanionEngine(
         }
         exoPlayer = null
         _activePlayer.value = null
+        _sharedActivePlayer.value = null
     }
 
     private fun clampToDuration(
@@ -459,7 +461,17 @@ class VideoCompanionEngine(
         }
     }
 
+    init {
+        _isEngineRegistered.value = true
+    }
+
     companion object {
+        private val _isEngineRegistered = MutableStateFlow(false)
+        val isEngineRegistered: StateFlow<Boolean> = _isEngineRegistered.asStateFlow()
+
+        private val _sharedActivePlayer = MutableStateFlow<Player?>(null)
+        val sharedActivePlayer: StateFlow<Player?> = _sharedActivePlayer.asStateFlow()
+
         private const val TAG = "VideoCompanion"
         private const val MIN_BUFFER_MS = 10_000
         private const val MAX_BUFFER_MS = 25_000

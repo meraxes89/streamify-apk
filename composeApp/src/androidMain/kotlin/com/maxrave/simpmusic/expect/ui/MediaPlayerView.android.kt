@@ -4,10 +4,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.data.model.metadata.Lyrics
 import com.maxrave.domain.data.model.streams.TimeLine
 import com.maxrave.domain.mediaservice.version.SurfacePriority
@@ -18,7 +20,6 @@ import com.maxrave.media3.video.VideoCompanionEngine
 import com.maxrave.simpmusic.extension.findActivity
 import com.maxrave.simpmusic.extension.getScreenSizeInfo
 import com.maxrave.simpmusic.ui.theme.typo
-import org.koin.compose.getKoin
 
 /** Process-shared surface registry coordinating INLINE < FULLSCREEN < PIP ownership. */
 private val sharedSurfaceRegistry = DefaultSurfaceRegistry()
@@ -64,18 +65,15 @@ actual fun MediaPlayerViewWithSubtitle(
     showVideoShutter: Boolean?,
     useCompanionVideoEngine: Boolean,
 ) {
-    val companionEngine =
-        if (useCompanionVideoEngine) {
-            getKoin().getOrNull<VideoCompanionEngine>()
-        } else {
-            null
-        }
-    LaunchedEffect(companionEngine) {
-        companionEngine?.activePlayer?.collect { player ->
+    val engineRegistered by VideoCompanionEngine.isEngineRegistered.collectAsStateWithLifecycle()
+    val useCompanion = useCompanionVideoEngine && engineRegistered
+    LaunchedEffect(useCompanion) {
+        if (!useCompanion) return@LaunchedEffect
+        VideoCompanionEngine.sharedActivePlayer.collect { player ->
             sharedSurfaceRegistry.bindPlayer(player)
         }
     }
-    val surfaceRegistry = if (companionEngine != null) sharedSurfaceRegistry else null
+    val surfaceRegistry = if (useCompanion) sharedSurfaceRegistry else null
     MediaPlayerViewWithSubtitle(
         playerName = playerName,
         modifier = modifier,
