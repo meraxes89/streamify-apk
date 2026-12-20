@@ -1,0 +1,42 @@
+# ============================================================================
+# dependency-review.yml — Deterministic dependency review on PRs.
+#
+# Standalone by design (NOT a Branch Protection required check, same pattern
+# as codeql.yml), so paths: filtering cannot deadlock the merge queue.
+# Complements the repo rule: no new dependency without a documented rationale.
+# ============================================================================
+name: Dependency Review
+
+on:
+  pull_request:
+    branches: [main, 'integration/**']
+    paths:
+      - 'gradle/libs.versions.toml'
+      - 'gradle/verification-metadata.xml'
+      - 'server-rs/Cargo.toml'
+      - 'server-rs/Cargo.lock'
+      - '**/package-lock.json'
+      - '**/pnpm-lock.yaml'
+
+concurrency:
+  group: dependency-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  dependency-review:
+    name: "Dependency Review"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@v4
+        with:
+          comment-summary-in-pr: on-failure
+          fail-on-severity: high

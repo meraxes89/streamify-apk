@@ -31,7 +31,11 @@ name: PR triage
 
 on:
   pull_request_target:
-    types: [opened]
+    types: [opened, reopened]
+
+concurrency:
+  group: pr-triage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   pull-requests: write
@@ -43,6 +47,7 @@ env:
 jobs:
   triage:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Triage untrusted PRs
         id: triage

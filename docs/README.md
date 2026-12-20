@@ -1,7 +1,7 @@
 # Engineering documentation
 
 This directory is the authority for how Streamify is built and why. Start at
-the [subsystem index](SYSTEMS.md) — it lists all 27 subsystems (S01–S27) with
+the [subsystem index](SYSTEMS.md) — it lists all 29 subsystems (S01–S29) with
 their owner, boundaries, sources, specs, and decisions.
 
 ## The contract
@@ -61,7 +61,7 @@ the report is explicit, not silent. If commit order cannot be determined
 
 | Document | Scope |
 |---|---|
-| [SYSTEMS.md](SYSTEMS.md) | Canonical index of all 27 subsystems (S15 Jam is `removed`) |
+| [SYSTEMS.md](SYSTEMS.md) | Canonical index of all 29 subsystems (S15 Jam is `removed`) |
 | [ARCHITECTURE.md](architecture/ARCHITECTURE.md) | Master layer map; includes historical notes on the retired native core |
 | [gpu/](gpu/README.md) | GPU engine capability tiers, phased plan, CI spec |
 | [JAM_ENGINE_SPEC.md](architecture/JAM_ENGINE_SPEC.md) | *(HISTORICAL)* CRDT jam engine, Merkle sync, wire protocols — engine removed |
@@ -105,4 +105,4 @@ authoritative. Retired roadmaps, status ledgers, external reviews, the
 pre-multiplatform Rust analysis, the `universal_migration/` plan/ledger, and
 the KMP data-layer audit live there.
 
-<!-- doc-verified-against: 706bddc8929a22164f1014175e162eaeb1728713 -->
+<!-- doc-verified-against: 374b90a8da182101024e0eb5563186e292878471 -->
