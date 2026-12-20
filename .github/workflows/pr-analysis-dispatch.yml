@@ -113,11 +113,11 @@ jobs:
             --arg target "$TARGET_REPO" --arg pr "$PR_NUMBER" \
             --arg head "$HEAD_SHA" --arg base "$BASE_SHA" \
             --arg fork "$IS_FORK" --arg assoc "$ASSOC" --arg delivery "$GITHUB_RUN_ID" \
-            '{ref: "v1.0.0",
-              inputs: {target_repo: $target, pr_number: ($pr | tonumber),
+            '{ref: "v1.1.0",
+              inputs: {target_repo: $target, pr_number: $pr,
                        head_sha: $head, base_sha: $base,
-                       is_fork: ($fork == "true"), author_association: $assoc,
-                       delivery_id: $delivery, force: false}}')
+                       is_fork: $fork, author_association: $assoc,
+                       delivery_id: $delivery, force: "false"}}')
           echo "$payload" | gh api --method POST \
             repos/sireendrive1/streamify-pr-analysis/actions/workflows/pr-analysis.yml/dispatches \
             --input -
