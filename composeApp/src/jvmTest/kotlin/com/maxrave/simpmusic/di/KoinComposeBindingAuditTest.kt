@@ -235,14 +235,10 @@ class KoinComposeBindingAuditTest {
         val koinComposeCallRegex = Regex("""\borg\.koin\.compose\b|\bkoinInject\b|\bkoinViewModel\b""")
 
         /**
-         * Frozen legacy violation pending Phase 0 state hoist out of CreateSheet.kt.
-         * Keyed by (relativePath, simpleTypeName) so any new occurrence of the same
-         * type in another file fails CI immediately. Remove this entry in Phase 0.
+         * Zero object/expect-object injections are permitted. Keep empty; any
+         * entry here must be backed by a tracked removal issue.
          */
-        val knownObjectInjectionDebt: Set<Pair<String, String>> =
-            setOf(
-                "composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/CreateSheet.kt" to "StreamifyAuthManager",
-            )
+        val knownObjectInjectionDebt: Set<Pair<String, String>> = emptySet()
 
         /**
          * Frozen baseline of ui/component/ files with pre-existing Koin Compose usage.
