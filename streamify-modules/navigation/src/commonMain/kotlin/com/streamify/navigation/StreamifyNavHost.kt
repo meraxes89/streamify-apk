@@ -25,6 +25,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import kotlinx.coroutines.flow.map
 
 @PublishedApi
 internal val LocalNavContainerColor = staticCompositionLocalOf { Color.Unspecified }
@@ -121,6 +122,18 @@ fun StreamifyNavHost(
             },
             builder = builder,
         )
+
+        val backCoordinator = LocalBackCoordinator.current
+        val hasNavBackStack by
+            remember(navController) {
+                navController.currentBackStack.map { it.size > 1 }
+            }.collectAsState(initial = false)
+        DisposableEffect(backCoordinator, hasNavBackStack) {
+            // Runs strictly AFTER NavHost's own DisposableEffect inside Scaffold's
+            // SubcomposeLayout pass, guaranteeing AndroidBackBridge stays above NavHost.
+            backCoordinator?.ensureBridgeAboveNavHost()
+            onDispose {}
+        }
     }
 }
 

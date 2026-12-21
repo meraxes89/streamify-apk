@@ -4,10 +4,17 @@ import androidx.compose.runtime.Composable
 
 @Composable
 actual fun PlatformPredictiveBackHandler(
+    layer: BackLayer,
     enabled: Boolean,
     onProgress: (Float) -> Unit,
     onCancel: () -> Unit,
     onCommit: () -> Unit,
 ) {
-    LocalFallbackBackHandler.current?.invoke(enabled, onCommit)
+    CoordinatorPredictiveBackHandler(
+        layer = layer,
+        enabled = enabled,
+        onProgress = onProgress,
+        onCancel = onCancel,
+        onCommit = onCommit,
+    )
 }

@@ -32,6 +32,8 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.streamify.navigation.BackLayer
+import com.streamify.navigation.CoordinatorBackHandler
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -76,8 +78,14 @@ internal fun LandscapePlayerPanel(
     contentPadding: PaddingValues,
     motionScheme: MotionScheme,
     modifier: Modifier = Modifier,
+    onDismiss: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
+    CoordinatorBackHandler(
+        layer = BackLayer.PLAYER_SHEET,
+        enabled = isVisibleTarget,
+        onBack = onDismiss,
+    )
     val density = LocalDensity.current
     val railPx = with(density) { 80.dp.roundToPx() }
     val desktopInsetPx = if (isDesktopShell) with(density) { 8.dp.roundToPx() } else 0

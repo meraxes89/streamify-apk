@@ -3,9 +3,13 @@ package com.maxrave.simpmusic.expect.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.navigation.NavHostController
+import com.streamify.navigation.BackLayer
+import com.streamify.navigation.BackPriorityCoordinator
+import com.streamify.navigation.CoordinatorBackHandler
 
 object IosBackHandlerRegistry {
     private val handlers = mutableListOf<() -> Boolean>()
+    internal var coordinator: BackPriorityCoordinator? = null
 
     fun register(handler: () -> Boolean) {
         handlers.add(handler)
@@ -16,6 +20,9 @@ object IosBackHandlerRegistry {
     }
 
     fun handleBack(): Boolean {
+        if (coordinator?.dispatchBack() == true) {
+            return true
+        }
         for (i in handlers.indices.reversed()) {
             if (handlers[i].invoke()) {
                 return true
@@ -27,27 +34,20 @@ object IosBackHandlerRegistry {
 
 @Composable
 internal actual fun PlatformBackHandler(
+    layer: BackLayer,
     enabled: Boolean,
     onBack: () -> Unit,
 ) {
-    if (!enabled) return
-    DisposableEffect(onBack) {
-        val handler: () -> Boolean = {
-            onBack()
-            true
-        }
-        IosBackHandlerRegistry.register(handler)
-        onDispose {
-            IosBackHandlerRegistry.unregister(handler)
-        }
-    }
+    CoordinatorBackHandler(layer = layer, enabled = enabled, onBack = onBack)
 }
 
 @Composable
 internal actual fun BindNavigationBackHandler(
     navController: NavHostController,
 ) {
-    DisposableEffect(navController) {
+    val backCoordinator = com.streamify.navigation.LocalBackCoordinator.current
+    DisposableEffect(navController, backCoordinator) {
+        IosBackHandlerRegistry.coordinator = backCoordinator
         val handler: () -> Boolean = {
             if (navController.previousBackStackEntry != null) {
                 navController.popBackStack()
@@ -59,6 +59,9 @@ internal actual fun BindNavigationBackHandler(
         IosBackHandlerRegistry.register(handler)
         onDispose {
             IosBackHandlerRegistry.unregister(handler)
+            if (IosBackHandlerRegistry.coordinator === backCoordinator) {
+                IosBackHandlerRegistry.coordinator = null
+            }
         }
     }
 }

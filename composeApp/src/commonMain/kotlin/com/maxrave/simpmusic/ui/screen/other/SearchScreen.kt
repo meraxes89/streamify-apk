@@ -243,6 +243,7 @@ fun SearchScreen(
         keyboardController?.hide()
     }
     com.streamify.navigation.PlatformPredictiveBackHandler(
+        layer = com.streamify.navigation.BackLayer.SCREEN_MODE,
         enabled = isSearchPanelVisible,
         onProgress = { },
         onCancel = { },

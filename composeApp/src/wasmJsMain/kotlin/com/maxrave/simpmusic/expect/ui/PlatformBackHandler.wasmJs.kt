@@ -7,10 +7,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import com.streamify.navigation.BackLayer
+import com.streamify.navigation.BackPriorityCoordinator
+import com.streamify.navigation.CoordinatorBackHandler
 import kotlinx.browser.window
 
 object WebBackHandlerRegistry {
     private val handlers = mutableListOf<() -> Boolean>()
+    internal var coordinator: BackPriorityCoordinator? = null
 
     fun register(handler: () -> Boolean) {
         handlers.add(handler)
@@ -21,6 +25,9 @@ object WebBackHandlerRegistry {
     }
 
     fun handleBack(): Boolean {
+        if (coordinator?.dispatchBack() == true) {
+            return true
+        }
         for (i in handlers.indices.reversed()) {
             if (handlers[i].invoke()) {
                 return true
@@ -32,26 +39,18 @@ object WebBackHandlerRegistry {
 
 @Composable
 internal actual fun PlatformBackHandler(
+    layer: BackLayer,
     enabled: Boolean,
     onBack: () -> Unit,
 ) {
-    if (!enabled) return
-    DisposableEffect(onBack) {
-        val handler: () -> Boolean = {
-            onBack()
-            true
-        }
-        WebBackHandlerRegistry.register(handler)
-        onDispose {
-            WebBackHandlerRegistry.unregister(handler)
-        }
-    }
+    CoordinatorBackHandler(layer = layer, enabled = enabled, onBack = onBack)
 }
 
 @Composable
 internal actual fun BindNavigationBackHandler(
     navController: NavHostController,
 ) {
+    val backCoordinator = com.streamify.navigation.LocalBackCoordinator.current
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val visitedStack = remember { mutableListOf<String>() }
     val stateHolder = remember {
@@ -61,7 +60,8 @@ internal actual fun BindNavigationBackHandler(
         }
     }
 
-    DisposableEffect(navController) {
+    DisposableEffect(navController, backCoordinator) {
+        WebBackHandlerRegistry.coordinator = backCoordinator
         try {
             window.history.replaceState(null, "")
         } catch (_: Throwable) {}
@@ -83,6 +83,9 @@ internal actual fun BindNavigationBackHandler(
 
         onDispose {
             window.removeEventListener("popstate", popStateCallback)
+            if (WebBackHandlerRegistry.coordinator === backCoordinator) {
+                WebBackHandlerRegistry.coordinator = null
+            }
         }
     }
 

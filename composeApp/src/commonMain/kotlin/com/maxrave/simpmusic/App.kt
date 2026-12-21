@@ -141,9 +141,13 @@ import com.streamify.motion.rememberPlatformIndication
 import com.streamify.motion.rememberPlatformMotionConfig
 import com.streamify.motion.rememberPlayerSheetState
 import com.streamify.motion.swipeUpToExpand
+import com.streamify.navigation.BackLayer
+import com.streamify.navigation.InstallPlatformBackBridge
+import com.streamify.navigation.LocalBackCoordinator
 import com.streamify.navigation.LocalFallbackBackHandler
 import com.streamify.navigation.LocalNavigationSeedStore
 import com.streamify.navigation.LocalStreamifyNavigator
+import com.streamify.navigation.rememberBackPriorityCoordinator
 import com.streamify.navigation.rememberChromePolicy
 import com.streamify.navigation.rememberStreamifyNavigator
 import com.streamify.navigation.navigateTopLevelTab
@@ -980,11 +984,13 @@ private fun MainAppContent(
                 startColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 endColor = MaterialTheme.colorScheme.primary,
             )
+        val backCoordinator = rememberBackPriorityCoordinator()
         androidx.compose.runtime.CompositionLocalProvider(
             com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass provides appWindowSizeClass,
             LocalStreamifyNavigator provides navigator,
+            LocalBackCoordinator provides backCoordinator,
             LocalFallbackBackHandler provides { enabled, onBack ->
-                PlatformBackHandler(enabled = enabled, onBack = onBack)
+                PlatformBackHandler(layer = BackLayer.PLAYER_SHEET, enabled = enabled, onBack = onBack)
             },
             LocalMotionConfig provides platformMotionConfig,
             LocalIndication provides platformIndication,
@@ -994,6 +1000,7 @@ private fun MainAppContent(
             LocalMenuOriginRegistry provides menuOriginRegistry,
             LocalMenuOverlayController provides menuOverlayController,
         ) {
+        InstallPlatformBackBridge(backCoordinator)
         LaunchedEffect(isEntranceBlocking) {
             if (!isEntranceBlocking) {
                 delay(320L)
@@ -1689,6 +1696,7 @@ private fun MainAppContent(
                                 desktopPanel = desktopPanel,
                                 contentPadding = innerPadding.copy(start = 0.dp, top = 0.dp, bottom = 0.dp),
                                 motionScheme = sheetMotionScheme,
+                                onDismiss = { isShowNowPlaylistScreen = false },
                             ) {
                                 ForceDarkContent {
                                     NowPlayingScreenContent(

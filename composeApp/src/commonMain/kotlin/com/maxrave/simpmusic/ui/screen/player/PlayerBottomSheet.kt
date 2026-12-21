@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.streamify.motion.LocalMotionConfig
 import com.streamify.motion.PlayerSheetState
+import com.streamify.navigation.BackLayer
 import com.streamify.navigation.PlatformPredictiveBackHandler
 import kotlin.math.abs
 import kotlin.math.pow
@@ -113,6 +114,7 @@ fun PlayerBottomSheet(
     }
 
     PlatformPredictiveBackHandler(
+        layer = BackLayer.PLAYER_SHEET,
         enabled = backHandlerEnabled && handlesBack,
         onProgress = onPredictiveBackProgress,
         onCancel = onPredictiveBackCancel,
