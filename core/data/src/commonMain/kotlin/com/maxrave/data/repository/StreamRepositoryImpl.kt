@@ -37,6 +37,7 @@ import com.maxrave.domain.repository.UpgradeOrigin
 import com.maxrave.domain.repository.UpgradeResult
 import com.maxrave.domain.utils.Resource
 import com.maxrave.kotlinytmusicscraper.YouTube
+import com.maxrave.kotlinytmusicscraper.extractor.VideoTransportSpec
 import com.maxrave.kotlinytmusicscraper.jiosaavn.SaavnResolved
 import com.maxrave.kotlinytmusicscraper.jiosaavn.SaavnTransientException
 import com.maxrave.kotlinytmusicscraper.models.MediaType
@@ -1020,12 +1021,13 @@ internal class StreamRepositoryImpl(
         if (isLive) return null
 
         val streamingData = response.streamingData ?: return null
-        val clientProfile = client.clientName.takeIf { it.isNotBlank() } ?: "DEFAULT"
+        val transport = result.transportSpec ?: VideoTransportSpec.forClient(client)
+        val clientProfile = transport.clientName.takeIf { it.isNotBlank() } ?: "DEFAULT"
         val requestHeaders =
             buildClientRequestHeaders(
-                userAgent = client.userAgent,
-                origin = client.origin,
-                referer = client.referer,
+                userAgent = transport.userAgent,
+                origin = transport.origin,
+                referer = transport.referer,
             )
         val allFormats = buildList {
             streamingData.adaptiveFormats?.let(::addAll)
@@ -1076,6 +1078,7 @@ internal class StreamRepositoryImpl(
             clientProfile = clientProfile,
             expiresAtEpochSec = expiresAtEpochSec,
             requestHeaders = requestHeaders,
+            maxRangeBytes = transport.maxRangeBytes,
         )
     }
 

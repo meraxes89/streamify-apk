@@ -1779,6 +1779,7 @@ class YouTube {
         val response: PlayerResponse,
         val client: YouTubeClient,
         val attempts: List<ClientAttemptTrace> = emptyList(),
+        val transportSpec: VideoTransportSpec? = null,
     )
 
     /** Per-client diagnostic record captured during a [videoPlayer] extraction pass. */
@@ -1874,137 +1875,191 @@ class YouTube {
             var lastOkResponse: PlayerResponse? = null
             var lastOkClient: YouTubeClient? = null
             var lastError: Throwable? = null
+            var succeeded = false
+            var cancelled = false
+            val overallStartedAt = Clock.System.now().toEpochMilliseconds()
 
-            // Stage 1: pure InnerTube ladder (never call newPipePlayer inside this loop).
-            for (client in ladder) {
-                val startedAt = Clock.System.now().toEpochMilliseconds()
-                try {
-                    val (httpCode, tempRes) =
-                        if (playerInvoker != null) {
-                            playerInvoker(client)
-                        } else {
-                            val response =
-                                ytMusic.player(
-                                    client = client,
-                                    videoId = videoId,
-                                    playlistId = playlistId,
-                                    cpn = cpn,
-                                    signatureTimestamp = signatureTimestamp,
-                                    setLogin = !noLogIn,
+            try {
+                // Stage 1: pure InnerTube ladder (never call newPipePlayer inside this loop).
+                for (client in ladder) {
+                    val startedAt = Clock.System.now().toEpochMilliseconds()
+                    try {
+                        val (httpCode, tempRes) =
+                            if (playerInvoker != null) {
+                                playerInvoker(client)
+                            } else {
+                                val response =
+                                    ytMusic.player(
+                                        client = client,
+                                        videoId = videoId,
+                                        playlistId = playlistId,
+                                        cpn = cpn,
+                                        signatureTimestamp = signatureTimestamp,
+                                        setLogin = !noLogIn,
+                                    )
+                                response.status.value to response.body<PlayerResponse>()
+                            }
+                        val latencyMs = (Clock.System.now().toEpochMilliseconds() - startedAt).coerceAtLeast(0L)
+                        if (tempRes.videoDetails?.isLive == true) {
+                            val liveHlsUrl =
+                                liveStreamHlsUrl(videoId)
+                                    ?: ytMusic.getLiveHlsUrl(videoId)
+                                    ?: throw RuntimeException("No live HLS URL found for $videoId")
+                            attempts +=
+                                ClientAttemptTrace(
+                                    clientName = client.clientName,
+                                    httpCode = httpCode,
+                                    playabilityStatus = tempRes.playabilityStatus.status,
+                                    latencyMs = latencyMs,
                                 )
-                            response.status.value to response.body<PlayerResponse>()
+                            succeeded = true
+                            val totalMs = (Clock.System.now().toEpochMilliseconds() - overallStartedAt).coerceAtLeast(0L)
+                            Logger.i(
+                                TAG,
+                                "videoPlayer succeeded id=$videoId winner=${client.clientName} live=true elapsedMs=$totalMs [${attempts.joinToString(" | ") { it.toCompactLog() }}]",
+                            )
+                            return@runCatching PlayerClientResult(
+                                response = tempRes.asLiveStream(liveHlsUrl),
+                                client = client,
+                                attempts = attempts,
+                                transportSpec = VideoTransportSpec.forClient(client),
+                            )
                         }
-                    val latencyMs = (Clock.System.now().toEpochMilliseconds() - startedAt).coerceAtLeast(0L)
-                    if (tempRes.videoDetails?.isLive == true) {
-                        val liveHlsUrl =
-                            liveStreamHlsUrl(videoId)
-                                ?: ytMusic.getLiveHlsUrl(videoId)
-                                ?: throw RuntimeException("No live HLS URL found for $videoId")
-                        attempts +=
+                        val adaptive = tempRes.streamingData?.adaptiveFormats.orEmpty()
+                        val progressive = tempRes.streamingData?.formats.orEmpty()
+                        val directVideoCount =
+                            adaptive.count { !it.isAudio && !it.url.isNullOrEmpty() && (it.height ?: 0) > 0 } +
+                                progressive.count { !it.isAudio && !it.url.isNullOrEmpty() && (it.height ?: 0) > 0 }
+                        val cipheredVideoCount =
+                            adaptive.count { !it.isAudio && it.url.isNullOrEmpty() && !it.signatureCipher.isNullOrEmpty() } +
+                                progressive.count { !it.isAudio && it.url.isNullOrEmpty() && !it.signatureCipher.isNullOrEmpty() }
+                        val trace =
                             ClientAttemptTrace(
                                 clientName = client.clientName,
                                 httpCode = httpCode,
                                 playabilityStatus = tempRes.playabilityStatus.status,
+                                playabilityReason = tempRes.playabilityStatus.reason,
+                                totalAdaptiveFormats = adaptive.size,
+                                directVideoUrlCount = directVideoCount,
+                                cipheredVideoCount = cipheredVideoCount,
                                 latencyMs = latencyMs,
                             )
-                        return@runCatching PlayerClientResult(
-                            response = tempRes.asLiveStream(liveHlsUrl),
-                            client = client,
-                            attempts = attempts,
-                        )
-                    }
-                    val adaptive = tempRes.streamingData?.adaptiveFormats.orEmpty()
-                    val progressive = tempRes.streamingData?.formats.orEmpty()
-                    val directVideoCount =
-                        adaptive.count { !it.isAudio && !it.url.isNullOrEmpty() && (it.height ?: 0) > 0 } +
-                            progressive.count { !it.isAudio && !it.url.isNullOrEmpty() && (it.height ?: 0) > 0 }
-                    val cipheredVideoCount =
-                        adaptive.count { !it.isAudio && it.url.isNullOrEmpty() && !it.signatureCipher.isNullOrEmpty() } +
-                            progressive.count { !it.isAudio && it.url.isNullOrEmpty() && !it.signatureCipher.isNullOrEmpty() }
-                    val trace =
-                        ClientAttemptTrace(
-                            clientName = client.clientName,
-                            httpCode = httpCode,
-                            playabilityStatus = tempRes.playabilityStatus.status,
-                            playabilityReason = tempRes.playabilityStatus.reason,
-                            totalAdaptiveFormats = adaptive.size,
-                            directVideoUrlCount = directVideoCount,
-                            cipheredVideoCount = cipheredVideoCount,
-                            latencyMs = latencyMs,
-                        )
-                    attempts += trace
-                    Logger.d(TAG, "videoPlayer attempt ${trace.toCompactLog()}")
+                        attempts += trace
+                        Logger.d(TAG, "videoPlayer attempt ${trace.toCompactLog()}")
 
-                    if (tempRes.playabilityStatus.status == "OK") {
-                        lastOkResponse = tempRes
-                        lastOkClient = client
-                        if (directVideoCount > 0) {
-                            return@runCatching PlayerClientResult(
-                                response = tempRes,
-                                client = client,
-                                attempts = attempts,
-                            )
+                        if (tempRes.playabilityStatus.status == "OK") {
+                            lastOkResponse = tempRes
+                            lastOkClient = client
+                            if (directVideoCount > 0) {
+                                succeeded = true
+                                val totalMs = (Clock.System.now().toEpochMilliseconds() - overallStartedAt).coerceAtLeast(0L)
+                                Logger.i(
+                                    TAG,
+                                    "videoPlayer succeeded id=$videoId winner=${client.clientName} elapsedMs=$totalMs [${attempts.joinToString(" | ") { it.toCompactLog() }}]",
+                                )
+                                return@runCatching PlayerClientResult(
+                                    response = tempRes,
+                                    client = client,
+                                    attempts = attempts,
+                                    transportSpec = VideoTransportSpec.forClient(client),
+                                )
+                            }
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        cancelled = true
+                        throw e
+                    } catch (t: Throwable) {
+                        val latencyMs = (Clock.System.now().toEpochMilliseconds() - startedAt).coerceAtLeast(0L)
+                        lastError = t
+                        val errText = "${t::class.simpleName}: ${t.message}"
+                        attempts +=
+                            ClientAttemptTrace(
+                                clientName = client.clientName,
+                                latencyMs = latencyMs,
+                                error = errText,
+                            )
+                        Logger.d(TAG, "videoPlayer client ${client.clientName} failed for $videoId: $errText")
                     }
-                } catch (t: Throwable) {
-                    val latencyMs = (Clock.System.now().toEpochMilliseconds() - startedAt).coerceAtLeast(0L)
-                    lastError = t
-                    val errText = "${t::class.simpleName}: ${t.message}"
+                }
+
+                // Stage 2: single last-resort fallback ONLY after all InnerTube clients fail.
+                val fallbackStartedAt = Clock.System.now().toEpochMilliseconds()
+                val resolvedFallback =
+                    try {
+                        if (newPipeFallback != null) {
+                            newPipeFallback()
+                        } else {
+                            lastOkResponse?.let { base ->
+                                newPipePlayer(videoId, base, preferredAudioLanguage)
+                            }
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        cancelled = true
+                        throw e
+                    } catch (t: Throwable) {
+                        lastError = t
+                        null
+                    }
+                val fallbackLatencyMs = (Clock.System.now().toEpochMilliseconds() - fallbackStartedAt).coerceAtLeast(0L)
+                if (resolvedFallback != null) {
+                    val fallbackAdaptive =
+                        resolvedFallback.streamingData
+                            ?.adaptiveFormats
+                            .orEmpty()
+                    val fallbackProgressive =
+                        resolvedFallback.streamingData
+                            ?.formats
+                            .orEmpty()
+                    val firstDirectUrl =
+                        (fallbackAdaptive + fallbackProgressive)
+                            .firstOrNull { !it.isAudio && !it.url.isNullOrEmpty() && (it.height ?: 0) > 0 }
+                            ?.url
+                    val fallbackTransport =
+                        firstDirectUrl?.let { VideoTransportSpec.fromStreamUrl(it) }
+                            ?: VideoTransportSpec.forClient(lastOkClient ?: YouTubeClient.WEB)
                     attempts +=
                         ClientAttemptTrace(
-                            clientName = client.clientName,
-                            latencyMs = latencyMs,
-                            error = errText,
+                            clientName = "NEWPIPE_FALLBACK",
+                            playabilityStatus = resolvedFallback.playabilityStatus.status,
+                            totalAdaptiveFormats = fallbackAdaptive.size,
+                            directVideoUrlCount =
+                                fallbackAdaptive.count {
+                                    !it.isAudio && !it.url.isNullOrEmpty() && (it.height ?: 0) > 0
+                                },
+                            latencyMs = fallbackLatencyMs,
                         )
-                    Logger.d(TAG, "videoPlayer client ${client.clientName} failed for $videoId: $errText")
+                    succeeded = true
+                    val totalMs = (Clock.System.now().toEpochMilliseconds() - overallStartedAt).coerceAtLeast(0L)
+                    Logger.i(
+                        TAG,
+                        "videoPlayer succeeded id=$videoId winner=NEWPIPE_FALLBACK(${fallbackTransport.clientName}) elapsedMs=$totalMs [${attempts.joinToString(" | ") { it.toCompactLog() }}]",
+                    )
+                    return@runCatching PlayerClientResult(
+                        response = resolvedFallback,
+                        client = lastOkClient ?: YouTubeClient.WEB,
+                        attempts = attempts,
+                        transportSpec = fallbackTransport,
+                    )
                 }
-            }
-
-            // Stage 2: single last-resort fallback ONLY after all InnerTube clients fail.
-            val fallbackStartedAt = Clock.System.now().toEpochMilliseconds()
-            val resolvedFallback =
-                runCatching {
-                    if (newPipeFallback != null) {
-                        newPipeFallback()
-                    } else {
-                        lastOkResponse?.let { base ->
-                            newPipePlayer(videoId, base, preferredAudioLanguage)
-                        }
-                    }
-                }.onFailure { lastError = it }
-                    .getOrNull()
-            val fallbackLatencyMs = (Clock.System.now().toEpochMilliseconds() - fallbackStartedAt).coerceAtLeast(0L)
-            if (resolvedFallback != null) {
-                val fallbackAdaptive =
-                    resolvedFallback.streamingData
-                        ?.adaptiveFormats
-                        .orEmpty()
                 attempts +=
                     ClientAttemptTrace(
                         clientName = "NEWPIPE_FALLBACK",
-                        playabilityStatus = resolvedFallback.playabilityStatus.status,
-                        totalAdaptiveFormats = fallbackAdaptive.size,
-                        directVideoUrlCount =
-                            fallbackAdaptive.count {
-                                !it.isAudio && !it.url.isNullOrEmpty() && (it.height ?: 0) > 0
-                            },
                         latencyMs = fallbackLatencyMs,
+                        error = lastError?.let { "${it::class.simpleName}: ${it.message}" } ?: "returned null",
                     )
-                return@runCatching PlayerClientResult(
-                    response = resolvedFallback,
-                    client = lastOkClient ?: YouTubeClient.WEB,
-                    attempts = attempts,
-                )
+                throw VideoExtractionException(videoId = videoId, attempts = attempts, cause = lastError)
+            } finally {
+                if (!succeeded) {
+                    val outcome = if (cancelled) "CANCELLED" else "FAILED"
+                    val totalMs = (Clock.System.now().toEpochMilliseconds() - overallStartedAt).coerceAtLeast(0L)
+                    Logger.w(
+                        TAG,
+                        "videoPlayer $outcome id=$videoId elapsedMs=$totalMs [${attempts.joinToString(" | ") { it.toCompactLog() }}]",
+                    )
+                }
             }
-            attempts +=
-                ClientAttemptTrace(
-                    clientName = "NEWPIPE_FALLBACK",
-                    latencyMs = fallbackLatencyMs,
-                    error = lastError?.let { "${it::class.simpleName}: ${it.message}" } ?: "returned null",
-                )
-            val aggregate = VideoExtractionException(videoId = videoId, attempts = attempts, cause = lastError)
-            Logger.w(TAG, aggregate.message ?: "Video extraction failed for $videoId")
-            throw aggregate
+        }.onFailure { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
         }
 
     suspend fun updateWatchTime(

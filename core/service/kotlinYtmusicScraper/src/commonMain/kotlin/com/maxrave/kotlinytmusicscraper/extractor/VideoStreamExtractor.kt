@@ -1,6 +1,97 @@
 package com.maxrave.kotlinytmusicscraper.extractor
 
 import com.maxrave.kotlinytmusicscraper.YouTube
+import com.maxrave.kotlinytmusicscraper.models.YouTubeClient
+
+/**
+ * Client-bound HTTP transport contract attached to every extracted video URL so
+ * validation and ExoPlayer media fetches always wear the minting client's identity.
+ */
+data class VideoTransportSpec(
+    val clientName: String,
+    val clientVersion: String? = null,
+    val userAgent: String,
+    val origin: String? = null,
+    val referer: String? = null,
+    val maxRangeBytes: Long = DEFAULT_RANGE_BYTES,
+) {
+    fun toRequestHeaders(): Map<String, String> =
+        buildMap {
+            put("User-Agent", userAgent)
+            origin?.let { put("Origin", it) }
+            referer?.let { put("Referer", it) }
+        }
+
+    companion object {
+        const val DEFAULT_RANGE_BYTES = 1024L * 1024L
+        const val NARROW_RANGE_BYTES = 512L * 1024L
+
+        fun rangeBytesForClient(clientName: String?): Long {
+            val normalized = clientName?.uppercase().orEmpty()
+            return if (normalized == "ANDROID_VR" || normalized.startsWith("TVHTML5_SIMPLY")) {
+                NARROW_RANGE_BYTES
+            } else {
+                DEFAULT_RANGE_BYTES
+            }
+        }
+
+        fun forClient(client: YouTubeClient): VideoTransportSpec =
+            VideoTransportSpec(
+                clientName = client.clientName,
+                clientVersion = client.clientVersion,
+                userAgent = client.userAgent,
+                origin = client.origin,
+                referer = client.referer,
+                maxRangeBytes = rangeBytesForClient(client.clientName),
+            )
+
+        /**
+         * Infers the minting client transport contract from a `googlevideo.com` URL's
+         * `c=` and `cver=` query parameters (used for NewPipe/external fallbacks).
+         */
+        fun fromStreamUrl(url: String): VideoTransportSpec {
+            val clientName = queryParam(url, "c")?.uppercase()
+            val clientVersion = queryParam(url, "cver")
+            val matched =
+                when {
+                    clientName == "ANDROID_VR" -> YouTubeClient.ANDROID_VR
+                    clientName == "ANDROID_MUSIC" -> YouTubeClient.ANDROID_MUSIC
+                    clientName?.startsWith("ANDROID") == true -> YouTubeClient.ANDROID
+                    clientName?.startsWith("TVHTML5_SIMPLY") == true -> YouTubeClient.TVHTML5_SIMPLY
+                    clientName?.startsWith("TVHTML5") == true -> YouTubeClient.TVHTML5
+                    clientName == "WEB_REMIX" -> YouTubeClient.WEB_REMIX
+                    clientName?.startsWith("WEB") == true || clientName == "MWEB" -> YouTubeClient.WEB
+                    clientName?.startsWith("IOS") == true -> YouTubeClient.IOS
+                    else -> YouTubeClient.IOS
+                }
+            return VideoTransportSpec(
+                clientName = matched.clientName,
+                clientVersion = clientVersion ?: matched.clientVersion,
+                userAgent = matched.userAgent,
+                origin = matched.origin,
+                referer = matched.referer,
+                maxRangeBytes = rangeBytesForClient(clientName ?: matched.clientName),
+            )
+        }
+
+        private fun queryParam(
+            url: String,
+            name: String,
+        ): String? {
+            val queryStart = url.indexOf('?')
+            if (queryStart < 0 || queryStart == url.lastIndex) return null
+            val query = url.substring(queryStart + 1).substringBefore('#')
+            for (part in query.split('&')) {
+                val eq = part.indexOf('=')
+                if (eq <= 0) continue
+                if (part.substring(0, eq) == name) {
+                    return part.substring(eq + 1).takeIf { it.isNotBlank() }
+                }
+            }
+            return null
+        }
+    }
+}
 
 /**
  * Pluggable seam for resolving playable video streams for a YouTube `videoId`.
