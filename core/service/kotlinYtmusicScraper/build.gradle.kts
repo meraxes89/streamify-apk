@@ -100,6 +100,7 @@ kotlin {
                 implementation(libs.pipepipe.extractor)
                 implementation(libs.brave.extractor)
                 implementation(libs.okhttp3.okhttp)
+                implementation(libs.ktor.client.okhttp)
                 implementation(libs.innertubex)
             }
         }

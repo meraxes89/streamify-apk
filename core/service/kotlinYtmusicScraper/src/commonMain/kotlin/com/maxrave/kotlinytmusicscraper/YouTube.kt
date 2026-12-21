@@ -10,6 +10,7 @@ import com.maxrave.kotlinytmusicscraper.extractor.orderByAudioTrack
 import com.maxrave.kotlinytmusicscraper.jiosaavn.JioSaavnMatcher
 import com.maxrave.kotlinytmusicscraper.jiosaavn.JioSaavnService
 import com.maxrave.kotlinytmusicscraper.jiosaavn.SaavnResolved
+import com.maxrave.kotlinytmusicscraper.extractor.VideoTransportSpec
 import com.maxrave.kotlinytmusicscraper.models.AccountInfo
 import com.maxrave.kotlinytmusicscraper.models.AlbumItem
 import com.maxrave.kotlinytmusicscraper.models.Artist

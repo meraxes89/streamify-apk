@@ -164,8 +164,9 @@ class InnerTubeXVideoExtractor(
             ): PoTokenResult? {
                 val minted = poTokenProvider?.mintToken(videoId, visitorData) ?: return null
                 return PoTokenResult(
-                    playerRequestPoToken = minted,
-                    streamingDataPoToken = minted,
+                    playerRequestToken = minted,
+                    streamingDataToken = minted,
+                    visitorData = visitorData,
                 )
             }
 
@@ -174,13 +175,9 @@ class InnerTubeXVideoExtractor(
 
     private val innerTube = InnerTube(http, logger = logger)
     private val remoteStore = RemotePlayerConfigStore(http, repository, logger)
-    private val cipherService =
-        YouTubeCipherService(http, remoteStore, logger).apply {
-            if (playerCacheDir != null) {
-                playerCacheDir.mkdirs()
-                setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
-            }
-        }
+    private val cipherService = YouTubeCipherService(http, remoteStore, logger)
+    @Volatile
+    private var cacheInitialized = false
     private val extractor =
         InnerTubeExtractor(
             configParser = YtConfigParserImpl(http, innerTube, remoteStore, logger),
@@ -197,6 +194,11 @@ class InnerTubeXVideoExtractor(
         preferredAudioLanguage: String?,
     ): Result<YouTube.PlayerClientResult> =
         runCatching {
+            if (!cacheInitialized && playerCacheDir != null) {
+                playerCacheDir.mkdirs()
+                cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
+                cacheInitialized = true
+            }
             val (gl, hl) = localeProvider()
             innerTube.cookie = if (noLogIn) null else cookieProvider()
             innerTube.visitorData = visitorDataProvider()
