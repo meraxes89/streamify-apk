@@ -183,11 +183,13 @@ class RoomPlaylistSyncStore(
         ensureSongsPresent(validTracks.map { it.trackId } + pendingAdds.map { it.targetKey })
         runInTransaction {
             val existing = dao.getPlaylistBySyncId(pl.id)
+            val remoteCover = pl.coverUrl?.ifBlank { null }
+            val preservedCover = remoteCover ?: existing?.thumbnail?.ifBlank { null }
             val localId =
                 dao.insertPlaylist(
                     (existing ?: LocalPlaylistEntity(title = pl.name, syncId = pl.id)).copy(
                         title = pl.name,
-                        thumbnail = pl.coverUrl,
+                        thumbnail = preservedCover,
                         youtubePlaylistId = pl.youtubePlaylistId,
                         syncId = pl.id,
                         ownerId = pl.ownerId,
