@@ -996,12 +996,13 @@ internal class StreamRepositoryImpl(
     ): ResolvedVideoManifest? {
         val preferredAudioLanguage = dataStoreManager.preferredAudioLanguage.first()
         val playerResult =
-            youTube.player(
+            youTube.videoPlayer(
                 videoId = videoId,
                 noLogIn = !ageRestricted,
                 preferredAudioLanguage = preferredAudioLanguage,
+                skipClients = skipClients,
             )
-        val data =
+        val result =
             playerResult.getOrElse { error ->
                 val msg = error.message.orEmpty()
                 val kind =
@@ -1012,14 +1013,15 @@ internal class StreamRepositoryImpl(
                     }
                 throw VideoResolveException(kind = kind, message = msg.ifBlank { "Video manifest fetch failed" }, cause = error)
             }
-        val response = data.second
+        val response = result.response
+        val client = result.client
         val isLive = response.videoDetails?.isLive == true
         LiveStreamRegistry.recordLiveStatus(videoId, isLive)
         if (isLive) return null
 
         val streamingData = response.streamingData ?: return null
-        val clientProfile =
-            data.first?.toString()?.takeIf { it.isNotBlank() } ?: "DEFAULT"
+        val clientProfile = client.clientName.takeIf { it.isNotBlank() } ?: "DEFAULT"
+        val requestHeaders = buildClientRequestHeaders(client.clientName, client.userAgent, client.referer)
         val allFormats = buildList {
             streamingData.adaptiveFormats?.let(::addAll)
             streamingData.formats?.let(::addAll)
@@ -1064,8 +1066,35 @@ internal class StreamRepositoryImpl(
             durationMs = durationMs,
             clientProfile = clientProfile,
             expiresAtEpochSec = expiresAtEpochSec,
+            requestHeaders = requestHeaders,
         )
     }
+
+    private fun buildClientRequestHeaders(
+        clientName: String,
+        userAgent: String,
+        referer: String?,
+    ): Map<String, String> =
+        buildMap {
+            put("User-Agent", userAgent)
+            when (clientName) {
+                "WEB_REMIX" -> {
+                    put("Origin", "https://music.youtube.com")
+                    put("Referer", referer ?: "https://music.youtube.com/")
+                }
+
+                "WEB", "WEB_EMBEDDED_PLAYER", "MWEB", "TVHTML5", "TVHTML5_SIMPLY_EMBEDDED_PLAYER" -> {
+                    put("Origin", "https://www.youtube.com")
+                    put("Referer", referer ?: "https://www.youtube.com/")
+                }
+
+                else -> {
+                    if (!referer.isNullOrBlank()) {
+                        put("Referer", referer)
+                    }
+                }
+            }
+        }
 
     /**
      * [getStream] with its origin (ADR-026): the parallel-race upgrade path

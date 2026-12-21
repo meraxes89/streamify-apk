@@ -492,4 +492,74 @@ class MediaVersionSwitchCoordinatorTest {
             assertEquals(false, coordinator.state.value.isAudioSyncOverrideActive)
             assertEquals("q_2" to false, overrideEvents.last())
         }
+
+    @Test
+    fun transferProgressExtendsWatchdogOnceAndClientRejectionResetsWithoutDroppingVideo() =
+        runTest {
+            val companion =
+                object : VideoCompanionController {
+                    override fun startVideo(
+                        epoch: Long,
+                        trackId: String,
+                        assetId: String,
+                    ) = Unit
+
+                    override fun stopVideo(epoch: Long) = Unit
+                }
+            val coordinator =
+                MediaVersionSwitchCoordinator(
+                    scope = backgroundScope,
+                    arbiter = PlaybackCommandArbiter(),
+                    resolveMediaItem = { _, _ -> null },
+                    sampleLivePlayback = { LivePlaybackSnapshot(positionMs = 0L, isPlaying = true, queueItemId = "q_1") },
+                    commitSwap = {},
+                    companionController = companion,
+                )
+
+            coordinator.onQueueItemChanged("q_1")
+            coordinator.switchTo("q_1", MediaVersionMode.VIDEO)
+
+            // Bytes start flowing before the 5s base budget expires -> grants one-time +4s grace (9s total).
+            testScheduler.advanceTimeBy(MediaVersionSwitchCoordinator.FIRST_FRAME_WATCHDOG_MS - 500L)
+            coordinator.onTransferProgress("q_1", bytesTransferred = 65_536L)
+            testScheduler.advanceTimeBy(MediaVersionSwitchCoordinator.FIRST_FRAME_WATCHDOG_MS + 1_000L)
+            assertEquals(SwitchPhase.WAITING_FIRST_FRAME, coordinator.state.value.phase)
+            assertEquals(MediaVersionMode.VIDEO, coordinator.state.value.targetMode)
+
+            // Fast-fail 403 rotation resets the buffering timer without collapsing UI back to AUDIO.
+            coordinator.onClientRejected("q_1", httpStatus = 403, clientProfile = "IOS")
+            assertEquals(SwitchPhase.WAITING_FIRST_FRAME, coordinator.state.value.phase)
+            assertEquals(MediaVersionMode.VIDEO, coordinator.state.value.targetMode)
+            testScheduler.advanceTimeBy(MediaVersionSwitchCoordinator.FIRST_FRAME_WATCHDOG_MS - 500L)
+            assertEquals(SwitchPhase.WAITING_FIRST_FRAME, coordinator.state.value.phase)
+
+            // After full fresh budget expires with no frame, coordinator falls back cleanly.
+            testScheduler.advanceTimeBy(500L)
+            assertEquals(SwitchPhase.FAILED, coordinator.state.value.phase)
+            assertEquals(MediaVersionMode.AUDIO, coordinator.state.value.targetMode)
+        }
+
+    @Test
+    fun resolvedVideoManifestRequiresClientProfileAndUserAgentHeader() {
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            ResolvedVideoManifest(
+                assetId = "vid",
+                variants = emptyList(),
+                durationMs = 10_000L,
+                clientProfile = "IOS",
+                expiresAtEpochSec = 1_700_003_600L,
+                requestHeaders = emptyMap(),
+            )
+        }
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            ResolvedVideoManifest(
+                assetId = "vid",
+                variants = emptyList(),
+                durationMs = 10_000L,
+                clientProfile = " ",
+                expiresAtEpochSec = 1_700_003_600L,
+                requestHeaders = mapOf("User-Agent" to "Test/1.0"),
+            )
+        }
+    }
 }

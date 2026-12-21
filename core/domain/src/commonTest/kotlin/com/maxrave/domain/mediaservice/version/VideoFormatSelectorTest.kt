@@ -12,6 +12,7 @@ class VideoFormatSelectorTest {
             durationMs = 200_000L,
             clientProfile = "ANDROID",
             expiresAtEpochSec = 1_700_003_600L,
+            requestHeaders = mapOf("User-Agent" to "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip"),
             variants =
                 listOf(
                     variant(313, VideoCodec.VP9, 3840, 2160, 30, 12_000_000),

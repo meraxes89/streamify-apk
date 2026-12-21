@@ -40,6 +40,7 @@ class SingleFlightVideoResolverTest {
             durationMs = durationMs,
             clientProfile = clientProfile,
             expiresAtEpochSec = expiresAtEpochSec,
+            requestHeaders = mapOf("User-Agent" to "TestClient/$clientProfile"),
         )
 
     @Test

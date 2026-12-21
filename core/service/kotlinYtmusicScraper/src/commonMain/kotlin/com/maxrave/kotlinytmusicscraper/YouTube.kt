@@ -1770,6 +1770,107 @@ class YouTube {
             )
         }
 
+    /** Paired InnerTube player response and the exact [YouTubeClient] that minted it. */
+    data class PlayerClientResult(
+        val response: PlayerResponse,
+        val client: YouTubeClient,
+    )
+
+    /**
+     * Resolves a video-capable InnerTube player response using an explicit client ladder
+     * filtered by [skipClients]. Returning the winning [YouTubeClient] lets callers bind
+     * HTTP range request headers (`User-Agent`, `Origin`, `Referer`) to the exact client
+     * identity that minted the stream URLs.
+     */
+    suspend fun videoPlayer(
+        videoId: String,
+        playlistId: String? = null,
+        noLogIn: Boolean = false,
+        preferredAudioLanguage: String? = null,
+        skipClients: Set<String> = emptySet(),
+    ): Result<PlayerClientResult> =
+        runCatching {
+            val cpn =
+                (1..16)
+                    .map {
+                        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"[
+                            Random.nextInt(
+                                0,
+                                64,
+                            ),
+                        ]
+                    }.joinToString("")
+            val signatureTimestamp =
+                run {
+                    val today = Clock.System.todayIn(TimeZone.UTC)
+                    val epoch =
+                        Instant
+                            .fromEpochSeconds(0)
+                            .toLocalDateTime(TimeZone.UTC)
+                            .date
+                    epoch.daysUntil(today)
+                }
+            val ladder =
+                listOf(
+                    YouTubeClient.IOS,
+                    YouTubeClient.ANDROID,
+                    YouTubeClient.TVHTML5_SIMPLY,
+                    YouTubeClient.TVHTML5,
+                    WEB_REMIX,
+                    YouTubeClient.WEB,
+                ).filter { it.clientName !in skipClients }
+
+            if (ladder.isEmpty()) {
+                throw RuntimeException("All video InnerTube clients skipped for $videoId (skipped=$skipClients)")
+            }
+
+            var lastError: Throwable? = null
+            for (client in ladder) {
+                try {
+                    val tempRes =
+                        ytMusic
+                            .player(
+                                client = client,
+                                videoId = videoId,
+                                playlistId = playlistId,
+                                cpn = cpn,
+                                signatureTimestamp = signatureTimestamp,
+                            ).body<PlayerResponse>()
+                    if (tempRes.videoDetails?.isLive == true) {
+                        val liveHlsUrl =
+                            liveStreamHlsUrl(videoId)
+                                ?: ytMusic.getLiveHlsUrl(videoId)
+                                ?: throw RuntimeException("No live HLS URL found for $videoId")
+                        return@runCatching PlayerClientResult(
+                            response = tempRes.asLiveStream(liveHlsUrl),
+                            client = client,
+                        )
+                    }
+                    if (tempRes.playabilityStatus.status != "OK") {
+                        lastError = RuntimeException("Client ${client.clientName} refused $videoId: ${tempRes.playabilityStatus.status}")
+                        continue
+                    }
+                    val hasDirectVideoUrl =
+                        tempRes.streamingData?.adaptiveFormats.orEmpty().any { !it.isAudio && !it.url.isNullOrEmpty() && (it.height ?: 0) > 0 } ||
+                            tempRes.streamingData?.formats.orEmpty().any { !it.isAudio && !it.url.isNullOrEmpty() && (it.height ?: 0) > 0 }
+                    val resolved =
+                        if (hasDirectVideoUrl) {
+                            tempRes
+                        } else {
+                            newPipePlayer(videoId, tempRes, preferredAudioLanguage)
+                        }
+                    if (resolved != null) {
+                        return@runCatching PlayerClientResult(response = resolved, client = client)
+                    }
+                    lastError = RuntimeException("Client ${client.clientName} returned no playable video URLs for $videoId")
+                } catch (t: Throwable) {
+                    lastError = t
+                    Logger.d(TAG, "videoPlayer client ${client.clientName} failed for $videoId: ${t.message}")
+                }
+            }
+            throw lastError ?: RuntimeException("No playable video client succeeded for $videoId")
+        }
+
     suspend fun updateWatchTime(
         watchtimeUrl: String,
         watchtimeList: ArrayList<Float>,
