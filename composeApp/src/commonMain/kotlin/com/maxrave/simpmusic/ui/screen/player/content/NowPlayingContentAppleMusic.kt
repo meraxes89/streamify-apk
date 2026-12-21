@@ -55,7 +55,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -108,7 +107,6 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.crossfade
 import coil3.size.Precision
-import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
@@ -119,10 +117,7 @@ import com.maxrave.simpmusic.expect.ui.MediaPlayerView
 import com.maxrave.simpmusic.expect.ui.SovereignArtBlurCache
 import com.maxrave.simpmusic.expect.ui.isLiveRenderEffectBlurSupported
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
-import com.maxrave.simpmusic.expect.ui.layerBackdrop
-import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
-import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberDeviceVolumeController
 import com.maxrave.simpmusic.expect.ui.sovereignBlur
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
@@ -131,7 +126,6 @@ import com.maxrave.simpmusic.extension.smoothScrimBrush
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.LyricText
 import com.maxrave.simpmusic.ui.component.ExplicitBadge
-import com.maxrave.simpmusic.ui.component.LiquidGlassIconButton
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
 import com.maxrave.simpmusic.ui.icon.Forward5
 import com.maxrave.simpmusic.ui.icon.Fullscreen
@@ -146,6 +140,7 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.APPLE_MUSIC_HEA
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.APPLE_MUSIC_LYRICS_IDLE_MS
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.APPLE_MUSIC_QUEUE_GLIDE_DP
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicBottomCluster
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicFloatingCircleButton
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicHeaderActions
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricStrip
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricsBody
@@ -342,29 +337,13 @@ fun NowPlayingContentAppleMusic(
         }
     }
 
-    // Backdrop source for the Desktop dismiss button below. The glass layers MUST be a sibling of
-    // the button, never its parent: nesting the button inside the source is the render-feedback
-    // loop that crashes the RuntimeShader.
-    val panelBackdrop = rememberBackdrop(Color.Black)
-
     Box(
         modifier =
             Modifier
                 .fillMaxSize()
                 .background(Color.Black),
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .matchParentSize()
-                    .then(
-                        if (getPlatform() == Platform.Desktop && LocalLiquidGlassEnabled.current) {
-                            Modifier.layerBackdrop(panelBackdrop)
-                        } else {
-                            Modifier
-                        },
-                    ),
-        ) {
+        Box(modifier = Modifier.matchParentSize()) {
             AppleMusicArtworkBackdrop(state = state, actions = actions, seedColorProvider = seedColorProvider)
             // Flat black only for a CANVAS (it fills the screen). A video letterboxes, so a black page
             // turns the bars above and below it into dead black slabs — keep the artwork-tinted
@@ -780,23 +759,16 @@ fun NowPlayingContentAppleMusic(
             // those reads as belonging to the list rather than to the panel.
             if (LocalPlayerSheetState.current == null) {
                 if (viewState == AppleMusicView.MAIN) {
-                    LiquidGlassIconButton(
-                        backdrop = panelBackdrop,
-                        imageVector = state.dismissIcon,
-                        shape = RoundedCornerShape(24.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
+                    AppleMusicFloatingCircleButton(
+                        icon = state.dismissIcon,
+                        onClick = { actions.onDismiss() },
                         contentDescription = stringResource(Res.string.back),
-                        // Same as AnalyticsScreen's back button: a 48dp circle catches only a short arc
-                        // of the default directional sweep and reads as rimless. 1.dp is the smallest
-                        // step that stays visible without looking like a plain border.
-                        highlight = Highlight(width = 1.dp),
+                        size = DISMISS_BUTTON_SIZE,
                         modifier =
                             Modifier
                                 .align(Alignment.TopStart)
                                 .padding(top = with(localDensity) { WindowInsets.statusBars.getTop(localDensity).toDp() })
-                                .padding(DISMISS_BUTTON_INSET)
-                                .size(DISMISS_BUTTON_SIZE),
-                        onClick = { actions.onDismiss() },
+                                .padding(DISMISS_BUTTON_INSET),
                     )
                 }
             } else {
@@ -2455,10 +2427,10 @@ private val BACKDROP_BLUR_RADIUS = 80.dp
 // starts below it, so the frame's fullscreen button lands on neither the grabber nor the status bar.
 private val GRABBER_HEIGHT = 28.dp
 
-// Desktop's glass dismiss button in the panel's top-left corner, which stands in for the grabber
-// there — a tall video frame starts below it for the same reason.
+// Side-panel Apple Music dismiss button in the panel's top-left corner, which stands in for the
+// grabber on tablet landscape and Desktop — a tall video frame starts below it for the same reason.
 private val DISMISS_BUTTON_INSET = 12.dp
-private val DISMISS_BUTTON_SIZE = 48.dp
+private val DISMISS_BUTTON_SIZE = 38.dp
 
 // Breathing room between that top chrome and a tall video frame.
 private val VIDEO_FRAME_TOP_GAP = 16.dp

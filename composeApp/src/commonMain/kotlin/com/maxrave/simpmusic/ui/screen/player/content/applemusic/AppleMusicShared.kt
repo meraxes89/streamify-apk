@@ -449,6 +449,40 @@ internal fun AppleMusicGlyphButton(
 }
 
 /**
+ * Translucent circular button matching the Apple Music player chrome (action capsule, dock,
+ * and floating lyrics controls). Follows [LocalPlayerChrome] so it blends with artwork meshes
+ * and falls back to crisp white-on-scrim over video backdrops.
+ */
+@Composable
+internal fun AppleMusicFloatingCircleButton(
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    size: Dp = 38.dp,
+) {
+    val chrome = LocalPlayerChrome.current
+    Box(
+        modifier =
+            modifier
+                .appleMusicPressInflate()
+                .size(size)
+                .clip(CircleShape)
+                .brightRowChrome(chrome)
+                .background(Color.White.copy(alpha = 0.24f))
+                .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (chrome) brightRowInk() else Color.White,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+/**
  * The ⊕ (YouTube-liked) / ☆ (favourite, with the heart-burst) / ⋯ (more sheet) trio — shared by
  * the MAIN title row and the LYRICS/QUEUE compact header. Fires the heart-burst on the tap that
  * likes, never on state, matching every other style's like button.
