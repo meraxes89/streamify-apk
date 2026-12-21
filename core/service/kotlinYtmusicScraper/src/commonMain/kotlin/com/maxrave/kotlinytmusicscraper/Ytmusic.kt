@@ -9,6 +9,7 @@ import com.maxrave.kotlinytmusicscraper.models.YouTubeClient
 import com.maxrave.kotlinytmusicscraper.models.YouTubeClient.Companion.ANDROID
 import com.maxrave.kotlinytmusicscraper.models.YouTubeClient.Companion.IOS
 import com.maxrave.kotlinytmusicscraper.models.YouTubeClient.Companion.TVHTML5
+import com.maxrave.kotlinytmusicscraper.models.YouTubeClient.Companion.TVHTML5_SIMPLY
 import com.maxrave.kotlinytmusicscraper.models.YouTubeClient.Companion.WEB_REMIX
 import com.maxrave.kotlinytmusicscraper.models.YouTubeLocale
 import com.maxrave.kotlinytmusicscraper.models.body.AccountMenuBody
@@ -235,27 +236,34 @@ class Ytmusic {
         isUsingReferer: Boolean = true,
         customCookie: String? = null,
     ) {
+        val effectiveLogin = setLogin && client.supportsLogin
         contentType(ContentType.Application.Json)
         headers {
             append("X-Goog-Api-Format-Version", "1")
             append("X-YouTube-Client-Name", "${client.xClientName ?: 1}")
             append("X-YouTube-Client-Version", client.clientVersion)
-            append("X-Goog-Authuser", authUser.toString())
-            pageId?.let {
-                append("X-Goog-Pageid", it)
+            if (effectiveLogin) {
+                append("X-Goog-Authuser", authUser.toString())
+                pageId?.let {
+                    append("X-Goog-Pageid", it)
+                }
             }
-            append("x-origin", "https://music.youtube.com")
+            client.origin?.let { origin ->
+                append("Origin", origin)
+                append("X-Origin", origin)
+            }
             if (client.referer != null && isUsingReferer) {
                 append("Referer", client.referer)
             }
-            if (setLogin) {
+            if (effectiveLogin) {
                 val cookie = customCookie ?: this@Ytmusic.cookie
                 cookie?.let { cookie ->
                     append("Cookie", cookie)
                     if ("SAPISID" !in cookieMap || "__Secure-3PAPISID" !in cookieMap) return@let
                     val currentTime = now().toInstant(TimeZone.currentSystemDefault()).epochSeconds / 1000
                     val sapisidCookie = cookieMap["SAPISID"] ?: cookieMap["__Secure-3PAPISID"]
-                    val sapisidHash = sha1("$currentTime $sapisidCookie https://music.youtube.com")
+                    val authOrigin = client.origin ?: "https://music.youtube.com"
+                    val sapisidHash = sha1("$currentTime $sapisidCookie $authOrigin")
                     append("Authorization", "SAPISIDHASH ${currentTime}_$sapisidHash")
                 }
             }
@@ -471,13 +479,15 @@ class Ytmusic {
         playlistId: String?,
         cpn: String?,
         signatureTimestamp: Int? = null,
-    ) = httpClient.post("player") {
-        ytClient(client, setLogin = true)
+        setLogin: Boolean = true,
+        poToken: String? = null,
+    ) = httpClient.post("https://${client.apiHost}/youtubei/v1/player") {
+        ytClient(client, setLogin = setLogin && client.supportsLogin)
         setBody(
             PlayerBody(
                 context =
                     client.toContext(locale, visitorData).let {
-                        if (client == TVHTML5) {
+                        if (client == TVHTML5 || client == TVHTML5_SIMPLY) {
                             it.copy(
                                 thirdParty =
                                     Context.ThirdParty(
@@ -498,14 +508,10 @@ class Ytmusic {
                                 signatureTimestamp = signatureTimestamp ?: 20073,
                             ),
                     ),
-//                serviceIntegrityDimensions =
-//                    if (poToken != null) {
-//                        PlayerBody.ServiceIntegrityDimensions(
-//                            poToken = poToken,
-//                        )
-//                    } else {
-//                        null
-//                    },
+                serviceIntegrityDimensions =
+                    poToken?.takeIf { it.isNotBlank() }?.let {
+                        PlayerBody.ServiceIntegrityDimensions(poToken = it)
+                    },
             ),
         )
     }

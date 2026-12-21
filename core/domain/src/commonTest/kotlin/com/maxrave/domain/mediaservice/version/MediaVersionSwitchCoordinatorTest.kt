@@ -463,14 +463,22 @@ class MediaVersionSwitchCoordinatorTest {
                     onAudioSyncOverrideChanged = { id, useYt -> overrideEvents.add(id to useYt) },
                 )
 
-            // Entering VIDEO mode immediately locks audio to YouTube's stream for q_1 (BitChord parity).
+            // Sovereign audio invariant: entering VIDEO mode must NOT rebuild/switch audio eagerly.
             coordinator.onQueueItemChanged("q_1")
             coordinator.switchTo("q_1", MediaVersionMode.VIDEO)
-            assertEquals(true, coordinator.state.value.isAudioSyncOverrideActive)
-            assertEquals(listOf("q_1" to true), overrideEvents)
+            assertEquals(false, coordinator.state.value.isAudioSyncOverrideActive)
+            assertEquals(emptyList(), overrideEvents)
 
-            // Explicit requestSyncAudioOverride is idempotent when already locked.
+            // Failure rollback must also leave sovereign audio completely untouched.
+            coordinator.onVideoStreamFailed("q_1", VideoFallbackReason.STREAM_ERROR)
+            assertEquals(false, coordinator.state.value.isAudioSyncOverrideActive)
+            assertEquals(emptyList(), overrideEvents)
+
+            // Explicit requestSyncAudioOverride engages the override once and is idempotent.
+            coordinator.switchTo("q_1", MediaVersionMode.VIDEO)
             coordinator.requestSyncAudioOverride("q_1")
+            coordinator.requestSyncAudioOverride("q_1")
+            assertEquals(true, coordinator.state.value.isAudioSyncOverrideActive)
             assertEquals(listOf("q_1" to true), overrideEvents)
 
             // Skipping to next track restores Hi-Fi automatically.
@@ -478,15 +486,18 @@ class MediaVersionSwitchCoordinatorTest {
             assertEquals(false, coordinator.state.value.isAudioSyncOverrideActive)
             assertEquals(listOf("q_1" to true, "q_1" to false), overrideEvents)
 
-            // Video off also restores Hi-Fi automatically.
+            // Explicit override followed by video off restores Hi-Fi automatically.
             coordinator.switchTo("q_2", MediaVersionMode.VIDEO)
+            assertEquals(false, coordinator.state.value.isAudioSyncOverrideActive)
+            coordinator.requestSyncAudioOverride("q_2")
             assertEquals(true, coordinator.state.value.isAudioSyncOverrideActive)
             coordinator.switchTo("q_2", MediaVersionMode.AUDIO)
             assertEquals(false, coordinator.state.value.isAudioSyncOverrideActive)
             assertEquals("q_2" to false, overrideEvents.last())
 
-            // Stream failure also restores Hi-Fi automatically.
+            // Explicit override followed by stream failure restores Hi-Fi automatically.
             coordinator.switchTo("q_2", MediaVersionMode.VIDEO)
+            coordinator.requestSyncAudioOverride("q_2")
             assertEquals(true, coordinator.state.value.isAudioSyncOverrideActive)
             coordinator.onVideoStreamFailed("q_2", VideoFallbackReason.STREAM_ERROR)
             assertEquals(false, coordinator.state.value.isAudioSyncOverrideActive)
