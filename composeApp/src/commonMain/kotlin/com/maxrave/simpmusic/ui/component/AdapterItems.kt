@@ -784,8 +784,10 @@ fun HomeItemContentPlaylist(
                         thumbPx
                     }
                 if (data is LocalPlaylistEntity) {
+                    val artSpec = LocalPlaylistArtMap.current[data.id]
                     PlaylistArtwork(
                         playlist = data,
+                        resolvedThumbnails = artSpec?.resolvedThumbnails,
                         targetSizePx = effectiveThumbPx,
                         modifier =
                             (if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.size(thumbSize))

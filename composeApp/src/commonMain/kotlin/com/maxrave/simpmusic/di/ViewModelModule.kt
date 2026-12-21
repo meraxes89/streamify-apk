@@ -175,6 +175,7 @@ val viewModelModule =
                 get(),
                 get(),
                 get(),
+                get(),
             )
         }
         viewModel {
@@ -300,10 +301,12 @@ val viewModelModule =
                 get(),
                 get(),
                 get(),
+                get(),
             )
         }
         viewModel {
             LocalPlaylistViewModel(
+                get(),
                 get(),
                 get(),
                 get(),

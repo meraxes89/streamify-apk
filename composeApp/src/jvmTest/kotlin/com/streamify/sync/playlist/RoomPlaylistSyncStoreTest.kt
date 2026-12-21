@@ -711,4 +711,75 @@ class RoomPlaylistSyncStoreTest {
             assertEquals(1, pairs.size)
             assertEquals(originalTime, pairs[0].inPlaylist)
         }
+
+    @Test
+    fun applySnapshotPreservesLocalCoverWhenRemoteCoverUrlIsBlank() =
+        runTest {
+            var stored =
+                LocalPlaylistEntity(
+                    id = 12L,
+                    title = "Custom Cover",
+                    thumbnail = "https://custom.example/cover.jpg",
+                    syncId = "pl-12",
+                    tracks = listOf("legacy-1"),
+                )
+            val dao =
+                Proxy.newProxyInstance(
+                    PlaylistCollabDao::class.java.classLoader,
+                    arrayOf(PlaylistCollabDao::class.java),
+                ) { _, method, args ->
+                    when (method.name) {
+                        "getPlaylistBySyncId" -> stored
+                        "insertPlaylist" -> {
+                            stored = args?.get(0) as LocalPlaylistEntity
+                            stored.id
+                        }
+                        "getPendingOutboxOps" -> emptyList<PlaylistOutboxOpEntity>()
+                        "getOrderedPairs" -> emptyList<PairSongLocalPlaylist>()
+                        "getMemberCache" -> emptyList<PlaylistMemberCacheEntity>()
+                        "getDeadLetterOps" -> emptyList<PlaylistOutboxOpEntity>()
+                        else -> Unit
+                    }
+                } as PlaylistCollabDao
+
+            val store = RoomPlaylistSyncStore(dao)
+            store.applySnapshot(
+                PlaneGSnapshotResponse(
+                    status = "OK",
+                    role = "owner",
+                    snapshotSeq = 1L,
+                    playlist = PlaneGPlaylistMetaDto(id = "pl-12", ownerId = "u1", name = "Custom Cover", coverUrl = null),
+                ),
+            )
+            assertEquals("https://custom.example/cover.jpg", stored.thumbnail)
+            assertEquals(null, stored.tracks)
+
+            store.applySnapshot(
+                PlaneGSnapshotResponse(
+                    status = "OK",
+                    role = "owner",
+                    snapshotSeq = 2L,
+                    playlist = PlaneGPlaylistMetaDto(id = "pl-12", ownerId = "u1", name = "Custom Cover", coverUrl = ""),
+                ),
+            )
+            assertEquals("https://custom.example/cover.jpg", stored.thumbnail)
+            assertEquals(null, stored.tracks)
+
+            store.applySnapshot(
+                PlaneGSnapshotResponse(
+                    status = "OK",
+                    role = "owner",
+                    snapshotSeq = 3L,
+                    playlist =
+                        PlaneGPlaylistMetaDto(
+                            id = "pl-12",
+                            ownerId = "u1",
+                            name = "Custom Cover",
+                            coverUrl = "https://remote.example/new.jpg",
+                        ),
+                ),
+            )
+            assertEquals("https://remote.example/new.jpg", stored.thumbnail)
+            assertEquals(null, stored.tracks)
+        }
 }

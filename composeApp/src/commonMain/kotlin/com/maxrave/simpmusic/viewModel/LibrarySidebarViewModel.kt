@@ -3,12 +3,15 @@ package com.maxrave.simpmusic.viewModel
 import androidx.lifecycle.viewModelScope
 import com.maxrave.common.LOCAL_PLAYLIST_ID
 import com.maxrave.domain.data.model.library.LibraryOverview
+import com.maxrave.domain.data.model.playlist.PlaylistArtworkProjection
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.repository.AlbumRepository
 import com.maxrave.domain.repository.ArtistRepository
 import com.maxrave.domain.repository.CommonRepository
 import com.maxrave.domain.repository.LocalPlaylistRepository
+import com.maxrave.domain.repository.PlaylistArtworkRepository
 import com.maxrave.domain.repository.PlaylistRepository
+import kotlinx.coroutines.flow.flowOf
 import com.maxrave.domain.repository.PodcastRepository
 import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
@@ -42,6 +45,7 @@ class LibrarySidebarViewModel(
     albumRepository: AlbumRepository,
     artistRepository: ArtistRepository,
     podcastRepository: PodcastRepository,
+    playlistArtworkRepository: PlaylistArtworkRepository? = null,
 ) : BaseViewModel() {
     val overview: StateFlow<LibraryOverview?> =
         commonRepository
@@ -56,23 +60,38 @@ class LibrarySidebarViewModel(
             .flatMapLatest {
                 combine(
                     localPlaylistRepository.getAllLocalPlaylists(),
+                    playlistArtworkRepository?.observeAllPlaylistArt() ?: flowOf(emptyMap<Long, PlaylistArtworkProjection>()),
                     playlistRepository.getLikedPlaylists(),
                     albumRepository.getLikedAlbums(),
                     artistRepository.getFollowedArtists(),
                     podcastRepository.getFavoritePodcasts(),
-                ) { local, playlists, albums, artists, podcasts ->
+                ) { values ->
+                    @Suppress("UNCHECKED_CAST")
+                    val local = values[0] as List<com.maxrave.domain.data.entities.LocalPlaylistEntity>
+                    @Suppress("UNCHECKED_CAST")
+                    val artMap = values[1] as Map<Long, com.maxrave.domain.data.model.playlist.PlaylistArtworkProjection>
+                    @Suppress("UNCHECKED_CAST")
+                    val playlists = values[2] as List<com.maxrave.domain.data.entities.PlaylistEntity>
+                    @Suppress("UNCHECKED_CAST")
+                    val albums = values[3] as List<com.maxrave.domain.data.entities.AlbumEntity>
+                    @Suppress("UNCHECKED_CAST")
+                    val artists = values[4] as List<com.maxrave.domain.data.entities.ArtistEntity>
+                    @Suppress("UNCHECKED_CAST")
+                    val podcasts = values[5] as List<com.maxrave.domain.data.entities.PodcastsEntity>
                     local.map {
+                        val art = artMap[it.id]
                         LibrarySidebarItem(
                             key = "local_${it.id}",
                             kind = LibrarySidebarKind.PLAYLIST,
                             title = it.title,
                             subtitle = null,
                             trackCount = it.tracks?.size ?: 0,
-                            thumbnail = it.thumbnail,
+                            thumbnail = art?.customThumbnail ?: it.thumbnail,
                             addedAt = it.inLibrary,
                             destination = LocalPlaylistDestination(it.id),
                             queueId = LOCAL_PLAYLIST_ID + it.id,
                             tracks = it.tracks,
+                            resolvedThumbnails = art?.resolvedThumbnails.orEmpty(),
                         )
                     } +
                         playlists.map {
@@ -169,4 +188,5 @@ data class LibrarySidebarItem(
     // Only local playlists show their size, since they have no author to show instead.
     val trackCount: Int? = null,
     val tracks: List<String>? = null,
+    val resolvedThumbnails: List<String> = emptyList(),
 )

@@ -719,6 +719,38 @@ interface DatabaseDao {
     suspend fun getLocalPlaylist(id: Long): LocalPlaylistEntity?
 
     /**
+     * Minimal cold metadata projection for [com.maxrave.domain.repository.PlaylistArtworkRepository].
+     * Kept separate from `song` so playback updates never invalidate this Flow.
+     */
+    @Query("SELECT id, thumbnail, tracks FROM local_playlist")
+    fun observeLocalPlaylistArtworkMeta(): Flow<List<LocalPlaylistArtworkMetaRow>>
+
+    /**
+     * Bounded preview slot query: returns up to [limitPerPlaylist] ordered `songId`s per playlist
+     * using the exact ordering of [getPlaylistPairSong]. Safe on every platform via
+     * `BundledSQLiteDriver`.
+     */
+    @Query(
+        "SELECT playlistId, songId FROM (" +
+            "SELECT playlistId, songId, " +
+            "ROW_NUMBER() OVER (" +
+            "PARTITION BY playlistId " +
+            "ORDER BY CASE WHEN sortKey IS NULL OR sortKey = '' THEN 1 ELSE 0 END ASC, " +
+            "sortKey COLLATE BINARY ASC, position ASC, id ASC" +
+            ") AS rn " +
+            "FROM pair_song_local_playlist" +
+            ") WHERE rn <= :limitPerPlaylist " +
+            "ORDER BY playlistId ASC, rn ASC",
+    )
+    fun observePlaylistPreviewSlots(limitPerPlaylist: Int = 12): Flow<List<PlaylistPreviewSlotRow>>
+
+    @Query("SELECT videoId, thumbnails FROM song WHERE videoId IN (:videoIds)")
+    suspend fun getSongThumbnailsByIds(videoIds: List<String>): List<SongThumbnailRow>
+
+    @Query("SELECT videoId, thumbnails FROM song WHERE videoId IN (:videoIds)")
+    fun observeSongThumbnailsByIds(videoIds: List<String>): Flow<List<SongThumbnailRow>>
+
+    /**
      * Returns the generated `local_playlist.id`, or -1 when IGNORE dropped the row.
      *
      * `id` is the autoGenerate primary key, so the rowId Room hands back *is* the playlist id.
@@ -1806,3 +1838,19 @@ interface DatabaseDao {
         upsertAutoEqIndexMeta(meta)
     }
 }
+
+data class LocalPlaylistArtworkMetaRow(
+    val id: Long,
+    val thumbnail: String?,
+    val tracks: List<String>?,
+)
+
+data class PlaylistPreviewSlotRow(
+    val playlistId: Long,
+    val songId: String,
+)
+
+data class SongThumbnailRow(
+    val videoId: String,
+    val thumbnails: String?,
+)

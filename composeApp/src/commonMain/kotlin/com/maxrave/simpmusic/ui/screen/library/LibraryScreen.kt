@@ -41,6 +41,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.maxrave.simpmusic.ui.component.LocalPlaylistArtMap
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -267,9 +269,11 @@ fun LibraryScreen(
 
     // The floating chip row refracts the page scrolling under it, so the page is the glass source and
     // the row its sibling (nesting the row inside the source is the RuntimeShader feedback loop).
+    val playlistArtMap by viewModel.playlistArtMap.collectAsStateWithLifecycle()
     val windowBackdrop = LocalWindowBackdrop.current
     val chipBackdrop = windowBackdrop ?: rememberBackdrop(MaterialTheme.colorScheme.background)
     val entranceInfo = LocalNavEntranceInfo.current
+    CompositionLocalProvider(LocalPlaylistArtMap provides playlistArtMap) {
     StaggeredEntranceHost(
         entranceKey = entranceInfo?.entryId,
         shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
@@ -430,6 +434,7 @@ fun LibraryScreen(
                 }
             }
         }
+    }
     }
     }
     sharingTaste?.let { profile ->

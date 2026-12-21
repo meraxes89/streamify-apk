@@ -773,10 +773,14 @@ private fun SidebarLibraryRow(
 @Composable
 private fun SidebarCover(item: LibrarySidebarItem) {
     val shape = if (item.kind == LibrarySidebarKind.ARTIST) CircleShape else ArtworkShape
-    if (item.kind == LibrarySidebarKind.PLAYLIST && (item.tracks != null || !item.thumbnail.isNullOrEmpty())) {
+    if (item.kind == LibrarySidebarKind.PLAYLIST) {
         PlaylistArtwork(
             title = item.title,
-            thumbnailUrl = item.thumbnail,
+            artSpec =
+                PlaylistArtSpec(
+                    customThumbnail = item.thumbnail,
+                    resolvedThumbnails = item.resolvedThumbnails,
+                ),
             trackIds = item.tracks,
             targetSizePx = with(LocalDensity.current) { 48.dp.roundToPx() },
             shape = shape,

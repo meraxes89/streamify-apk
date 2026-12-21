@@ -30,6 +30,9 @@ import com.maxrave.domain.mediaservice.handler.DownloadHandler
 import com.maxrave.domain.mediaservice.handler.PlaylistType
 import com.maxrave.domain.mediaservice.handler.QueueData
 import com.maxrave.domain.repository.LocalPlaylistRepository
+import com.maxrave.domain.repository.PlaylistArtworkRepository
+import com.maxrave.simpmusic.ui.component.PlaylistArtSpec
+import com.maxrave.simpmusic.ui.component.toArtSpec
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.FilterState
 import com.maxrave.domain.utils.collectLatestResource
@@ -93,7 +96,14 @@ class LocalPlaylistViewModel(
     private val dataStoreManager: DataStoreManager,
     private val songRepository: SongRepository,
     private val localPlaylistRepository: LocalPlaylistRepository,
+    playlistArtworkRepository: PlaylistArtworkRepository? = null,
 ) : BaseViewModel() {
+    val playlistArtMap: StateFlow<Map<Long, PlaylistArtSpec>> =
+        playlistArtworkRepository
+            ?.observeAllPlaylistArt()
+            ?.map { map -> map.mapValues { (_, proj) -> proj.toArtSpec() } }
+            ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+            ?: MutableStateFlow(emptyMap())
     private val converter = Converters()
     private val downloadUtils: DownloadHandler by inject<DownloadHandler>()
     private val playlistSyncEngine: com.streamify.sync.playlist.PlaylistSyncEngine? by lazy {
