@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.component
 
+import com.maxrave.domain.data.model.playlist.PlaylistArtworkProjection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -65,5 +66,30 @@ class PlaylistArtworkLayoutTest {
             ),
             quad.urls,
         )
+    }
+
+    @Test
+    fun customCoverTakesPrecedenceOverResolvedThumbnails() {
+        val spec =
+            PlaylistArtworkProjection(
+                customThumbnail = "https://custom.example/cover.jpg",
+                resolvedThumbnails =
+                    listOf(
+                        "https://img.example/1.jpg",
+                        "https://img.example/2.jpg",
+                        "https://img.example/3.jpg",
+                        "https://img.example/4.jpg",
+                    ),
+            ).toArtSpec()
+
+        val layout =
+            resolvePlaylistArtLayout(
+                customThumbnail = spec.customThumbnail,
+                trackIds = null,
+                resolvedThumbnails = spec.resolvedThumbnails,
+            )
+
+        val single = assertIs<PlaylistArtLayout.Single>(layout)
+        assertEquals("https://custom.example/cover.jpg", single.url)
     }
 }

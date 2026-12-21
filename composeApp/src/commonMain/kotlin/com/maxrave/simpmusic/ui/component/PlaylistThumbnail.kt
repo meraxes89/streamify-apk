@@ -20,6 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.maxrave.domain.data.model.playlist.PlaylistArtworkProjection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +68,24 @@ import org.jetbrains.compose.resources.painterResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.monochrome
 import kotlin.math.abs
+
+@Immutable
+data class PlaylistArtSpec(
+    val customThumbnail: String? = null,
+    val resolvedThumbnails: List<String> = emptyList(),
+)
+
+fun PlaylistArtworkProjection.toArtSpec(): PlaylistArtSpec =
+    PlaylistArtSpec(
+        customThumbnail = customThumbnail,
+        resolvedThumbnails = resolvedThumbnails,
+    )
+
+/**
+ * Screen-scoped projection map (`local_playlist.id -> PlaylistArtSpec`) collected once at the
+ * screen/shell boundary so item composables never query or inject repositories directly.
+ */
+val LocalPlaylistArtMap = staticCompositionLocalOf<Map<Long, PlaylistArtSpec>> { emptyMap() }
 
 @Immutable
 sealed interface PlaylistArtLayout {
@@ -187,6 +207,28 @@ fun PlaylistArtwork(
         modifier = modifier,
         shape = shape,
         resolvedThumbnails = resolvedThumbnails,
+        targetSizePx = targetSizePx,
+        onSuccessBitmap = onSuccessBitmap,
+    )
+}
+
+@Composable
+fun PlaylistArtwork(
+    title: String,
+    artSpec: PlaylistArtSpec,
+    modifier: Modifier = Modifier,
+    shape: Shape = ArtworkShape,
+    trackIds: List<String>? = null,
+    targetSizePx: Int = 512,
+    onSuccessBitmap: ((ImageBitmap) -> Unit)? = null,
+) {
+    PlaylistArtwork(
+        title = title,
+        thumbnailUrl = artSpec.customThumbnail,
+        trackIds = trackIds,
+        modifier = modifier,
+        shape = shape,
+        resolvedThumbnails = artSpec.resolvedThumbnails,
         targetSizePx = targetSizePx,
         onSuccessBitmap = onSuccessBitmap,
     )

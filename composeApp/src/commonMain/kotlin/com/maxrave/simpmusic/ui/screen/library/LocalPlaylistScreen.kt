@@ -481,16 +481,26 @@ fun LocalPlaylistScreen(
     var paletteGeneratedFor by remember {
         mutableStateOf<String?>(null)
     }
+    val playlistArtMap by viewModel.playlistArtMap.collectAsStateWithLifecycle()
+    val projectedArtThumbnails = playlistArtMap[uiState.id]?.resolvedThumbnails.orEmpty()
     val trackThumbnails =
-        remember(trackPagingItems.itemCount) {
+        remember(trackPagingItems.itemCount, projectedArtThumbnails) {
             val snapshot = trackPagingItems.itemSnapshotList
             val collected = ArrayList<String>(4)
             val seen = HashSet<String>(8)
-            for (i in 0 until snapshot.size) {
-                val thumb = snapshot[i]?.first?.thumbnails ?: continue
+            for (thumb in projectedArtThumbnails) {
                 if (thumb.isNotBlank() && seen.add(thumb)) {
                     collected.add(thumb)
                     if (collected.size == 4) break
+                }
+            }
+            if (collected.size < 4) {
+                for (i in 0 until snapshot.size) {
+                    val thumb = snapshot[i]?.first?.thumbnails ?: continue
+                    if (thumb.isNotBlank() && seen.add(thumb)) {
+                        collected.add(thumb)
+                        if (collected.size == 4) break
+                    }
                 }
             }
             collected

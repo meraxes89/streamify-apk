@@ -21,7 +21,10 @@ import com.maxrave.domain.repository.AnalyticsRepository
 import com.maxrave.domain.repository.CacheRepository
 import com.maxrave.domain.repository.CommonRepository
 import com.maxrave.domain.repository.LocalPlaylistRepository
+import com.maxrave.domain.repository.PlaylistArtworkRepository
 import com.maxrave.domain.repository.PlaylistRepository
+import com.maxrave.simpmusic.ui.component.PlaylistArtSpec
+import com.maxrave.simpmusic.ui.component.toArtSpec
 import com.maxrave.domain.repository.PodcastRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.LocalResource
@@ -44,7 +47,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.lastOrNull
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
@@ -71,7 +77,14 @@ class LibraryViewModel(
     private val albumRepository: AlbumRepository,
     private val podcastRepository: PodcastRepository,
     private val cacheRepository: CacheRepository,
+    playlistArtworkRepository: PlaylistArtworkRepository? = null,
 ) : BaseViewModel() {
+    val playlistArtMap: StateFlow<Map<Long, PlaylistArtSpec>> =
+        playlistArtworkRepository
+            ?.observeAllPlaylistArt()
+            ?.map { map -> map.mapValues { (_, proj) -> proj.toArtSpec() } }
+            ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+            ?: MutableStateFlow(emptyMap())
     private val _currentScreen: MutableStateFlow<LibraryChipType> = MutableStateFlow(LibraryChipType.YOUR_LIBRARY)
     val currentScreen: StateFlow<LibraryChipType> get() = _currentScreen.asStateFlow()
 

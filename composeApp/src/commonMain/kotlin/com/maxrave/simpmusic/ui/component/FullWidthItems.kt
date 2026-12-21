@@ -813,8 +813,10 @@ fun PlaylistFullWidthItems(
             val thumbPx = with(LocalDensity.current) { 48.dp.roundToPx().coerceAtLeast(1) }
             Box(modifier = Modifier.size(48.dp)) {
                 if (data is LocalPlaylistEntity) {
+                    val artSpec = LocalPlaylistArtMap.current[data.id]
                     PlaylistArtwork(
                         playlist = data,
+                        resolvedThumbnails = artSpec?.resolvedThumbnails,
                         targetSizePx = thumbPx,
                         modifier = Modifier.fillMaxSize(),
                     )
