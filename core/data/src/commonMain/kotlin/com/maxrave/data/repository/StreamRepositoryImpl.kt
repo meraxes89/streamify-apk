@@ -996,11 +996,11 @@ internal class StreamRepositoryImpl(
     ): ResolvedVideoManifest? {
         val preferredAudioLanguage = dataStoreManager.preferredAudioLanguage.first()
         val playerResult =
-            youTube.videoPlayer(
+            youTube.videoStreamExtractor.resolveVideoStreams(
                 videoId = videoId,
+                skipClients = skipClients,
                 noLogIn = !ageRestricted,
                 preferredAudioLanguage = preferredAudioLanguage,
-                skipClients = skipClients,
             )
         val result =
             playerResult.getOrElse { error ->
@@ -1021,7 +1021,12 @@ internal class StreamRepositoryImpl(
 
         val streamingData = response.streamingData ?: return null
         val clientProfile = client.clientName.takeIf { it.isNotBlank() } ?: "DEFAULT"
-        val requestHeaders = buildClientRequestHeaders(client.clientName, client.userAgent, client.referer)
+        val requestHeaders =
+            buildClientRequestHeaders(
+                userAgent = client.userAgent,
+                origin = client.origin,
+                referer = client.referer,
+            )
         val allFormats = buildList {
             streamingData.adaptiveFormats?.let(::addAll)
             streamingData.formats?.let(::addAll)
@@ -1034,6 +1039,10 @@ internal class StreamRepositoryImpl(
                     val width = format.width ?: 0
                     val height = format.height ?: 0
                     if (width <= 0 || height <= 0) return@mapNotNull null
+                    // Reject static 1:1 album-cover streams (BitChord MIN_VIDEO_ASPECT guard) while
+                    // still permitting intentional vertical 9:16 portrait videos (Shorts/Canvas).
+                    val aspect = width.toFloat() / height.toFloat()
+                    if (aspect in 0.85f..1.19f) return@mapNotNull null
                     VideoVariant(
                         itag = format.itag,
                         url = url,
@@ -1071,29 +1080,14 @@ internal class StreamRepositoryImpl(
     }
 
     private fun buildClientRequestHeaders(
-        clientName: String,
         userAgent: String,
+        origin: String?,
         referer: String?,
     ): Map<String, String> =
         buildMap {
             put("User-Agent", userAgent)
-            when (clientName) {
-                "WEB_REMIX" -> {
-                    put("Origin", "https://music.youtube.com")
-                    put("Referer", referer ?: "https://music.youtube.com/")
-                }
-
-                "WEB", "WEB_EMBEDDED_PLAYER", "MWEB", "TVHTML5", "TVHTML5_SIMPLY_EMBEDDED_PLAYER" -> {
-                    put("Origin", "https://www.youtube.com")
-                    put("Referer", referer ?: "https://www.youtube.com/")
-                }
-
-                else -> {
-                    if (!referer.isNullOrBlank()) {
-                        put("Referer", referer)
-                    }
-                }
-            }
+            origin?.takeIf { it.isNotBlank() }?.let { put("Origin", it) }
+            referer?.takeIf { it.isNotBlank() }?.let { put("Referer", it) }
         }
 
     /**

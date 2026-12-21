@@ -164,6 +164,47 @@ fun classifyVideoAlignment(
 
 const val DEFAULT_LOCKSTEP_THRESHOLD_MS = 3_000L
 
+/** Video target gate separating playable OMV/UGC assets from ATV tracks without a video counterpart. */
+sealed interface VideoTarget {
+    data class Playable(
+        val videoId: String,
+        val isCounterpartOmv: Boolean,
+        val isDivergentMaster: Boolean,
+    ) : VideoTarget
+
+    data class Unavailable(
+        val reason: String,
+    ) : VideoTarget
+}
+
+/** Resolves whether a track should enter video extraction before hitting `SingleFlightVideoResolver`. */
+fun classifyVideoTarget(
+    videoId: String,
+    videoType: String?,
+    counterpartOmvId: String? = null,
+): VideoTarget {
+    val cleanId = videoId.trim()
+    if (cleanId.isEmpty()) return VideoTarget.Unavailable("EMPTY_VIDEO_ID")
+    val isAtv = videoType == "MUSIC_VIDEO_TYPE_ATV"
+    if (!isAtv) {
+        return VideoTarget.Playable(
+            videoId = cleanId,
+            isCounterpartOmv = false,
+            isDivergentMaster = false,
+        )
+    }
+    val counterpart = counterpartOmvId?.trim()?.takeIf { it.isNotEmpty() }
+    return if (counterpart != null) {
+        VideoTarget.Playable(
+            videoId = counterpart,
+            isCounterpartOmv = true,
+            isDivergentMaster = counterpart != cleanId,
+        )
+    } else {
+        VideoTarget.Unavailable("ATV_NO_OMV_COUNTERPART")
+    }
+}
+
 /** Events emitted by [VideoCompanionController] back to [MediaVersionSwitchCoordinator]. */
 sealed interface VideoCompanionEvent {
     data class FirstFrame(

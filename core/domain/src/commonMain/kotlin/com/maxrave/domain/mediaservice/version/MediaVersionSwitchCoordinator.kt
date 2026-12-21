@@ -272,10 +272,9 @@ class MediaVersionSwitchCoordinator(
             _override.value = TrackMediaModeOverride(queueItemId = queueItemId, mode = requestedMode)
             if (requestedMode == MediaVersionMode.VIDEO) {
                 commitStartedMonoMs = monotonicMillis()
-                // BitChord parity: always lock audio to YouTube's own stream for this videoId
-                // while video mode is active so intros, outros, and tempo never mismatch.
-                val engagedOverride = audioSyncOverrideTrackId != queueItemId
-                audioSyncOverrideTrackId = queueItemId
+                // Sovereign audio invariant: never tear down or rebuild the audio player on video
+                // toggle (nor on failure rollback). Audio stays read-only until the user explicitly
+                // requests an audio-sync override via requestSyncAudioOverride().
                 _state.value =
                     MediaVersionSwitchState(
                         queueItemId = queueItemId,
@@ -284,11 +283,8 @@ class MediaVersionSwitchCoordinator(
                         phase = SwitchPhase.WAITING_FIRST_FRAME,
                         videoFrameRendered = false,
                         isVideoAvailableForCurrentTrack = _state.value.isVideoAvailableForCurrentTrack,
-                        isAudioSyncOverrideActive = true,
+                        isAudioSyncOverrideActive = audioSyncOverrideTrackId == queueItemId,
                     )
-                if (engagedOverride) {
-                    onAudioSyncOverrideChanged(queueItemId, true)
-                }
                 companion.startVideo(epoch = epoch, trackId = queueItemId, assetId = queueItemId)
                 startFirstFrameWatchdog(queueItemId = queueItemId, epoch = epoch)
             } else {

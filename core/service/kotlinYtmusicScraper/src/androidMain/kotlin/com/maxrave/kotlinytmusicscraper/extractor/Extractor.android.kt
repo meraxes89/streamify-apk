@@ -150,7 +150,8 @@ actual class Extractor {
             Logger.d(TAG, "extract source=PipePipe[$tier] itags=${pipeResult.map { it.first }} for $videoId")
             return pipeResult
         } catch (e: Throwable) {
-            Logger.w(TAG, "PipePipe[$tier] extractor failed for $videoId: ${e.message}")
+            val causeText = e.cause?.let { " (cause=${it::class.simpleName}: ${it.message})" }.orEmpty()
+            Logger.w(TAG, "PipePipe[$tier] extractor failed for $videoId: ${e::class.simpleName}: ${e.message}$causeText")
             return null
         }
     }
@@ -167,8 +168,9 @@ actual class Extractor {
                     ExtractSource.record(videoId, "BravePipe")
                     Logger.d(TAG, "extract source=BravePipe itags=${it.map { pair -> pair.first }} for $videoId")
                 }
-        }.onFailure {
-            Logger.w(TAG, "BravePipe extractor failed for $videoId: ${it.message}")
+        }.onFailure { e ->
+            val causeText = e.cause?.let { " (cause=${it::class.simpleName}: ${it.message})" }.orEmpty()
+            Logger.w(TAG, "BravePipe extractor failed for $videoId: ${e::class.simpleName}: ${e.message}$causeText")
         }.getOrElse { emptyList() }
 
     actual fun mergeAudioVideoDownload(filePath: String): DownloadProgress {
