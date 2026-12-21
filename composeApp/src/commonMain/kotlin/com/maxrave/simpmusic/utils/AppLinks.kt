@@ -17,7 +17,7 @@ data class PlaylistJoinDeepLink(
 
 private val UUID_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
-const val LINK_HOST = "streamify.app"
+const val LINK_HOST = "streamify-link-router.zephyr4289.workers.dev"
 
 /**
  * Canonical external share URL for Blend invites.

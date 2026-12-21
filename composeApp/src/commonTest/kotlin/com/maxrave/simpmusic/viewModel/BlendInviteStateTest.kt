@@ -187,7 +187,7 @@ class BlendInviteStateTest {
             advanceUntilIdle()
 
             val ready = assertIs<BlendInviteUiState.Ready>(vm.blendInviteState.value)
-            assertEquals("https://streamify.app/blend#t=tok_fast_12345", ready.webUrl)
+            assertEquals("https://${com.maxrave.simpmusic.utils.LINK_HOST}/blend#t=tok_fast_12345", ready.webUrl)
             assertTrue(ready.capsuleSyncingInBackground, "Ready state should render immediately while upload runs in background")
 
             uploadGate.complete(Unit)

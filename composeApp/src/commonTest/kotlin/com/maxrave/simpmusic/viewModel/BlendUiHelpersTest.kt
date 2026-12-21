@@ -131,8 +131,9 @@ class BlendUiHelpersTest {
     @Test
     fun `canonical builders round-trip and streamify query fallback works strictly for local IPC`() {
         val tok = "AbCdEfGhIjKlMnOpQrStUvWxYz"
+        val host = com.maxrave.simpmusic.utils.LINK_HOST
         val blendUrl = buildBlendInviteUrl(tok)
-        assertEquals("https://streamify.app/blend#t=$tok", blendUrl)
+        assertEquals("https://$host/blend#t=$tok", blendUrl)
         val parsedBlend = parsePlaylistJoinDeepLink(blendUrl)
         assertNotNull(parsedBlend)
         assertTrue(parsedBlend.isBlendLink)
@@ -140,7 +141,7 @@ class BlendUiHelpersTest {
 
         val pid = "11111111-1111-1111-1111-111111111111"
         val joinUrl = buildPlaylistJoinUrl(pid, tok)
-        assertEquals("https://streamify.app/join/$pid#t=$tok", joinUrl)
+        assertEquals("https://$host/join/$pid#t=$tok", joinUrl)
         val parsedJoin = parsePlaylistJoinDeepLink(joinUrl)
         assertNotNull(parsedJoin)
         assertFalse(parsedJoin.isBlendLink)
@@ -152,6 +153,6 @@ class BlendUiHelpersTest {
         assertTrue(ipcBlend.isBlendLink)
         assertEquals(tok, ipcBlend.rawToken)
 
-        assertNull(parsePlaylistJoinDeepLink("https://streamify.app/join/$pid?t=$tok"))
+        assertNull(parsePlaylistJoinDeepLink("https://$host/join/$pid?t=$tok"))
     }
 }
