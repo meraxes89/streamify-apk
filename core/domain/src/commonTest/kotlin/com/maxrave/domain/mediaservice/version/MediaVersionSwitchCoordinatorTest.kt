@@ -349,8 +349,8 @@ class MediaVersionSwitchCoordinatorTest {
             assertIs<VideoSurfaceState.PreparingVideo>(coordinator.state.value.videoSurfaceState)
             assertEquals(VideoAlignmentKind.UNKNOWN, coordinator.state.value.alignment.kind)
 
-            // Watchdog expiry in companion mode must fail cleanly to fallback, never lift a black shutter.
-            testScheduler.advanceTimeBy(MediaVersionSwitchCoordinator.FIRST_FRAME_WATCHDOG_MS)
+            // Resolve watchdog expiry in companion mode must fail cleanly to fallback, never lift a black shutter.
+            testScheduler.advanceTimeBy(MediaVersionSwitchCoordinator.RESOLVE_TIMEOUT_MS)
             testScheduler.runCurrent()
             val fallback = assertIs<VideoSurfaceState.VideoFailedFallback>(coordinator.state.value.videoSurfaceState)
             assertEquals(VideoFallbackReason.FIRST_FRAME_TIMEOUT, fallback.reason)
@@ -537,17 +537,58 @@ class MediaVersionSwitchCoordinatorTest {
             assertEquals(SwitchPhase.WAITING_FIRST_FRAME, coordinator.state.value.phase)
             assertEquals(MediaVersionMode.VIDEO, coordinator.state.value.targetMode)
 
-            // Fast-fail 403 rotation resets the buffering timer without collapsing UI back to AUDIO.
+            // Fast-fail 403 rotation resets the resolve timer without collapsing UI back to AUDIO.
             coordinator.onClientRejected("q_1", httpStatus = 403, clientProfile = "IOS")
             assertEquals(SwitchPhase.WAITING_FIRST_FRAME, coordinator.state.value.phase)
             assertEquals(MediaVersionMode.VIDEO, coordinator.state.value.targetMode)
-            testScheduler.advanceTimeBy(MediaVersionSwitchCoordinator.FIRST_FRAME_WATCHDOG_MS - 500L)
+            testScheduler.advanceTimeBy(MediaVersionSwitchCoordinator.RESOLVE_TIMEOUT_MS - 500L)
             assertEquals(SwitchPhase.WAITING_FIRST_FRAME, coordinator.state.value.phase)
 
-            // After full fresh budget expires with no frame, coordinator falls back cleanly.
+            // After full fresh resolve budget expires with no frame, coordinator falls back cleanly.
             testScheduler.advanceTimeBy(500L)
             assertEquals(SwitchPhase.FAILED, coordinator.state.value.phase)
             assertEquals(MediaVersionMode.AUDIO, coordinator.state.value.targetMode)
+        }
+
+    @Test
+    fun slowExtractionSucceedsInsideResolveBudgetAndCompletesOnFirstFrame() =
+        runTest {
+            val arbiter = PlaybackCommandArbiter()
+            val companion =
+                object : VideoCompanionController {
+                    override fun startVideo(
+                        epoch: Long,
+                        trackId: String,
+                        assetId: String,
+                    ) = Unit
+
+                    override fun stopVideo(epoch: Long) = Unit
+                }
+            val coordinator =
+                MediaVersionSwitchCoordinator(
+                    scope = this,
+                    arbiter = arbiter,
+                    resolveMediaItem = { _, _ -> null },
+                    sampleLivePlayback = { LivePlaybackSnapshot(0L, true) },
+                    commitSwap = {},
+                    companionController = companion,
+                )
+
+            coordinator.onQueueItemChanged("q_1")
+            coordinator.switchTo("q_1", MediaVersionMode.VIDEO)
+            val epoch = coordinator.state.value.switchEpoch
+
+            // 6.5s extraction exceeds the old 5s watchdog but completes inside RESOLVE_TIMEOUT_MS.
+            testScheduler.advanceTimeBy(6_500L)
+            testScheduler.runCurrent()
+            assertEquals(SwitchPhase.WAITING_FIRST_FRAME, coordinator.state.value.phase)
+            assertEquals(MediaVersionMode.VIDEO, coordinator.state.value.targetMode)
+
+            coordinator.onTransferProgress("q_1", bytesTransferred = 32_768L, switchGeneration = epoch)
+            testScheduler.advanceTimeBy(1_500L)
+            coordinator.onVideoFirstFrameRendered("q_1", switchGeneration = epoch)
+            assertEquals(SwitchPhase.IDLE, coordinator.state.value.phase)
+            assertTrue(coordinator.state.value.videoFrameRendered)
         }
 
     @Test
