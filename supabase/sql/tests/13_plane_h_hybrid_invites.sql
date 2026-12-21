@@ -22,15 +22,38 @@ DECLARE
     v_link  JSONB;
     i       INTEGER;
 BEGIN
-    INSERT INTO public.profiles (id, display_name)
+    INSERT INTO auth.users (id, email)
     VALUES
-        (v_u1, 'BlendUser One'),
-        (v_u2, 'BlendUser Two'),
-        (v_u3, 'BlendUser Three'),
-        (v_u4, 'BlendUser Four'),
-        (v_u5, 'BlendUser Five'),
-        (v_u6, 'BlendUser Six')
+        (v_u1, 'b1@test.local'),
+        (v_u2, 'b2@test.local'),
+        (v_u3, 'b3@test.local'),
+        (v_u4, 'b4@test.local'),
+        (v_u5, 'b5@test.local'),
+        (v_u6, 'b6@test.local')
     ON CONFLICT (id) DO NOTHING;
+
+    INSERT INTO public.profiles (id, email, display_name, is_private)
+    VALUES
+        (v_u1, 'b1@test.local', 'BlendUser One', FALSE),
+        (v_u2, 'b2@test.local', 'BlendUser Two', FALSE),
+        (v_u3, 'b3@test.local', 'BlendUser Three', FALSE),
+        (v_u4, 'b4@test.local', 'BlendUser Four', FALSE),
+        (v_u5, 'b5@test.local', 'BlendUser Five', FALSE),
+        (v_u6, 'b6@test.local', 'BlendUser Six', FALSE)
+    ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name, is_private = FALSE;
+
+    -- Pre-seed extra cap-test users before switching to role=authenticated
+    FOR i IN 1..9 LOOP
+        v_extra := ('00000000-0000-0000-0000-0000000000c' || i::TEXT)::UUID;
+        INSERT INTO auth.users (id, email) VALUES (v_extra, 'cap' || i::TEXT || '@test.local') ON CONFLICT (id) DO NOTHING;
+        INSERT INTO public.profiles (id, email, display_name) VALUES (v_extra, 'cap' || i::TEXT || '@test.local', 'CapUser ' || i::TEXT) ON CONFLICT (id) DO NOTHING;
+    END LOOP;
+    v_extra := '00000000-0000-0000-0000-0000000000ca'::UUID;
+    INSERT INTO auth.users (id, email) VALUES (v_extra, 'cap11@test.local') ON CONFLICT (id) DO NOTHING;
+    INSERT INTO public.profiles (id, email, display_name) VALUES (v_extra, 'cap11@test.local', 'CapUser 11') ON CONFLICT (id) DO NOTHING;
+
+    PERFORM set_config('role', 'authenticated', TRUE);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_u1::TEXT, 'role', 'authenticated')::TEXT, TRUE);
 
     -- 1. Pre-creation candidate search works when p_playlist_id IS NULL
     v_res := public.search_blend_invite_candidates(NULL, 'BlendUser', 20);
@@ -117,13 +140,11 @@ BEGIN
     v_pl2 := (v_res->>'playlist_id')::UUID;
     FOR i IN 1..9 LOOP
         v_extra := ('00000000-0000-0000-0000-0000000000c' || i::TEXT)::UUID;
-        INSERT INTO public.profiles (id, display_name) VALUES (v_extra, 'CapUser ' || i::TEXT) ON CONFLICT (id) DO NOTHING;
         v_res := public.create_targeted_blend_invite(v_pl2, v_extra, 7);
         ASSERT v_res->>'status' = 'OK', 'expected OK up to 10 pending invites';
     END LOOP;
 
     v_extra := '00000000-0000-0000-0000-0000000000ca'::UUID;
-    INSERT INTO public.profiles (id, display_name) VALUES (v_extra, 'CapUser 11') ON CONFLICT (id) DO NOTHING;
     v_res := public.create_targeted_blend_invite(v_pl2, v_extra, 7);
     ASSERT v_res->>'status' = 'PENDING_INVITE_CAP_REACHED', 'expected PENDING_INVITE_CAP_REACHED on 11th pending invite';
 END $$;
