@@ -757,6 +757,8 @@ fun BlendInviteCreationSheet(
     onSearchCandidates: (String) -> Unit = {},
     onInviteCandidate: (String) -> Unit = {},
     onPasteInviteLink: (String) -> Unit = {},
+    onRequestCopyLink: () -> Unit = onRetry,
+    onRequestShareLink: () -> Unit = onRetry,
 ) {
     var showPasteInput by remember { mutableStateOf(false) }
     var pastedLink by remember { mutableStateOf("") }
@@ -777,9 +779,23 @@ fun BlendInviteCreationSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             when (state) {
-                BlendInviteUiState.Idle,
-                BlendInviteUiState.MintingLink,
-                -> {
+                BlendInviteUiState.Idle -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = onRequestCopyLink,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(Res.string.blend_invite_copy))
+                        }
+                        Button(
+                            onClick = onRequestShareLink,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(Res.string.blend_invite_share))
+                        }
+                    }
+                }
+                BlendInviteUiState.MintingLink -> {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
