@@ -25,27 +25,29 @@ BEGIN
     VALUES (v_u1, 'Alice'), (v_u2, 'Bob'), (v_u3, 'Charlie')
     ON CONFLICT (id) DO NOTHING;
 
-    -- 1. Create pending Blend invite as Alice (must succeed without extensions in search_path)
+    -- 1. Create unmaterialized Blend invite as Alice (zero playlists/blend_sessions rows)
     PERFORM set_config('search_path', 'public, private, pg_temp', TRUE);
-    v_inv1 := public.create_blend_invite(NULL, 7, 4, NULL);
+    v_inv1 := public.create_blend_invite(NULL, 7, 4, NULL, NULL, NULL);
     ASSERT v_inv1->>'status' = 'OK', 'create_blend_invite failed';
     ASSERT (v_inv1->>'raw_token') ~ '^[0-9a-f]{48}$', 'expected 48-char lowercase hex raw_token';
-    v_pl1 := (v_inv1->>'playlist_id')::UUID;
-    ASSERT (SELECT modified_by FROM public.playlists WHERE id = v_pl1) = 'plane_h', 'expected modified_by=plane_h on pending Blend';
+    ASSERT v_inv1->>'playlist_id' IS NULL, 'expected NULL playlist_id before first accept';
 
-    -- 2. Accept as Bob -> activates {Alice, Bob} at epoch 1
+    -- 2. Accept as Bob -> materializes & activates {Alice, Bob} at epoch 1
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_u2::TEXT, 'role', 'authenticated')::TEXT, TRUE);
     v_acc1 := public.accept_blend_invite(v_inv1->>'raw_token');
     ASSERT v_acc1->>'status' = 'ACCEPTED_NEEDS_ASSEMBLY', 'accept_blend_invite failed';
     ASSERT (v_acc1->>'blend_epoch')::BIGINT = 1, 'expected epoch 1';
+    v_pl1 := (v_acc1->>'playlist_id')::UUID;
+    ASSERT (SELECT modified_by FROM public.playlists WHERE id = v_pl1) = 'plane_h', 'expected modified_by=plane_h on materialized Blend';
 
-    -- 3. Duplicate 1-on-1 invite from Alice -> Bob redirects to existing Blend
+    -- 3. Generic link accepted by Bob when {Alice, Bob} already share a 1:1 Blend
+    --    returns ALREADY_EXISTS without hijacking v_pl1
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_u1::TEXT, 'role', 'authenticated')::TEXT, TRUE);
-    v_inv2 := public.create_blend_invite(NULL, 7, 4, NULL);
+    v_inv2 := public.create_blend_invite(NULL, 7, 4, NULL, NULL, NULL);
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_u2::TEXT, 'role', 'authenticated')::TEXT, TRUE);
     v_acc_dup := public.accept_blend_invite(v_inv2->>'raw_token');
-    ASSERT v_acc_dup->>'status' = 'REDIRECTED_EXISTING', 'expected duplicate redirect';
-    ASSERT (v_acc_dup->>'playlist_id')::UUID = v_pl1, 'expected redirect to v_pl1';
+    ASSERT v_acc_dup->>'status' = 'ALREADY_EXISTS', 'expected ALREADY_EXISTS without hijacking 1:1 Blend';
+    ASSERT (v_acc_dup->>'playlist_id')::UUID = v_pl1, 'expected existing playlist_id v_pl1';
 
     -- 4. Commit slate with CAS epoch = 1 -> 2, and reject stale epoch = 1
     v_commit := public.commit_blend_slate(

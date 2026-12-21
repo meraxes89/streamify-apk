@@ -226,7 +226,6 @@ fun CreateActions(
             },
             onCreateBlend = {
                 showCreate = false
-                collabViewModel.createBlendInvite()
                 showBlendInviteSheet = true
             },
             onListenTogether = {
@@ -250,8 +249,21 @@ fun CreateActions(
                     url = url,
                 )
             },
+            onRequestCopyLink = {
+                collabViewModel.requestGenericBlendInvite { url ->
+                    clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(url))
+                }
+            },
+            onRequestShareLink = {
+                collabViewModel.requestGenericBlendInvite { url ->
+                    com.maxrave.simpmusic.expect.shareUrl(
+                        title = "Join my Streamify Blend",
+                        url = url,
+                    )
+                }
+            },
             onSearchCandidates = collabViewModel::searchBlendCandidates,
-            onInviteCandidate = collabViewModel::inviteBlendCandidate,
+            onInviteCandidate = collabViewModel::sendDirectBlendInvite,
             onPasteInviteLink = { pasted ->
                 val deepLink = com.maxrave.simpmusic.utils.parsePlaylistJoinDeepLink(pasted)
                 if (deepLink != null) {
@@ -266,7 +278,7 @@ fun CreateActions(
                 }
             },
             onRetry = {
-                collabViewModel.createBlendInvite()
+                collabViewModel.requestGenericBlendInvite()
             },
             onDismiss = {
                 showBlendInviteSheet = false
