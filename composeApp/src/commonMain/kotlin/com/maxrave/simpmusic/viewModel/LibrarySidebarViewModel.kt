@@ -3,6 +3,7 @@ package com.maxrave.simpmusic.viewModel
 import androidx.lifecycle.viewModelScope
 import com.maxrave.common.LOCAL_PLAYLIST_ID
 import com.maxrave.domain.data.model.library.LibraryOverview
+import com.maxrave.domain.data.model.playlist.PlaylistArtworkProjection
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.repository.AlbumRepository
 import com.maxrave.domain.repository.ArtistRepository
@@ -59,7 +60,7 @@ class LibrarySidebarViewModel(
             .flatMapLatest {
                 combine(
                     localPlaylistRepository.getAllLocalPlaylists(),
-                    playlistArtworkRepository?.observeAllPlaylistArt() ?: flowOf(emptyMap()),
+                    playlistArtworkRepository?.observeAllPlaylistArt() ?: flowOf(emptyMap<Long, PlaylistArtworkProjection>()),
                     playlistRepository.getLikedPlaylists(),
                     albumRepository.getLikedAlbums(),
                     artistRepository.getFollowedArtists(),

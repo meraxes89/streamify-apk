@@ -138,6 +138,12 @@ val webAppModule = module {
         FakeLocalPlaylistRepository(get())
     }
 
+    single<PlaylistArtworkRepository> {
+        object : PlaylistArtworkRepository {
+            override fun observeAllPlaylistArt() = flowOf(emptyMap<Long, com.maxrave.domain.data.model.playlist.PlaylistArtworkProjection>())
+        }
+    }
+
     single<CommonRepository> {
         FakeCommonRepository(get(), get())
     }

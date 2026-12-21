@@ -1,5 +1,6 @@
 package com.maxrave.data.di
 
+import DatabaseDao
 import com.maxrave.common.AppIdentity
 import com.maxrave.common.Config.PROCESS_SCOPE
 import com.maxrave.data.io.fileDir
@@ -103,7 +104,7 @@ val repositoryModule =
         }
 
         single<PlaylistArtworkRepository> {
-            PlaylistArtworkRepositoryImpl(get())
+            PlaylistArtworkRepositoryImpl(get<DatabaseDao>())
         }
 
         single<PlaylistRepository> {
