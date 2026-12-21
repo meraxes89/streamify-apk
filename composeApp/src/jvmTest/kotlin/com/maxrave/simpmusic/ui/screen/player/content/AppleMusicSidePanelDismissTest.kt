@@ -63,10 +63,13 @@ class AppleMusicSidePanelDismissTest {
         assertTrue(dismissBlockStart >= 0)
         val dismissBlock = source.substring(dismissBlockStart, (dismissBlockStart + 1200).coerceAtMost(source.length))
 
-        assertTrue(dismissBlock.contains("LiquidGlassIconButton("))
-        assertTrue(dismissBlock.contains("imageVector = state.dismissIcon"))
-        assertTrue(dismissBlock.contains("tint = MaterialTheme.colorScheme.onSurface"))
+        assertTrue(dismissBlock.contains("AppleMusicFloatingCircleButton("))
+        assertTrue(dismissBlock.contains("icon = state.dismissIcon"))
         assertTrue(dismissBlock.contains("contentDescription = stringResource(Res.string.back)"))
         assertTrue(dismissBlock.contains("WindowInsets.statusBars.getTop(localDensity)"))
+        assertFalse(dismissBlock.contains("LiquidGlassIconButton("))
+        assertFalse(dismissBlock.contains("MaterialTheme.colorScheme.onSurface"))
+        assertFalse(source.contains("rememberBackdrop(Color.Black)"))
+        assertFalse(source.contains("Modifier.layerBackdrop(panelBackdrop)"))
     }
 }

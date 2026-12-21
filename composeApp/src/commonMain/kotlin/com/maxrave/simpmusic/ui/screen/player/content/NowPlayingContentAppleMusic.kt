@@ -55,7 +55,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -93,6 +92,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -108,7 +109,6 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.crossfade
 import coil3.size.Precision
-import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
@@ -119,10 +119,7 @@ import com.maxrave.simpmusic.expect.ui.MediaPlayerView
 import com.maxrave.simpmusic.expect.ui.SovereignArtBlurCache
 import com.maxrave.simpmusic.expect.ui.isLiveRenderEffectBlurSupported
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
-import com.maxrave.simpmusic.expect.ui.layerBackdrop
-import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
-import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberDeviceVolumeController
 import com.maxrave.simpmusic.expect.ui.sovereignBlur
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
@@ -131,7 +128,6 @@ import com.maxrave.simpmusic.extension.smoothScrimBrush
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.LyricText
 import com.maxrave.simpmusic.ui.component.ExplicitBadge
-import com.maxrave.simpmusic.ui.component.LiquidGlassIconButton
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
 import com.maxrave.simpmusic.ui.icon.Forward5
 import com.maxrave.simpmusic.ui.icon.Fullscreen
@@ -146,14 +142,17 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.APPLE_MUSIC_HEA
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.APPLE_MUSIC_LYRICS_IDLE_MS
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.APPLE_MUSIC_QUEUE_GLIDE_DP
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicBottomCluster
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicFloatingCircleButton
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicHeaderActions
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricStrip
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricsBody
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMeshBackdrop
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMetrics
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMorphGeometry
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMotionState
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicPanel
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicQueueBody
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalAppleMusicMetrics
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalChromeSoftened
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalPlayerChrome
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.additiveChrome
@@ -279,7 +278,6 @@ fun NowPlayingContentAppleMusic(
             (fullscreenCanvas || isVideoBackdrop)
 
     val deviceVolumeController = rememberDeviceVolumeController()
-    val typography = rememberAppleMusicTypography()
     val localDensity = LocalDensity.current
 
     // The canvas page is black and every other state is the artwork gradient — but the swap must
@@ -342,29 +340,13 @@ fun NowPlayingContentAppleMusic(
         }
     }
 
-    // Backdrop source for the Desktop dismiss button below. The glass layers MUST be a sibling of
-    // the button, never its parent: nesting the button inside the source is the render-feedback
-    // loop that crashes the RuntimeShader.
-    val panelBackdrop = rememberBackdrop(Color.Black)
-
     Box(
         modifier =
             Modifier
                 .fillMaxSize()
                 .background(Color.Black),
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .matchParentSize()
-                    .then(
-                        if (getPlatform() == Platform.Desktop && LocalLiquidGlassEnabled.current) {
-                            Modifier.layerBackdrop(panelBackdrop)
-                        } else {
-                            Modifier
-                        },
-                    ),
-        ) {
+        Box(modifier = Modifier.matchParentSize()) {
             AppleMusicArtworkBackdrop(state = state, actions = actions, seedColorProvider = seedColorProvider)
             // Flat black only for a CANVAS (it fills the screen). A video letterboxes, so a black page
             // turns the bars above and below it into dead black slabs — keep the artwork-tinted
@@ -381,10 +363,23 @@ fun NowPlayingContentAppleMusic(
             LocalChromeSoftened provides (!fullscreenCanvas && !isVideoBackdrop),
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val isSidePanel = LocalPlayerSheetState.current == null
+                val hasExternalTransportBar = getPlatform() == Platform.Desktop
+                val appleMusicMetrics =
+                    remember(maxWidth, maxHeight, isSidePanel, hasExternalTransportBar) {
+                        AppleMusicMetrics.fromConstraints(
+                            maxWidth = maxWidth,
+                            maxHeight = maxHeight,
+                            isSidePanel = isSidePanel,
+                            hasExternalTransportBar = hasExternalTransportBar,
+                        )
+                    }
+                CompositionLocalProvider(LocalAppleMusicMetrics provides appleMusicMetrics) {
+                val typography = rememberAppleMusicTypography()
                 val statusBarHeight = with(localDensity) { WindowInsets.statusBars.getTop(localDensity).toDp() }
                 val meshPage = !fullscreenCanvas && !isVideoBackdrop
                 val topInset = if (meshPage && getPlatform() == Platform.Android) statusBarHeight else 0.dp
-                val artworkHeight = minOf(maxWidth, maxHeight * ARTWORK_MAX_HEIGHT_FRACTION)
+                val artworkHeight = minOf(maxWidth, maxHeight * appleMusicMetrics.artworkMaxHeightFraction)
                 val fullArtLeftDp = ((maxWidth - artworkHeight) / 2f).coerceAtLeast(0.dp)
                 val compactArtTopDp = statusBarHeight + 20.dp + 12.dp
                 val compactArtLeftDp = APPLE_MUSIC_HEADER_HORIZONTAL_PADDING
@@ -767,6 +762,7 @@ fun NowPlayingContentAppleMusic(
                         onVolumeDraggingChanged = { isDraggingVolume = it },
                     )
                 }
+                }
             }
 
             // How the page is dismissed depends on its host container, not the OS.
@@ -780,23 +776,16 @@ fun NowPlayingContentAppleMusic(
             // those reads as belonging to the list rather than to the panel.
             if (LocalPlayerSheetState.current == null) {
                 if (viewState == AppleMusicView.MAIN) {
-                    LiquidGlassIconButton(
-                        backdrop = panelBackdrop,
-                        imageVector = state.dismissIcon,
-                        shape = RoundedCornerShape(24.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
+                    AppleMusicFloatingCircleButton(
+                        icon = state.dismissIcon,
+                        onClick = { actions.onDismiss() },
                         contentDescription = stringResource(Res.string.back),
-                        // Same as AnalyticsScreen's back button: a 48dp circle catches only a short arc
-                        // of the default directional sweep and reads as rimless. 1.dp is the smallest
-                        // step that stays visible without looking like a plain border.
-                        highlight = Highlight(width = 1.dp),
+                        size = DISMISS_BUTTON_SIZE,
                         modifier =
                             Modifier
                                 .align(Alignment.TopStart)
                                 .padding(top = with(localDensity) { WindowInsets.statusBars.getTop(localDensity).toDp() })
-                                .padding(DISMISS_BUTTON_INSET)
-                                .size(DISMISS_BUTTON_SIZE),
-                        onClick = { actions.onDismiss() },
+                                .padding(DISMISS_BUTTON_INSET),
                     )
                 }
             } else {
@@ -931,7 +920,7 @@ private fun AppleMusicMainView(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // A full-width square: the cover at its own proportions, nothing cut off either side. Capped
         // for a landscape window, where a full-width square would be taller than the page.
-        val artworkHeight = minOf(maxWidth, maxHeight * ARTWORK_MAX_HEIGHT_FRACTION)
+        val artworkHeight = minOf(maxWidth, maxHeight * LocalAppleMusicMetrics.current.artworkMaxHeightFraction)
         val clipMaxHeight = maxHeight * ANIMATED_ARTWORK_MAX_HEIGHT_FRACTION
         val artworkFade = artworkHeight * ARTWORK_FADE_FRACTION
         val showsClip = animatedArtwork != null && clipStill != null
@@ -1582,7 +1571,8 @@ private fun AppleMusicUnifiedHeaderRow(
                     Modifier
                         .fillMaxWidth()
                         .basicMarquee(iterations = Int.MAX_VALUE, animationMode = MarqueeAnimationMode.Immediately)
-                        .focusable(),
+                        .focusable()
+                        .semantics { heading() },
             )
             Spacer(modifier = Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1591,7 +1581,7 @@ private fun AppleMusicUnifiedHeaderRow(
                 }
                 Text(
                     text = state.screenData.artistName,
-                    style = typography.mainArtist.copy(color = chromeWhite(0.55f)),
+                    style = typography.mainArtist.copy(color = chromeWhite(0.72f)),
                     maxLines = 1,
                     modifier =
                         Modifier
@@ -1633,7 +1623,8 @@ internal fun AppleMusicMainTitleRow(
                     Modifier
                         .fillMaxWidth()
                         .basicMarquee(iterations = Int.MAX_VALUE, animationMode = MarqueeAnimationMode.Immediately)
-                        .focusable(),
+                        .focusable()
+                        .semantics { heading() },
             )
             Spacer(modifier = Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1642,7 +1633,7 @@ internal fun AppleMusicMainTitleRow(
                 }
                 Text(
                     text = state.screenData.artistName,
-                    style = typography.mainArtist.copy(color = chromeWhite(0.55f)),
+                    style = typography.mainArtist.copy(color = chromeWhite(0.72f)),
                     maxLines = 1,
                     modifier =
                         Modifier
@@ -2201,7 +2192,7 @@ internal fun AppleMusicAnimatedArtworkPage(
         label = "animatedArtworkPageIn",
     )
     BoxWithConstraints(modifier = modifier.fillMaxSize().alpha(pageAlpha)) {
-        val artworkFade = minOf(maxWidth, maxHeight * ARTWORK_MAX_HEIGHT_FRACTION) * ARTWORK_FADE_FRACTION
+        val artworkFade = minOf(maxWidth, maxHeight * LocalAppleMusicMetrics.current.artworkMaxHeightFraction) * ARTWORK_FADE_FRACTION
         val topBand = topChrome + TOP_BAND_STRIP
         AppleMusicMeshBackdrop(mesh = mesh, seam = clipFrameHeight)
         AnimatedArtworkFrame(
@@ -2455,10 +2446,10 @@ private val BACKDROP_BLUR_RADIUS = 80.dp
 // starts below it, so the frame's fullscreen button lands on neither the grabber nor the status bar.
 private val GRABBER_HEIGHT = 28.dp
 
-// Desktop's glass dismiss button in the panel's top-left corner, which stands in for the grabber
-// there — a tall video frame starts below it for the same reason.
+// Side-panel Apple Music dismiss button in the panel's top-left corner, which stands in for the
+// grabber on tablet landscape and Desktop — a tall video frame starts below it for the same reason.
 private val DISMISS_BUTTON_INSET = 12.dp
-private val DISMISS_BUTTON_SIZE = 48.dp
+private val DISMISS_BUTTON_SIZE = 38.dp
 
 // Breathing room between that top chrome and a tall video frame.
 private val VIDEO_FRAME_TOP_GAP = 16.dp
@@ -2472,10 +2463,6 @@ private const val BACKDROP_TINT_ALPHA = 0.62f
 
 // The bottom share of the artwork that dissolves into the page.
 private const val ARTWORK_FADE_FRACTION = 0.42f
-
-// A full-width square cover fits a portrait page with room to spare; only a landscape window is
-// short enough for this cap to bite.
-private const val ARTWORK_MAX_HEIGHT_FRACTION = 0.62f
 
 // A 3:4 animated artwork runs under the title row by design; this only stops a landscape window
 // from turning it into the whole page.
