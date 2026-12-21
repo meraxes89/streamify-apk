@@ -15,8 +15,8 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 class CompanionVideoLoadErrorHandlingPolicy : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         val httpError = loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException
-        if (httpError != null && isTerminalClientRejection(httpError.responseCode)) {
-            return C.TIME_UNSET
+        if (httpError != null) {
+            resolveRetryDelayMs(httpError.responseCode)?.let { return it }
         }
         return super.getRetryDelayMsFor(loadErrorInfo)
     }
@@ -28,5 +28,8 @@ class CompanionVideoLoadErrorHandlingPolicy : DefaultLoadErrorHandlingPolicy() {
 
         fun isTerminalClientRejection(responseCode: Int): Boolean =
             responseCode == 403 || responseCode == 404 || responseCode == 410 || responseCode == 416
+
+        /** Returns `C.TIME_UNSET` for terminal client rejections, or `null` to defer to Media3 backoff. */
+        fun resolveRetryDelayMs(responseCode: Int): Long? = if (isTerminalClientRejection(responseCode)) C.TIME_UNSET else null
     }
 }
