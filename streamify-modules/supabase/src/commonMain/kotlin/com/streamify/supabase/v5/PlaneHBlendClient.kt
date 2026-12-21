@@ -27,6 +27,7 @@ data class BlendInviteResponseDto(
     @SerialName("playlist_id") val playlistId: String? = null,
     @SerialName("invite_id") val inviteId: String? = null,
     @SerialName("raw_token") val rawToken: String? = null,
+    @SerialName("reused") val reused: Boolean = false,
     @SerialName("expires_at") val expiresAt: String? = null,
 )
 
@@ -223,12 +224,14 @@ class PlaneHBlendClient(
         playlistId: String? = null,
         ttlDays: Int = 7,
         maxUses: Int = 4,
+        existingInviteId: String? = null,
     ): RpcResult<BlendInviteResponseDto> {
         val body =
             buildJsonObject {
                 if (playlistId != null) put("p_playlist_id", playlistId) else put("p_playlist_id", null as String?)
                 put("p_ttl_days", ttlDays)
                 put("p_max_uses", maxUses)
+                if (existingInviteId != null) put("p_existing_invite_id", existingInviteId)
             }
         return executor.invoke("create_blend_invite", json.encodeToString(JsonObject.serializer(), body)) { root ->
             json.decodeFromJsonElement(root)
