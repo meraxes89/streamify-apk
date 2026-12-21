@@ -1070,13 +1070,32 @@ fun PendingInvitesModalSheet(
                                         size = 36.dp,
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = invite.playlistTitle,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = invite.playlistTitle,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (invite.playlistKind == "blend") {
+                                                Surface(
+                                                    shape = RoundedCornerShape(50),
+                                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                                ) {
+                                                    Text(
+                                                        text = "Blend",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
                                         val inviteTrackCount =
                                             pluralStringResource(
                                                 Res.plurals.collab_track_count_plural,

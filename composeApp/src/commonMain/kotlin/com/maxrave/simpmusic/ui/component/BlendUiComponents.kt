@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,7 +43,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +69,7 @@ import com.maxrave.simpmusic.ui.icon.ContentCopy
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.Share
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.viewModel.BlendCandidateInviteUiState
 import com.maxrave.simpmusic.viewModel.BlendInviteUiState
 import com.maxrave.simpmusic.viewModel.BlendJoinStep
 import com.maxrave.simpmusic.viewModel.BlendScreenUiState
@@ -749,7 +753,14 @@ fun BlendInviteCreationSheet(
     onShareLink: (String) -> Unit,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
+    candidateState: BlendCandidateInviteUiState = BlendCandidateInviteUiState(),
+    onSearchCandidates: (String) -> Unit = {},
+    onInviteCandidate: (String) -> Unit = {},
+    onPasteInviteLink: (String) -> Unit = {},
 ) {
+    var showPasteInput by remember { mutableStateOf(false) }
+    var pastedLink by remember { mutableStateOf("") }
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
             Text(
@@ -842,6 +853,123 @@ fun BlendInviteCreationSheet(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(Res.string.blend_retry))
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Invite friends directly",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            androidx.compose.material3.OutlinedTextField(
+                value = candidateState.query,
+                onValueChange = onSearchCandidates,
+                singleLine = true,
+                placeholder = { Text("Search by display name") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (candidateState.isSearching) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = "Searching…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (!candidateState.statusMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = candidateState.statusMessage,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (candidateState.candidates.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(
+                        count = candidateState.candidates.size,
+                        key = { candidateState.candidates[it].userId },
+                    ) { idx ->
+                        val candidate = candidateState.candidates[idx]
+                        val isInviting = candidate.userId in candidateState.invitingUserIds
+                        val isInvited = candidate.userId in candidateState.invitedUserIds
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            UserAvatar(
+                                avatarUrl = candidate.avatarUrl,
+                                displayName = candidate.displayName,
+                                size = 34.dp,
+                            )
+                            Text(
+                                text = candidate.displayName ?: "Streamify listener",
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = { onInviteCandidate(candidate.userId) },
+                                enabled = !isInviting && !isInvited,
+                            ) {
+                                Text(
+                                    when {
+                                        isInvited -> "Invited"
+                                        isInviting -> "Sending…"
+                                        else -> "Invite"
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            androidx.compose.material3.TextButton(
+                onClick = { showPasteInput = !showPasteInput },
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+                Text("Have an invite link? Paste it here")
+            }
+            if (showPasteInput) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = pastedLink,
+                        onValueChange = { pastedLink = it },
+                        singleLine = true,
+                        placeholder = { Text("https://streamify.app/blend#t=…") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = {
+                            if (pastedLink.isNotBlank()) {
+                                onPasteInviteLink(pastedLink.trim())
+                            }
+                        },
+                        enabled = pastedLink.isNotBlank(),
+                    ) {
+                        Text("Join")
                     }
                 }
             }

@@ -140,8 +140,18 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
+                <data android:host="streamify-link-router.zephyr4289.workers.dev" />
+                <data android:pathPrefix="/blend" />
+                <data android:pathPrefix="/join" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
                 <data android:host="streamify.app" />
                 <data android:pathPrefix="/blend" />
+                <data android:pathPrefix="/join" />
             </intent-filter>
 
             <!-- Youtube filter -->

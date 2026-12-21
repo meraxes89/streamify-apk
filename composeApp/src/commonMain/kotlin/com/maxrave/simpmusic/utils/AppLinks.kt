@@ -17,32 +17,59 @@ data class PlaylistJoinDeepLink(
 
 private val UUID_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
+const val LINK_HOST = "streamify-link-router.zephyr4289.workers.dev"
+
 /**
- * Parses `simpmusic://join/<playlistId>#t=<rawToken>` or
- * `https://simpmusic.org/app/join/<playlistId>#t=<rawToken>`.
+ * Canonical external share URL for Blend invites.
+ * Token stays strictly in the URL fragment (`#t=`) so it never hits HTTP logs or `Referer`.
+ */
+fun buildBlendInviteUrl(rawToken: String): String = "https://$LINK_HOST/blend#t=$rawToken"
+
+/**
+ * Canonical external share URL for collaborative playlist invites.
+ * Token stays strictly in the URL fragment (`#t=`) so it never hits HTTP logs or `Referer`.
+ */
+fun buildPlaylistJoinUrl(
+    playlistId: String,
+    rawToken: String,
+): String = "https://$LINK_HOST/join/$playlistId#t=$rawToken"
+
+/**
+ * Parses:
+ * - `https://streamify.app/blend#t=<rawToken>`
+ * - `streamify://blend#t=<rawToken>` (and local-IPC `streamify://blend?t=<rawToken>` from Android `intent://`)
+ * - `https://streamify.app/join/<playlistId>#t=<rawToken>` (and legacy `https://simpmusic.org/app/join/...`)
+ * - `streamify://join/<playlistId>#t=<rawToken>` / `simpmusic://join/<playlistId>#t=<rawToken>`
  *
- * Security invariant: raw tokens are only accepted in the URL fragment (`#t=`),
+ * Security invariant: on `https://`, raw tokens are accepted **only** in the URL fragment (`#t=`),
  * never in query parameters, so they do not hit server/CDN access logs or Referer headers.
+ * Query `?t=` fallback is restricted strictly to local `streamify://` IPC handoffs.
  */
 fun parsePlaylistJoinDeepLink(link: String): PlaylistJoinDeepLink? {
     val trimmed = link.trim()
     val fragmentIdx = trimmed.indexOf('#')
-    if (fragmentIdx < 0) return null
-    val base = trimmed.substring(0, fragmentIdx)
-    val fragment = trimmed.substring(fragmentIdx + 1)
-
-    val rawToken =
-        fragment
-            .split('&')
-            .firstOrNull { it.startsWith("t=") }
-            ?.removePrefix("t=")
-            ?.takeIf { it.length in 16..256 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }
-            ?: return null
+    val base = if (fragmentIdx >= 0) trimmed.substring(0, fragmentIdx) else trimmed
+    val fragment = if (fragmentIdx >= 0) trimmed.substring(fragmentIdx + 1) else null
 
     val uri = runCatching { Uri.parse(base) }.getOrNull() ?: return null
+    val isStreamifyScheme = base.startsWith("streamify://", ignoreCase = true)
+    val isHttpsScheme = base.startsWith("https://", ignoreCase = true)
+    val isSimpMusicScheme = base.startsWith("simpmusic://", ignoreCase = true)
+
+    fun extractToken(raw: String?): String? =
+        raw
+            ?.split('&')
+            ?.firstOrNull { it.startsWith("t=") }
+            ?.removePrefix("t=")
+            ?.takeIf { it.length in 16..256 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }
+
+    val rawToken: String =
+        (extractToken(fragment) ?: if (isStreamifyScheme) extractToken(uri.query) else null)
+            ?: return null
+
     val isBlendPath =
-        (base.startsWith("streamify://", ignoreCase = true) && uri.host == "blend") ||
-            (base.startsWith("https://", ignoreCase = true) && uri.pathSegments.firstOrNull() == "blend")
+        (isStreamifyScheme && uri.host == "blend") ||
+            (isHttpsScheme && uri.pathSegments.firstOrNull() == "blend")
     if (isBlendPath) {
         return PlaylistJoinDeepLink(
             playlistId = "blend",
@@ -53,9 +80,9 @@ fun parsePlaylistJoinDeepLink(link: String): PlaylistJoinDeepLink? {
 
     val playlistId =
         when {
-            base.startsWith("simpmusic://", ignoreCase = true) && uri.host == "join" ->
+            (isSimpMusicScheme || isStreamifyScheme) && uri.host == "join" ->
                 uri.pathSegments.firstOrNull()
-            base.startsWith("https://", ignoreCase = true) -> {
+            isHttpsScheme -> {
                 val segments = uri.pathSegments
                 val joinIdx = segments.indexOf("join")
                 if (joinIdx >= 0 && joinIdx + 1 < segments.size) segments[joinIdx + 1] else null

@@ -1,0 +1,15 @@
+name = "streamify-link-router"
+main = "src/index.ts"
+compatibility_date = "2026-03-15"
+workers_dev = true
+preview_urls = false
+
+# Mount on the apex domain in Cloudflare Dashboard or uncomment once the zone is active:
+# routes = [{ pattern = "streamify.app/*", zone_name = "streamify.app" }]
+
+[vars]
+ANDROID_PACKAGE_NAME = "com.streamify.app"
+RELEASE_DOWNLOAD_URL = "https://github.com/meraxes89/streamify-apk/releases/latest"
+# Inject real signing cert SHA-256 fingerprints via Wrangler secrets or CI vars (comma-separated):
+# ANDROID_SHA256_FINGERPRINTS = "AA:BB:...,CC:DD:..."
+# IOS_APP_ID = "<TEAM_ID>.<BUNDLE_ID>"

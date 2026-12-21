@@ -230,6 +230,7 @@ data class PlaneGPendingInviteDto(
     @SerialName("playlist_id") val playlistId: String,
     @SerialName("playlist_title") val playlistTitle: String,
     @SerialName("playlist_cover_url") val playlistCoverUrl: String? = null,
+    @SerialName("playlist_kind") val playlistKind: String = "standard",
     @SerialName("track_count") val trackCount: Int = 0,
     @SerialName("role") val role: String,
     @SerialName("inviter_id") val inviterId: String? = null,
@@ -456,10 +457,12 @@ class PlaneGPlaylistClient(
         }
     }
 
-    suspend fun getMyPlaylistInvites(): RpcResult<PlaneGMyInvitesResponse> =
-        executor.invoke("get_my_playlist_invites", "{}") { root ->
+    suspend fun getMyPlaylistInvites(includeBlend: Boolean = true): RpcResult<PlaneGMyInvitesResponse> {
+        val body = buildJsonObject { put("p_include_blend", includeBlend) }
+        return executor.invoke("get_my_playlist_invites", json.encodeToString(body)) { root ->
             json.decodeFromJsonElement<PlaneGMyInvitesResponse>(root)
         }
+    }
 
     suspend fun acceptTargetedPlaylistInvite(inviteId: String): RpcResult<PlaneGAcceptInviteResponse> {
         val body = buildJsonObject { put("p_invite_id", inviteId) }
