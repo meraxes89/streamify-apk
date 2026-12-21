@@ -77,6 +77,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.streamify.navigation.BackLayer
 import com.streamify.navigation.PlatformPredictiveBackHandler
 import com.streamify.navigation.settlePredictiveRelease
 import androidx.navigation.NavController
@@ -215,6 +216,7 @@ fun NowPlayingScreen(
         shape = RectangleShape,
     ) {
         PlatformPredictiveBackHandler(
+            layer = BackLayer.MODAL_SHEET,
             enabled = true,
             onProgress = { progress ->
                 isSettlingPredictiveRelease = false

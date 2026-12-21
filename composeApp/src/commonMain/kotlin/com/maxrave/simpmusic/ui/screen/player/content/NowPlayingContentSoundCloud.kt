@@ -240,6 +240,7 @@ private fun SoundCloudLyricsPage(
         }
     val localDensity = LocalDensity.current
     com.streamify.navigation.PlatformPredictiveBackHandler(
+        layer = com.streamify.navigation.BackLayer.PLAYER_SUB_PANEL,
         enabled = true,
         onProgress = { },
         onCancel = { },

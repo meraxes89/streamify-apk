@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import com.streamify.navigation.BackLayer
 import com.streamify.navigation.PlatformPredictiveBackHandler
 
 /** Lifecycle phase of a single [MenuSession] rendered by [IosMenuOverlayHost]. */
@@ -150,6 +151,7 @@ fun IosMenuOverlayHost(
     }
 
     PlatformPredictiveBackHandler(
+        layer = BackLayer.OVERLAY_MENU,
         enabled = activeSession != null,
         onProgress = {},
         onCancel = {},

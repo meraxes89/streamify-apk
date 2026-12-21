@@ -348,4 +348,72 @@ class NavigationRegressionTest {
             "Tab ViewModels must be Koin singles (like SearchViewModel) so tab switches keep their state",
         )
     }
+
+    @Test
+    fun backPriorityCoordinatorAndBridgeAreWiredInAppAndNavHost() {
+        val appSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/App.kt")
+        val navHostSource =
+            repoFile("streamify-modules/navigation/src/commonMain/kotlin/com/streamify/navigation/StreamifyNavHost.kt")
+        val navHostIndex = navHostSource.indexOf("NavHost(")
+        val promoteIndex = navHostSource.indexOf("ensureBridgeAboveNavHost()")
+
+        assertTrue(appSource.contains("LocalBackCoordinator provides backCoordinator"))
+        assertTrue(appSource.contains("InstallPlatformBackBridge(backCoordinator)"))
+        assertTrue(navHostIndex >= 0 && promoteIndex > navHostIndex)
+    }
+
+    @Test
+    fun noDirectAndroidxBackHandlerImportsOutsideNavigationAndroidMain() {
+        val forbidden =
+            listOf(
+                "import androidx.activity.compose.BackHandler",
+                "import androidx.activity.compose.PredictiveBackHandler",
+            )
+        val allowedSuffix = "streamify-modules/navigation/src/androidMain"
+        val roots =
+            listOf(
+                File("composeApp/src"),
+                File("../composeApp/src"),
+                File("streamify-modules"),
+                File("../streamify-modules"),
+            ).filter { it.isDirectory }
+                .distinctBy { it.canonicalPath }
+
+        val violations = mutableListOf<String>()
+        for (root in roots) {
+            root
+                .walkTopDown()
+                .filter { it.isFile && it.extension == "kt" }
+                .forEach { file ->
+                    val normalizedPath = file.path.replace('\\', '/')
+                    if (normalizedPath.contains(allowedSuffix)) return@forEach
+                    val lines = file.readLines()
+                    for (line in lines) {
+                        val trimmed = line.trim()
+                        for (token in forbidden) {
+                            if (trimmed == token || trimmed.startsWith("$token ")) {
+                                violations += "$normalizedPath contains forbidden '$token'"
+                            }
+                        }
+                    }
+                }
+        }
+        assertTrue(
+            violations.isEmpty(),
+            "Direct AndroidX BackHandler/PredictiveBackHandler imports bypass BackPriorityCoordinator:\n" +
+                violations.joinToString("\n"),
+        )
+    }
+
+    @Test
+    fun platformBackHandlersRequireExplicitBackLayer() {
+        val expectBackHandler =
+            repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/expect/ui/PlatformBackHandler.kt")
+        val expectPredictive =
+            repoFile("streamify-modules/navigation/src/commonMain/kotlin/com/streamify/navigation/PredictiveBack.kt")
+        assertTrue(expectBackHandler.contains("layer: BackLayer,"))
+        assertTrue(expectPredictive.contains("layer: BackLayer,"))
+        assertFalse(expectBackHandler.contains("layer: BackLayer ="))
+        assertFalse(expectPredictive.contains("layer: BackLayer ="))
+    }
 }

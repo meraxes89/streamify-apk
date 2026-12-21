@@ -233,7 +233,11 @@ fun VaultWorkspaceScreen(
     val inTrash = section == VaultWorkspaceSection.TRASH
 
     // Back exits selection mode first (Drive parity); only an empty selection navigates back.
-    PlatformBackHandler(enabled = selectedCount > 0, onBack = viewModel::clearSelection)
+    PlatformBackHandler(
+        layer = com.streamify.navigation.BackLayer.SCREEN_MODE,
+        enabled = selectedCount > 0,
+        onBack = viewModel::clearSelection,
+    )
 
     // Selection summary: total size of selected files (+ folder count; folders carry no size).
     val selectedSizeLabel =
