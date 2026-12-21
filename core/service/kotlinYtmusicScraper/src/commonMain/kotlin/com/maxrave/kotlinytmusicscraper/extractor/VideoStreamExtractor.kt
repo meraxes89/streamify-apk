@@ -200,6 +200,9 @@ class ClientHealthScorer(
     }
 }
 
+/** Platform default [VideoStreamExtractor] factory (InnerTubeX + hedge on Android). */
+internal expect fun createDefaultVideoStreamExtractor(youTube: YouTube): VideoStreamExtractor
+
 /**
  * Default Phase 1 [VideoStreamExtractor] backed by [YouTube.videoPlayer] and [ClientHealthScorer].
  */
