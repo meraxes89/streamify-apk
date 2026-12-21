@@ -351,4 +351,124 @@ class BlendInviteStateTest {
             assertTrue(joinedAsBlend)
             assertEquals("pl-blend-9", joinedPid)
         }
+
+    @Test
+    fun `requestGenericBlendInvite caches URL across dismiss and reuses via p_existing_invite_id`() =
+        runTest(testDispatcher) {
+            val capturedBodies = mutableListOf<String>()
+            var callCount = 0
+            val rpcJson = Json { ignoreUnknownKeys = true }
+            val executor =
+                object : SupabaseRpcExecutor(httpClient = HttpClient(MockEngine { respond("") })) {
+                    override suspend fun <T> invoke(
+                        rpcName: String,
+                        bodyJson: String,
+                        deviceId: String?,
+                        decode: (JsonObject) -> T,
+                    ): RpcResult<T> {
+                        callCount++
+                        capturedBodies += bodyJson
+                        val payload =
+                            if (callCount == 1) {
+                                """{"status":"OK","playlist_id":null,"invite_id":"inv-gen-1","raw_token":"tok_gen_1","reused":false,"expires_at":"2026-12-28T00:00:00Z"}"""
+                            } else {
+                                """{"status":"OK","playlist_id":null,"invite_id":"inv-gen-1","raw_token":null,"reused":true,"expires_at":"2026-12-28T00:00:00Z"}"""
+                            }
+                        val root = rpcJson.decodeFromString(JsonObject.serializer(), payload)
+                        return RpcResult.Ok(decode(root))
+                    }
+                }
+            val pgClient = PlaneGPlaylistClient(executor)
+            val sync = PlaylistSyncEngine(pgClient, InMemoryPlaylistSyncStore())
+            val bClient = PlaneHBlendClient(executor = executor)
+            val cache = InMemoryGenericBlendInviteCache()
+            var activeUser: String? = "user-alice"
+            val vm =
+                PlaylistCollaborationViewModel(
+                    client = pgClient,
+                    syncEngine = sync,
+                    blendClient = bClient,
+                    genericBlendInviteCache = cache,
+                    currentUserIdProvider = { activeUser },
+                )
+
+            var firstUrl: String? = null
+            vm.requestGenericBlendInvite { firstUrl = it }
+            advanceUntilIdle()
+            assertEquals("https://${com.maxrave.simpmusic.utils.LINK_HOST}/blend#t=tok_gen_1", firstUrl)
+
+            // Dismiss sheet: UI resets, cache stays warm
+            vm.clearBlendInviteState()
+            assertIs<BlendInviteUiState.Idle>(vm.blendInviteState.value)
+
+            var secondUrl: String? = null
+            vm.requestGenericBlendInvite { secondUrl = it }
+            advanceUntilIdle()
+            assertEquals(firstUrl, secondUrl)
+            assertTrue(
+                capturedBodies[1].contains("\"p_existing_invite_id\":\"inv-gen-1\""),
+                "Expected p_existing_invite_id in second call, got: ${capturedBodies[1]}",
+            )
+
+            // Account switch evicts previous user's cached invite URL
+            activeUser = "user-bob"
+            assertEquals(null, cache.get("user-bob"))
+            assertEquals(null, cache.get("user-alice"))
+            vm.clearGenericBlendInviteCache()
+            assertEquals(null, cache.get("user-bob"))
+        }
+
+    @Test
+    fun `requestGenericBlendInvite collapses concurrent double-taps into one RPC`() =
+        runTest(testDispatcher) {
+            val gate = CompletableDeferred<Unit>()
+            var calls = 0
+            val rpcJson = Json { ignoreUnknownKeys = true }
+            val executor =
+                object : SupabaseRpcExecutor(httpClient = HttpClient(MockEngine { respond("") })) {
+                    override suspend fun <T> invoke(
+                        rpcName: String,
+                        bodyJson: String,
+                        deviceId: String?,
+                        decode: (JsonObject) -> T,
+                    ): RpcResult<T> {
+                        calls++
+                        gate.await()
+                        val root =
+                            rpcJson.decodeFromString(
+                                JsonObject.serializer(),
+                                """{"status":"OK","playlist_id":null,"invite_id":"inv-sf-1","raw_token":"tok_sf","reused":false}""",
+                            )
+                        return RpcResult.Ok(decode(root))
+                    }
+                }
+            val pgClient = PlaneGPlaylistClient(executor)
+            val sync = PlaylistSyncEngine(pgClient, InMemoryPlaylistSyncStore())
+            val bClient = PlaneHBlendClient(executor = executor)
+            val vm = PlaylistCollaborationViewModel(pgClient, sync, blendClient = bClient)
+
+            vm.requestGenericBlendInvite()
+            vm.requestGenericBlendInvite()
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(1, calls, "Expected single-flight dedup for concurrent generic invite requests")
+        }
+
+    @Test
+    fun `sendDirectBlendInvite routes ALREADY_EXISTS to existing Blend callback`() =
+        runTest(testDispatcher) {
+            val executor = fakeExecutor("""{"status":"ALREADY_EXISTS","playlist_id":"pl-existing-2"}""")
+            val pgClient = PlaneGPlaylistClient(executor)
+            val sync = PlaylistSyncEngine(pgClient, InMemoryPlaylistSyncStore())
+            val bClient = PlaneHBlendClient(executor = executor)
+            val vm = PlaylistCollaborationViewModel(pgClient, sync, blendClient = bClient)
+
+            var redirectedPid: String? = null
+            vm.sendDirectBlendInvite("user-friend-2") { redirectedPid = it }
+            advanceUntilIdle()
+
+            assertEquals("pl-existing-2", redirectedPid)
+            assertFalse("user-friend-2" in vm.blendCandidateState.value.invitingUserIds)
+        }
 }
