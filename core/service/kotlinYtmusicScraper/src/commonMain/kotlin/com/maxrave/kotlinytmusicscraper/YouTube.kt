@@ -148,6 +148,10 @@ private const val TAG = "YouTubeScraper"
 class YouTube {
     private val ytMusic = Ytmusic()
 
+    /** Pluggable video extraction seam (Phase 1 direct ladder + health scorer; Phase 2 cipher/PoToken). */
+    var videoStreamExtractor: com.maxrave.kotlinytmusicscraper.extractor.VideoStreamExtractor =
+        com.maxrave.kotlinytmusicscraper.extractor.DirectInnerTubeVideoExtractor(this)
+
     private val tidalTokenMutex = Mutex()
     private var tidalAccessToken: String? = null
     private var tidalTokenExpiresAt: Long = 0L

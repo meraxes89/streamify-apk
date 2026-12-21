@@ -996,11 +996,11 @@ internal class StreamRepositoryImpl(
     ): ResolvedVideoManifest? {
         val preferredAudioLanguage = dataStoreManager.preferredAudioLanguage.first()
         val playerResult =
-            youTube.videoPlayer(
+            youTube.videoStreamExtractor.resolveVideoStreams(
                 videoId = videoId,
+                skipClients = skipClients,
                 noLogIn = !ageRestricted,
                 preferredAudioLanguage = preferredAudioLanguage,
-                skipClients = skipClients,
             )
         val result =
             playerResult.getOrElse { error ->
