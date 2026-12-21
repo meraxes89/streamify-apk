@@ -482,6 +482,9 @@ class Ytmusic {
         setLogin: Boolean = true,
         poToken: String? = null,
     ) = httpClient.post("https://${client.apiHost}/youtubei/v1/player") {
+        if (client.api_key.isNotBlank()) {
+            parameter("key", client.api_key)
+        }
         ytClient(client, setLogin = setLogin && client.supportsLogin)
         setBody(
             PlayerBody(

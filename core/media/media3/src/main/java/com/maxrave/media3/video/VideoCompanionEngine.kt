@@ -505,7 +505,7 @@ class VideoCompanionEngine(
         val rangedFactory =
             BoundedRangeDataSource.Factory(
                 upstreamFactory = upstreamFactory,
-                chunkSizeBytes = BoundedRangeDataSource.DEFAULT_CHUNK_SIZE_BYTES,
+                chunkSizeBytes = manifest.maxRangeBytes,
                 extraHeaders = manifest.requestHeaders,
             )
         val mediaSource =

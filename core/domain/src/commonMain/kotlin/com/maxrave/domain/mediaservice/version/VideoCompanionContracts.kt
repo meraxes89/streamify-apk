@@ -286,6 +286,7 @@ data class ResolvedVideoManifest(
     val clientProfile: String,
     val expiresAtEpochSec: Long,
     val requestHeaders: Map<String, String>,
+    val maxRangeBytes: Long = DEFAULT_RANGE_BYTES,
 ) {
     init {
         require(clientProfile.isNotBlank()) {
@@ -294,6 +295,11 @@ data class ResolvedVideoManifest(
         require(requestHeaders.keys.any { it.equals("User-Agent", ignoreCase = true) }) {
             "requestHeaders must explicitly carry the resolving client's User-Agent"
         }
+    }
+
+    companion object {
+        const val DEFAULT_RANGE_BYTES = 1024L * 1024L
+        const val NARROW_RANGE_BYTES = 512L * 1024L
     }
 }
 

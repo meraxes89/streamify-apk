@@ -186,6 +186,7 @@ class MediaVersionSwitchCoordinator(
     private val resolveDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val firstFrameWatchdogMs: Long = FIRST_FRAME_WATCHDOG_MS,
     private val bufferingGraceExtensionMs: Long = BUFFERING_FIRST_FRAME_GRACE_MS,
+    private val resolveTimeoutMs: Long = RESOLVE_TIMEOUT_MS,
     private val monotonicMillis: () -> Long = defaultMonotonicClock(),
     private val companionController: VideoCompanionController? = null,
     private val onAudioSyncOverrideChanged: (queueItemId: String, useYouTubeAudio: Boolean) -> Unit = { _, _ -> },
@@ -286,7 +287,9 @@ class MediaVersionSwitchCoordinator(
                         isAudioSyncOverrideActive = audioSyncOverrideTrackId == queueItemId,
                     )
                 companion.startVideo(epoch = epoch, trackId = queueItemId, assetId = queueItemId)
-                startFirstFrameWatchdog(queueItemId = queueItemId, epoch = epoch)
+                // Phase 1 budget: extraction + hedged VISIONOS lane gets resolveTimeoutMs,
+                // never the shorter first-frame render watchdog.
+                startFirstFrameWatchdog(queueItemId = queueItemId, epoch = epoch, timeoutMs = resolveTimeoutMs)
             } else {
                 clearAudioSyncOverride()
                 companion.stopVideo(epoch = epoch)
@@ -525,7 +528,7 @@ class MediaVersionSwitchCoordinator(
         if (switchGeneration != null && switchGeneration != current.switchEpoch) return
         if (current.phase != SwitchPhase.WAITING_FIRST_FRAME) return
         graceExtensionGranted = false
-        startFirstFrameWatchdog(queueItemId = queueItemId, epoch = current.switchEpoch)
+        startFirstFrameWatchdog(queueItemId = queueItemId, epoch = current.switchEpoch, timeoutMs = resolveTimeoutMs)
     }
 
     private fun startFirstFrameWatchdog(
@@ -561,6 +564,7 @@ class MediaVersionSwitchCoordinator(
     }
 
     companion object {
+        const val RESOLVE_TIMEOUT_MS = 12_000L
         const val FIRST_FRAME_WATCHDOG_MS = 5_000L
         const val BUFFERING_FIRST_FRAME_GRACE_MS = 4_000L
 

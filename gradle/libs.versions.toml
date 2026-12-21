@@ -69,6 +69,8 @@ org-json = "20231013" # pin version
 pipepipe = "bba8d84453"
 # QuickJS binding for KMP — runs YouTube's player JS to solve sig/n challenges locally.
 quickjs = "1.0.15"
+# InnerTubeX — multi-client YouTube stream extractor with cipher solving and client catalog.
+innertubex = "v0.14.0"
 webkit = "1.18.0"
 kermit = "2.2.0"
 paging-common = "3.5.3"
@@ -219,6 +221,7 @@ brave-extractor = { module = "com.github.maxrave-dev:BravePipeExtractor", versio
 org-json = { module = "org.json:json", version.ref = "org-json" }
 pipepipe-extractor = { module = "com.github.maxrave-dev:PipePipeExtractor", version.ref = "pipepipe" }
 quickjs = { module = "io.github.dokar3:quickjs-kt", version.ref = "quickjs" }
+innertubex = { module = "com.github.MetrolistGroup.innertubex:innertubex", version.ref = "innertubex" }
 #leak-canary = { module = "com.squareup.leakcanary:leakcanary-android", version.ref = "leakcanary" }
 kermit-logging = { module = "co.touchlab:kermit", version.ref = "kermit" }
 kermit-io = { module = "co.touchlab:kermit-io", version.ref = "kermit" }

@@ -1,11 +1,14 @@
 package com.maxrave.kotlinytmusicscraper
 
+import com.maxrave.kotlinytmusicscraper.extractor.VideoTransportSpec
 import com.maxrave.kotlinytmusicscraper.models.ResponseContext
 import com.maxrave.kotlinytmusicscraper.models.YouTubeClient
 import com.maxrave.kotlinytmusicscraper.models.response.PlayerResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -87,6 +90,83 @@ class VideoClientWireContractTest {
             val error = result.exceptionOrNull() as YouTube.VideoExtractionException
             assertTrue(error.message.orEmpty().contains("cipheredVideo=1"))
             assertTrue(error.message.orEmpty().contains("NEWPIPE_FALLBACK"))
+        }
+
+    @Test
+    fun allVideoClientsDefineNonBlankApiKey() {
+        listOf(
+            YouTubeClient.ANDROID_VR,
+            YouTubeClient.IOS,
+            YouTubeClient.TVHTML5_SIMPLY,
+            YouTubeClient.TVHTML5,
+            YouTubeClient.ANDROID,
+            YouTubeClient.WEB_REMIX,
+            YouTubeClient.WEB,
+        ).forEach { client ->
+            assertTrue(client.api_key.isNotBlank(), "${client.clientName} must define api_key")
+        }
+    }
+
+    @Test
+    fun videoTransportSpecBindsHeadersAndRangeCapsFromStreamUrl() {
+        val vr = VideoTransportSpec.fromStreamUrl("https://rr1.googlevideo.com/videoplayback?c=ANDROID_VR&cver=1.65.10")
+        assertEquals("ANDROID_VR", vr.clientName)
+        assertEquals("1.65.10", vr.clientVersion)
+        assertEquals(VideoTransportSpec.NARROW_RANGE_BYTES, vr.maxRangeBytes)
+        assertNull(vr.origin)
+        assertNull(vr.referer)
+
+        val tvSimply =
+            VideoTransportSpec.fromStreamUrl("https://rr2.googlevideo.com/videoplayback?c=TVHTML5_SIMPLY_EMBEDDED_PLAYER&cver=2.0")
+        assertEquals("TVHTML5_SIMPLY_EMBEDDED_PLAYER", tvSimply.clientName)
+        assertEquals(VideoTransportSpec.NARROW_RANGE_BYTES, tvSimply.maxRangeBytes)
+        assertEquals("https://www.youtube.com", tvSimply.origin)
+
+        val web = VideoTransportSpec.fromStreamUrl("https://rr3.googlevideo.com/videoplayback?c=WEB&cver=2.20260708.00.00")
+        assertEquals("WEB", web.clientName)
+        assertEquals(VideoTransportSpec.DEFAULT_RANGE_BYTES, web.maxRangeBytes)
+        assertEquals("https://www.youtube.com", web.origin)
+        assertEquals("https://www.youtube.com/", web.referer)
+
+        val unknown = VideoTransportSpec.fromStreamUrl("https://rr4.googlevideo.com/videoplayback?expire=9999999")
+        assertEquals("IOS", unknown.clientName)
+        assertEquals(VideoTransportSpec.DEFAULT_RANGE_BYTES, unknown.maxRangeBytes)
+    }
+
+    @Test
+    fun videoPlayerInfersTransportSpecForNewPipeFallbackUrl() =
+        runTest {
+            val youTube = YouTube()
+            val result =
+                youTube
+                    .videoPlayer(
+                        videoId = "np123",
+                        playerInvoker = { _ ->
+                            200 to fakePlayerResponse(status = "OK", directUrl = null, signatureCipher = "s=sig")
+                        },
+                        newPipeFallback = {
+                            fakePlayerResponse(
+                                status = "OK",
+                                directUrl = "https://rr1.googlevideo.com/videoplayback?c=ANDROID_VR&cver=1.65.10",
+                            )
+                        },
+                    ).getOrThrow()
+
+            val spec = result.transportSpec
+            assertEquals("ANDROID_VR", spec?.clientName)
+            assertEquals(VideoTransportSpec.NARROW_RANGE_BYTES, spec?.maxRangeBytes)
+        }
+
+    @Test
+    fun videoPlayerRethrowsCancellationExceptionWithoutSwallowing() =
+        runTest {
+            val youTube = YouTube()
+            assertFailsWith<CancellationException> {
+                youTube.videoPlayer(
+                    videoId = "cancel123",
+                    playerInvoker = { _ -> throw CancellationException("watchdog timeout") },
+                )
+            }
         }
 
     private fun fakePlayerResponse(
