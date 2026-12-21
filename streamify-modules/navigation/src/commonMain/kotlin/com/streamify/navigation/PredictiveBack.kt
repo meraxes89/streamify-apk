@@ -15,10 +15,12 @@ val LocalFallbackBackHandler: ProvidableCompositionLocal<(@Composable (enabled: 
     staticCompositionLocalOf { null }
 
 /**
- * Gesture-progress-aware back handler for overlays living outside [StreamifyNavHost].
+ * Gesture-progress-aware back handler dispatched by [BackPriorityCoordinator] according to
+ * explicit semantic Z-order [layer].
  */
 @Composable
 expect fun PlatformPredictiveBackHandler(
+    layer: BackLayer,
     enabled: Boolean,
     onProgress: (Float) -> Unit,
     onCancel: () -> Unit,
