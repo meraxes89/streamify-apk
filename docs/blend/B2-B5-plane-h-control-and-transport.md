@@ -28,7 +28,8 @@
    - **Standard RPC Guards**: `create_playlist_invite`, `accept_playlist_invite`, `set_member_role`, `remove_playlist_member`, `leave_playlist`, `push_playlist_ops`, and `sync_push_v5` reject `playlist_kind = 'blend'`.
    - **`SEQ_EXPIRED` Compaction**: `_apply_single_blend_slate` deletes `playlist_oplog` and inserts 1 anchor row; `pull_playlist_delta` short-circuits `playlist_kind = 'blend'` to `'SEQ_EXPIRED'`.
    - **Automatic Doorbell**: Bumping `playlists.head_seq` with `is_collaborative = TRUE` fires `tg_plane_g_broadcast_head_seq` automatically.
-   - **Built-in UUIDs, `chk_playlists_by` & `DISTINCT` Ordering (`20261219000000`)**: `create_blend_invite` and `_apply_single_blend_slate` use `pg_catalog.gen_random_uuid()` instead of `extensions.uuid_generate_v4()`/`extensions.gen_random_bytes()` under their pinned `search_path = public, private, pg_temp` (keeping `raw_token` at 48 lowercase hex chars so `accept_blend_invite` never treats it as a 64-char pre-hashed digest); `create_blend_invite` sets `modified_by = 'plane_h'` to satisfy `chk_playlists_by`; and `accept_blend_invite` orders deduplicated member UUIDs in an outer `SELECT` to avoid `42P10`.
+   - **Built-in UUIDs, `chk_playlists_by` & `DISTINCT` Ordering (`20261219030000`)**: `create_blend_invite` and `_apply_single_blend_slate` use `pg_catalog.gen_random_uuid()` instead of `extensions.uuid_generate_v4()`/`extensions.gen_random_bytes()` under their pinned `search_path = public, private, pg_temp` (keeping `raw_token` at 48 lowercase hex chars so `accept_blend_invite` never treats it as a 64-char pre-hashed digest); `create_blend_invite` sets `modified_by = 'plane_h'` to satisfy `chk_playlists_by`; and `accept_blend_invite` orders deduplicated member UUIDs in an outer `SELECT` to avoid `42P10`.
+   - **Hybrid Targeted Invites & Shared Atomic Join Core (`20261221000000`)**: Adds `idx_playlist_invites_pending_inbox`, guards `create_targeted_playlist_invite`/`accept_targeted_playlist_invite` with `USE_BLEND_INVITE_RPC`, replaces 0-arg `get_my_playlist_invites()` with `get_my_playlist_invites(p_include_blend BOOLEAN DEFAULT FALSE)`, extracts deadlock-free `private._finalize_blend_join` (`playlists → blend_sessions → playlist_invites` + `pg_advisory_xact_lock`), refactors `accept_blend_invite` onto it, and adds `search_blend_invite_candidates`, `create_targeted_blend_invite`, and `accept_targeted_blend_invite` (verified by `13_plane_h_hybrid_invites.sql`).
 
 ---
 
@@ -42,4 +43,4 @@
    - `pullSnapshot`: Immediately triggers `CatalogHydrationCoordinator` for missing track metadata + refreshes `BlendOverlayStore` when `playlist_kind == "blend"`.
    - Outbox Guard: Drops local outbox mutations targeting Blend playlists.
 
-<!-- doc-verified-against: 4dfffcbadbc26b0240b56142863d7636d19ebeba -->
+<!-- doc-verified-against: d3739351ea4c6ea1346a0222fb249ef4fa28e6af -->

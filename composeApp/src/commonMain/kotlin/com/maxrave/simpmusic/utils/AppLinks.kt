@@ -63,9 +63,8 @@ fun parsePlaylistJoinDeepLink(link: String): PlaylistJoinDeepLink? {
             ?.removePrefix("t=")
             ?.takeIf { it.length in 16..256 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }
 
-    val rawToken =
-        extractToken(fragment)
-            ?: if (isStreamifyScheme) extractToken(uri.query) else null
+    val rawToken: String =
+        (extractToken(fragment) ?: if (isStreamifyScheme) extractToken(uri.query) else null)
             ?: return null
 
     val isBlendPath =
