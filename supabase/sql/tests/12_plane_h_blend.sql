@@ -27,7 +27,7 @@ BEGIN
 
     -- 1. Create unmaterialized Blend invite as Alice (zero playlists/blend_sessions rows)
     PERFORM set_config('search_path', 'public, private, pg_temp', TRUE);
-    v_inv1 := public.create_blend_invite(NULL, 7, 4, NULL, NULL);
+    v_inv1 := public.create_blend_invite(NULL, 7, 4, NULL, NULL, NULL);
     ASSERT v_inv1->>'status' = 'OK', 'create_blend_invite failed';
     ASSERT (v_inv1->>'raw_token') ~ '^[0-9a-f]{48}$', 'expected 48-char lowercase hex raw_token';
     ASSERT v_inv1->>'playlist_id' IS NULL, 'expected NULL playlist_id before first accept';
@@ -42,7 +42,7 @@ BEGIN
 
     -- 3. Duplicate 1-on-1 invite from Alice -> Bob redirects to existing Blend
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_u1::TEXT, 'role', 'authenticated')::TEXT, TRUE);
-    v_inv2 := public.create_blend_invite(NULL, 7, 4, NULL, NULL);
+    v_inv2 := public.create_blend_invite(NULL, 7, 4, NULL, NULL, NULL);
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_u2::TEXT, 'role', 'authenticated')::TEXT, TRUE);
     v_acc_dup := public.accept_blend_invite(v_inv2->>'raw_token');
     ASSERT v_acc_dup->>'status' = 'REDIRECTED_EXISTING', 'expected duplicate redirect';
