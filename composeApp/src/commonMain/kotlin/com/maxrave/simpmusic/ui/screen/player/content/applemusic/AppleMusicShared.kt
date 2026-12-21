@@ -1392,7 +1392,7 @@ internal fun AppleMusicTransportRow(
                 interactionSource = playPauseInteraction,
                 playVector = SimpIcons.PlayArrow,
                 pauseVector = SimpIcons.Pause,
-                contentDescription = null,
+                contentDescription = "",
                 tint = Color.White,
                 modifier = Modifier.size(metrics.playGlyph),
             )
