@@ -216,6 +216,7 @@ class PlaylistCollaborationViewModel(
     private var joinBlendJob: Job? = null
     private val inFlightBlendInvites = mutableMapOf<String, Job>()
     private var cachedOwnerUserId: String? = null
+    private var blendInviteSheetGeneration: Long = 0L
     private var lastTouchOpenedMsByPlaylist = mutableMapOf<String, Long>()
     private var latestMemberDirectory: Map<String, ContributorBadgeUi> = emptyMap()
     private var latestTrackAdders: Map<String, String?> = emptyMap()
@@ -908,6 +909,7 @@ class PlaylistCollaborationViewModel(
         val singleFlightKey = "generic"
         if (inFlightBlendInvites[singleFlightKey]?.isActive == true) return
 
+        val requestGeneration = blendInviteSheetGeneration
         val activeUserId = syncGenericInviteCacheWithActiveUser()
         val existingPlaylistId = _blendCandidateState.value.playlistId
         val cached =
@@ -928,6 +930,7 @@ class PlaylistCollaborationViewModel(
                             bClient.createBlendInvite(
                                 playlistId = existingPlaylistId,
                                 existingInviteId = cached?.inviteId,
+                                existingTokenHash = cached?.tokenHash,
                             )
                         }
                     // If server confirmed reuse of a row whose URL is no longer in local cache,
@@ -939,88 +942,112 @@ class PlaylistCollaborationViewModel(
                                 bClient.createBlendInvite(
                                     playlistId = existingPlaylistId,
                                     existingInviteId = null,
+                                    existingTokenHash = null,
                                 )
                             }
                     }
 
+                    val isSheetStillActive = blendInviteSheetGeneration == requestGeneration
                     when (res) {
                         null -> {
-                            _blendInviteState.value = BlendInviteUiState.Error("Connection timed out. Tap to retry.")
+                            if (isSheetStillActive) {
+                                _blendInviteState.value = BlendInviteUiState.Error("Connection timed out. Tap to retry.")
+                            }
                         }
                         is RpcResult.Ok -> {
                             val data = res.data
+                            val rawToken = data.rawToken
+                            val inviteId = data.inviteId
                             if (data.status == "OK") {
                                 val resolvedUrl =
                                     when {
                                         data.reused && cached != null -> cached.inviteUrl
-                                        !data.rawToken.isNullOrBlank() -> buildBlendInviteUrl(data.rawToken)
+                                        !rawToken.isNullOrBlank() -> buildBlendInviteUrl(rawToken)
                                         else -> null
                                     }
                                 if (!resolvedUrl.isNullOrBlank()) {
                                     val pid = data.playlistId ?: existingPlaylistId
-                                    if (!pid.isNullOrBlank()) {
-                                        _blendCandidateState.update { it.copy(playlistId = pid) }
-                                    } else if (!data.reused && !activeUserId.isNullOrBlank() && !data.inviteId.isNullOrBlank()) {
+                                    // Always persist freshly minted unmaterialized credentials even if
+                                    // the sheet was dismissed mid-flight, preventing another rotation.
+                                    if (pid.isNullOrBlank() && !data.reused && !activeUserId.isNullOrBlank() && !inviteId.isNullOrBlank() && !rawToken.isNullOrBlank()) {
                                         genericBlendInviteCache.put(
                                             CachedGenericBlendInvite(
                                                 userId = activeUserId,
-                                                inviteId = data.inviteId,
+                                                inviteId = inviteId,
                                                 inviteUrl = resolvedUrl,
+                                                tokenHash = rawToken.encodeUtf8().sha256().hex(),
                                                 expiresAtIso = data.expiresAt,
                                             ),
                                         )
                                     }
-                                    val syncing = syncDeferred?.isActive == true
-                                    _blendInviteState.value =
-                                        BlendInviteUiState.Ready(
-                                            webUrl = resolvedUrl,
-                                            playlistId = pid,
-                                            capsuleSyncingInBackground = syncing,
-                                        )
-                                    onReady(resolvedUrl)
-                                    if (syncing) {
-                                        syncDeferred?.invokeOnCompletion {
-                                            _blendInviteState.update { current ->
-                                                if (current is BlendInviteUiState.Ready && current.webUrl == resolvedUrl) {
-                                                    current.copy(capsuleSyncingInBackground = false)
-                                                } else {
-                                                    current
+                                    if (isSheetStillActive) {
+                                        if (!pid.isNullOrBlank()) {
+                                            _blendCandidateState.update { it.copy(playlistId = pid) }
+                                        }
+                                        val syncing = syncDeferred?.isActive == true
+                                        _blendInviteState.value =
+                                            BlendInviteUiState.Ready(
+                                                webUrl = resolvedUrl,
+                                                playlistId = pid,
+                                                capsuleSyncingInBackground = syncing,
+                                            )
+                                        onReady(resolvedUrl)
+                                        if (syncing) {
+                                            syncDeferred?.invokeOnCompletion {
+                                                _blendInviteState.update { current ->
+                                                    if (current is BlendInviteUiState.Ready && current.webUrl == resolvedUrl) {
+                                                        current.copy(capsuleSyncingInBackground = false)
+                                                    } else {
+                                                        current
+                                                    }
                                                 }
                                             }
                                         }
                                     }
-                                } else {
+                                } else if (isSheetStillActive) {
                                     _blendInviteState.value =
                                         BlendInviteUiState.Error("Could not create invite link (${data.status}).")
                                 }
-                            } else {
+                            } else if (isSheetStillActive) {
                                 _blendInviteState.value =
                                     BlendInviteUiState.Error("Could not create invite link (${data.status}).")
                             }
                         }
                         is RpcResult.Unauthorized -> {
-                            _blendInviteState.value = BlendInviteUiState.Error("Sign in required to create a Blend.")
+                            if (isSheetStillActive) {
+                                _blendInviteState.value = BlendInviteUiState.Error("Sign in required to create a Blend.")
+                            }
                         }
                         is RpcResult.RateLimited -> {
-                            _blendInviteState.value = BlendInviteUiState.Error("Too many requests. Please wait and retry.")
+                            if (isSheetStillActive) {
+                                _blendInviteState.value = BlendInviteUiState.Error("Too many requests. Please wait and retry.")
+                            }
                         }
                         is RpcResult.TransientFailure -> {
-                            _blendInviteState.value = BlendInviteUiState.Error("Network error. Check connection and retry.")
+                            if (isSheetStillActive) {
+                                _blendInviteState.value = BlendInviteUiState.Error("Network error. Check connection and retry.")
+                            }
                         }
                         is RpcResult.TerminalError -> {
-                            _blendInviteState.value =
-                                BlendInviteUiState.Error(
-                                    formatBlendRpcError(res, fallback = "Could not create invite link. Please try again."),
-                                )
+                            if (isSheetStillActive) {
+                                _blendInviteState.value =
+                                    BlendInviteUiState.Error(
+                                        formatBlendRpcError(res, fallback = "Could not create invite link. Please try again."),
+                                    )
+                            }
                         }
                         else -> {
-                            _blendInviteState.value = BlendInviteUiState.Error("Could not create invite link.")
+                            if (isSheetStillActive) {
+                                _blendInviteState.value = BlendInviteUiState.Error("Could not create invite link.")
+                            }
                         }
                     }
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (_: Throwable) {
-                    _blendInviteState.value = BlendInviteUiState.Error("Could not create invite link.")
+                    if (blendInviteSheetGeneration == requestGeneration) {
+                        _blendInviteState.value = BlendInviteUiState.Error("Could not create invite link.")
+                    }
                 } finally {
                     inFlightBlendInvites.remove(singleFlightKey)
                 }
@@ -1151,6 +1178,7 @@ class PlaylistCollaborationViewModel(
     }
 
     fun clearBlendInviteState() {
+        blendInviteSheetGeneration++
         _blendInviteState.value = BlendInviteUiState.Idle
         _blendCandidateState.value = BlendCandidateInviteUiState()
         blendCandidateQueryFlow.value = ""

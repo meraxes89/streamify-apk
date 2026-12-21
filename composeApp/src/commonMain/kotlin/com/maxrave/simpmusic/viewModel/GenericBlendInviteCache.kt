@@ -12,6 +12,7 @@ data class CachedGenericBlendInvite(
     val userId: String,
     val inviteId: String,
     val inviteUrl: String,
+    val tokenHash: String,
     val expiresAtIso: String? = null,
 )
 

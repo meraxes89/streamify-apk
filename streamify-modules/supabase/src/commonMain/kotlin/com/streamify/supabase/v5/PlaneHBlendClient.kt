@@ -225,6 +225,7 @@ class PlaneHBlendClient(
         ttlDays: Int = 7,
         maxUses: Int = 4,
         existingInviteId: String? = null,
+        existingTokenHash: String? = null,
     ): RpcResult<BlendInviteResponseDto> {
         val body =
             buildJsonObject {
@@ -232,6 +233,7 @@ class PlaneHBlendClient(
                 put("p_ttl_days", ttlDays)
                 put("p_max_uses", maxUses)
                 if (existingInviteId != null) put("p_existing_invite_id", existingInviteId)
+                if (existingTokenHash != null) put("p_existing_token_hash", existingTokenHash)
             }
         return executor.invoke("create_blend_invite", json.encodeToString(JsonObject.serializer(), body)) { root ->
             json.decodeFromJsonElement(root)

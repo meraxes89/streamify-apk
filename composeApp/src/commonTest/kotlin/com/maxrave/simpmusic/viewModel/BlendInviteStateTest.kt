@@ -409,6 +409,10 @@ class BlendInviteStateTest {
                 capturedBodies[1].contains("\"p_existing_invite_id\":\"inv-gen-1\""),
                 "Expected p_existing_invite_id in second call, got: ${capturedBodies[1]}",
             )
+            assertTrue(
+                capturedBodies[1].contains("\"p_existing_token_hash\":"),
+                "Expected p_existing_token_hash in second call, got: ${capturedBodies[1]}",
+            )
 
             // Account switch evicts previous user's cached invite URL
             activeUser = "user-bob"
@@ -416,6 +420,53 @@ class BlendInviteStateTest {
             assertEquals(null, cache.get("user-alice"))
             vm.clearGenericBlendInviteCache()
             assertEquals(null, cache.get("user-bob"))
+        }
+
+    @Test
+    fun `requestGenericBlendInvite persists cache but suppresses onReady after sheet dismiss`() =
+        runTest(testDispatcher) {
+            val gate = CompletableDeferred<Unit>()
+            val rpcJson = Json { ignoreUnknownKeys = true }
+            val executor =
+                object : SupabaseRpcExecutor(httpClient = HttpClient(MockEngine { respond("") })) {
+                    override suspend fun <T> invoke(
+                        rpcName: String,
+                        bodyJson: String,
+                        deviceId: String?,
+                        decode: (JsonObject) -> T,
+                    ): RpcResult<T> {
+                        gate.await()
+                        val root =
+                            rpcJson.decodeFromString(
+                                JsonObject.serializer(),
+                                """{"status":"OK","playlist_id":null,"invite_id":"inv-late-1","raw_token":"tok_late","reused":false}""",
+                            )
+                        return RpcResult.Ok(decode(root))
+                    }
+                }
+            val pgClient = PlaneGPlaylistClient(executor)
+            val sync = PlaylistSyncEngine(pgClient, InMemoryPlaylistSyncStore())
+            val bClient = PlaneHBlendClient(executor = executor)
+            val cache = InMemoryGenericBlendInviteCache()
+            val vm =
+                PlaylistCollaborationViewModel(
+                    client = pgClient,
+                    syncEngine = sync,
+                    blendClient = bClient,
+                    genericBlendInviteCache = cache,
+                    currentUserIdProvider = { "user-alice" },
+                )
+
+            var callbackFired = false
+            vm.requestGenericBlendInvite { callbackFired = true }
+            // User dismisses sheet while RPC is still in flight
+            vm.clearBlendInviteState()
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertFalse(callbackFired, "onReady must not fire after sheet dismiss")
+            assertIs<BlendInviteUiState.Idle>(vm.blendInviteState.value)
+            assertEquals("inv-late-1", cache.get("user-alice")?.inviteId)
         }
 
     @Test

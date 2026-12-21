@@ -64,12 +64,18 @@ BEGIN
     v_inv_id1 := (v_inv1->>'invite_id')::UUID;
     SELECT token_hash INTO v_hash1 FROM public.playlist_invites WHERE id = v_inv_id1;
 
-    -- 2. p_existing_invite_id handshake reuses without rotating token_hash
-    v_inv_reuse := public.create_blend_invite(NULL, 7, 4, NULL, v_inv_id1);
-    ASSERT (v_inv_reuse->>'reused')::BOOLEAN = TRUE, 'expected reused=true';
+    -- 2. p_existing_invite_id + p_existing_token_hash handshake reuses without rotating token_hash
+    v_inv_reuse := public.create_blend_invite(NULL, 7, 4, NULL, v_inv_id1, v_hash1);
+    ASSERT (v_inv_reuse->>'reused')::BOOLEAN = TRUE, 'expected reused=true when id AND token_hash match';
     ASSERT v_inv_reuse->>'raw_token' IS NULL, 'expected NULL raw_token on reuse';
     ASSERT (SELECT token_hash FROM public.playlist_invites WHERE id = v_inv_id1) = v_hash1,
         'token_hash must not rotate on reused invite';
+
+    -- Stale token_hash with matching invite_id must NOT reuse a dead link
+    v_inv_reuse := public.create_blend_invite(NULL, 7, 4, NULL, v_inv_id1, repeat('0', 64));
+    ASSERT (v_inv_reuse->>'reused')::BOOLEAN = FALSE, 'expected reused=false when token_hash mismatches';
+    v_inv1 := v_inv_reuse;
+    SELECT token_hash INTO v_hash1 FROM public.playlist_invites WHERE id = v_inv_id1;
 
     -- 3. Preview works when playlist_id IS NULL
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_u2::TEXT, 'role', 'authenticated')::TEXT, TRUE);
