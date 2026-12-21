@@ -92,6 +92,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -1569,7 +1571,8 @@ private fun AppleMusicUnifiedHeaderRow(
                     Modifier
                         .fillMaxWidth()
                         .basicMarquee(iterations = Int.MAX_VALUE, animationMode = MarqueeAnimationMode.Immediately)
-                        .focusable(),
+                        .focusable()
+                        .semantics { heading() },
             )
             Spacer(modifier = Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1578,7 +1581,7 @@ private fun AppleMusicUnifiedHeaderRow(
                 }
                 Text(
                     text = state.screenData.artistName,
-                    style = typography.mainArtist.copy(color = chromeWhite(0.55f)),
+                    style = typography.mainArtist.copy(color = chromeWhite(0.72f)),
                     maxLines = 1,
                     modifier =
                         Modifier
@@ -1620,7 +1623,8 @@ internal fun AppleMusicMainTitleRow(
                     Modifier
                         .fillMaxWidth()
                         .basicMarquee(iterations = Int.MAX_VALUE, animationMode = MarqueeAnimationMode.Immediately)
-                        .focusable(),
+                        .focusable()
+                        .semantics { heading() },
             )
             Spacer(modifier = Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1629,7 +1633,7 @@ internal fun AppleMusicMainTitleRow(
                 }
                 Text(
                     text = state.screenData.artistName,
-                    style = typography.mainArtist.copy(color = chromeWhite(0.55f)),
+                    style = typography.mainArtist.copy(color = chromeWhite(0.72f)),
                     maxLines = 1,
                     modifier =
                         Modifier

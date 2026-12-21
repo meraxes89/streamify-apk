@@ -70,14 +70,18 @@ import org.koin.compose.koinInject
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.ai_translated
 import simpmusic.composeapp.generated.resources.line_synced
+import simpmusic.composeapp.generated.resources.lyrics
+import simpmusic.composeapp.generated.resources.lyrics_offset
 import simpmusic.composeapp.generated.resources.lyrics_provider_betterlyrics
 import simpmusic.composeapp.generated.resources.lyrics_provider_lrc
 import simpmusic.composeapp.generated.resources.lyrics_provider_simpmusic
 import simpmusic.composeapp.generated.resources.lyrics_provider_youtube
 import simpmusic.composeapp.generated.resources.offline_mode
 import simpmusic.composeapp.generated.resources.rich_synced
+import simpmusic.composeapp.generated.resources.share_lyrics
 import simpmusic.composeapp.generated.resources.spotify_lyrics_provider
 import simpmusic.composeapp.generated.resources.unsynced
+import simpmusic.composeapp.generated.resources.vote_for_lyrics
 
 /**
  * The LYRICS body: compact header, the app's own [LyricsView] — the SAME renderer the other
@@ -357,14 +361,30 @@ internal fun AppleMusicLyricsBody(
                             backdrop = null,
                             onInteraction = onControlsInteraction,
                         ) { onClick ->
-                            AppleMusicFloatingCircleButton(icon = SimpIcons.AvTimer, onClick = onClick)
+                            AppleMusicFloatingCircleButton(
+                                icon = SimpIcons.AvTimer,
+                                contentDescription = stringResource(Res.string.lyrics_offset),
+                                onClick = onClick,
+                            )
                         }
                     }
                     if (lyricsData.canVote()) {
-                        AppleMusicFloatingCircleButton(icon = SimpIcons.ThumbsUpDown, onClick = { actions.onShowVoteDialog() })
+                        AppleMusicFloatingCircleButton(
+                            icon = SimpIcons.ThumbsUpDown,
+                            contentDescription = stringResource(Res.string.vote_for_lyrics),
+                            onClick = { actions.onShowVoteDialog() },
+                        )
                     }
-                    AppleMusicFloatingCircleButton(icon = SimpIcons.Share, onClick = { showShareSheet = true })
-                    AppleMusicFloatingCircleButton(icon = SimpIcons.OpenInFull, onClick = { actions.onShowFullscreenLyrics() })
+                    AppleMusicFloatingCircleButton(
+                        icon = SimpIcons.Share,
+                        contentDescription = stringResource(Res.string.share_lyrics),
+                        onClick = { showShareSheet = true },
+                    )
+                    AppleMusicFloatingCircleButton(
+                        icon = SimpIcons.OpenInFull,
+                        contentDescription = stringResource(Res.string.lyrics),
+                        onClick = { actions.onShowFullscreenLyrics() },
+                    )
                 }
             }
         }
