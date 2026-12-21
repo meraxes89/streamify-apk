@@ -327,12 +327,18 @@ private val mediaServiceModule =
                 val dataStoreManager = get<DataStoreManager>()
                 val connectivityManager =
                     appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                val videoOkHttpClient =
+                    provideVideoOkHttpClient(
+                        proxy = getOrNull<Proxy>(),
+                        arbitrator = getOrNull<NetworkArbitrator>(),
+                    )
                 VideoCompanionEngine(
                     context = appContext,
                     scope = processScope,
                     audioMasterClock = get<AudioMasterClockAdapter>(),
                     resolver = get<SingleFlightVideoResolver>(),
                     isBlockedByPlatform = { trackId -> LiveStreamRegistry.isLive(trackId) },
+                    okHttpClient = videoOkHttpClient,
                     isMeteredProvider = { connectivityManager?.isActiveNetworkMetered == true },
                     initialQualityPreference = VideoQualityPreference.Auto,
                     onQualityPreferenceChanged = { preference ->
@@ -1326,6 +1332,27 @@ private fun provideHttpDataSourceFactory(
         context,
         OkHttpDataSource.Factory(builder.build()),
     )
+}
+
+@UnstableApi
+private fun provideVideoOkHttpClient(
+    proxy: Proxy?,
+    arbitrator: NetworkArbitrator?,
+): OkHttpClient {
+    val builder =
+        OkHttpClient
+            .Builder()
+            .dispatcher(Dispatcher())
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .connectTimeout(8.seconds)
+            .readTimeout(10.seconds)
+            .writeTimeout(10.seconds)
+            .retryOnConnectionFailure(true)
+            .proxy(proxy)
+    if (arbitrator != null) {
+        builder.addInterceptor(ArbitrationInterceptor(arbitrator, defaultClass = TrafficClass.P1_TRANSITION_MEDIA))
+    }
+    return builder.build()
 }
 
 @UnstableApi

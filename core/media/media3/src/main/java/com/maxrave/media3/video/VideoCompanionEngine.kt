@@ -13,7 +13,10 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -32,6 +35,7 @@ import com.maxrave.domain.mediaservice.version.VideoFallbackReason
 import com.maxrave.domain.mediaservice.version.VideoFormatSelector
 import com.maxrave.domain.mediaservice.version.VideoQualityPreference
 import com.maxrave.domain.mediaservice.version.VideoQualityState
+import com.maxrave.domain.mediaservice.version.VideoSwitchDiagnostic
 import com.maxrave.domain.mediaservice.version.VideoVariant
 import com.maxrave.domain.mediaservice.version.classifyVideoAlignment
 import com.maxrave.logger.Logger
@@ -69,7 +73,7 @@ class VideoCompanionEngine(
     private val callbacks: Callbacks = Callbacks(),
     private val elapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val isBlockedByPlatform: (trackId: String) -> Boolean = { false },
-    private val okHttpClient: OkHttpClient = OkHttpClient(),
+    private val okHttpClient: OkHttpClient,
     private val isMeteredProvider: () -> Boolean = { false },
     private val deviceCapabilitiesProvider: () -> DeviceVideoCapabilities = { DeviceVideoCapabilitiesScanner.get() },
     initialQualityPreference: VideoQualityPreference = VideoQualityPreference.Auto,
@@ -114,6 +118,9 @@ class VideoCompanionEngine(
     private var activeVariant: VideoVariant? = null
     private var activeVideoDurationMs: Long? = null
     private var switchStartedAtElapsedMs = 0L
+    private var resolveCompletedAtElapsedMs: Long? = null
+    private var activeBytesTransferred = 0L
+    private var reportedTransferProgress = false
     private var seekStartedAtElapsedMs: Long? = null
     private var pendingCatchUp = false
     private var endedEarlyReported = false
@@ -133,6 +140,19 @@ class VideoCompanionEngine(
                 recordPendingSeekLanded()
                 val trackId = activeTrackId
                 if (trackId != null && epoch == activeEpoch) {
+                    val now = elapsedRealtimeMs()
+                    Logger.i(
+                        TAG,
+                        VideoSwitchDiagnostic(
+                            trackId = trackId,
+                            epoch = epoch,
+                            clientProfile = activeManifest?.clientProfile,
+                            bytesTransferred = activeBytesTransferred,
+                            surfaceAttached = true,
+                            resolveMs = resolveCompletedAtElapsedMs?.let { (it - switchStartedAtElapsedMs).coerceAtLeast(0L) },
+                            firstFrameMs = (now - switchStartedAtElapsedMs).coerceAtLeast(0L),
+                        ).toString(),
+                    )
                     _events.tryEmit(VideoCompanionEvent.FirstFrame(trackId = trackId, epoch = epoch))
                     callbacks.onFirstFrame(trackId, epoch)
                 }
@@ -210,8 +230,12 @@ class VideoCompanionEngine(
                 val epoch = activeEpoch
                 val clientProfile = activeManifest?.clientProfile
                 val httpCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
-                if (httpCode == 403 || httpCode == 410) {
-                    Logger.w(TAG, "epoch=$epoch track=$trackId http=$httpCode client=$clientProfile — rotating manifest client")
+                if (httpCode != null && CompanionVideoLoadErrorHandlingPolicy.isTerminalClientRejection(httpCode)) {
+                    Logger.w(
+                        TAG,
+                        "epoch=$epoch track=$trackId http=$httpCode client=$clientProfile bytes=$activeBytesTransferred — rotating manifest client",
+                    )
+                    _events.tryEmit(VideoCompanionEvent.ClientRejected(trackId, epoch, httpCode, clientProfile))
                     prepareJob?.cancel()
                     prepareJob =
                         scope.launch(Dispatchers.Main.immediate) {
@@ -220,6 +244,18 @@ class VideoCompanionEngine(
                             if (canRetry) {
                                 prepareStream(epoch, trackId, assetId)
                             } else {
+                                Logger.w(
+                                    TAG,
+                                    VideoSwitchDiagnostic(
+                                        trackId = trackId,
+                                        epoch = epoch,
+                                        clientProfile = clientProfile,
+                                        httpStatus = httpCode,
+                                        bytesTransferred = activeBytesTransferred,
+                                        surfaceAttached = true,
+                                        resolveMs = resolveCompletedAtElapsedMs?.let { (it - switchStartedAtElapsedMs).coerceAtLeast(0L) },
+                                    ).toString(),
+                                )
                                 releaseInternal()
                                 _events.tryEmit(VideoCompanionEvent.Failed(trackId, epoch, VideoFallbackReason.STREAM_ERROR))
                                 callbacks.onFailed(trackId, epoch, VideoFallbackReason.STREAM_ERROR)
@@ -281,6 +317,9 @@ class VideoCompanionEngine(
         activeVariant = null
         activeVideoDurationMs = null
         switchStartedAtElapsedMs = elapsedRealtimeMs()
+        resolveCompletedAtElapsedMs = null
+        activeBytesTransferred = 0L
+        reportedTransferProgress = false
         seekStartedAtElapsedMs = null
         pendingCatchUp = false
         endedEarlyReported = false
@@ -380,6 +419,7 @@ class VideoCompanionEngine(
 
         val clock = audioMasterClock.snapshot() ?: return
         activeManifest = manifest
+        resolveCompletedAtElapsedMs = elapsedRealtimeMs()
         // Pre-buffering alignment metadata: known straight from InnerTube approxDurationMs.
         activeVideoDurationMs = manifest.durationMs
         val sameMaster = isSameMasterProvider(clock.mediaId, assetId)
@@ -418,14 +458,61 @@ class VideoCompanionEngine(
                 .apply { containerMime?.let { setMimeType(it) } }
                 .build()
 
-        val upstreamFactory = OkHttpDataSource.Factory(okHttpClient)
+        val transferListener =
+            object : TransferListener {
+                override fun onTransferInitializing(
+                    source: DataSource,
+                    dataSpec: DataSpec,
+                    isNetwork: Boolean,
+                ) = Unit
+
+                override fun onTransferStart(
+                    source: DataSource,
+                    dataSpec: DataSpec,
+                    isNetwork: Boolean,
+                ) = Unit
+
+                override fun onBytesTransferred(
+                    source: DataSource,
+                    dataSpec: DataSpec,
+                    isNetwork: Boolean,
+                    bytesTransferred: Int,
+                ) {
+                    if (epoch != activeEpoch || bytesTransferred <= 0) return
+                    activeBytesTransferred += bytesTransferred
+                    if (!reportedTransferProgress) {
+                        reportedTransferProgress = true
+                        _events.tryEmit(
+                            VideoCompanionEvent.TransferProgress(
+                                trackId = trackId,
+                                epoch = epoch,
+                                bytesTransferred = activeBytesTransferred,
+                            ),
+                        )
+                    }
+                }
+
+                override fun onTransferEnd(
+                    source: DataSource,
+                    dataSpec: DataSpec,
+                    isNetwork: Boolean,
+                ) = Unit
+            }
+        val upstreamFactory =
+            OkHttpDataSource
+                .Factory(okHttpClient)
+                .setTransferListener(transferListener)
         val rangedFactory =
             BoundedRangeDataSource.Factory(
                 upstreamFactory = upstreamFactory,
                 chunkSizeBytes = BoundedRangeDataSource.DEFAULT_CHUNK_SIZE_BYTES,
                 extraHeaders = manifest.requestHeaders,
             )
-        val mediaSource = ProgressiveMediaSource.Factory(rangedFactory).createMediaSource(item)
+        val mediaSource =
+            ProgressiveMediaSource
+                .Factory(rangedFactory)
+                .setLoadErrorHandlingPolicy(CompanionVideoLoadErrorHandlingPolicy())
+                .createMediaSource(item)
 
         // Deterministic startup order: apply seek parameters and setMediaSource(startPosMs) BEFORE prepare().
         applySeekParameters(player)
@@ -629,6 +716,9 @@ class VideoCompanionEngine(
         activeManifest = null
         activeVariant = null
         activeVideoDurationMs = null
+        resolveCompletedAtElapsedMs = null
+        activeBytesTransferred = 0L
+        reportedTransferProgress = false
         seekStartedAtElapsedMs = null
         pendingCatchUp = false
         endedEarlyReported = false

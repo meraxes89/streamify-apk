@@ -185,6 +185,7 @@ class MediaVersionSwitchCoordinator(
     private val telemetry: MediaVersionSwitchTelemetry = MediaVersionSwitchTelemetry.NoOp,
     private val resolveDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val firstFrameWatchdogMs: Long = FIRST_FRAME_WATCHDOG_MS,
+    private val bufferingGraceExtensionMs: Long = BUFFERING_FIRST_FRAME_GRACE_MS,
     private val monotonicMillis: () -> Long = defaultMonotonicClock(),
     private val companionController: VideoCompanionController? = null,
     private val onAudioSyncOverrideChanged: (queueItemId: String, useYouTubeAudio: Boolean) -> Unit = { _, _ -> },
@@ -200,6 +201,7 @@ class MediaVersionSwitchCoordinator(
     private var audioSyncOverrideTrackId: String? = null
     private var resolveJob: Job? = null
     private var watchdogJob: Job? = null
+    private var graceExtensionGranted: Boolean = false
     private var commitStartedMonoMs: Long? = null
 
     /** Updates active track identity and auto-clears any previous track's ephemeral override. */
@@ -216,6 +218,7 @@ class MediaVersionSwitchCoordinator(
         resolveJob = null
         watchdogJob?.cancel()
         watchdogJob = null
+        graceExtensionGranted = false
         commitStartedMonoMs = null
         companionController?.stopVideo(switchEpoch)
         if (_override.value?.queueItemId != newQueueItemId) {
@@ -261,6 +264,7 @@ class MediaVersionSwitchCoordinator(
         resolveJob?.cancel()
         watchdogJob?.cancel()
         watchdogJob = null
+        graceExtensionGranted = false
         commitStartedMonoMs = null
 
         val companion = companionController
@@ -488,14 +492,55 @@ class MediaVersionSwitchCoordinator(
             )
     }
 
+    /**
+     * Extends the first-frame watchdog once when bytes actually start arriving so cold
+     * `MediaCodec` startup or a large first GOP never gets killed mid-download.
+     */
+    fun onTransferProgress(
+        queueItemId: String,
+        bytesTransferred: Long,
+        switchGeneration: Long? = null,
+    ) {
+        if (bytesTransferred <= 0L || graceExtensionGranted) return
+        val current = _state.value
+        if (current.queueItemId != queueItemId) return
+        if (switchGeneration != null && switchGeneration != current.switchEpoch) return
+        if (current.phase != SwitchPhase.WAITING_FIRST_FRAME) return
+        graceExtensionGranted = true
+        startFirstFrameWatchdog(
+            queueItemId = queueItemId,
+            epoch = current.switchEpoch,
+            timeoutMs = firstFrameWatchdogMs + bufferingGraceExtensionMs,
+        )
+    }
+
+    /**
+     * Resets the buffering watchdog when `VideoCompanionEngine` rotates past a fast-failed
+     * HTTP 403/404/410 client without dropping the UI back to `AUDIO`.
+     */
+    fun onClientRejected(
+        queueItemId: String,
+        httpStatus: Int,
+        clientProfile: String?,
+        switchGeneration: Long? = null,
+    ) {
+        val current = _state.value
+        if (current.queueItemId != queueItemId) return
+        if (switchGeneration != null && switchGeneration != current.switchEpoch) return
+        if (current.phase != SwitchPhase.WAITING_FIRST_FRAME) return
+        graceExtensionGranted = false
+        startFirstFrameWatchdog(queueItemId = queueItemId, epoch = current.switchEpoch)
+    }
+
     private fun startFirstFrameWatchdog(
         queueItemId: String,
         epoch: Long,
+        timeoutMs: Long = firstFrameWatchdogMs,
     ) {
         watchdogJob?.cancel()
         watchdogJob =
             scope.launch {
-                delay(firstFrameWatchdogMs)
+                delay(timeoutMs)
                 if (epoch != switchEpoch || currentQueueItemId != queueItemId) return@launch
                 if (_state.value.phase != SwitchPhase.WAITING_FIRST_FRAME) return@launch
                 telemetry.onFirstFrameTimeout(queueItemId = queueItemId, switchEpoch = epoch)
@@ -520,7 +565,8 @@ class MediaVersionSwitchCoordinator(
     }
 
     companion object {
-        const val FIRST_FRAME_WATCHDOG_MS = 4_000L
+        const val FIRST_FRAME_WATCHDOG_MS = 5_000L
+        const val BUFFERING_FIRST_FRAME_GRACE_MS = 4_000L
 
         private fun defaultMonotonicClock(): () -> Long {
             val mark = TimeSource.Monotonic.markNow()

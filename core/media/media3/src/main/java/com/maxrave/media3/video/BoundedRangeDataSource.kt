@@ -193,7 +193,17 @@ class BoundedRangeDataSource(
                 .setHttpRequestHeaders(req.headers)
                 .build()
 
-        val openedBytes = upstream.open(chunkSpec)
+        val openedBytes =
+            try {
+                upstream.open(chunkSpec)
+            } catch (e: androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                if (e.responseCode == HTTP_RANGE_NOT_SATISFIABLE && window.cursor > 0L) {
+                    chunkOpen = false
+                    chunkRemaining = 0L
+                    return
+                }
+                throw e
+            }
         chunkOpen = true
         window.onResponseHeaders(upstream.responseHeaders)
         chunkRemaining =
@@ -244,6 +254,7 @@ class BoundedRangeDataSource(
         const val TRAFFIC_CLASS_P1_TAG = "P1_TRANSITION_MEDIA"
 
         private const val MAX_EMPTY_RANGES = 3
+        private const val HTTP_RANGE_NOT_SATISFIABLE = 416
 
         private val CONTENT_RANGE_REGEX = Regex("""bytes\s+\d+-\d+/(\d+)""", RegexOption.IGNORE_CASE)
 

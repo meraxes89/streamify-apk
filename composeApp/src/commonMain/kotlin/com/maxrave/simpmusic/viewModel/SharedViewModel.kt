@@ -229,6 +229,23 @@ class SharedViewModel(
                             )
                         }
 
+                        is VideoCompanionEvent.ClientRejected -> {
+                            mediaVersionSwitchCoordinator.onClientRejected(
+                                queueItemId = event.trackId,
+                                httpStatus = event.httpStatus,
+                                clientProfile = event.clientProfile,
+                                switchGeneration = event.epoch,
+                            )
+                        }
+
+                        is VideoCompanionEvent.TransferProgress -> {
+                            mediaVersionSwitchCoordinator.onTransferProgress(
+                                queueItemId = event.trackId,
+                                bytesTransferred = event.bytesTransferred,
+                                switchGeneration = event.epoch,
+                            )
+                        }
+
                         is VideoCompanionEvent.Failed -> {
                             mediaVersionSwitchCoordinator.onVideoStreamFailed(
                                 queueItemId = event.trackId,

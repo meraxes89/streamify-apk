@@ -177,12 +177,39 @@ sealed interface VideoCompanionEvent {
         val alignment: VideoAlignmentState,
     ) : VideoCompanionEvent
 
+    /** Fired when a client-bound URL fails with HTTP 403/404/410 so the coordinator resets its rotation budget. */
+    data class ClientRejected(
+        val trackId: String,
+        val epoch: Long,
+        val httpStatus: Int,
+        val clientProfile: String?,
+    ) : VideoCompanionEvent
+
+    /** Fired when the companion player receives bytes or advances buffered position during startup. */
+    data class TransferProgress(
+        val trackId: String,
+        val epoch: Long,
+        val bytesTransferred: Long,
+    ) : VideoCompanionEvent
+
     data class Failed(
         val trackId: String,
         val epoch: Long,
         val reason: VideoFallbackReason,
     ) : VideoCompanionEvent
 }
+
+/** Structured one-line diagnostic emitted on companion video switch completion or failure. */
+data class VideoSwitchDiagnostic(
+    val trackId: String,
+    val epoch: Long,
+    val clientProfile: String?,
+    val httpStatus: Int? = null,
+    val bytesTransferred: Long = 0L,
+    val surfaceAttached: Boolean = false,
+    val resolveMs: Long? = null,
+    val firstFrameMs: Long? = null,
+)
 
 /** Video codec family extracted from an InnerTube format's MIME/codecs string. */
 enum class VideoCodec {
@@ -207,6 +234,9 @@ data class VideoVariant(
 /**
  * Full extracted video manifest cached once per `assetId` so quality switches
  * and expiry checks incur zero extra network probes.
+ *
+ * [clientProfile] and [requestHeaders] are mandatory (no defaults) so extraction
+ * identity and HTTP chunk transport stay atomically coupled at compile time.
  */
 data class ResolvedVideoManifest(
     val assetId: String,
@@ -214,8 +244,17 @@ data class ResolvedVideoManifest(
     val durationMs: Long?,
     val clientProfile: String,
     val expiresAtEpochSec: Long,
-    val requestHeaders: Map<String, String> = emptyMap(),
-)
+    val requestHeaders: Map<String, String>,
+) {
+    init {
+        require(clientProfile.isNotBlank()) {
+            "clientProfile must be bound to the resolving InnerTube client"
+        }
+        require(requestHeaders.keys.any { it.equals("User-Agent", ignoreCase = true) }) {
+            "requestHeaders must explicitly carry the resolving client's User-Agent"
+        }
+    }
+}
 
 /** Failure classification driving deterministic client rotation in `SingleFlightVideoResolver`. */
 enum class VideoResolveFailureKind {
