@@ -145,10 +145,12 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicHeade
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricStrip
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricsBody
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMeshBackdrop
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMetrics
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMorphGeometry
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMotionState
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicPanel
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicQueueBody
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalAppleMusicMetrics
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalChromeSoftened
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalPlayerChrome
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.additiveChrome
@@ -274,7 +276,6 @@ fun NowPlayingContentAppleMusic(
             (fullscreenCanvas || isVideoBackdrop)
 
     val deviceVolumeController = rememberDeviceVolumeController()
-    val typography = rememberAppleMusicTypography()
     val localDensity = LocalDensity.current
 
     // The canvas page is black and every other state is the artwork gradient — but the swap must
@@ -360,10 +361,23 @@ fun NowPlayingContentAppleMusic(
             LocalChromeSoftened provides (!fullscreenCanvas && !isVideoBackdrop),
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val isSidePanel = LocalPlayerSheetState.current == null
+                val hasExternalTransportBar = getPlatform() == Platform.Desktop
+                val appleMusicMetrics =
+                    remember(maxWidth, maxHeight, isSidePanel, hasExternalTransportBar) {
+                        AppleMusicMetrics.fromConstraints(
+                            maxWidth = maxWidth,
+                            maxHeight = maxHeight,
+                            isSidePanel = isSidePanel,
+                            hasExternalTransportBar = hasExternalTransportBar,
+                        )
+                    }
+                CompositionLocalProvider(LocalAppleMusicMetrics provides appleMusicMetrics) {
+                val typography = rememberAppleMusicTypography()
                 val statusBarHeight = with(localDensity) { WindowInsets.statusBars.getTop(localDensity).toDp() }
                 val meshPage = !fullscreenCanvas && !isVideoBackdrop
                 val topInset = if (meshPage && getPlatform() == Platform.Android) statusBarHeight else 0.dp
-                val artworkHeight = minOf(maxWidth, maxHeight * ARTWORK_MAX_HEIGHT_FRACTION)
+                val artworkHeight = minOf(maxWidth, maxHeight * appleMusicMetrics.artworkMaxHeightFraction)
                 val fullArtLeftDp = ((maxWidth - artworkHeight) / 2f).coerceAtLeast(0.dp)
                 val compactArtTopDp = statusBarHeight + 20.dp + 12.dp
                 val compactArtLeftDp = APPLE_MUSIC_HEADER_HORIZONTAL_PADDING
@@ -746,6 +760,7 @@ fun NowPlayingContentAppleMusic(
                         onVolumeDraggingChanged = { isDraggingVolume = it },
                     )
                 }
+                }
             }
 
             // How the page is dismissed depends on its host container, not the OS.
@@ -903,7 +918,7 @@ private fun AppleMusicMainView(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // A full-width square: the cover at its own proportions, nothing cut off either side. Capped
         // for a landscape window, where a full-width square would be taller than the page.
-        val artworkHeight = minOf(maxWidth, maxHeight * ARTWORK_MAX_HEIGHT_FRACTION)
+        val artworkHeight = minOf(maxWidth, maxHeight * LocalAppleMusicMetrics.current.artworkMaxHeightFraction)
         val clipMaxHeight = maxHeight * ANIMATED_ARTWORK_MAX_HEIGHT_FRACTION
         val artworkFade = artworkHeight * ARTWORK_FADE_FRACTION
         val showsClip = animatedArtwork != null && clipStill != null
@@ -2173,7 +2188,7 @@ internal fun AppleMusicAnimatedArtworkPage(
         label = "animatedArtworkPageIn",
     )
     BoxWithConstraints(modifier = modifier.fillMaxSize().alpha(pageAlpha)) {
-        val artworkFade = minOf(maxWidth, maxHeight * ARTWORK_MAX_HEIGHT_FRACTION) * ARTWORK_FADE_FRACTION
+        val artworkFade = minOf(maxWidth, maxHeight * LocalAppleMusicMetrics.current.artworkMaxHeightFraction) * ARTWORK_FADE_FRACTION
         val topBand = topChrome + TOP_BAND_STRIP
         AppleMusicMeshBackdrop(mesh = mesh, seam = clipFrameHeight)
         AnimatedArtworkFrame(
@@ -2444,10 +2459,6 @@ private const val BACKDROP_TINT_ALPHA = 0.62f
 
 // The bottom share of the artwork that dissolves into the page.
 private const val ARTWORK_FADE_FRACTION = 0.42f
-
-// A full-width square cover fits a portrait page with room to spare; only a landscape window is
-// short enough for this cap to bite.
-private const val ARTWORK_MAX_HEIGHT_FRACTION = 0.62f
 
 // A 3:4 animated artwork runs under the title row by design; this only stops a landscape window
 // from turning it into the whole page.

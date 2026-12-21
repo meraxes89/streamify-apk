@@ -64,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +98,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
@@ -106,11 +108,9 @@ import coil3.request.crossfade
 import com.maxrave.domain.mediaservice.handler.ControlState
 import com.maxrave.domain.mediaservice.handler.RepeatState
 import com.maxrave.domain.repository.ListenTogetherRepository
-import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.DeviceVolumeController
 import com.maxrave.simpmusic.extension.LeftToRight
 import com.maxrave.simpmusic.extension.formatDuration
-import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.ExplicitBadge
 import com.maxrave.simpmusic.ui.component.ExpandedPlayPauseGlyph
 import com.maxrave.simpmusic.ui.component.PlayerSkipGlyph
@@ -227,30 +227,120 @@ internal data class AppleMusicTypography(
  * #A8A8A8 is darker than a bright sleeve's page and read as a dark grey smudge on it, where a
  * translucent white stays lighter than whatever it sits on.
  */
+@Immutable
+internal data class AppleMusicMetrics(
+    val playGlyph: Dp,
+    val playBox: Dp,
+    val skipGlyph: Dp,
+    val skipBox: Dp,
+    val transportGap: Dp,
+    val pressRing: Dp,
+    val sliderTrackResting: Dp,
+    val sliderTrackPressed: Dp,
+    val dockButtonSize: Dp,
+    val dockGlyphSize: Dp,
+    val gapTimesToTransport: Dp,
+    val gapTransportToVolume: Dp,
+    val gapVolumeToDock: Dp,
+    val gapDockToCaption: Dp,
+    val bottomReserve: Dp,
+    val artworkMaxHeightFraction: Float,
+    val typographyScale: Float,
+    val showEmbeddedTransport: Boolean,
+) {
+    companion object {
+        val Phone =
+            AppleMusicMetrics(
+                playGlyph = 66.dp,
+                playBox = 76.dp,
+                skipGlyph = 46.dp,
+                skipBox = 56.dp,
+                transportGap = 58.dp,
+                pressRing = 92.dp,
+                sliderTrackResting = 8.4.dp,
+                sliderTrackPressed = 16.8.dp,
+                dockButtonSize = 40.dp,
+                dockGlyphSize = 22.dp,
+                gapTimesToTransport = 22.dp,
+                gapTransportToVolume = 18.dp,
+                gapVolumeToDock = 24.dp,
+                gapDockToCaption = 14.dp,
+                bottomReserve = 36.dp,
+                artworkMaxHeightFraction = 0.62f,
+                typographyScale = 1f,
+                showEmbeddedTransport = true,
+            )
+
+        fun fromConstraints(
+            maxWidth: Dp,
+            maxHeight: Dp,
+            isSidePanel: Boolean,
+            hasExternalTransportBar: Boolean,
+        ): AppleMusicMetrics {
+            val isTight = isSidePanel || maxWidth < 400.dp || maxHeight < 700.dp
+            if (!isTight) return Phone.copy(showEmbeddedTransport = !hasExternalTransportBar)
+
+            return AppleMusicMetrics(
+                playGlyph = 44.dp,
+                playBox = 54.dp,
+                skipGlyph = 32.dp,
+                skipBox = 48.dp,
+                transportGap = 28.dp,
+                pressRing = 68.dp,
+                sliderTrackResting = 6.dp,
+                sliderTrackPressed = 12.dp,
+                dockButtonSize = 36.dp,
+                dockGlyphSize = 20.dp,
+                gapTimesToTransport = 12.dp,
+                gapTransportToVolume = 12.dp,
+                gapVolumeToDock = 14.dp,
+                gapDockToCaption = 10.dp,
+                bottomReserve = 16.dp,
+                artworkMaxHeightFraction = 0.46f,
+                typographyScale = 0.88f,
+                showEmbeddedTransport = !hasExternalTransportBar,
+            )
+        }
+    }
+}
+
+internal val LocalAppleMusicMetrics = staticCompositionLocalOf { AppleMusicMetrics.Phone }
+
+private fun TextStyle.scaleTypography(scale: Float): TextStyle {
+    if (scale == 1f) return this
+    return copy(
+        fontSize = if (fontSize.isSpecified) fontSize * scale else fontSize,
+        lineHeight = if (lineHeight.isSpecified) lineHeight * scale else lineHeight,
+    )
+}
+
 @Composable
 internal fun rememberAppleMusicTypography(): AppleMusicTypography {
     val t = typo()
-    return AppleMusicTypography(
-        mainTitle = t.titleMedium,
-        mainArtist = t.bodyMedium.copy(color = AppleMusicSecondaryText),
-        // The compact header — Lyrics, Queue, and the row under a running canvas — carries the
-        // SIZES FullscreenLyricsSheet uses for the same job (LyricsView.kt: labelSmall over
-        // bodySmall), while mainTitle/mainArtist stay 18/13 because they head the controller
-        // layout. Borrow the size from labelSmall but keep the titleMedium ROLE: typo() bakes a
-        // color into every role — title* carry titleColor, body*/label* carry bodyColor — so
-        // switching the title to labelSmall outright would also switch it to the subtitle's grey.
-        compactTitle = t.titleMedium.copy(fontSize = t.labelSmall.fontSize),
-        compactArtist = t.bodySmall.copy(color = AppleMusicSecondaryText),
-        queueSectionHeader = t.titleMedium,
-        queueSectionSubtitle = t.bodySmall.copy(color = AppleMusicSecondaryText),
-        times = t.bodyMedium.copy(color = AppleMusicSecondaryText),
-        footer = t.bodySmall.copy(color = AppleMusicSecondaryText),
-        idleLyric = t.bodyMedium.copy(color = Color.White),
-        idleTranslated = t.bodyMedium.copy(color = Color.Yellow),
-        // The line over the progress bar is the inline lyric line Classic and M3E draw under their
-        // artwork: labelSmall in white, the same role and colour.
-        lyricStrip = t.labelSmall.copy(color = Color.White),
-    )
+    val scale = LocalAppleMusicMetrics.current.typographyScale
+    return remember(t, scale) {
+        AppleMusicTypography(
+            mainTitle = t.titleMedium.scaleTypography(scale),
+            mainArtist = t.bodyMedium.copy(color = AppleMusicSecondaryText).scaleTypography(scale),
+            // The compact header — Lyrics, Queue, and the row under a running canvas — carries the
+            // SIZES FullscreenLyricsSheet uses for the same job (LyricsView.kt: labelSmall over
+            // bodySmall), while mainTitle/mainArtist stay 18/13 because they head the controller
+            // layout. Borrow the size from labelSmall but keep the titleMedium ROLE: typo() bakes a
+            // color into every role — title* carry titleColor, body*/label* carry bodyColor — so
+            // switching the title to labelSmall outright would also switch it to the subtitle's grey.
+            compactTitle = t.titleMedium.copy(fontSize = t.labelSmall.fontSize).scaleTypography(scale),
+            compactArtist = t.bodySmall.copy(color = AppleMusicSecondaryText).scaleTypography(scale),
+            queueSectionHeader = t.titleMedium.scaleTypography(scale),
+            queueSectionSubtitle = t.bodySmall.copy(color = AppleMusicSecondaryText).scaleTypography(scale),
+            times = t.bodyMedium.copy(color = AppleMusicSecondaryText).scaleTypography(scale),
+            footer = t.bodySmall.copy(color = AppleMusicSecondaryText).scaleTypography(scale),
+            idleLyric = t.bodyMedium.copy(color = Color.White).scaleTypography(scale),
+            idleTranslated = t.bodyMedium.copy(color = Color.Yellow).scaleTypography(scale),
+            // The line over the progress bar is the inline lyric line Classic and M3E draw under their
+            // artwork: labelSmall in white, the same role and colour.
+            lyricStrip = t.labelSmall.copy(color = Color.White).scaleTypography(scale),
+        )
+    }
 }
 
 /**
@@ -702,8 +792,9 @@ internal fun AppleMusicThinSlider(
 
     // 20% thicker than the original 7dp/14dp at the owner's request, so the bar is easier to hit.
     // The swollen height still fits the 18dp shells both callers wrap it in.
+    val metrics = LocalAppleMusicMetrics.current
     val trackHeight by animateDpAsState(
-        targetValue = if (pressed || dragged) 16.8.dp else 8.4.dp,
+        targetValue = if (pressed || dragged) metrics.sliderTrackPressed else metrics.sliderTrackResting,
         animationSpec = spring(dampingRatio = 0.5f, stiffness = 300f),
         label = "appleMusicSliderInflate",
     )
@@ -1054,6 +1145,7 @@ internal fun AppleMusicTransportRow(
 ) {
     // Skip conveyor motion (#538 P1): a tap only requests the visual cycle; the
     // playback action below stays the sole dispatch, gated on availability.
+    val metrics = LocalAppleMusicMetrics.current
     val reduceMotion = LocalReduceMotion.current
     val previousSkipMotion = rememberPlayerSkipMotion(active = true, reduceMotion = reduceMotion)
     val nextSkipMotion = rememberPlayerSkipMotion(active = true, reduceMotion = reduceMotion)
@@ -1068,15 +1160,14 @@ internal fun AppleMusicTransportRow(
     val playPauseInteraction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier.fillMaxWidth(),
-        // Mock: a tight centered cluster with a 58dp gap — NOT SpaceEvenly, which spreads the
-        // rewind/forward glyphs to the screen edges (first device screenshots). With shuffle and
-        // repeat on the two ends the five span the row instead, the way Apple's desktop player
-        // lays them out — five buttons at a 58dp gap no longer fit beside the artwork.
+        // Mock: a tight centered cluster with metrics.transportGap — NOT SpaceEvenly, which spreads
+        // the rewind/forward glyphs to the screen edges. With shuffle and repeat on the two ends
+        // the five span the row instead, the way Apple's desktop player lays them out.
         horizontalArrangement =
             if (showShuffleAndRepeat) {
                 Arrangement.SpaceBetween
             } else {
-                Arrangement.spacedBy(58.dp, Alignment.CenterHorizontally)
+                Arrangement.spacedBy(metrics.transportGap, Alignment.CenterHorizontally)
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1103,9 +1194,9 @@ internal fun AppleMusicTransportRow(
                         interactionSource = previousInteraction,
                         enabled = controllerState.isPreviousAvailable,
                         tint = Color.White,
-                        glyphSize = 46.dp,
-                        diameter = 92.dp,
-                    ).size(56.dp)
+                        glyphSize = metrics.skipGlyph,
+                        diameter = metrics.pressRing,
+                    ).size(metrics.skipBox)
                     .clip(CircleShape),
         ) {
             PlayerSkipGlyph(
@@ -1113,7 +1204,7 @@ internal fun AppleMusicTransportRow(
                 vector = SimpIcons.FastRewind,
                 contentDescription = "",
                 tint = Color.White.copy(alpha = if (controllerState.isPreviousAvailable) 1f else 0.4f),
-                modifier = Modifier.size(46.dp),
+                modifier = Modifier.size(metrics.skipGlyph),
                 previous = true,
             )
         }
@@ -1129,10 +1220,10 @@ internal fun AppleMusicTransportRow(
                         motion = playPauseMotion,
                         interactionSource = playPauseInteraction,
                         tint = Color.White,
-                        glyphSize = 66.dp,
-                        diameter = 92.dp,
+                        glyphSize = metrics.playGlyph,
+                        diameter = metrics.pressRing,
                     ).appleMusicPressInflate()
-                    .size(76.dp)
+                    .size(metrics.playBox)
                     .clip(CircleShape)
                     .clickable(interactionSource = playPauseInteraction, indication = null) {
                         playPauseMotion.onTap()
@@ -1147,7 +1238,7 @@ internal fun AppleMusicTransportRow(
                 pauseVector = SimpIcons.Pause,
                 contentDescription = "",
                 tint = Color.White,
-                modifier = Modifier.size(66.dp),
+                modifier = Modifier.size(metrics.playGlyph),
             )
         }
         IconButton(
@@ -1165,9 +1256,9 @@ internal fun AppleMusicTransportRow(
                         interactionSource = nextInteraction,
                         enabled = controllerState.isNextAvailable,
                         tint = Color.White,
-                        glyphSize = 46.dp,
-                        diameter = 92.dp,
-                    ).size(56.dp)
+                        glyphSize = metrics.skipGlyph,
+                        diameter = metrics.pressRing,
+                    ).size(metrics.skipBox)
                     .clip(CircleShape),
         ) {
             PlayerSkipGlyph(
@@ -1175,7 +1266,7 @@ internal fun AppleMusicTransportRow(
                 vector = SimpIcons.FastForward,
                 contentDescription = "",
                 tint = Color.White.copy(alpha = if (controllerState.isNextAvailable) 1f else 0.4f),
-                modifier = Modifier.size(46.dp),
+                modifier = Modifier.size(metrics.skipGlyph),
                 previous = false,
             )
         }
@@ -1243,11 +1334,12 @@ internal fun AppleMusicDockButton(
     // PlayerChrome (#558): an active tile is dodged whole (fill + glyph keep their
     // contrast, the cover's hue comes through both); an inactive glyph dodges alone.
     val chrome = LocalPlayerChrome.current
+    val metrics = LocalAppleMusicMetrics.current
     Box(
         modifier =
             modifier
                 .appleMusicPressInflate()
-                .size(40.dp)
+                .size(metrics.dockButtonSize)
                 .clip(CircleShape)
                 .then(if (active && chrome) Modifier.vibrantChrome(true) else Modifier)
                 .background(if (active) activeColor else Color.Transparent)
@@ -1264,7 +1356,7 @@ internal fun AppleMusicDockButton(
                     chrome -> brightRowInk()
                     else -> Color.White.copy(alpha = 0.85f)
                 },
-            modifier = Modifier.size(22.dp).then(if (!active) Modifier.brightRowChrome(chrome) else Modifier),
+            modifier = Modifier.size(metrics.dockGlyphSize).then(if (!active) Modifier.brightRowChrome(chrome) else Modifier),
         )
     }
 }
@@ -1298,6 +1390,7 @@ internal fun AppleMusicActionRow(
     val listenTogether = koinInject<ListenTogetherRepository>()
     val room by listenTogether.room.collectAsStateWithLifecycle()
     val chrome = LocalPlayerChrome.current
+    val metrics = LocalAppleMusicMetrics.current
     val queueRepeatBadgePresence =
         rememberQueueBadgePresence(
             showBadge = queueBadgesVisible && (shuffleEnabled || repeatState !is RepeatState.None),
@@ -1313,10 +1406,10 @@ internal fun AppleMusicActionRow(
         // tablet or Desktop window. There the segments give up width first, keeping 16dp spare, down
         // to 36dp (the glyph still clear of the capsule's rounded ends): the row fits down to 190dp.
         val segmentWidth =
-            ((maxWidth - DOCK_BUTTON_SIZE * 2 - 2.dp - 16.dp) / 3).coerceIn(36.dp, CAPSULE_SEGMENT_WIDTH)
+            ((maxWidth - metrics.dockButtonSize * 2 - 2.dp - 16.dp) / 3).coerceIn(36.dp, CAPSULE_SEGMENT_WIDTH)
         // A quarter of the spare width at each end, the rest between. SpaceEvenly
         // over the full row pushed the two glyphs out to the gutters, away from the capsule.
-        val content = DOCK_BUTTON_SIZE * 2 + segmentWidth * 3 + 2.dp
+        val content = metrics.dockButtonSize * 2 + segmentWidth * 3 + 2.dp
         val edgeInset = ((maxWidth - content) / 4).coerceAtLeast(0.dp)
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = edgeInset),
@@ -1337,7 +1430,7 @@ internal fun AppleMusicActionRow(
             Row(
                 modifier =
                     Modifier
-                        .height(DOCK_BUTTON_SIZE)
+                        .height(metrics.dockButtonSize)
                         .clip(CircleShape)
                         .brightRowChrome(chrome)
                         .background(Color.White.copy(alpha = 0.12f)),
@@ -1418,6 +1511,7 @@ private fun QueueDockIconWithBadges(
     modifier: Modifier = Modifier,
 ) {
     val chrome = LocalPlayerChrome.current
+    val metrics = LocalAppleMusicMetrics.current
     val badgeIcon =
         when {
             repeatState is RepeatState.One -> SimpIcons.RepeatOne
@@ -1436,7 +1530,7 @@ private fun QueueDockIconWithBadges(
         modifier =
             modifier
                 .appleMusicPressInflate()
-                .size(DOCK_BUTTON_SIZE)
+                .size(metrics.dockButtonSize)
                 .clip(CircleShape)
                 .then(if (active && chrome) Modifier.vibrantChrome(true) else Modifier)
                 .background(if (active) activeColor else Color.Transparent)
@@ -1465,7 +1559,7 @@ private fun QueueDockIconWithBadges(
                         chrome -> brightRowInk()
                         else -> Color.White.copy(alpha = 0.85f)
                     },
-                modifier = Modifier.size(22.dp).then(if (!active) Modifier.brightRowChrome(chrome) else Modifier),
+                modifier = Modifier.size(metrics.dockGlyphSize).then(if (!active) Modifier.brightRowChrome(chrome) else Modifier),
             )
             if (badgeIcon != null) {
                 QueueCornerBadge(
@@ -1667,7 +1761,7 @@ private fun AppleMusicCapsuleSegment(
             showPresenceDot = showPresenceDot,
             dotColor = MaterialTheme.colorScheme.primary,
             dotCutoutColor = Color.Black.copy(alpha = 0.45f),
-            iconSize = 22.dp,
+            iconSize = LocalAppleMusicMetrics.current.dockGlyphSize,
             modifier =
                 Modifier.graphicsLayer {
                     scaleX = glyphScale
@@ -1677,7 +1771,6 @@ private fun AppleMusicCapsuleSegment(
     }
 }
 
-private val DOCK_BUTTON_SIZE = 40.dp
 private val CAPSULE_SEGMENT_WIDTH = 64.dp
 
 /**
@@ -1693,6 +1786,7 @@ internal fun ColumnScope.AppleMusicPlaybackControls(
     showShuffleAndRepeat: Boolean = false,
     onScrubActiveChanged: (Boolean) -> Unit = {},
 ) = LeftToRight {
+    val metrics = LocalAppleMusicMetrics.current
     val progressState =
         com.maxrave.simpmusic.ui.screen.player.content.rememberTimelineProgressState(
             timelineFlow = state.timelineFlow,
@@ -1732,7 +1826,7 @@ internal fun ColumnScope.AppleMusicPlaybackControls(
         typography = typography,
         modifier = Modifier.padding(top = 8.dp),
     )
-    Spacer(modifier = Modifier.height(22.dp))
+    Spacer(modifier = Modifier.height(metrics.gapTimesToTransport))
     AppleMusicTransportRow(
         controllerState = state.controllerState,
         onUIEvent = actions.onUIEvent,
@@ -1742,9 +1836,9 @@ internal fun ColumnScope.AppleMusicPlaybackControls(
 
 /**
  * Progress bar + times + transport + volume + action row + output caption — the fixed block every
- * Apple Music body (MAIN, LYRICS, QUEUE) renders at the bottom, identically. On Desktop only the
- * action row renders (no slider/transport/volume), matching the `Platform.Android` gate the other
- * two styles use.
+ * Apple Music body (MAIN, LYRICS, QUEUE) renders at the bottom, identically. Embedded playback
+ * controls are gated on [AppleMusicMetrics.showEmbeddedTransport] (layout ownership, not OS
+ * identity), so shells with an external transport bar omit the duplicate controls.
  *
  * [outputName] names the device the sound leaves by ("maxrave's Phone", a Bluetooth headset, a
  * Cast receiver); the slot keeps its height while it is unknown, so nothing above it moves.
@@ -1769,21 +1863,22 @@ internal fun AppleMusicBottomCluster(
     onVolumeDraggingChanged: (Boolean) -> Unit = {},
 ) {
     val localDensity = LocalDensity.current
+    val metrics = LocalAppleMusicMetrics.current
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = topPadding)) {
-        if (getPlatform() == Platform.Android) {
+        if (metrics.showEmbeddedTransport) {
             AppleMusicPlaybackControls(
                 state = state,
                 actions = actions,
                 typography = typography,
                 onScrubActiveChanged = onScrubActiveChanged,
             )
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(metrics.gapTransportToVolume))
             deviceVolumeController?.let { controller ->
                 AppleMusicVolumeRow(
                     controller = controller,
                     onDraggingChanged = onVolumeDraggingChanged,
                 )
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(metrics.gapVolumeToDock))
             }
         } else {
             Spacer(modifier = Modifier.height(16.dp))
@@ -1803,7 +1898,7 @@ internal fun AppleMusicBottomCluster(
             autoplayEnabled = autoplayEnabled,
             queueBadgesVisible = queueBadgesVisible,
         )
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(metrics.gapDockToCaption))
         // Crossfaded, since it changes on its own — a headset connecting renames the line under the
         // user's thumb. Tappable: it names the output, so it opens the output sheet.
         Crossfade(
@@ -1835,7 +1930,7 @@ internal fun AppleMusicBottomCluster(
                 Modifier.height(
                     // Room under the caption, above the gesture bar — the owner asked for the whole
                     // block to sit higher than the bare inset put it.
-                    with(localDensity) { WindowInsets.systemBars.getBottom(localDensity).toDp() } + 36.dp,
+                    with(localDensity) { WindowInsets.systemBars.getBottom(localDensity).toDp() } + metrics.bottomReserve,
                 ),
         )
     }
