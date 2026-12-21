@@ -113,7 +113,7 @@ jobs:
             --arg target "$TARGET_REPO" --arg pr "$PR_NUMBER" \
             --arg head "$HEAD_SHA" --arg base "$BASE_SHA" \
             --arg fork "$IS_FORK" --arg assoc "$ASSOC" --arg delivery "$GITHUB_RUN_ID" \
-            '{ref: "v1.3.0",
+            '{ref: "v1.4.0",
               inputs: {target_repo: $target, pr_number: $pr,
                        head_sha: $head, base_sha: $base,
                        is_fork: $fork, author_association: $assoc,
