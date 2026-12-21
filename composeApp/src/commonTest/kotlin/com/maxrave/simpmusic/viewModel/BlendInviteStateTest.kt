@@ -11,6 +11,7 @@ import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.TrackSeedMeta
 import com.streamify.brain.spi.BrainClock
 import com.streamify.brain.spi.CapsuleMetadataPort
+import com.streamify.supabase.v5.PlaneGPendingInviteDto
 import com.streamify.supabase.v5.PlaneGPlaylistClient
 import com.streamify.supabase.v5.PlaneHBlendClient
 import com.streamify.supabase.v5.RpcResult
@@ -20,6 +21,7 @@ import com.streamify.sync.playlist.PlaylistSyncEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.content.TextContent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -253,5 +255,98 @@ class BlendInviteStateTest {
 
             val err = assertIs<BlendInviteUiState.Error>(vm.blendInviteState.value)
             assertEquals("Blend invites disabled", err.reason)
+        }
+
+    @Test
+    fun `inviteBlendCandidate and createBlendInvite converge on a single playlistId`() =
+        runTest(testDispatcher) {
+            val capturedBodies = mutableListOf<String>()
+            val mockEngine =
+                MockEngine { req ->
+                    val path = req.url.encodedPath
+                    val bodyText = (req.body as? TextContent)?.text.orEmpty()
+                    capturedBodies += "$path:$bodyText"
+                    val payload =
+                        when {
+                            path.endsWith("create_targeted_blend_invite") ->
+                                """{"status":"OK","playlist_id":"pl-shared-1","invite_id":"inv-1"}"""
+                            path.endsWith("create_blend_invite") ->
+                                """{"status":"OK","playlist_id":"pl-shared-1","invite_id":"inv-2","raw_token":"tok_shared_123456"}"""
+                            else -> """{"status":"OK"}"""
+                        }
+                    respond(payload)
+                }
+            val executor =
+                SupabaseRpcExecutor(
+                    httpClient = HttpClient(mockEngine),
+                    supabaseUrl = "https://example.supabase.co",
+                    anonKey = "anon",
+                    tokenProvider = { "jwt" },
+                )
+            val pgClient = PlaneGPlaylistClient(executor)
+            val sync = PlaylistSyncEngine(pgClient, InMemoryPlaylistSyncStore())
+            val bClient = PlaneHBlendClient(executor = executor)
+            val vm = PlaylistCollaborationViewModel(pgClient, sync, blendClient = bClient)
+
+            vm.inviteBlendCandidate("user-friend-1")
+            advanceUntilIdle()
+            assertEquals("pl-shared-1", vm.blendCandidateState.value.playlistId)
+            assertTrue("user-friend-1" in vm.blendCandidateState.value.invitedUserIds)
+
+            vm.createBlendInvite()
+            advanceUntilIdle()
+            val ready = assertIs<BlendInviteUiState.Ready>(vm.blendInviteState.value)
+            assertEquals("pl-shared-1", ready.playlistId)
+            assertTrue(
+                capturedBodies.any { it.contains("create_blend_invite") && it.contains("pl-shared-1") },
+                "create_blend_invite should reuse playlist_id created by targeted invite",
+            )
+        }
+
+    @Test
+    fun `acceptPendingInvite dispatches Blend invites to accept_targeted_blend_invite`() =
+        runTest(testDispatcher) {
+            var calledTargetedBlend = false
+            val mockEngine =
+                MockEngine { req ->
+                    val path = req.url.encodedPath
+                    if (path.endsWith("accept_targeted_blend_invite")) {
+                        calledTargetedBlend = true
+                        respond("""{"status":"REDIRECTED_EXISTING","playlist_id":"pl-blend-9","requires_assembly":false}""")
+                    } else {
+                        respond("""{"status":"OK"}""")
+                    }
+                }
+            val executor =
+                SupabaseRpcExecutor(
+                    httpClient = HttpClient(mockEngine),
+                    supabaseUrl = "https://example.supabase.co",
+                    anonKey = "anon",
+                    tokenProvider = { "jwt" },
+                )
+            val pgClient = PlaneGPlaylistClient(executor)
+            val sync = PlaylistSyncEngine(pgClient, InMemoryPlaylistSyncStore())
+            val bClient = PlaneHBlendClient(executor = executor)
+            val vm = PlaylistCollaborationViewModel(pgClient, sync, blendClient = bClient)
+
+            var joinedPid: String? = null
+            var joinedAsBlend = false
+            vm.acceptPendingInvite(
+                PlaneGPendingInviteDto(
+                    inviteId = "inv-blend-1",
+                    playlistId = "pl-blend-9",
+                    playlistTitle = "Alice + Bob",
+                    playlistKind = "blend",
+                    role = "viewer",
+                ),
+            ) { pid, isBlend, _, _ ->
+                joinedPid = pid
+                joinedAsBlend = isBlend
+            }
+            advanceUntilIdle()
+
+            assertTrue(calledTargetedBlend)
+            assertTrue(joinedAsBlend)
+            assertEquals("pl-blend-9", joinedPid)
         }
 }

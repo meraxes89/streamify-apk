@@ -748,7 +748,11 @@ private fun YourLibraryTabContent(
                         com.maxrave.simpmusic.ui.component.PendingInvitesBanner(
                             invites = collabUiState.pendingInvites,
                             inFlightActions = collabUiState.inFlightActions,
-                            onAccept = { inviteId -> collabViewModel.acceptTargetedInvite(inviteId) },
+                            onAccept = { inviteId ->
+                                collabUiState.pendingInvites.firstOrNull { it.inviteId == inviteId }?.let { invite ->
+                                    collabViewModel.acceptPendingInvite(invite)
+                                }
+                            },
                             onDecline = { inviteId -> collabViewModel.declineTargetedInvite(inviteId) },
                             onReviewAll = {
                                 collabViewModel.loadPendingInvites()
@@ -946,9 +950,12 @@ private fun YourLibraryTabContent(
             invites = collabUiState.pendingInvites,
             inFlightActions = collabUiState.inFlightActions,
             onAccept = { inviteId ->
-                collabViewModel.acceptTargetedInvite(inviteId) {
-                    if (collabUiState.pendingInvites.size <= 1) {
-                        showPendingInvitesSheet = false
+                val invite = collabUiState.pendingInvites.firstOrNull { it.inviteId == inviteId }
+                if (invite != null) {
+                    collabViewModel.acceptPendingInvite(invite) { _, _, _, _ ->
+                        if (collabUiState.pendingInvites.size <= 1) {
+                            showPendingInvitesSheet = false
+                        }
                     }
                 }
             },

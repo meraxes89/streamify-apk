@@ -142,6 +142,7 @@
                 <data android:scheme="https" />
                 <data android:host="streamify.app" />
                 <data android:pathPrefix="/blend" />
+                <data android:pathPrefix="/join" />
             </intent-filter>
 
             <!-- Youtube filter -->

@@ -31,6 +31,14 @@ data class BlendInviteResponseDto(
 )
 
 @Serializable
+data class BlendTargetedInviteResponseDto(
+    @SerialName("status") val status: String,
+    @SerialName("playlist_id") val playlistId: String? = null,
+    @SerialName("invite_id") val inviteId: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+)
+
+@Serializable
 data class BlendAcceptResponseDto(
     @SerialName("status") val status: String,
     @SerialName("playlist_id") val playlistId: String? = null,
@@ -233,6 +241,48 @@ class PlaneHBlendClient(
                 put("p_raw_token", rawToken)
             }
         return executor.invoke("accept_blend_invite", json.encodeToString(JsonObject.serializer(), body)) { root ->
+            json.decodeFromJsonElement(root)
+        }
+    }
+
+    suspend fun searchBlendInviteCandidates(
+        playlistId: String? = null,
+        query: String,
+        limit: Int = 20,
+    ): RpcResult<PlaneGSearchCandidatesResponse> {
+        val body =
+            buildJsonObject {
+                if (playlistId != null) put("p_playlist_id", playlistId) else put("p_playlist_id", null as String?)
+                put("p_query", query)
+                put("p_limit", limit)
+            }
+        return executor.invoke("search_blend_invite_candidates", json.encodeToString(JsonObject.serializer(), body)) { root ->
+            json.decodeFromJsonElement(root)
+        }
+    }
+
+    suspend fun createTargetedBlendInvite(
+        playlistId: String? = null,
+        inviteeUserId: String,
+        ttlDays: Int = 7,
+    ): RpcResult<BlendTargetedInviteResponseDto> {
+        val body =
+            buildJsonObject {
+                if (playlistId != null) put("p_playlist_id", playlistId) else put("p_playlist_id", null as String?)
+                put("p_invitee_user_id", inviteeUserId)
+                put("p_ttl_days", ttlDays)
+            }
+        return executor.invoke("create_targeted_blend_invite", json.encodeToString(JsonObject.serializer(), body)) { root ->
+            json.decodeFromJsonElement(root)
+        }
+    }
+
+    suspend fun acceptTargetedBlendInvite(inviteId: String): RpcResult<BlendAcceptResponseDto> {
+        val body =
+            buildJsonObject {
+                put("p_invite_id", inviteId)
+            }
+        return executor.invoke("accept_targeted_blend_invite", json.encodeToString(JsonObject.serializer(), body)) { root ->
             json.decodeFromJsonElement(root)
         }
     }

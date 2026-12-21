@@ -236,8 +236,11 @@ fun CreateActions(
     }
     if (showBlendInviteSheet) {
         val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+        val blendCandidateState by collabViewModel.blendCandidateState.collectAsStateWithLifecycle()
+        val authState by org.koin.compose.koinInject<com.streamify.supabase.StreamifyAuthManager>().authState.collectAsStateWithLifecycle()
         com.maxrave.simpmusic.ui.component.BlendInviteCreationSheet(
             state = blendInviteState,
+            candidateState = blendCandidateState,
             onCopyLink = { url ->
                 clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(url))
             },
@@ -246,6 +249,21 @@ fun CreateActions(
                     title = "Join my Streamify Blend",
                     url = url,
                 )
+            },
+            onSearchCandidates = collabViewModel::searchBlendCandidates,
+            onInviteCandidate = collabViewModel::inviteBlendCandidate,
+            onPasteInviteLink = { pasted ->
+                val deepLink = com.maxrave.simpmusic.utils.parsePlaylistJoinDeepLink(pasted)
+                if (deepLink != null) {
+                    showBlendInviteSheet = false
+                    collabViewModel.clearBlendInviteState()
+                    collabViewModel.handleIncomingJoinLink(
+                        deepLink = deepLink,
+                        isAuthenticated = authState is com.streamify.supabase.AuthState.Authenticated,
+                    )
+                } else {
+                    sharedViewModel.makeToast("Invalid invite link")
+                }
             },
             onRetry = {
                 collabViewModel.createBlendInvite()
@@ -679,8 +697,11 @@ fun CreateLocalPlaylistSheet(
             invites = collabUiState.pendingInvites,
             inFlightActions = collabUiState.inFlightActions,
             onAccept = { inviteId ->
-                collabViewModel.acceptTargetedInvite(inviteId) {
-                    showPendingInvitesSheet = false
+                val invite = collabUiState.pendingInvites.firstOrNull { it.inviteId == inviteId }
+                if (invite != null) {
+                    collabViewModel.acceptPendingInvite(invite) { _, _, _, _ ->
+                        showPendingInvitesSheet = false
+                    }
                 }
             },
             onDecline = { inviteId -> collabViewModel.declineTargetedInvite(inviteId) },
