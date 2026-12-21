@@ -40,13 +40,14 @@ BEGIN
     v_pl1 := (v_acc1->>'playlist_id')::UUID;
     ASSERT (SELECT modified_by FROM public.playlists WHERE id = v_pl1) = 'plane_h', 'expected modified_by=plane_h on materialized Blend';
 
-    -- 3. Duplicate 1-on-1 invite from Alice -> Bob redirects to existing Blend
+    -- 3. Generic link accepted by Bob when {Alice, Bob} already share a 1:1 Blend
+    --    returns ALREADY_EXISTS without hijacking v_pl1
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_u1::TEXT, 'role', 'authenticated')::TEXT, TRUE);
     v_inv2 := public.create_blend_invite(NULL, 7, 4, NULL, NULL, NULL);
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_u2::TEXT, 'role', 'authenticated')::TEXT, TRUE);
     v_acc_dup := public.accept_blend_invite(v_inv2->>'raw_token');
-    ASSERT v_acc_dup->>'status' = 'REDIRECTED_EXISTING', 'expected duplicate redirect';
-    ASSERT (v_acc_dup->>'playlist_id')::UUID = v_pl1, 'expected redirect to v_pl1';
+    ASSERT v_acc_dup->>'status' = 'ALREADY_EXISTS', 'expected ALREADY_EXISTS without hijacking 1:1 Blend';
+    ASSERT (v_acc_dup->>'playlist_id')::UUID = v_pl1, 'expected existing playlist_id v_pl1';
 
     -- 4. Commit slate with CAS epoch = 1 -> 2, and reject stale epoch = 1
     v_commit := public.commit_blend_slate(

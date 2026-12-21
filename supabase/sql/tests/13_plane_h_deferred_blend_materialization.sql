@@ -49,7 +49,7 @@ BEGIN
     -- 1. 5 repeated generic invite calls as Alice -> 0 playlists, 0 blend_sessions, 1 invite
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_u1::TEXT, 'role', 'authenticated')::TEXT, TRUE);
     FOR i IN 1..5 LOOP
-        v_inv1 := public.create_blend_invite(NULL, 7, 4, NULL, NULL);
+        v_inv1 := public.create_blend_invite(NULL, 7, 4, NULL, NULL, NULL);
         ASSERT v_inv1->>'status' = 'OK', 'create_blend_invite failed';
         ASSERT v_inv1->>'playlist_id' IS NULL, 'expected NULL playlist_id on unmaterialized generic invite';
     END LOOP;
@@ -92,7 +92,7 @@ BEGIN
 
     -- Alice calls create_blend_invite with old materialized invite_id -> mints fresh unmaterialized row
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_u1::TEXT, 'role', 'authenticated')::TEXT, TRUE);
-    v_inv_new := public.create_blend_invite(NULL, 7, 4, NULL, v_inv_id1);
+    v_inv_new := public.create_blend_invite(NULL, 7, 4, NULL, v_inv_id1, NULL);
     ASSERT (v_inv_new->>'reused')::BOOLEAN = FALSE, 'expected fresh invite after materialization';
     ASSERT (v_inv_new->>'invite_id')::UUID <> v_inv_id1, 'expected distinct invite_id';
 
