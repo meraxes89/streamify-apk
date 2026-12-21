@@ -550,6 +550,7 @@ fun HomeScreen(
     val announcementEngine: com.streamify.announcements.AnnouncementEngine = koinInject()
     val activeAnnouncement by announcementEngine.activeAnnouncement.collectAsStateWithLifecycle()
     val currentSupabaseUser by com.streamify.supabase.SupabaseClient.currentUser.collectAsStateWithLifecycle()
+    val streamifyAuthState by com.streamify.supabase.StreamifyAuthManager.authState.collectAsStateWithLifecycle()
     // Decided once per launch (saveable, so a rotation does not count as a new launch).
     var promoLaunchDecided by rememberSaveable {
         mutableStateOf(false)
@@ -1404,6 +1405,7 @@ fun HomeScreen(
                         backdrop = chipBackdrop,
                         navController = navController,
                         onSettings = { navController.navigateGuarded(navigator, SettingsDestination) },
+                        isAuthenticated = streamifyAuthState is com.streamify.supabase.AuthState.Authenticated,
                     )
                 }
                 // Single-Row Slim Spotify/YouTube Header (56dp)

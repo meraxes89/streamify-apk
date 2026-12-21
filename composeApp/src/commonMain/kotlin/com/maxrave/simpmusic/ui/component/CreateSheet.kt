@@ -101,6 +101,7 @@ fun CreateActions(
     backdrop: PlatformBackdrop,
     navController: NavController,
     onSettings: (() -> Unit)? = null,
+    isAuthenticated: Boolean = false,
     sharedViewModel: SharedViewModel = koinInject(),
 ) {
     val room by koinInject<ListenTogetherRepository>().room.collectAsStateWithLifecycle()
@@ -237,7 +238,6 @@ fun CreateActions(
     if (showBlendInviteSheet) {
         val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
         val blendCandidateState by collabViewModel.blendCandidateState.collectAsStateWithLifecycle()
-        val authState by org.koin.compose.koinInject<com.streamify.supabase.StreamifyAuthManager>().authState.collectAsStateWithLifecycle()
         com.maxrave.simpmusic.ui.component.BlendInviteCreationSheet(
             state = blendInviteState,
             candidateState = blendCandidateState,
@@ -259,7 +259,7 @@ fun CreateActions(
                     collabViewModel.clearBlendInviteState()
                     collabViewModel.handleIncomingJoinLink(
                         deepLink = deepLink,
-                        isAuthenticated = authState is com.streamify.supabase.AuthState.Authenticated,
+                        isAuthenticated = isAuthenticated,
                     )
                 } else {
                     sharedViewModel.makeToast("Invalid invite link")
