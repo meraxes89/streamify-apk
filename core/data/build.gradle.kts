@@ -119,6 +119,7 @@ kotlin {
                 // commonMain by default and will correctly pull the Android artifacts of any KMP
                 // dependencies declared in commonMain.
                 implementation(libs.koin.android)
+                implementation(libs.okhttp3.okhttp)
                 implementation(projects.media3)
                 implementation(libs.room.ktx)
                 // Login sync: the phone sends sign-ins to the Desktop
