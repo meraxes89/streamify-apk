@@ -145,6 +145,9 @@ android {
         debug {
             // No ".dev" suffix: vivo matches the exact package, and a debug build is how this is tried on a vivo phone.
             isMinifyEnabled = false
+            // KMP-consumed Android libraries (:media3, :media3-ui, :cast, :cast-empty)
+            // publish a single unminified release variant to avoid dual Debug+Release builds.
+            matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.getByName("debug")
         }
         // Kept in step with androidApp: Tier 1 CI gate only (assembleRelease parity

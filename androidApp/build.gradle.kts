@@ -136,6 +136,9 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            // KMP-consumed Android libraries (:media3, :media3-ui, :cast, :cast-empty)
+            // publish a single unminified release variant to avoid dual Debug+Release builds.
+            matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.getByName("debug")
         }
         // Tier 1 gate (see S23): release-identical R8/shrink/splits,
