@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.data.lyrics
 
 import com.streamify.testing.MockKtorClientFactory
+import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
@@ -83,6 +84,86 @@ class LyricsHttpTest {
             val lyricsHttp = http(factory)
             assertNull(lyricsHttp.get("https://busy.test/one"))
             assertNull(lyricsHttp.get("https://busy.test/two"))
+            assertEquals(1, factory.requests.size)
+        }
+
+    @Test
+    fun oversizedBodiesAreRefusedWithoutPoisoningTheHost() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            // Declared Content-Length past the cap: refused before reading.
+            factory.handle(host = "big.test", pathPrefix = "/declared") {
+                respond(
+                    "x".repeat(LyricsHttp.MAX_BODY_BYTES + 1),
+                    headers = headersOf(HttpHeaders.ContentLength, (LyricsHttp.MAX_BODY_BYTES + 1).toString()),
+                )
+            }
+            // Nothing declared, streamed past the cap: the read is cancelled,
+            // the response closed, the host not marked down.
+            factory.handle(host = "big.test", pathPrefix = "/streamed") {
+                respond("y".repeat(LyricsHttp.MAX_BODY_BYTES + 1))
+            }
+            factory.route(host = "big.test", pathPrefix = "/fine", body = "ok")
+
+            val lyricsHttp = http(factory)
+            assertNull(lyricsHttp.get("https://big.test/declared"))
+            assertNull(lyricsHttp.get("https://big.test/streamed"))
+            // A cap hit is not a host failure: the next bounded request runs.
+            assertEquals("ok", lyricsHttp.get("https://big.test/fine"))
+        }
+
+    @Test
+    fun callerHeadersRideSameHostRedirectsButCredentialsStopAtTheHostEdge() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "a.test",
+                pathPrefix = "/start",
+                status = HttpStatusCode.Found,
+                headers = headersOf(HttpHeaders.Location, "https://a.test/final"),
+            )
+            factory.route(host = "a.test", pathPrefix = "/final", body = "same")
+            factory.route(
+                host = "b.test",
+                pathPrefix = "/start",
+                status = HttpStatusCode.Found,
+                headers = headersOf(HttpHeaders.Location, "https://other.test/final"),
+            )
+            factory.route(host = "other.test", pathPrefix = "/final", body = "cross")
+
+            val lyricsHttp = http(factory)
+            val headers = mapOf("Authorization" to "Bearer token", "X-Custom" to "1")
+
+            assertEquals("same", lyricsHttp.get("https://a.test/start", headers))
+            assertEquals("Bearer token", factory.requests[1].headers["Authorization"])
+            assertEquals("1", factory.requests[1].headers["X-Custom"])
+
+            assertEquals("cross", lyricsHttp.get("https://b.test/start", headers))
+            assertNull(factory.requests[3].headers["Authorization"])
+            assertEquals("1", factory.requests[3].headers["X-Custom"])
+        }
+
+    @Test
+    fun aHostlessUrlIsRefusedBeforeAnyRequestIsMade() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            // Empty authority, with or without a path behind it.
+            assertNull(http(factory).get("https://"))
+            assertNull(http(factory).get("https:///nowhere"))
+            assertEquals(0, factory.requests.size)
+        }
+
+    @Test
+    fun aBlankRedirectLocationAbortsTheChain() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "a.test",
+                pathPrefix = "/start",
+                status = HttpStatusCode.Found,
+                headers = headersOf(HttpHeaders.Location, ""),
+            )
+            assertNull(http(factory).get("https://a.test/start"))
             assertEquals(1, factory.requests.size)
         }
 }

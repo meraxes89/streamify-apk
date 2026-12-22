@@ -105,4 +105,62 @@ class LyricsfileLyricsTest {
             )
         assertTrue(lines.single().words.isEmpty())
     }
+
+    @Test
+    fun wordsOutsideTheirLineSlotAreStrippedNotSung() {
+        val lines =
+            assertNotNull(
+                LyricsfileLyrics.parse(
+                    """
+                    version: "1.0"
+                    metadata:
+                      title: Song X
+                      artist: Artist Y
+                    lines:
+                      - text: Early word
+                        start_ms: 1000
+                        end_ms: 2000
+                        words:
+                          - text: Early
+                            start_ms: 500
+                          - text: " word"
+                            start_ms: 1500
+                    """.trimIndent(),
+                ),
+            )
+        val line = lines.single()
+        assertEquals("Early word", line.text)
+        // The first word starts before its line: the sweep is dropped, the
+        // line stays line-synced inside its own slot.
+        assertTrue(line.words.isEmpty())
+        assertEquals(1_000L, line.timeMs)
+    }
+
+    @Test
+    fun zeroLengthWordsAreStrippedNotSung() {
+        val lines =
+            assertNotNull(
+                LyricsfileLyrics.parse(
+                    """
+                    version: "1.0"
+                    metadata:
+                      title: Song X
+                      artist: Artist Y
+                    lines:
+                      - text: Held
+                        start_ms: 1000
+                        end_ms: 2000
+                        words:
+                          - text: Held
+                            start_ms: 1000
+                            end_ms: 1000
+                    """.trimIndent(),
+                ),
+            )
+        val line = lines.single()
+        assertEquals("Held", line.text)
+        // endMs <= startMs: not a word anyone can sweep through.
+        assertTrue(line.words.isEmpty())
+        assertEquals(2_000L, line.sungUntilMs)
+    }
 }

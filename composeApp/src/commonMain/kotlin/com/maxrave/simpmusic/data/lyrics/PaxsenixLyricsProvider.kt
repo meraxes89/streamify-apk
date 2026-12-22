@@ -97,7 +97,7 @@ internal object PaxsenixLyricsProvider {
             // rather than emitting a broken sweep.
             val words =
                 validateWordRuns(line.timestamp, null, runs)
-                    ?.let(::wordsFromRuns)
+                    ?.let { runsValidated -> wordsFromRuns(runsValidated) }
                     .orEmpty()
             lines +=
                 if (words.isNotEmpty()) {

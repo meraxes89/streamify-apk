@@ -68,4 +68,41 @@ class ProviderCircuitTest {
             assertTrue(circuit.isCoolingDown("a.test"))
             assertFalse(circuit.isCoolingDown("b.test"))
         }
+
+    @Test
+    fun cooldownExpiryAdmitsOneProbeAndRefusesTheHerd() =
+        runTest {
+            var now = 0L
+            val circuit = ProviderCircuit { now }
+            circuit.recordFailure("host.test")
+            now = ProviderCircuit.BASE_COOLDOWN_MS
+
+            // The first caller to notice the expiry becomes the half-open probe…
+            assertFalse(circuit.isCoolingDown("host.test"))
+            // …every concurrent lookup is refused until it reports back…
+            assertTrue(circuit.isCoolingDown("host.test"))
+            assertTrue(circuit.isCoolingDown("host.test"))
+            // …but a probe whose caller died without reporting cannot wedge
+            // the host shut: the window lapses and a new probe is admitted.
+            now += ProviderCircuit.PROBE_WINDOW_MS + 1
+            assertFalse(circuit.isCoolingDown("host.test"))
+            assertTrue(circuit.isCoolingDown("host.test"))
+            // …and the probe's success opens the host to everyone again.
+            circuit.recordSuccess("host.test")
+            assertFalse(circuit.isCoolingDown("host.test"))
+            assertFalse(circuit.isCoolingDown("host.test"))
+        }
+
+    @Test
+    fun aFailedProbeRearmsTheCooldown() =
+        runTest {
+            var now = 0L
+            val circuit = ProviderCircuit { now }
+            circuit.recordFailure("host.test")
+            now = ProviderCircuit.BASE_COOLDOWN_MS
+            assertFalse(circuit.isCoolingDown("host.test")) // the probe goes out
+            circuit.recordFailure("host.test") // and fails
+            now += ProviderCircuit.BASE_COOLDOWN_MS * 2 - 1
+            assertTrue(circuit.isCoolingDown("host.test"))
+        }
 }
