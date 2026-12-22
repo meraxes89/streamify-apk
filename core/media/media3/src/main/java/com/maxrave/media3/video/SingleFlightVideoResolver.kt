@@ -92,7 +92,7 @@ class SingleFlightVideoResolver(
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val resolverScope =
-        CoroutineScope(SupervisorJob(parentScope.coroutineContext[Job]) + ioDispatcher)
+        CoroutineScope(SupervisorJob() + ioDispatcher)
     private val mutex = Mutex()
     private val entries = HashMap<String, Entry>()
 
