@@ -47,6 +47,9 @@ internal object PaxsenixLyricsProvider {
                     title = track.trackName.orEmpty(),
                     artist = track.artistName.orEmpty(),
                     durationMs = track.trackTimeMillis,
+                    // Apple's own millisecond durations behind TTML/syllable
+                    // timings: exact enough for the strict window.
+                    strictDuration = true,
                     syncTier = LyricsMatchGate.tierOf(lines),
                     lines = lines,
                 ),
@@ -88,12 +91,27 @@ internal object PaxsenixLyricsProvider {
                 }
             val text = line.text.joinToString("") { it.text }.trim()
             if (text.isEmpty()) continue
+            // The shared word-timing invariant (no line end here — the
+            // response carries none): words that start before their line,
+            // run backwards, or have no length leave the line line-synced
+            // rather than emitting a broken sweep.
+            val words =
+                validateWordRuns(line.timestamp, null, runs)
+                    ?.let { runsValidated -> wordsFromRuns(runsValidated) }
+                    .orEmpty()
             lines +=
-                LyricLine(
-                    timeMs = line.timestamp,
-                    text = text,
-                    words = wordsFromRuns(runs),
-                )
+                if (words.isNotEmpty()) {
+                    LyricLine(
+                        timeMs = line.timestamp,
+                        text = text,
+                        words = words,
+                    )
+                } else {
+                    LyricLine(
+                        timeMs = line.timestamp,
+                        text = text,
+                    )
+                }
         }
         return lines.sortedBy { it.timeMs }
     }

@@ -26,6 +26,7 @@ class LyricsMatchGateTest {
         artist: String,
         durationMs: Long? = 200_000L,
         isrc: String? = null,
+        strictDuration: Boolean = true,
         lines: List<LyricLine> = listOf(LyricLine(1_000L, "words")),
     ) = LyricsCandidate(
         providerId = "Test",
@@ -33,6 +34,7 @@ class LyricsMatchGateTest {
         artist = artist,
         durationMs = durationMs,
         isrc = isrc,
+        strictDuration = strictDuration,
         syncTier = LyricsMatchGate.tierOf(lines),
         lines = lines,
     )
@@ -43,7 +45,6 @@ class LyricsMatchGateTest {
             LyricsMatchGate.accept(
                 query("Song X", "Artist Y"),
                 candidate("Song X", "Artist Y", durationMs = 203_000L),
-                strictDuration = true,
             ),
         )
     }
@@ -54,23 +55,32 @@ class LyricsMatchGateTest {
             LyricsMatchGate.accept(
                 query("Song X", "Artist Y"),
                 candidate("Song X (Live)", "Artist Y"),
-                strictDuration = true,
             ),
         )
         assertFalse(
             LyricsMatchGate.accept(
                 query("Song X (Sped Up)", "Artist Y"),
                 candidate("Song X", "Artist Y"),
-                strictDuration = true,
             ),
         )
     }
 
     @Test
-    fun durationToleranceIsStrictForTtmlAndLooseForSearchHits() {
-        val candidate = candidate("Song X", "Artist Y", durationMs = 205_000L)
-        assertFalse(LyricsMatchGate.accept(query("Song X", "Artist Y"), candidate, strictDuration = true))
-        assertTrue(LyricsMatchGate.accept(query("Song X", "Artist Y"), candidate, strictDuration = false))
+    fun durationToleranceFollowsTheCandidateStrictness() {
+        // A TTML/KRC-exact duration is held to ±3 s; community-mirror search
+        // seconds only to ±10 s — the provider says which, not the call site.
+        assertFalse(
+            LyricsMatchGate.accept(
+                query("Song X", "Artist Y"),
+                candidate("Song X", "Artist Y", durationMs = 205_000L, strictDuration = true),
+            ),
+        )
+        assertTrue(
+            LyricsMatchGate.accept(
+                query("Song X", "Artist Y"),
+                candidate("Song X", "Artist Y", durationMs = 205_000L, strictDuration = false),
+            ),
+        )
     }
 
     @Test
@@ -79,14 +89,36 @@ class LyricsMatchGateTest {
             LyricsMatchGate.accept(
                 query("Whatever Title", "Someone", durationMs = 10_000L, isrc = "USRC17600001"),
                 candidate("Totally Different", "Else", durationMs = 999_000L, isrc = "usrc17600001"),
-                strictDuration = true,
             ),
         )
         assertFalse(
             LyricsMatchGate.accept(
                 query("Song X", "Artist Y", isrc = "USRC17600001"),
                 candidate("Song X", "Artist Y", isrc = "USRC17600002"),
-                strictDuration = true,
+            ),
+        )
+    }
+
+    @Test
+    fun blankCandidateArtistsAreRejectedUnlessTheIsrcMatches() {
+        assertFalse(
+            LyricsMatchGate.accept(
+                query("Song X", "Artist Y"),
+                candidate("Song X", "", durationMs = 200_000L),
+            ),
+        )
+        // The one exception: the ISRC names the recording without an artist.
+        assertTrue(
+            LyricsMatchGate.accept(
+                query("Song X", "Artist Y", isrc = "USRC17600001"),
+                candidate("Song X", "", isrc = "USRC17600001"),
+            ),
+        )
+        // No query artists to compare against: a blank artist is not evidence.
+        assertTrue(
+            LyricsMatchGate.accept(
+                query("Song X", "", artists = listOf("")),
+                candidate("Song X", ""),
             ),
         )
     }
@@ -97,7 +129,6 @@ class LyricsMatchGateTest {
             LyricsMatchGate.accept(
                 query("Song X", "Artist Y"),
                 candidate("Song X (Official Video)", "Artist Y"),
-                strictDuration = true,
             ),
         )
     }
@@ -108,7 +139,6 @@ class LyricsMatchGateTest {
             LyricsMatchGate.accept(
                 query("Song X", "Artist Y"),
                 candidate("Song X", "Someone Else"),
-                strictDuration = true,
             ),
         )
     }
@@ -119,7 +149,6 @@ class LyricsMatchGateTest {
             LyricsMatchGate.accept(
                 query("Song X", "Artist Y", artists = listOf("Artist Y", "Guest Z")),
                 candidate("Song X", "Guest Z"),
-                strictDuration = true,
             ),
         )
     }

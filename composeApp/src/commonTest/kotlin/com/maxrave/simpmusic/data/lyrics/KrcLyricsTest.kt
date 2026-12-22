@@ -56,6 +56,28 @@ class KrcLyricsTest {
     }
 
     @Test
+    fun outOfOrderWordOffsetsKeepTheTextButDropTheBrokenSweep() {
+        val line = KrcLyrics.parse("[1000,2000]<300,200,0>B <0,300,0>A").single()
+        // Offsets step backwards: the words are dropped, the text still sings.
+        assertEquals("B A", line.text)
+        assertTrue(line.words.isEmpty())
+    }
+
+    @Test
+    fun lyricLinesContainingColonsSurviveTheCreditFilter() {
+        val lines =
+            KrcLyrics.parse(
+                """
+                [1000,1500]<0,500,0>It's 5:00 now
+                [3000,1500]<0,300,0>作词: Someone
+                """.trimIndent(),
+            )
+        // A colon mid-lyric is not a credit; a label and a colon is.
+        assertEquals(1, lines.size)
+        assertEquals("It's 5:00 now", lines.single().text)
+    }
+
+    @Test
     fun decodeRejectsBlankNonKrcAndMalformedPayloads() {
         assertNull(KrcLyrics.decode(""))
         // Valid Base64, but not the `krc1` magic.

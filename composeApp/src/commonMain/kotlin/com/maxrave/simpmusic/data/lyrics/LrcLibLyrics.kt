@@ -19,7 +19,8 @@ import kotlin.math.abs
  * Selection, in order: a word-timed exact record; a word-timed search
  * record that passes [LyricsMatchGate]; the exact record itself (the
  * exact call is its own gate — the server matched on title + artist +
- * duration); a gate-passing line-synced search record closest in length.
+ * duration); the gate-passing line-synced search record closest in
+ * length, duration-bearing hits ranked ahead of ones without a duration.
  * An ungated search record is never returned: the wrong edit's words sung
  * in time are worse than an honest miss.
  */
@@ -49,19 +50,31 @@ internal object LrcLibLyrics {
         val gated =
             searchHits.filter { hit ->
                 hit.candidate != null &&
-                    LyricsMatchGate.accept(query, hit.candidate, strictDuration = false)
+                    LyricsMatchGate.accept(query, hit.candidate)
             }
         gated
             .filter { LyricsMatchGate.tierOf(it.lines) == SyncTier.WORD }
-            .minByOrNull { durationDistance(it, seconds) }
+            .closestByDuration(seconds)
             ?.let { return it }
 
         if (exactHit != null) return exactHit
 
         return gated
             .filter { LyricsMatchGate.tierOf(it.lines) == SyncTier.LINE }
-            .minByOrNull { durationDistance(it, seconds) }
+            .closestByDuration(seconds)
     }
+
+    /**
+     * Duration-bearing hits first, then the closest length: a hit that
+     * carries no duration never beats one that was matched on it.
+     */
+    private fun List<ProviderHit>.closestByDuration(seconds: Int): ProviderHit? =
+        minWithOrNull(
+            compareBy(
+                { it.candidate?.durationMs == null },
+                { durationDistance(it, seconds) },
+            ),
+        )
 
     private fun durationDistance(
         hit: ProviderHit,
@@ -105,6 +118,8 @@ internal object LrcLibLyrics {
                             ?.doubleOrNull
                             ?.let { (it * 1000).toLong() },
                     isrc = record["isrc"]?.jsonPrimitive?.contentOrNull,
+                    // Community-mirror seconds, not TTML/KRC precision.
+                    strictDuration = false,
                     syncTier = LyricsMatchGate.tierOf(lines),
                     lines = lines,
                 )

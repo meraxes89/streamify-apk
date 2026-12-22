@@ -182,6 +182,37 @@ class LyricsProviderLadderTest {
         }
 
     @Test
+    fun lrclibRanksDurationBearingHitsAheadOfNullDurationOnes() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "lrclib.net",
+                pathPrefix = "/api/get",
+                status = io.ktor.http.HttpStatusCode.NotFound,
+                body = """{"message":"not found"}""",
+            )
+            factory.route(
+                host = "lrclib.net",
+                pathPrefix = "/api/search",
+                body =
+                    """[
+                        {"trackName":"Song X","artistName":"Artist Y","syncedLyrics":"[00:01.00]No duration"},
+                        {"trackName":"Song X","artistName":"Artist Y","duration":200.0,"syncedLyrics":"[00:02.00]Timed cut"}
+                    ]""",
+            )
+
+            val lines =
+                LrcLibLyrics
+                    .lyrics(query("Song X", "Artist Y", 200_000L), http(factory))
+                    ?.lines
+
+            assertNotNull(lines)
+            // The first search row carries no duration: it never beats the
+            // row that was matched on one, whatever order the API used.
+            assertEquals("Timed cut", lines.first().text)
+        }
+
+    @Test
     fun lrclibLyricsfileWordSyncBeatsALineSyncedExactHit() =
         runTest {
             val factory = MockKtorClientFactory()
@@ -340,6 +371,41 @@ class LyricsProviderLadderTest {
             assertEquals(1, factory.requests.size)
         }
 
+    @Test
+    fun paxsenixSyllablesOutsideTheirLineOrWithoutLengthStayLineSynced() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "itunes.apple.com",
+                pathPrefix = "/search",
+                body = """{"results":[{"trackId":42,"trackName":"Song X","artistName":"Artist Y","trackTimeMillis":200000}]}""",
+            )
+            factory.route(
+                host = "lyrics.paxsenix.org",
+                pathPrefix = "/apple-music/lyrics",
+                body =
+                    """{"type":"Syllable","content":[
+                        {"timestamp":1000,"text":[
+                            {"text":"Early","timestamp":500,"endtime":900},
+                            {"text":" word","timestamp":1000,"endtime":1500}
+                        ]},
+                        {"timestamp":3000,"text":[
+                            {"text":"Flat","timestamp":3000,"endtime":3000}
+                        ]}
+                    ]}""",
+            )
+
+            val hit = PaxsenixLyricsProvider.lyrics(query("Song X", "Artist Y", 200_000L), http(factory))
+
+            assertNotNull(hit)
+            // A word before its line's stamp, and a word with no length: both
+            // sweeps are stripped, both lines still sing, line-synced.
+            assertFalse(hit.lines[0].isWordSynced)
+            assertEquals("Early word", hit.lines[0].text)
+            assertFalse(hit.lines[1].isWordSynced)
+            assertEquals("Flat", hit.lines[1].text)
+        }
+
     // ── KuGou ───────────────────────────────────────────────────────────────
 
     @Test
@@ -360,7 +426,11 @@ class LyricsProviderLadderTest {
             factory.route(
                 host = "lyrics.kugou.com",
                 pathPrefix = "/search",
-                body = """{"candidates":[{"id":"42","accesskey":"ak42"}]}""",
+                body =
+                    """{"candidates":[{
+                        "id":"42","accesskey":"ak42","krctype":0,
+                        "song":"Song X","singer":"Artist Y","duration":200000
+                    }]}""",
             )
             val lrc = "[00:01.00]Kugou line one\n[00:04.00]Kugou line two"
             factory.route(
@@ -370,11 +440,16 @@ class LyricsProviderLadderTest {
             )
 
             val query = LyricsQuery(videoId = "v1", title = "Song X", artist = "Artist Y", durationMs = 200_000L)
-            val lines = KuGouProvider.lyrics(query, http(factory))
+            val hit = KuGouProvider.lyrics(query, http(factory))
 
-            assertNotNull(lines)
-            assertEquals(2, lines.size)
-            assertEquals(1_000L, lines.first().timeMs)
+            assertNotNull(hit)
+            assertEquals(2, hit.lines.size)
+            assertEquals(1_000L, hit.lines.first().timeMs)
+            // The answer carries its recording facts for the repository's gate.
+            assertEquals("Song X", hit.candidate?.title)
+            assertEquals("Artist Y", hit.candidate?.artist)
+            assertEquals(200_000L, hit.candidate?.durationMs)
+            assertEquals(true, hit.candidate?.strictDuration)
 
             // The song search ranked the in-tolerance hash first…
             assertEquals("H_NEAR", factory.requests[1].url.parameters["hash"])
@@ -628,5 +703,118 @@ class LyricsProviderLadderTest {
             assertEquals(LyricsSource.BINI_LYRICS, picked.source)
             assertTrue(picked.lines.any { it.isWordSynced })
             assertFalse(picked.lines.isEmpty())
+        }
+
+    // ── Repository-level match-gate enforcement ───────────────────────────
+
+    @Test
+    fun kugouAnswersForAnotherRecordingAreGatedByTheRepository() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "mobileservice.kugou.com",
+                pathPrefix = "/api/v3/search/song",
+                body = """{"data":{"info":[{"hash":"H1","duration":200}]}}""",
+            )
+            factory.route(
+                host = "lyrics.kugou.com",
+                pathPrefix = "/search",
+                body =
+                    """{"candidates":[{
+                        "id":"7","accesskey":"ak7","krctype":0,
+                        "song":"Song X","singer":"Someone Else","duration":200000
+                    }]}""",
+            )
+            val lrc = "[00:01.00]A perfectly singable wrong cut"
+            factory.route(
+                host = "lyrics.kugou.com",
+                pathPrefix = "/download",
+                body = """{"content":"${Base64.encode(lrc.encodeToByteArray())}"}""",
+            )
+
+            val picked =
+                LyricsRepository(http = http(factory)).lyrics(
+                    videoId = "v1",
+                    title = "Song X",
+                    artist = "Artist Y",
+                    durationMs = 200_000L,
+                    sources = setOf(LyricsSource.KUGOU),
+                    order = listOf(LyricsSource.KUGOU),
+                )
+
+            // The lyrics are fine; the recording is not: another artist's
+            // words are an honest miss, not a win.
+            assertNull(picked)
+        }
+
+    @Test
+    fun kugouAnswersAreHeldToTheStrictDurationWindow() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "mobileservice.kugou.com",
+                pathPrefix = "/api/v3/search/song",
+                body = """{"data":{"info":[{"hash":"H1","duration":200}]}}""",
+            )
+            factory.route(
+                host = "lyrics.kugou.com",
+                pathPrefix = "/search",
+                body =
+                    """{"candidates":[{
+                        "id":"7","accesskey":"ak7","krctype":0,
+                        "song":"Song X","singer":"Artist Y","duration":204000
+                    }]}""",
+            )
+            val lrc = "[00:01.00]Same name, different cut"
+            factory.route(
+                host = "lyrics.kugou.com",
+                pathPrefix = "/download",
+                body = """{"content":"${Base64.encode(lrc.encodeToByteArray())}"}""",
+            )
+
+            val picked =
+                LyricsRepository(http = http(factory)).lyrics(
+                    videoId = "v1",
+                    title = "Song X",
+                    artist = "Artist Y",
+                    durationMs = 200_000L,
+                    sources = setOf(LyricsSource.KUGOU),
+                    order = listOf(LyricsSource.KUGOU),
+                )
+
+            // 4 s apart is inside the loose search window but outside the
+            // strict ±3 s one a KuGou (catalogue ms) candidate must meet.
+            assertNull(picked)
+        }
+
+    @Test
+    fun paxsenixAnswersAreHeldToTheStrictDurationWindow() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "itunes.apple.com",
+                pathPrefix = "/search",
+                // 205 s against a 200 s query: within the provider's own ±5 s
+                // pre-filter, outside the gate's strict ±3 s.
+                body =
+                    """{"results":[{"trackId":42,"trackName":"Song X","artistName":"Artist Y","trackTimeMillis":205000}]}""",
+            )
+            factory.route(
+                host = "lyrics.paxsenix.org",
+                pathPrefix = "/apple-music/lyrics",
+                body = buildJsonObject { put("ttmlContent", JsonPrimitive(ttml)) }.toString(),
+            )
+
+            val picked =
+                LyricsRepository(http = http(factory)).lyrics(
+                    videoId = "v1",
+                    title = "Song X",
+                    artist = "Artist Y",
+                    durationMs = 200_000L,
+                    sources = setOf(LyricsSource.PAXSENIX),
+                    order = listOf(LyricsSource.PAXSENIX),
+                )
+
+            assertNull(picked)
         }
 }

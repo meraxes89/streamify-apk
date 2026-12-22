@@ -11,6 +11,42 @@ internal class TimedRun(
     val raw: String,
 )
 
+/** The most any word may run to: the 100-minute, two-digit-minute world. */
+internal const val MAX_WORD_TIME_MS = 100 * 60_000L
+
+/**
+ * The one word-timing invariant every word-producing parser (`KrcLyrics`,
+ * `LyricsfileLyrics`, `Paxsenix`) runs its runs through before gluing them
+ * into words — copied per-parser before, which is how one parser skipped a
+ * bound the others kept.
+ *
+ * All or nothing: every run must start at or after [lineStartMs] and at 0,
+ * last strictly longer than it starts, stay under [MAX_WORD_TIME_MS], and
+ * never start before the run before it; when the line's own end is known
+ * ([lineEndMs]), every run must finish inside it. A violation returns null:
+ * the caller drops the words and keeps the line line-synced (its text still
+ * sings in place), but a sweep that runs backwards or out of its line is
+ * never emitted. Individual runs are not dropped because words must still
+ * cover the line's text — half a line of words breaks the sweep too.
+ */
+internal fun validateWordRuns(
+    lineStartMs: Long,
+    lineEndMs: Long?,
+    runs: List<TimedRun>,
+): List<TimedRun>? {
+    if (runs.isEmpty()) return null
+    var previousStart = Long.MIN_VALUE
+    for (run in runs) {
+        if (run.startMs < 0L || run.startMs < lineStartMs) return null
+        if (run.endMs <= run.startMs) return null
+        if (run.endMs > MAX_WORD_TIME_MS) return null
+        if (run.startMs < previousStart) return null
+        previousStart = run.startMs
+        if (lineEndMs != null && run.endMs > lineEndMs) return null
+    }
+    return runs
+}
+
 /**
  * Glues [runs] into words, each keeping its runs as [LyricSyllable]s.
  *

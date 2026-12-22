@@ -17,7 +17,11 @@ actual object KrcInflater {
                 while (!inflater.finished()) {
                     val count = inflater.inflate(buffer)
                     if (count == 0) {
-                        if (inflater.needsInput() || inflater.needsDictionary()) return null
+                        // Zero progress: either the stream finished mid-call or
+                        // it can never advance again (needs input, needs a
+                        // dictionary, corrupt) — spinning is not an option.
+                        if (inflater.finished()) break
+                        return null
                     } else {
                         if (out.size() + count > maxBytes) return null
                         out.write(buffer, 0, count)

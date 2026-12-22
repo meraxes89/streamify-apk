@@ -48,6 +48,9 @@ internal object LrcCxLyricsProvider {
                     title = chosen.title.orEmpty(),
                     artist = chosen.artist.orEmpty(),
                     durationMs = chosen.durationMs(),
+                    // TTML answers come with upstream-exact durations; a plain
+                    // mirrored LRC is only as exact as the community mirror.
+                    strictDuration = LyricsMatchGate.tierOf(lines) == SyncTier.WORD,
                     syncTier = LyricsMatchGate.tierOf(lines),
                     lines = lines,
                 ),

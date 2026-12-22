@@ -15,7 +15,11 @@ import kotlin.math.min
  * Candidates that advertise `krctype > 0` have word-level KRC available and
  * are preferred; the KRC is downloaded, decrypted and inflated under a hard
  * ceiling ([KrcLyrics]). Anything else, and any KRC failure, falls back to
- * the line-synced LRC.
+ * the line-synced LRC. Every answer is returned as a [LyricsCandidate]
+ * carrying the search hit's own `song` / `singer` / `duration` (ms,
+ * catalogue-exact), so the repository runs it past [LyricsMatchGate] like
+ * every other metadata-backed provider — an endpoint that omits them simply
+ * produces a candidate the gate rejects, never a silent pass-through.
  */
 internal object KuGouProvider {
     private const val DURATION_TOLERANCE_SECONDS = 8
@@ -23,7 +27,7 @@ internal object KuGouProvider {
     suspend fun lyrics(
         query: LyricsQuery,
         http: LyricsHttp,
-    ): List<LyricLine>? {
+    ): ProviderHit? {
         val keyword = keyword(query)
         val seconds = (query.durationMs / 1000).toInt()
 
@@ -33,17 +37,32 @@ internal object KuGouProvider {
             } ?: searchLyrics(keyword = keyword, seconds = seconds, http = http)?.preferred()
                 ?: return null
 
+        var lines: List<LyricLine>? = null
         if ((candidate.krctype ?: 0) > 0) {
-            val krc =
+            lines =
                 download(candidate.id, candidate.accesskey, "krc", http)
                     ?.let(KrcLyrics::decode)
                     ?.let(KrcLyrics::parse)
-                    .orEmpty()
-            if (krc.isNotEmpty()) return krc
+                    ?.takeIf { it.isNotEmpty() }
+        }
+        if (lines == null) {
+            val lrc = download(candidate.id, candidate.accesskey, "lrc", http) ?: return null
+            lines = LrcLibLyrics.parseLrc(lrc).takeIf { it.isNotEmpty() } ?: return null
         }
 
-        val lrc = download(candidate.id, candidate.accesskey, "lrc", http) ?: return null
-        return LrcLibLyrics.parseLrc(lrc).takeIf { it.isNotEmpty() }
+        return ProviderHit(
+            lines = lines,
+            candidate =
+                LyricsCandidate(
+                    providerId = "KuGou",
+                    title = candidate.song,
+                    artist = candidate.singer,
+                    durationMs = candidate.durationMs,
+                    strictDuration = true,
+                    syncTier = LyricsMatchGate.tierOf(lines),
+                    lines = lines,
+                ),
+        )
     }
 
     /** Word-timed KRC first, otherwise the first candidate. */
@@ -155,17 +174,28 @@ internal object KuGouProvider {
      * KuGou lyric files open and close with uncredited "label: value" lines
      * carrying real timestamps. Cut from either end, within the first/last 30
      * stamped lines only, so a legit colon deep in the song is left alone.
+     * A credit is a line that *starts* with a label and a colon
+     * ([CREDIT_LABEL]) — not any line containing a colon.
      */
     fun String.stripCredits(): String {
         val lines = lineSequence().filter { STAMPED.matches(it) }.toList()
         if (lines.isEmpty()) return ""
         val headLimit = min(30, lines.lastIndex)
-        val headCut = (headLimit downTo 0).firstOrNull { CREDIT.matches(lines[it]) }?.let { it + 1 } ?: 0
+        val headCut =
+            (headLimit downTo 0)
+                .firstOrNull { isCreditLine(lines[it]) }
+                ?.let { it + 1 } ?: 0
         val body = lines.drop(headCut)
         val tailLimit = min(30, body.lastIndex)
-        val tailCut = (0..tailLimit).firstOrNull { CREDIT.matches(body[body.lastIndex - it]) }?.let { it + 1 } ?: 0
+        val tailCut =
+            (0..tailLimit)
+                .firstOrNull { isCreditLine(body[body.lastIndex - it]) }
+                ?.let { it + 1 } ?: 0
         return body.dropLast(tailCut).joinToString("\n")
     }
+
+    private fun isCreditLine(stampedLine: String): Boolean =
+        CREDIT_LABEL.containsMatchIn(stampedLine.replace(STAMP, "").trim())
 
     /** A file made of nothing but KuGou's "pure music, please enjoy" notice is no lyrics at all. */
     fun String.isInstrumentalNoticeText(): Boolean {
@@ -185,7 +215,6 @@ internal object KuGouProvider {
     private val STAMP = Regex("""\[\d{2}:\d{2}\.\d{2,3}]""")
     private val INSTRUMENTAL = Regex("""纯音乐.*欣赏""")
     private val STAMPED = Regex("""\[\d{2}:\d{2}\.\d{2,3}].*""")
-    private val CREDIT = Regex(""".+][^\[]+[:：].+""")
 
     private data class Keyword(
         val query: String,
@@ -217,7 +246,15 @@ internal object KuGouProvider {
         val id: String,
         val accesskey: String,
         val krctype: Int? = 0,
+        /** The catalogue's own recording facts for this lyric, duration in ms. */
+        val song: String = "",
+        val singer: String = "",
+        val duration: Long? = null,
     )
+
+    /** The recording facts the gate needs; a missing duration stays missing. */
+    private val Candidate.durationMs: Long?
+        get() = duration?.takeIf { it > 0L }
 
     @Serializable
     private data class DownloadResponse(

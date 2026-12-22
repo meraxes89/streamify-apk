@@ -63,4 +63,27 @@ class KrcLyricsJvmTest {
         val bomb = "A".repeat(2 * 1024 * 1024)
         assertNull(KrcLyrics.decode(encodeKrc(bomb)))
     }
+
+    @Test
+    fun aTruncatedStreamRejectsInsteadOfSpinning() {
+        // A valid deflate stream with its tail cut off can never finish and
+        // cannot ask for more input: zero progress must be a reject, not the
+        // infinite loop it used to be. (A regression here hangs the test.)
+        val compressed = compress("[0,100]<0,100,0>word ".repeat(200))
+        val truncated = compressed.copyOf(compressed.size - 8)
+        assertNull(KrcInflater.inflate(truncated, 512 * 1024))
+    }
+
+    private fun compress(text: String): ByteArray {
+        val deflater = Deflater()
+        deflater.setInput(text.encodeToByteArray())
+        deflater.finish()
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(1024)
+        while (!deflater.finished()) {
+            out.write(buffer, 0, deflater.deflate(buffer))
+        }
+        deflater.end()
+        return out.toByteArray()
+    }
 }

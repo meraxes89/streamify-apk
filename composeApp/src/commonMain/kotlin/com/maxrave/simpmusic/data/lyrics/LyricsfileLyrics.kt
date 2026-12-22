@@ -18,9 +18,6 @@ import kotlinx.serialization.SerializationException
 internal object LyricsfileLyrics {
     private const val MAX_LYRICSFILE_CHARACTERS = 1_000_000
 
-    // The ladder's word stamps accept exactly two minute digits.
-    private const val MAX_WORD_TIME_MS = 100 * 60_000L
-
     private val lyricsfileYaml =
         Yaml(
             configuration =
@@ -54,16 +51,12 @@ internal object LyricsfileLyrics {
 
     private fun LyricsfileLine.toLyricLine(): LyricLine? {
         if (startMs < 0L) return null
+        // Words must cover the line's text — the one thing this parser checks
+        // itself; every timing bound lives in the shared validator.
         val timedWords =
             words?.takeIf { candidates ->
                 text.isNotBlank() &&
                     candidates.isNotEmpty() &&
-                    candidates.all { word ->
-                        word.startMs >= 0L &&
-                            word.startMs < MAX_WORD_TIME_MS &&
-                            (word.endMs == null || word.endMs >= word.startMs)
-                    } &&
-                    candidates.zipWithNext().all { (previous, next) -> previous.startMs <= next.startMs } &&
                     candidates.joinToString("") { it.text } == text
             }
         if (timedWords == null) {
@@ -82,10 +75,21 @@ internal object LyricsfileLyrics {
                         ?: (word.startMs + FALLBACK_WORD_TAIL_MS)
                 TimedRun(word.startMs, end.coerceAtLeast(word.startMs), word.text)
             }
+        // The shared word-timing invariant — monotonic starts, positive
+        // lengths, within the line's own [start, end] slot. Failing it the
+        // line still sings, line-synced, with the line's own end.
+        val validated = validateWordRuns(startMs, endMs, runs)
+        if (validated == null) {
+            return LyricLine(
+                timeMs = startMs,
+                text = text,
+                sungUntilMs = endMs?.takeIf { it >= startMs },
+            )
+        }
         return LyricLine(
             timeMs = startMs,
             text = text,
-            words = wordsFromRuns(runs),
+            words = wordsFromRuns(validated),
         )
     }
 
