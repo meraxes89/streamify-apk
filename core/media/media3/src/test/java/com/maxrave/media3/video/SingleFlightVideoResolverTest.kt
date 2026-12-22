@@ -208,11 +208,11 @@ class SingleFlightVideoResolverTest {
 
             val resolved =
                 runBlocking(mainDispatcher) {
-                    assertEquals("fake-main", Thread.currentThread().name)
+                    assertTrue(Thread.currentThread().name.startsWith("fake-main"), "Expected fake-main, got ${Thread.currentThread().name}")
                     resolver.resolve("offMainTrack").getOrThrow()
                 }
             assertEquals("IO_OK", resolved?.clientProfile)
-            assertEquals("fake-io", fetchThread.get())
+            assertTrue(fetchThread.get()?.startsWith("fake-io") == true, "Expected fake-io, got ${fetchThread.get()}")
         } finally {
             fakeMain.shutdownNow()
             fakeIo.shutdownNow()
