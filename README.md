@@ -10,7 +10,7 @@
 <img src="asset/screenshot/desktop/desktop-home.png" alt="Streamify on desktop: navigation rail, quick picks and trending playlists" width="100%" />
 
 <p align="center">
-  <a href="https://github.com/meraxes89/streamify-apk/releases"><img src="https://img.shields.io/github/downloads/meraxes89/streamify-apk/total?style=flat&logo=github&logoColor=F8F8F8&label=Downloads&labelColor=212123&color=0568FD" alt="Total Downloads" /></a>
+  <a href="https://github.com/meraxes89/streamify-apk/releases"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/meraxes89/streamify-apk/badges/.github/badges/downloads.json&style=flat&logo=github&logoColor=F8F8F8&label=Downloads&labelColor=212123&color=0568FD" alt="Downloads" /></a>
   <a href="https://github.com/meraxes89/streamify-apk/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/meraxes89/streamify-apk/ci.yml?style=flat&logo=githubactions&logoColor=F8F8F8&label=Build&labelColor=000000" alt="Build Status" /></a>
   <a href="https://github.com/meraxes89/streamify-apk/releases/latest"><img src="https://img.shields.io/github/v/release/meraxes89/streamify-apk?style=flat&logo=semver&logoColor=F8F8F8&label=Release&labelColor=212123&color=0568FD" alt="Latest Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/meraxes89/streamify-apk?style=flat&label=License&labelColor=212123&color=0568FD" alt="License: AGPL-3.0-or-later" /></a>
@@ -228,4 +228,4 @@ Side planes: Room SQLite (WAL) <-> Supabase Postgres (LWW, RLS, RPC)
 Streamify is free software under the [GNU Affero General Public License, version 3 or later (AGPL-3.0-or-later)](LICENSE).
 
 ---
-<!-- doc-verified-against: 8727189d9d9bd660b30fe96f76fdaef50a8d59a9 -->
+<!-- doc-verified-against: 7202433dc369e13e7af2360bf495e8ed8ad2b6ec -->
