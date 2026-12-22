@@ -166,4 +166,26 @@ class LyricsHttpTest {
             assertNull(http(factory).get("https://a.test/start"))
             assertEquals(1, factory.requests.size)
         }
+
+    @Test
+    fun a404DuringHalfOpenProbeClearsProbeWindow() =
+        runTest {
+            var now = 0L
+            val circuit = ProviderCircuit(nowMs = { now })
+            val factory = MockKtorClientFactory()
+            factory.route(host = "probe.test", pathPrefix = "/fail", status = HttpStatusCode.InternalServerError)
+            factory.route(host = "probe.test", pathPrefix = "/missing", status = HttpStatusCode.NotFound)
+            factory.route(host = "probe.test", pathPrefix = "/ok", body = "ok")
+            val lyricsHttp = LyricsHttp(factory.buildClient { followRedirects = false }, circuit)
+
+            // Trip cooldown via 500.
+            assertNull(lyricsHttp.get("https://probe.test/fail"))
+            // Advance past the 30 s cooldown so the next request is a half-open probe.
+            now += ProviderCircuit.BASE_COOLDOWN_MS + 1L
+            // 404 proves the host is reachable and must clear the probe window.
+            assertNull(lyricsHttp.get("https://probe.test/missing"))
+            // Immediately after, a healthy request must not be blocked by the 10 s probe window.
+            assertEquals("ok", lyricsHttp.get("https://probe.test/ok"))
+            assertEquals(3, factory.requests.size)
+        }
 }

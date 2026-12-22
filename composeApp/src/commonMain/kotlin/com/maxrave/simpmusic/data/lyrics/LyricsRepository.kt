@@ -175,6 +175,9 @@ internal class LyricsRepository(
     ): Result? {
         if (!prioritizeSyllableSync) return pickInOrder(racing)
 
+        val eager = racing.filter { it.first != LyricsSource.GENIUS }
+        val lazyGenius = racing.filter { it.first == LyricsSource.GENIUS }
+
         return coroutineScope {
             // `null` is the grace-window sentinel: a LINE answer is held but a
             // word-timed one may still arrive inside the window. The channel is
@@ -184,7 +187,7 @@ internal class LyricsRepository(
             // instead of losing it.
             val arrivals = Channel<Pair<Int, Result?>?>(Channel.UNLIMITED)
             val jobs =
-                racing.mapIndexed { index, (_, await) ->
+                eager.mapIndexed { index, (_, await) ->
                     launch {
                         val result =
                             try {
@@ -208,7 +211,7 @@ internal class LyricsRepository(
             var plain: Result? = null
             var winner: Result? = null
             try {
-                var remaining = racing.size
+                var remaining = eager.size
                 while (remaining > 0) {
                     val arrival = arrivals.receive()
                     // The grace window closed on a held line-synced answer.
@@ -219,8 +222,6 @@ internal class LyricsRepository(
                     val (index, found) = arrival
                     remaining--
                     if (found == null) continue
-                    val source = racing[index].first
-                    if ((lineSynced ?: plain) != null && source == LyricsSource.GENIUS) continue
 
                     if (found.lines.any { it.isWordSynced }) {
                         winner = found
@@ -243,6 +244,25 @@ internal class LyricsRepository(
                     }
                 }
                 if (winner == null) winner = lineSynced ?: plain
+                // GENIUS stays strictly lazy: only start it when every other
+                // enabled source came back empty.
+                if (winner == null) {
+                    for ((_, await) in lazyGenius) {
+                        val found =
+                            try {
+                                await()
+                            } catch (cancelled: CancellationException) {
+                                currentCoroutineContext().ensureActive()
+                                null
+                            } catch (_: Throwable) {
+                                null
+                            }
+                        if (found != null) {
+                            winner = found
+                            break
+                        }
+                    }
+                }
                 // A cancelled lookup never returns a winner, not even the
                 // stale one in hand — the caller must see the cancellation.
                 currentCoroutineContext().ensureActive()

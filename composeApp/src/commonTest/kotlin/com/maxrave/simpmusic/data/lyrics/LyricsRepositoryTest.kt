@@ -412,4 +412,59 @@ class LyricsRepositoryTest {
             assertEquals(1, lrclibCalls)
             assertEquals(0, identifies.value)
         }
+
+    @Test
+    fun geniusStaysLazyUnderSyllablePriority() =
+        runTest {
+            var geniusCalls = 0
+            val withFallback =
+                repository(
+                    extraFetchers =
+                        mapOf(
+                            LyricsSource.LRCLIB to LyricsFetcher { _, _, _ -> ProviderHit(listOf(line(1_000L))) },
+                            LyricsSource.GENIUS to
+                                LyricsFetcher { _, _, _ ->
+                                    geniusCalls++
+                                    ProviderHit(listOf(plain("Fallback")))
+                                },
+                        ),
+                )
+            val fallbackWinner =
+                withFallback.lyrics(
+                    videoId = "video000002",
+                    title = "Song",
+                    artist = "Artist",
+                    durationMs = 180_000L,
+                    sources = setOf(LyricsSource.LRCLIB, LyricsSource.GENIUS),
+                    order = listOf(LyricsSource.LRCLIB, LyricsSource.GENIUS),
+                    prioritizeSyllableSync = true,
+                )
+            assertEquals(LyricsSource.LRCLIB, fallbackWinner?.source)
+            assertEquals(0, geniusCalls)
+
+            val onlyMisses =
+                repository(
+                    extraFetchers =
+                        mapOf(
+                            LyricsSource.LRCLIB to LyricsFetcher { _, _, _ -> null },
+                            LyricsSource.GENIUS to
+                                LyricsFetcher { _, _, _ ->
+                                    geniusCalls++
+                                    ProviderHit(listOf(plain("Genius hit")))
+                                },
+                        ),
+                )
+            val geniusWinner =
+                onlyMisses.lyrics(
+                    videoId = "video000003",
+                    title = "Song",
+                    artist = "Artist",
+                    durationMs = 180_000L,
+                    sources = setOf(LyricsSource.LRCLIB, LyricsSource.GENIUS),
+                    order = listOf(LyricsSource.LRCLIB, LyricsSource.GENIUS),
+                    prioritizeSyllableSync = true,
+                )
+            assertEquals(LyricsSource.GENIUS, geniusWinner?.source)
+            assertEquals(1, geniusCalls)
+        }
 }

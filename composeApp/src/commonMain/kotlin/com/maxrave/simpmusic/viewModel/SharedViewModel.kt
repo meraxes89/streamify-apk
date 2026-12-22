@@ -444,6 +444,8 @@ class SharedViewModel(
                                         title = title,
                                         artist = artist,
                                         durationMs = durationMs,
+                                        album = enriched?.albumName,
+                                        artists = enriched?.artistName,
                                         sources = settings.enabledSources,
                                         order = settings.order,
                                         prioritizeSyllableSync = settings.prioritizeSyllableSync,
@@ -2285,6 +2287,8 @@ class SharedViewModel(
         // Ladder path only: the raw full-fidelity lines, bypassing the
         // lossy domain conversion every other path goes through.
         lyricLinesOverride: List<LyricLine>? = null,
+        // True for explicit user provider switches so Room reflects their choice.
+        forcePersist: Boolean = false,
     ) {
         if (inputLyrics == null) {
             _nowPlayingScreenData.update {
@@ -2491,7 +2495,7 @@ class SharedViewModel(
                                 existingTier == WORD_SYNC_RANK && incomingTier == WORD_SYNC_RANK
                             val identical =
                                 existing.syncType == lyrics.syncType && existing.lines == lyrics.lines
-                            if (downgrade || clobbersWordSync || identical) return@launch
+                            if (identical || (!forcePersist && (downgrade || clobbersWordSync))) return@launch
                         }
                         // A lookup cancelled between the read and the write
                         // leaves the cache alone.
@@ -2594,6 +2598,8 @@ class SharedViewModel(
                 title = song.title,
                 artist = artist,
                 durationMs = durationSeconds.coerceAtLeast(0) * 1000L,
+                album = song.albumName,
+                artists = song.artistName.orEmpty().ifEmpty { listOf(artist) },
             )
         selectedLadderSource.value = null
         ladderManualFetchJob?.cancel()
@@ -2652,7 +2658,7 @@ class SharedViewModel(
         // A targeted fetch the user picked applies itself; the initial race applies on return.
         if (selectedLadderSource.value == source) {
             val seconds = (ladderQuery.value?.durationMs ?: 0L) / 1000L
-            applyLadderResult(result, seconds.toInt())
+            applyLadderResult(result, seconds.toInt(), forcePersist = true)
         }
     }
 
@@ -2683,7 +2689,7 @@ class SharedViewModel(
         val cached = _ladderResults.value[source]
         val seconds = ((ladderQuery.value?.durationMs ?: 0L) / 1000L).toInt()
         when {
-            cached != null -> applyLadderResult(cached, seconds)
+            cached != null -> applyLadderResult(cached, seconds, forcePersist = true)
             _lyricsProviderStates.value[source] == LyricsProviderState.FETCHING -> Unit
             else -> fetchLyricsProvider(source, ladderGeneration.value)
         }
@@ -2704,6 +2710,7 @@ class SharedViewModel(
                     artist = query.artist,
                     durationMs = query.durationMs,
                     album = query.album,
+                    artists = query.artists,
                     sources = setOf(source),
                     order = listOf(source),
                     prioritizeSyllableSync = false,
@@ -2718,6 +2725,7 @@ class SharedViewModel(
     private fun applyLadderResult(
         result: LyricsRepository.Result,
         durationSeconds: Int,
+        forcePersist: Boolean = false,
     ) {
         val query = ladderQuery.value ?: return
         val currentId =
@@ -2734,6 +2742,7 @@ class SharedViewModel(
             false,
             ladderLyricsProvider(result.source),
             lyricLinesOverride = result.lines,
+            forcePersist = forcePersist,
         )
         viewModelScope.launch { getAITranslationLyrics(query.videoId, domain) }
     }

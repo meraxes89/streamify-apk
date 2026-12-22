@@ -107,6 +107,7 @@ internal class LyricsHttp(
     ): HopOutcome {
         val status = response.status.value
         if (status in REDIRECT_STATUSES) {
+            circuit.recordSuccess(host)
             val location =
                 response.headers[HttpHeaders.Location]
                     ?.takeIf { it.isNotBlank() }
@@ -119,7 +120,7 @@ internal class LyricsHttp(
             return HopOutcome.Abort
         }
         if (status !in 200..299) {
-            if (status >= 500) circuit.recordFailure(host)
+            if (status >= 500) circuit.recordFailure(host) else circuit.recordSuccess(host)
             return HopOutcome.Abort
         }
         val bytes = response.readBoundedBytes(MAX_BODY_BYTES) ?: return HopOutcome.Abort

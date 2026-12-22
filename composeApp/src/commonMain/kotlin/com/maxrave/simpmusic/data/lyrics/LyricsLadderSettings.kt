@@ -57,27 +57,38 @@ class LyricsLadderSettingsStore(
         val raw = runCatching { target.readSnapshot(SEGMENT_SETTINGS) }.getOrNull() ?: return
         val parsed =
             runCatching { json.decodeFromString(PersistedSettings.serializer(), raw) }.getOrNull()
-        if (parsed == null || parsed.version != PersistedSettings.CURRENT_VERSION) {
+        if (parsed == null || parsed.version !in 1..PersistedSettings.CURRENT_VERSION) {
             runCatching { target.quarantineCorruptSnapshot(SEGMENT_SETTINGS, raw) }
             runCatching { target.clearSegment(SEGMENT_SETTINGS) }
             return
         }
-        _settings.value =
+        val savedEnabled =
+            parsed.enabled
+                .mapNotNull { name ->
+                    runCatching { LyricsSource.valueOf(name) }.getOrNull()
+                }.filterNot { it.hidden }
+                .toSet()
+        val savedOrder =
+            parsed.order
+                .mapNotNull { name ->
+                    runCatching { LyricsSource.valueOf(name) }.getOrNull()
+                }
+        val migrated = parsed.version < PersistedSettings.CURRENT_VERSION
+        val newlyAdded =
+            if (migrated && savedOrder.isNotEmpty()) {
+                val known = savedOrder.toSet()
+                LyricsSource.offered.filter { it !in known }
+            } else {
+                emptyList()
+            }
+        val loadedSettings =
             LyricsLadderSettings(
-                enabledSources =
-                    parsed.enabled
-                        .mapNotNull { name ->
-                            runCatching { LyricsSource.valueOf(name) }.getOrNull()
-                        }.filterNot { it.hidden }
-                        .toSet()
-                        .ifEmpty { LyricsSource.offered.toSet() },
-                order =
-                    parsed.order
-                        .mapNotNull { name ->
-                            runCatching { LyricsSource.valueOf(name) }.getOrNull()
-                        }.ifEmpty { LyricsSource.offered },
+                enabledSources = (savedEnabled + newlyAdded).ifEmpty { LyricsSource.offered.toSet() },
+                order = if (migrated) LyricsSource.ordered(savedOrder) else savedOrder.ifEmpty { LyricsSource.offered },
                 prioritizeSyllableSync = parsed.prioritizeSyllableSync,
             )
+        _settings.value = loadedSettings
+        if (migrated) persistLocked(loadedSettings)
     }
 
     private suspend fun persistLocked(settings: LyricsLadderSettings) {
@@ -101,7 +112,7 @@ class LyricsLadderSettingsStore(
         val prioritizeSyllableSync: Boolean = true,
     ) {
         companion object {
-            const val CURRENT_VERSION = 1
+            const val CURRENT_VERSION = 2
         }
     }
 
