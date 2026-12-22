@@ -84,6 +84,17 @@
 #     gql.music.amazon.com requests without login or user credentials).
 # ─────────────────────────────────────────────────────────────────────────────
 
+# ─────────────────────────────────────────────────────────────────────────────
+# ALLOWLISTED (BitChord PoToken parity): YouTube public Web BotGuard WAA API key
+#   AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw
+#
+# Why this is not a secret:
+#   * Public `x-goog-api-key` header sent by every unauthenticated YouTube web
+#     browser to `www.youtube.com/api/jnn/v1/{Create,GenerateIT}` (same class
+#     as the InnerTube WEB/ANDROID_MUSIC keys and `O43z0dpjhgX20SCx4KAo` above).
+#   * Used identically in BitChord, Metrolist, and vivi-music.
+# ─────────────────────────────────────────────────────────────────────────────
+
 [extend]
 useDefault = true
 
@@ -114,6 +125,7 @@ regexes = [
     '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+''',
     '''2a0c806ddadeaaaeac86f329041b41f60596a3b4bf651be6981cf3b08190f167''',
     '''amzn1\.application\.5d9d979e3a5f4e8ea83bc8536b4fde0b''',
+    '''AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw''',
 ]
 paths = [
     '''front-end/feishin/src/i18n/locales/.*\.json''',

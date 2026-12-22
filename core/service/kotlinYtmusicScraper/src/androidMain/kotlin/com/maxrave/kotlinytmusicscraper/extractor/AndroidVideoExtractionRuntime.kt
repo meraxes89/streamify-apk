@@ -89,4 +89,11 @@ class TieredVideoStreamExtractor(
             preferredAudioLanguage = preferredAudioLanguage,
         )
     }
+
+    override suspend fun onVideoRefused(
+        videoId: String,
+        profileId: String?,
+    ) {
+        primary.onVideoRefused(videoId, profileId)
+    }
 }

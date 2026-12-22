@@ -79,6 +79,7 @@ class VideoCompanionEngine(
     initialQualityPreference: VideoQualityPreference = VideoQualityPreference.Auto,
     private val onQualityPreferenceChanged: (VideoQualityPreference) -> Unit = {},
     private val isSameMasterProvider: (trackId: String, assetId: String) -> Boolean = { trackId, assetId -> trackId == assetId },
+    private val onClientRejected: (assetId: String, clientProfile: String?) -> Unit = { _, _ -> },
 ) : VideoCompanionController {
     /** Events pushed back to `MediaVersionSwitchCoordinator` (always fenced by `epoch`). */
     class Callbacks(
@@ -236,6 +237,7 @@ class VideoCompanionEngine(
                         "epoch=$epoch track=$trackId http=$httpCode client=$clientProfile bytes=$activeBytesTransferred — rotating manifest client",
                     )
                     _events.tryEmit(VideoCompanionEvent.ClientRejected(trackId, epoch, httpCode, clientProfile))
+                    onClientRejected(assetId, clientProfile)
                     prepareJob?.cancel()
                     prepareJob =
                         scope.launch(Dispatchers.Main.immediate) {

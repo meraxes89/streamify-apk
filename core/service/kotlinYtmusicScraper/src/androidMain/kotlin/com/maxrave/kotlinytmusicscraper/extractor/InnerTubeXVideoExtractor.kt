@@ -20,6 +20,7 @@ import com.metrolist.innertubex.extraction.TokenProvider
 import com.metrolist.innertubex.extraction.TokenProviderCapabilities
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
 import com.metrolist.innertubex.extraction.generateClientPlaybackNonce
+import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
 import com.metrolist.innertubex.models.YouTubeLocale
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -29,6 +30,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Android [VideoStreamExtractor] backed by `com.metrolist.innertubex` (InnerTubeX),
@@ -153,7 +155,12 @@ class InnerTubeXVideoExtractor(
         object : TokenProvider {
             override val capabilities: TokenProviderCapabilities =
                 TokenProviderCapabilities(
-                    providers = emptySet(),
+                    providers =
+                        if (poTokenProvider != null) {
+                            setOf(PoTokenProviderKind.WEB_BOTGUARD)
+                        } else {
+                            emptySet()
+                        },
                     usesWebView = poTokenProvider != null,
                 )
 
@@ -162,6 +169,14 @@ class InnerTubeXVideoExtractor(
                 visitorData: String,
                 cookie: String?,
             ): PoTokenResult? {
+                if (poTokenProvider is LazyWebViewPoTokenProvider) {
+                    val pair = poTokenProvider.mintTokenPair(videoId = videoId, visitorData = visitorData) ?: return null
+                    return PoTokenResult(
+                        playerRequestToken = pair.playerRequestToken,
+                        streamingDataToken = pair.streamingDataToken,
+                        visitorData = visitorData,
+                    )
+                }
                 val minted = poTokenProvider?.mintToken(videoId, visitorData) ?: return null
                 return PoTokenResult(
                     playerRequestToken = minted,
@@ -195,14 +210,37 @@ class InnerTubeXVideoExtractor(
         }
     }
 
+    private val excluded = ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
+
     /** Warms remote player config, EJS cipher solver, and visitor identity off the hot path. */
     suspend fun prewarm() {
+        val startMs = System.currentTimeMillis()
         ensurePlayerCache()
         val (gl, hl) = localeProvider()
         innerTube.cookie = cookieProvider()
         innerTube.visitorData = visitorDataProvider()
         innerTube.locale = YouTubeLocale(gl = gl, hl = hl)
         extractor.prewarm()
+        Logger.d(TAG, "InnerTubeX prewarm finished in ${System.currentTimeMillis() - startMs}ms")
+    }
+
+    /** Records a refused profile for [videoId] and refreshes player configs on CDN rejection. */
+    override suspend fun onVideoRefused(
+        videoId: String,
+        profileId: String?,
+    ) {
+        if (!profileId.isNullOrBlank()) {
+            excluded.getOrPut(videoId) { ConcurrentHashMap() }[profileId] =
+                System.currentTimeMillis() + EXCLUDE_MS
+        }
+        runCatching { cipherService.refreshAfterStreamRejection() }
+    }
+
+    private fun excludedFor(videoId: String): Set<String> {
+        val entries = excluded[videoId] ?: return emptySet()
+        val now = System.currentTimeMillis()
+        entries.entries.removeAll { it.value <= now }
+        return entries.keys.toSet()
     }
 
     override suspend fun resolveVideoStreams(
@@ -232,7 +270,7 @@ class InnerTubeXVideoExtractor(
                             allowSabr = false,
                             allowBoundedRange = true,
                         ),
-                    excludedClients = skipClients,
+                    excludedClients = excludedFor(videoId) + skipClients,
                     audioQuality = AudioQuality.LOW,
                     clientPlaybackNonce = generateClientPlaybackNonce(),
                 ) ?: throw YouTube.VideoExtractionException(
@@ -391,8 +429,9 @@ class InnerTubeXVideoExtractor(
     companion object {
         private const val TAG = "InnerTubeXVideo"
         private const val PLAYER_CONFIG_URL =
-            "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json"
+            "https://raw.githubusercontent.com/MetrolistGroup/faraday/master/registry/player_configs.json"
         private const val DEFAULT_MAX_VIDEO_HEIGHT = 1080
+        private const val EXCLUDE_MS = 10 * 60 * 1_000L
         private const val KEPT_PLAYERS = 3
         const val VISIONOS_CLIENT = "VISIONOS_0_1"
     }

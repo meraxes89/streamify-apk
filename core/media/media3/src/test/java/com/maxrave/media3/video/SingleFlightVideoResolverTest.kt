@@ -218,4 +218,46 @@ class SingleFlightVideoResolverTest {
             fakeIo.shutdownNow()
         }
     }
+
+    @Test
+    fun retriesOnceWithAgeRestrictedWhenPlainFetchReturnsNull() =
+        runBlocking {
+            val seenAgeFlags = mutableListOf<Boolean>()
+            val resolver =
+                SingleFlightVideoResolver(
+                    parentScope = this,
+                    nowEpochSec = { 1_700_000_000L },
+                    fetcher = { req ->
+                        seenAgeFlags += req.ageRestricted
+                        if (req.ageRestricted) {
+                            manifest(req.assetId, clientProfile = "AGE_OK", expiresAtEpochSec = 1_700_003_600L)
+                        } else {
+                            null
+                        }
+                    },
+                )
+
+            val resolved = resolver.resolve("ageTrack").getOrThrow()
+            assertEquals(listOf(false, true), seenAgeFlags)
+            assertEquals("AGE_OK", resolved?.clientProfile)
+        }
+
+    @Test
+    fun returnsNullAfterSingleAgeRestrictedRetryWhenBothReturnNull() =
+        runBlocking {
+            val seenAgeFlags = mutableListOf<Boolean>()
+            val resolver =
+                SingleFlightVideoResolver(
+                    parentScope = this,
+                    nowEpochSec = { 1_700_000_000L },
+                    fetcher = { req ->
+                        seenAgeFlags += req.ageRestricted
+                        null
+                    },
+                )
+
+            val resolved = resolver.resolve("missingTrack").getOrThrow()
+            assertEquals(listOf(false, true), seenAgeFlags)
+            assertEquals(null, resolved)
+        }
 }

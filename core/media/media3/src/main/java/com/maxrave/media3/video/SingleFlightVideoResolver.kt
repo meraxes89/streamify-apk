@@ -162,7 +162,17 @@ class SingleFlightVideoResolver(
                     )
                 }
             try {
-                return Result.success(fetcher(request))
+                val manifest = fetcher(request)
+                if (manifest != null) {
+                    return Result.success(manifest)
+                }
+                if (!request.ageRestricted) {
+                    val escalated = mutex.withLock { escalationChain.markAgeRestricted(assetId) }
+                    if (escalated) {
+                        continue
+                    }
+                }
+                return Result.success(null)
             } catch (e: VideoResolveException) {
                 val shouldRetry = mutex.withLock { escalationChain.handleFailure(assetId, e) }
                 if (!shouldRetry) {

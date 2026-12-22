@@ -2,9 +2,11 @@ package com.maxrave.kotlinytmusicscraper.extractor
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import android.util.Base64
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -26,23 +28,35 @@ import org.json.JSONObject
 import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
 
+/** Pair of BotGuard tokens bound to distinct identifiers per InnerTubeX / BitChord contract. */
+data class BotGuardTokenPair(
+    /** Bound to `visitorData` (session-scoped). */
+    val playerRequestToken: String,
+    /** Bound to `videoId` (per-video). */
+    val streamingDataToken: String,
+)
+
 /** Minimal abstraction over a lazily created BotGuard token minter. */
 interface BotGuardMinter : Closeable {
+    val isExpired: Boolean get() = false
+    val isDead: Boolean get() = false
+
     suspend fun mint(identifier: String): String?
 }
 
 /**
- * Lazy, Main-marshaled, timeout-bounded [PoTokenProvider] backed by an Android [WebView].
- *
- * - Allocates zero WebView memory until the first [mintToken] call.
- * - Marshals only WebView creation/evaluation/teardown onto [mainDispatcher].
- * - Bounds every mint with [timeoutMs] (default 4 s) so it cannot starve the 12 s video watchdog.
- * - Caches minted tokens keyed strictly by exact `visitorData` with a TTL ceiling.
- * - Degrades cleanly to `null` on any non-cancellation error or timeout.
+ * Lazy, Main-marshaled, split-timeout BotGuard [PoTokenProvider] mirroring BitChord's
+ * `PoTokenGenerator` + `PoTokenWebView` contract:
+ * - Zero WebView allocation until first token demand.
+ * - Inline [PO_TOKEN_HTML] (never depends on KMP APK asset merging).
+ * - `blockNetworkLoads = true` + desktop Chrome UA matching `BotGuardRpcClient`.
+ * - Distinct token bindings: `playerRequestToken` (`visitorData`) and `streamingDataToken` (`videoId`).
+ * - Split timeouts: cold init (`18 s`) vs warm mint (`5 s`), degrading cleanly to `null`.
  */
 class LazyWebViewPoTokenProvider(
     private val minterFactory: suspend () -> BotGuardMinter,
-    private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+    private val initTimeoutMs: Long = DEFAULT_INIT_TIMEOUT_MS,
+    private val mintTimeoutMs: Long = DEFAULT_MINT_TIMEOUT_MS,
     private val ttlMs: Long = DEFAULT_TTL_MS,
     private val nowMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
@@ -53,11 +67,14 @@ class LazyWebViewPoTokenProvider(
         val expiresAtMs: Long,
     )
 
-    private val cache = ConcurrentHashMap<String, CachedToken>()
+    private val sessionTokenCache = ConcurrentHashMap<String, CachedToken>()
     private val initMutex = Mutex()
 
     @Volatile
     private var minter: BotGuardMinter? = null
+
+    @Volatile
+    private var minterVisitorData: String? = null
 
     @Volatile
     private var closed = false
@@ -65,15 +82,17 @@ class LazyWebViewPoTokenProvider(
     constructor(
         context: Context,
         httpClient: OkHttpClient,
-        timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+        initTimeoutMs: Long = DEFAULT_INIT_TIMEOUT_MS,
+        mintTimeoutMs: Long = DEFAULT_MINT_TIMEOUT_MS,
         ttlMs: Long = DEFAULT_TTL_MS,
         nowMs: () -> Long = { SystemClock.elapsedRealtime() },
         mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
     ) : this(
         context = context,
         challengeProvider = { BotGuardRpcClient(httpClient).createChallenge() },
-        integrityTokenProvider = { bgResponse -> BotGuardRpcClient(httpClient).fetchIntegrityToken(bgResponse) },
-        timeoutMs = timeoutMs,
+        integrityTokenProvider = { bgResponse -> BotGuardRpcClient(httpClient).fetchIntegrityTokenData(bgResponse) },
+        initTimeoutMs = initTimeoutMs,
+        mintTimeoutMs = mintTimeoutMs,
         ttlMs = ttlMs,
         nowMs = nowMs,
         mainDispatcher = mainDispatcher,
@@ -82,8 +101,9 @@ class LazyWebViewPoTokenProvider(
     constructor(
         context: Context,
         challengeProvider: suspend () -> BotGuardChallenge?,
-        integrityTokenProvider: suspend (botguardResponse: String) -> String?,
-        timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+        integrityTokenProvider: suspend (botguardResponse: String) -> Pair<String, Long>?,
+        initTimeoutMs: Long = DEFAULT_INIT_TIMEOUT_MS,
+        mintTimeoutMs: Long = DEFAULT_MINT_TIMEOUT_MS,
         ttlMs: Long = DEFAULT_TTL_MS,
         nowMs: () -> Long = { SystemClock.elapsedRealtime() },
         mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
@@ -93,10 +113,12 @@ class LazyWebViewPoTokenProvider(
                 context = context.applicationContext,
                 challengeProvider = challengeProvider,
                 integrityTokenProvider = integrityTokenProvider,
+                nowMs = nowMs,
                 mainDispatcher = mainDispatcher,
             )
         },
-        timeoutMs = timeoutMs,
+        initTimeoutMs = initTimeoutMs,
+        mintTimeoutMs = mintTimeoutMs,
         ttlMs = ttlMs,
         nowMs = nowMs,
         mainDispatcher = mainDispatcher,
@@ -105,48 +127,106 @@ class LazyWebViewPoTokenProvider(
     override suspend fun mintToken(
         videoId: String,
         visitorData: String?,
-    ): String? {
-        if (closed) return null
-        val key = visitorData?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val now = nowMs()
-        cache[key]?.let { entry ->
-            if (now < entry.expiresAtMs) return entry.token
-            cache.remove(key, entry)
-        }
+    ): String? = mintTokenPair(videoId = videoId, visitorData = visitorData)?.streamingDataToken
 
+    /**
+     * Mints both session-bound (`playerRequestToken` = `visitorData`) and video-bound
+     * (`streamingDataToken` = `videoId`) BotGuard tokens using one shared lazy minter.
+     */
+    suspend fun mintTokenPair(
+        videoId: String,
+        visitorData: String?,
+    ): BotGuardTokenPair? {
+        if (closed) return null
+        val visitorKey = visitorData?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val videoKey = videoId.trim().takeIf { it.isNotEmpty() } ?: return null
         return try {
-            withTimeoutOrNull(timeoutMs) {
-                val activeMinter = ensureMinter() ?: return@withTimeoutOrNull null
-                val minted =
-                    withContext(mainDispatcher) {
-                        activeMinter.mint(key)
-                    }?.takeIf { it.isNotBlank() } ?: return@withTimeoutOrNull null
-                cache[key] = CachedToken(token = minted, expiresAtMs = nowMs() + ttlMs)
-                minted
-            }
+            mintTokenPairInternal(visitorKey = visitorKey, videoKey = videoKey, forceRecreate = false)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            Logger.w(TAG, "PoToken mint degraded to null: ${t.message}")
+            Logger.w(TAG, "PoToken mint degraded to null: ${t::class.simpleName}: ${t.message}")
             null
         }
     }
 
-    private suspend fun ensureMinter(): BotGuardMinter? {
-        if (closed) return null
-        minter?.let { return it }
-        return initMutex.withLock {
-            if (closed) return@withLock null
-            minter?.let { return@withLock it }
-            minterFactory().also { created ->
-                minter = created
+    private suspend fun mintTokenPairInternal(
+        visitorKey: String,
+        videoKey: String,
+        forceRecreate: Boolean,
+    ): BotGuardTokenPair? {
+        val (activeMinter, playerRequestToken, recreated) =
+            initMutex.withLock {
+                if (closed) return@withLock null
+                val existing = minter
+                val shouldRecreate =
+                    forceRecreate ||
+                        existing == null ||
+                        existing.isExpired ||
+                        existing.isDead ||
+                        minterVisitorData != visitorKey
+                val target =
+                    if (shouldRecreate) {
+                        minter?.close()
+                        minter = null
+                        minterVisitorData = null
+                        sessionTokenCache.remove(visitorKey)
+                        val created =
+                            withTimeoutOrNull(initTimeoutMs) {
+                                minterFactory()
+                            } ?: run {
+                                Logger.w(TAG, "BotGuard minter init timed out after ${initTimeoutMs}ms")
+                                return@withLock null
+                            }
+                        minter = created
+                        minterVisitorData = visitorKey
+                        created
+                    } else {
+                        existing
+                    }
+                val cachedSession =
+                    sessionTokenCache[visitorKey]?.takeIf { nowMs() < it.expiresAtMs }?.token
+                val sessionToken =
+                    cachedSession
+                        ?: mintWithTimeout(target, visitorKey)?.also { minted ->
+                            sessionTokenCache[visitorKey] = CachedToken(token = minted, expiresAtMs = nowMs() + ttlMs)
+                        }
+                        ?: run {
+                            if (shouldRecreate) {
+                                minter?.close()
+                                minter = null
+                                minterVisitorData = null
+                            }
+                            return@withLock null
+                        }
+                Triple(target, sessionToken, shouldRecreate)
+            } ?: return null
+
+        val streamingDataToken = mintWithTimeout(activeMinter, videoKey)
+        if (streamingDataToken == null) {
+            if (!recreated) {
+                return mintTokenPairInternal(visitorKey = visitorKey, videoKey = videoKey, forceRecreate = true)
             }
+            return null
         }
+        return BotGuardTokenPair(
+            playerRequestToken = playerRequestToken,
+            streamingDataToken = streamingDataToken,
+        )
     }
+
+    private suspend fun mintWithTimeout(
+        target: BotGuardMinter,
+        identifier: String,
+    ): String? =
+        withTimeoutOrNull(mintTimeoutMs) {
+            target.mint(identifier)?.takeIf { it.isNotBlank() }
+        }
 
     override fun close() {
         closed = true
-        cache.clear()
+        sessionTokenCache.clear()
+        minterVisitorData = null
         val existing = minter
         minter = null
         existing?.close()
@@ -154,12 +234,13 @@ class LazyWebViewPoTokenProvider(
 
     companion object {
         private const val TAG = "LazyWebViewPoToken"
-        const val DEFAULT_TIMEOUT_MS = 4_000L
+        const val DEFAULT_INIT_TIMEOUT_MS = 18_000L
+        const val DEFAULT_MINT_TIMEOUT_MS = 5_000L
         const val DEFAULT_TTL_MS = 6 * 60 * 60 * 1_000L
     }
 }
 
-/** Parsed BotGuard challenge payload consumed by `po_token.html`. */
+/** Parsed BotGuard challenge payload consumed by [PO_TOKEN_HTML]. */
 data class BotGuardChallenge(
     val globalName: String,
     val program: String,
@@ -167,16 +248,27 @@ data class BotGuardChallenge(
 )
 
 /**
- * Headless Android [WebView] wrapper that executes `assets/po_token.html` strictly on
- * [Dispatchers.Main] and exposes a single `mint(identifier)` suspend entrypoint.
+ * Headless Android [WebView] wrapper executing inline [PO_TOKEN_HTML] strictly on
+ * [Dispatchers.Main] with `blockNetworkLoads = true` and BitChord's `createPoTokenMinter`
+ * + `obtainPoToken` lifecycle.
  */
 @SuppressLint("SetJavaScriptEnabled")
 private class WebViewBotGuardMinter private constructor(
     private val webView: WebView,
     private val mainDispatcher: CoroutineDispatcher,
+    private val nowMs: () -> Long,
 ) : BotGuardMinter {
     private val pending = ConcurrentHashMap<String, CompletableDeferred<String?>>()
-    private var integrityToken: String? = null
+
+    @Volatile
+    private var expiresAtMs: Long = Long.MAX_VALUE
+
+    @Volatile
+    override var isDead: Boolean = false
+        private set
+
+    override val isExpired: Boolean
+        get() = nowMs() >= expiresAtMs
 
     private inner class Bridge {
         @JavascriptInterface
@@ -194,30 +286,35 @@ private class WebViewBotGuardMinter private constructor(
         ) {
             pending.remove(key)?.complete(response)
         }
+
+        @JavascriptInterface
+        fun onMinterResult(
+            key: String,
+            error: String?,
+        ) {
+            pending.remove(key)?.complete(error)
+        }
     }
 
     private val bridge = Bridge()
 
     override suspend fun mint(identifier: String): String? {
-        val token = integrityToken ?: return null
+        if (isDead || isExpired) return null
         val key = "mint_${System.nanoTime()}"
         val deferred = CompletableDeferred<String?>()
         pending[key] = deferred
         val safeId = JSONObject.quote(identifier)
-        val safeToken = JSONObject.quote(token)
         val js =
             """
             (function() {
                 try {
-                    var b64 = $safeToken.replace(/-/g, '+').replace(/_/g, '/');
-                    while (b64.length % 4) b64 += '=';
-                    var raw = atob(b64);
-                    var tokenBytes = new Uint8Array(raw.length);
-                    for (var j = 0; j < raw.length; j++) tokenBytes[j] = raw.charCodeAt(j);
-                    var bytes = obtainPoToken(window.__bgSignal, tokenBytes, new TextEncoder().encode($safeId));
-                    var binary = '';
-                    for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-                    $JS_BRIDGE.onMintResult('$key', btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''));
+                    obtainPoToken(new TextEncoder().encode($safeId)).then(function(bytes) {
+                        var binary = '';
+                        for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+                        $JS_BRIDGE.onMintResult('$key', btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''));
+                    }).catch(function() {
+                        $JS_BRIDGE.onMintResult('$key', null);
+                    });
                 } catch (e) {
                     $JS_BRIDGE.onMintResult('$key', null);
                 }
@@ -237,9 +334,14 @@ private class WebViewBotGuardMinter private constructor(
         }
     }
 
-    override fun close() {
-        pending.values.forEach { it.cancel() }
+    private fun failPending() {
+        pending.values.forEach { it.complete(null) }
         pending.clear()
+    }
+
+    override fun close() {
+        isDead = true
+        failPending()
         webView.post {
             runCatching {
                 webView.stopLoading()
@@ -250,75 +352,136 @@ private class WebViewBotGuardMinter private constructor(
     }
 
     companion object {
+        private const val TAG = "WebViewBotGuardMinter"
         private const val JS_BRIDGE = "StreamifyPoToken"
-        private const val HTML_ASSET = "po_token.html"
+        private const val BASE_URL = "https://www.youtube.com"
+        private const val EXPIRY_MARGIN_SECONDS = 600L
+        private const val MIN_LIFETIME_SECONDS = 60L
 
         suspend fun create(
             context: Context,
             challengeProvider: suspend () -> BotGuardChallenge?,
-            integrityTokenProvider: suspend (botguardResponse: String) -> String?,
+            integrityTokenProvider: suspend (botguardResponse: String) -> Pair<String, Long>?,
+            nowMs: () -> Long,
             mainDispatcher: CoroutineDispatcher,
         ): BotGuardMinter {
             val challenge = challengeProvider() ?: throw IllegalStateException("No BotGuard challenge")
-            val html = context.assets.open(HTML_ASSET).bufferedReader().use { it.readText() }
             val pageLoaded = CompletableDeferred<Unit>()
-            val created =
+            lateinit var holder: WebViewBotGuardMinter
+            val wv =
                 withContext(mainDispatcher) {
-                    val wv = WebView(context)
-                    wv.settings.javaScriptEnabled = true
-                    wv.settings.domStorageEnabled = false
-                    wv.settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                    wv.webViewClient =
-                        object : WebViewClient() {
-                            override fun onPageFinished(
-                                view: WebView?,
-                                url: String?,
-                            ) {
-                                pageLoaded.complete(Unit)
+                    WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = false
+                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                        settings.blockNetworkLoads = true
+                        settings.userAgentString = BotGuardRpcClient.USER_AGENT
+                        holder = WebViewBotGuardMinter(this, mainDispatcher, nowMs)
+                        webViewClient =
+                            object : WebViewClient() {
+                                override fun onPageFinished(
+                                    view: WebView?,
+                                    url: String?,
+                                ) {
+                                    pageLoaded.complete(Unit)
+                                }
+
+                                override fun onRenderProcessGone(
+                                    view: WebView?,
+                                    detail: RenderProcessGoneDetail?,
+                                ): Boolean {
+                                    Logger.w(
+                                        TAG,
+                                        "WebView render process gone (sdk=${Build.VERSION.SDK_INT}); marking minter dead",
+                                    )
+                                    holder.isDead = true
+                                    holder.failPending()
+                                    pageLoaded.complete(Unit)
+                                    return true
+                                }
                             }
-                        }
-                    WebViewBotGuardMinter(wv, mainDispatcher).also { holder ->
-                        wv.addJavascriptInterface(holder.bridge, JS_BRIDGE)
-                        wv.loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null)
+                        addJavascriptInterface(holder.bridge, JS_BRIDGE)
+                        loadDataWithBaseURL(BASE_URL, PO_TOKEN_HTML, "text/html", "UTF-8", null)
                     }
                 }
-            pageLoaded.await()
-            val initKey = "init_${System.nanoTime()}"
-            val initDeferred = CompletableDeferred<String?>()
-            created.pending[initKey] = initDeferred
-            val challengeJson =
-                JSONObject()
-                    .put("globalName", challenge.globalName)
-                    .put("program", challenge.program)
-                    .put(
-                        "interpreterJavascript",
-                        JSONObject().put("privateDoNotAccessOrElseSafeScriptWrappedValue", challenge.interpreterJs),
-                    ).toString()
-            val initJs =
-                """
-                (function() {
-                    runBotGuard($challengeJson).then(function(res) {
-                        window.__bgSignal = res.webPoSignalOutput;
-                        $JS_BRIDGE.onInitResult('$initKey', res.botguardResponse || '');
-                    }).catch(function() {
-                        $JS_BRIDGE.onInitResult('$initKey', null);
-                    });
-                })();
-                """.trimIndent()
-            withContext(mainDispatcher) {
-                created.webView.evaluateJavascript(initJs, null)
+            return try {
+                pageLoaded.await()
+                if (holder.isDead) {
+                    throw IllegalStateException("WebView render process died during init")
+                }
+                val initKey = "init_${System.nanoTime()}"
+                val initDeferred = CompletableDeferred<String?>()
+                holder.pending[initKey] = initDeferred
+                val challengeJson =
+                    JSONObject()
+                        .put("globalName", challenge.globalName)
+                        .put("program", challenge.program)
+                        .put(
+                            "interpreterJavascript",
+                            JSONObject().put("privateDoNotAccessOrElseSafeScriptWrappedValue", challenge.interpreterJs),
+                        ).toString()
+                val initJs =
+                    """
+                    (function() {
+                        runBotGuard($challengeJson).then(function(res) {
+                            window.__bgSignal = res.webPoSignalOutput;
+                            $JS_BRIDGE.onInitResult('$initKey', res.botguardResponse || '');
+                        }).catch(function() {
+                            $JS_BRIDGE.onInitResult('$initKey', null);
+                        });
+                    })();
+                    """.trimIndent()
+                withContext(mainDispatcher) {
+                    wv.evaluateJavascript(initJs, null)
+                }
+                val bgResponse = initDeferred.await() ?: throw IllegalStateException("BotGuard init failed")
+                val (integrityToken, ttlSeconds) =
+                    integrityTokenProvider(bgResponse) ?: throw IllegalStateException("Integrity token unavailable")
+                val effectiveLifetimeSec = (ttlSeconds - EXPIRY_MARGIN_SECONDS).coerceAtLeast(MIN_LIFETIME_SECONDS)
+                holder.expiresAtMs = nowMs() + effectiveLifetimeSec * 1_000L
+
+                val minterKey = "minter_${System.nanoTime()}"
+                val minterDeferred = CompletableDeferred<String?>()
+                holder.pending[minterKey] = minterDeferred
+                val safeIntegrity = JSONObject.quote(integrityToken)
+                val createMinterJs =
+                    """
+                    (function() {
+                        try {
+                            var b64 = $safeIntegrity.replace(/-/g, '+').replace(/_/g, '/');
+                            while (b64.length % 4) b64 += '=';
+                            var raw = atob(b64);
+                            var tokenBytes = new Uint8Array(raw.length);
+                            for (var j = 0; j < raw.length; j++) tokenBytes[j] = raw.charCodeAt(j);
+                            createPoTokenMinter(window.__bgSignal, tokenBytes).then(function() {
+                                $JS_BRIDGE.onMinterResult('$minterKey', 'OK');
+                            }).catch(function(e) {
+                                $JS_BRIDGE.onMinterResult('$minterKey', 'ERR:' + (e && e.message ? e.message : e));
+                            });
+                        } catch (e) {
+                            $JS_BRIDGE.onMinterResult('$minterKey', 'ERR:' + (e && e.message ? e.message : e));
+                        }
+                    })();
+                    """.trimIndent()
+                withContext(mainDispatcher) {
+                    wv.evaluateJavascript(createMinterJs, null)
+                }
+                val minterResult = minterDeferred.await()
+                if (minterResult != "OK") {
+                    throw IllegalStateException("createPoTokenMinter failed: $minterResult")
+                }
+                holder
+            } catch (t: Throwable) {
+                holder.close()
+                throw t
             }
-            val bgResponse = initDeferred.await() ?: throw IllegalStateException("BotGuard init failed")
-            val integrity = integrityTokenProvider(bgResponse) ?: throw IllegalStateException("Integrity token unavailable")
-            created.integrityToken = integrity
-            return created
         }
     }
 }
 
 /**
- * Minimal BotGuard Waa RPC client sharing the app's DI [OkHttpClient].
- * Always executes network I/O on [Dispatchers.IO].
+ * BotGuard Waa RPC client sharing the dedicated unthrottled extractor [OkHttpClient].
+ * Sends BitChord's exact gRPC-Web headers on `Dispatchers.IO`.
  */
 class BotGuardRpcClient(
     private val httpClient: OkHttpClient,
@@ -331,10 +494,13 @@ class BotGuardRpcClient(
         }
 
     suspend fun fetchIntegrityToken(botguardResponse: String): String? =
+        fetchIntegrityTokenData(botguardResponse)?.first
+
+    suspend fun fetchIntegrityTokenData(botguardResponse: String): Pair<String, Long>? =
         withContext(ioDispatcher) {
             val quoted = JSONObject.quote(botguardResponse)
             val body = postWaa(GENERATE_IT_URL, "[\"$REQUEST_KEY\", $quoted]") ?: return@withContext null
-            parseIntegrityToken(body)?.first
+            parseIntegrityToken(body)
         }
 
     private fun postWaa(
@@ -345,23 +511,32 @@ class BotGuardRpcClient(
             Request
                 .Builder()
                 .url(url)
+                .header("Accept", "application/json")
                 .header("Content-Type", "application/json+protobuf")
+                .header("x-goog-api-key", GOOGLE_API_KEY)
+                .header("x-user-agent", X_USER_AGENT)
                 .header("Origin", "https://www.youtube.com")
                 .header("Referer", "https://www.youtube.com/")
                 .header("User-Agent", USER_AGENT)
                 .post(jsonPayload.toRequestBody(MEDIA_TYPE))
                 .build()
         return httpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return null
+            if (!response.isSuccessful) {
+                Logger.w(TAG, "Waa RPC $url failed with HTTP ${response.code}")
+                return null
+            }
             response.body.string().takeIf { it.isNotBlank() }
         }
     }
 
     companion object {
+        private const val TAG = "BotGuardRpcClient"
+        private const val GOOGLE_API_KEY = "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw"
+        private const val X_USER_AGENT = "grpc-web-javascript/0.1"
         private const val REQUEST_KEY = "O43z0dpjhgX20SCx4KAo"
         private const val CREATE_URL = "https://www.youtube.com/api/jnn/v1/Create"
         private const val GENERATE_IT_URL = "https://www.youtube.com/api/jnn/v1/GenerateIT"
-        private const val USER_AGENT =
+        const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         private val MEDIA_TYPE = "application/json+protobuf".toMediaType()

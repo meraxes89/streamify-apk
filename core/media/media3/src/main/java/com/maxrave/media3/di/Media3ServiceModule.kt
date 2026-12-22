@@ -322,17 +322,17 @@ private val mediaServiceModule =
                 )
             }
 
+            single<OkHttpClient>(named(VIDEO_EXTRACTOR_OKHTTP_NAME)) {
+                provideVideoOkHttpClient(proxy = getOrNull<Proxy>())
+            }
+
             single<VideoCompanionEngine> {
                 val appContext = androidContext()
                 val processScope = get<CoroutineScope>(qualifier = named(PROCESS_SCOPE))
                 val dataStoreManager = get<DataStoreManager>()
                 val connectivityManager =
                     appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-                val videoOkHttpClient =
-                    provideVideoOkHttpClient(
-                        proxy = getOrNull<Proxy>(),
-                        arbitrator = getOrNull<NetworkArbitrator>(),
-                    )
+                val videoOkHttpClient = get<OkHttpClient>(named(VIDEO_EXTRACTOR_OKHTTP_NAME))
                 VideoCompanionEngine(
                     context = appContext,
                     scope = processScope,
@@ -346,6 +346,10 @@ private val mediaServiceModule =
                         processScope.launch {
                             dataStoreManager.setVideoQuality(preference.toStorageValue())
                         }
+                    },
+                    onClientRejected = { assetId, clientProfile ->
+                        getOrNull<(String, String?) -> Unit>(named(VIDEO_CLIENT_REFUSAL_HOOK))
+                            ?.invoke(assetId, clientProfile)
                     },
                 )
             } binds arrayOf(VideoCompanionController::class)
@@ -1335,26 +1339,24 @@ private fun provideHttpDataSourceFactory(
     )
 }
 
+const val VIDEO_EXTRACTOR_OKHTTP_NAME = "video_extractor_okhttp"
+const val VIDEO_CLIENT_REFUSAL_HOOK = "video_client_refusal_hook"
+
 @UnstableApi
-private fun provideVideoOkHttpClient(
-    proxy: Proxy?,
-    arbitrator: NetworkArbitrator?,
-): OkHttpClient {
-    val builder =
-        OkHttpClient
-            .Builder()
-            .dispatcher(Dispatcher())
-            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-            .connectTimeout(8.seconds)
-            .readTimeout(10.seconds)
-            .writeTimeout(10.seconds)
-            .retryOnConnectionFailure(true)
-            .proxy(proxy)
-    if (arbitrator != null) {
-        builder.addInterceptor(ArbitrationInterceptor(arbitrator, defaultClass = TrafficClass.P1_TRANSITION_MEDIA))
-    }
-    return builder.build()
-}
+private fun provideVideoOkHttpClient(proxy: Proxy?): OkHttpClient =
+    OkHttpClient
+        .Builder()
+        .dispatcher(
+            Dispatcher().apply {
+                maxRequestsPerHost = 16
+            },
+        ).connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        .connectTimeout(20.seconds)
+        .readTimeout(30.seconds)
+        .writeTimeout(30.seconds)
+        .retryOnConnectionFailure(true)
+        .proxy(proxy)
+        .build()
 
 @UnstableApi
 internal fun isUnmeteredNetwork(context: Context): Boolean {

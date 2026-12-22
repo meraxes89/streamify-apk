@@ -108,6 +108,12 @@ interface VideoStreamExtractor {
         noLogIn: Boolean = false,
         preferredAudioLanguage: String? = null,
     ): Result<YouTube.PlayerClientResult>
+
+    /** Records a terminal CDN refusal (403/404/410) for [profileId] and refreshes player configs if supported. */
+    suspend fun onVideoRefused(
+        videoId: String,
+        profileId: String?,
+    ) = Unit
 }
 
 /**
