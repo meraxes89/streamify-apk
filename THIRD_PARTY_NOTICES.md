@@ -33,6 +33,16 @@ and update procedure.
 - **License:** GNU General Public License v3.0 (GPL-3.0); see [`core/LICENSE`](core/LICENSE)
 - **Location:** `core/` (`common`, `data`, `domain`, `media/*`, `service/*`)
 
+## vivizzz007/vivi-music (lyrics providers)
+
+- **Project:** [vivizzz007/vivi-music](https://github.com/vivizzz007/vivi-music)
+- **Pinned upstream commit:** `59f6148d93acd6ee9f2efee02407ef9f24db710d`
+- **License:** GNU General Public License v3.0 (GPL-3.0); see `LICENSE` in the upstream repository. Adapted files retain their per-file GPL-3.0 notices; this combined work is distributed under AGPL-3.0-or-later per the GPLv3 section 13 combination permission. (Maintainer confirmation of this wording is a merge gate — see the PR description.)
+- **Files adapted:**
+  - `composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/lyrics/KrcLyrics.kt` — KuGou KRC decode/word conversion, adapted from upstream `lyricsProvider/.../kugou/KuGou.kt`
+  - `composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/lyrics/LrcCxLyricsProvider.kt` — api.lrc.cx search/selection, adapted from upstream `LrcCxLyricsProvider.kt`
+  - `composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/lyrics/PaxsenixLyricsProvider.kt` — Paxsenix lyrics-response field handling and syllable conversion, adapted from upstream `lyricsProvider/.../paxsenix/Paxsenix.kt` (track search rewritten against Apple's keyless iTunes Search API; upstream's scraped Apple JWT search is **not** used)
+
 ### MIT License (Ponytail)
 
 ```
