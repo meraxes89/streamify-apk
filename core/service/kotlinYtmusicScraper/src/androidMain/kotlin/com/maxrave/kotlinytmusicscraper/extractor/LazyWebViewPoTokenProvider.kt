@@ -404,80 +404,77 @@ private class WebViewBotGuardMinter private constructor(
                         loadDataWithBaseURL(BASE_URL, PO_TOKEN_HTML, "text/html", "UTF-8", null)
                     }
                 }
-            pageLoaded.await()
-            if (holder.isDead) {
-                holder.close()
-                throw IllegalStateException("WebView render process died during init")
-            }
-            val initKey = "init_${System.nanoTime()}"
-            val initDeferred = CompletableDeferred<String?>()
-            holder.pending[initKey] = initDeferred
-            val challengeJson =
-                JSONObject()
-                    .put("globalName", challenge.globalName)
-                    .put("program", challenge.program)
-                    .put(
-                        "interpreterJavascript",
-                        JSONObject().put("privateDoNotAccessOrElseSafeScriptWrappedValue", challenge.interpreterJs),
-                    ).toString()
-            val initJs =
-                """
-                (function() {
-                    runBotGuard($challengeJson).then(function(res) {
-                        window.__bgSignal = res.webPoSignalOutput;
-                        $JS_BRIDGE.onInitResult('$initKey', res.botguardResponse || '');
-                    }).catch(function() {
-                        $JS_BRIDGE.onInitResult('$initKey', null);
-                    });
-                })();
-                """.trimIndent()
-            withContext(mainDispatcher) {
-                wv.evaluateJavascript(initJs, null)
-            }
-            val bgResponse = initDeferred.await() ?: run {
-                holder.close()
-                throw IllegalStateException("BotGuard init failed")
-            }
-            val (integrityToken, ttlSeconds) =
-                integrityTokenProvider(bgResponse) ?: run {
-                    holder.close()
-                    throw IllegalStateException("Integrity token unavailable")
+            return try {
+                pageLoaded.await()
+                if (holder.isDead) {
+                    throw IllegalStateException("WebView render process died during init")
                 }
-            val effectiveLifetimeSec = (ttlSeconds - EXPIRY_MARGIN_SECONDS).coerceAtLeast(MIN_LIFETIME_SECONDS)
-            holder.expiresAtMs = nowMs() + effectiveLifetimeSec * 1_000L
-
-            val minterKey = "minter_${System.nanoTime()}"
-            val minterDeferred = CompletableDeferred<String?>()
-            holder.pending[minterKey] = minterDeferred
-            val safeIntegrity = JSONObject.quote(integrityToken)
-            val createMinterJs =
-                """
-                (function() {
-                    try {
-                        var b64 = $safeIntegrity.replace(/-/g, '+').replace(/_/g, '/');
-                        while (b64.length % 4) b64 += '=';
-                        var raw = atob(b64);
-                        var tokenBytes = new Uint8Array(raw.length);
-                        for (var j = 0; j < raw.length; j++) tokenBytes[j] = raw.charCodeAt(j);
-                        createPoTokenMinter(window.__bgSignal, tokenBytes).then(function() {
-                            $JS_BRIDGE.onMinterResult('$minterKey', 'OK');
-                        }).catch(function(e) {
-                            $JS_BRIDGE.onMinterResult('$minterKey', 'ERR:' + (e && e.message ? e.message : e));
+                val initKey = "init_${System.nanoTime()}"
+                val initDeferred = CompletableDeferred<String?>()
+                holder.pending[initKey] = initDeferred
+                val challengeJson =
+                    JSONObject()
+                        .put("globalName", challenge.globalName)
+                        .put("program", challenge.program)
+                        .put(
+                            "interpreterJavascript",
+                            JSONObject().put("privateDoNotAccessOrElseSafeScriptWrappedValue", challenge.interpreterJs),
+                        ).toString()
+                val initJs =
+                    """
+                    (function() {
+                        runBotGuard($challengeJson).then(function(res) {
+                            window.__bgSignal = res.webPoSignalOutput;
+                            $JS_BRIDGE.onInitResult('$initKey', res.botguardResponse || '');
+                        }).catch(function() {
+                            $JS_BRIDGE.onInitResult('$initKey', null);
                         });
-                    } catch (e) {
-                        $JS_BRIDGE.onMinterResult('$minterKey', 'ERR:' + (e && e.message ? e.message : e));
-                    }
-                })();
-                """.trimIndent()
-            withContext(mainDispatcher) {
-                wv.evaluateJavascript(createMinterJs, null)
-            }
-            val minterResult = minterDeferred.await()
-            if (minterResult != "OK") {
+                    })();
+                    """.trimIndent()
+                withContext(mainDispatcher) {
+                    wv.evaluateJavascript(initJs, null)
+                }
+                val bgResponse = initDeferred.await() ?: throw IllegalStateException("BotGuard init failed")
+                val (integrityToken, ttlSeconds) =
+                    integrityTokenProvider(bgResponse) ?: throw IllegalStateException("Integrity token unavailable")
+                val effectiveLifetimeSec = (ttlSeconds - EXPIRY_MARGIN_SECONDS).coerceAtLeast(MIN_LIFETIME_SECONDS)
+                holder.expiresAtMs = nowMs() + effectiveLifetimeSec * 1_000L
+
+                val minterKey = "minter_${System.nanoTime()}"
+                val minterDeferred = CompletableDeferred<String?>()
+                holder.pending[minterKey] = minterDeferred
+                val safeIntegrity = JSONObject.quote(integrityToken)
+                val createMinterJs =
+                    """
+                    (function() {
+                        try {
+                            var b64 = $safeIntegrity.replace(/-/g, '+').replace(/_/g, '/');
+                            while (b64.length % 4) b64 += '=';
+                            var raw = atob(b64);
+                            var tokenBytes = new Uint8Array(raw.length);
+                            for (var j = 0; j < raw.length; j++) tokenBytes[j] = raw.charCodeAt(j);
+                            createPoTokenMinter(window.__bgSignal, tokenBytes).then(function() {
+                                $JS_BRIDGE.onMinterResult('$minterKey', 'OK');
+                            }).catch(function(e) {
+                                $JS_BRIDGE.onMinterResult('$minterKey', 'ERR:' + (e && e.message ? e.message : e));
+                            });
+                        } catch (e) {
+                            $JS_BRIDGE.onMinterResult('$minterKey', 'ERR:' + (e && e.message ? e.message : e));
+                        }
+                    })();
+                    """.trimIndent()
+                withContext(mainDispatcher) {
+                    wv.evaluateJavascript(createMinterJs, null)
+                }
+                val minterResult = minterDeferred.await()
+                if (minterResult != "OK") {
+                    throw IllegalStateException("createPoTokenMinter failed: $minterResult")
+                }
+                holder
+            } catch (t: Throwable) {
                 holder.close()
-                throw IllegalStateException("createPoTokenMinter failed: $minterResult")
+                throw t
             }
-            return holder
         }
     }
 }

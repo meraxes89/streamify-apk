@@ -225,7 +225,7 @@ class InnerTubeXVideoExtractor(
     }
 
     /** Records a refused profile for [videoId] and refreshes player configs on CDN rejection. */
-    suspend fun onVideoRefused(
+    override suspend fun onVideoRefused(
         videoId: String,
         profileId: String?,
     ) {
@@ -234,11 +234,6 @@ class InnerTubeXVideoExtractor(
                 System.currentTimeMillis() + EXCLUDE_MS
         }
         runCatching { cipherService.refreshAfterStreamRejection() }
-    }
-
-    /** Clears per-video exclusion memory (e.g., after account/session change). */
-    fun clearExclusions() {
-        excluded.clear()
     }
 
     private fun excludedFor(videoId: String): Set<String> {

@@ -347,6 +347,10 @@ private val mediaServiceModule =
                             dataStoreManager.setVideoQuality(preference.toStorageValue())
                         }
                     },
+                    onClientRejected = { assetId, clientProfile ->
+                        getOrNull<(String, String?) -> Unit>(named(VIDEO_CLIENT_REFUSAL_HOOK))
+                            ?.invoke(assetId, clientProfile)
+                    },
                 )
             } binds arrayOf(VideoCompanionController::class)
         }
@@ -1336,6 +1340,7 @@ private fun provideHttpDataSourceFactory(
 }
 
 const val VIDEO_EXTRACTOR_OKHTTP_NAME = "video_extractor_okhttp"
+const val VIDEO_CLIENT_REFUSAL_HOOK = "video_client_refusal_hook"
 
 @UnstableApi
 private fun provideVideoOkHttpClient(proxy: Proxy?): OkHttpClient =

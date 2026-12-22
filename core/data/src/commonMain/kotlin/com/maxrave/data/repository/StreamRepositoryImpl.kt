@@ -1019,13 +1019,13 @@ internal class StreamRepositoryImpl(
         val isLive = response.videoDetails?.isLive == true
         LiveStreamRegistry.recordLiveStatus(videoId, isLive)
         if (isLive) {
-            Logger.w(TAG, "getVideoManifest($videoId): skipping live stream")
+            Logger.w("Stream", "getVideoManifest($videoId): skipping live stream")
             return@withContext null
         }
 
         val streamingData =
             response.streamingData ?: run {
-                Logger.w(TAG, "getVideoManifest($videoId): streamingData is null (client=${client.clientName})")
+                Logger.w("Stream", "getVideoManifest($videoId): streamingData is null (client=${client.clientName})")
                 return@withContext null
             }
         val transport = result.transportSpec ?: VideoTransportSpec.forClient(client)
@@ -1073,7 +1073,7 @@ internal class StreamRepositoryImpl(
                 }.sortedWith(compareByDescending<VideoVariant> { it.height }.thenByDescending { it.fps }.thenByDescending { it.bitrateBps })
         if (variants.isEmpty()) {
             Logger.w(
-                TAG,
+                "Stream",
                 "getVideoManifest($videoId): 0 usable variants client=$clientProfile " +
                     "rawFormats=${allFormats.size} videoCandidates=${videoCandidates.size} " +
                     "rejected=${rejectedAspects.take(6)}",
