@@ -6,6 +6,7 @@ import com.maxrave.kotlinytmusicscraper.extractor.AndroidVideoExtractionRuntime
 import com.maxrave.kotlinytmusicscraper.extractor.DefaultVisitorDataSession
 import com.maxrave.kotlinytmusicscraper.extractor.DirectInnerTubeVideoExtractor
 import com.maxrave.kotlinytmusicscraper.extractor.InnerTubeXVideoExtractor
+import com.maxrave.kotlinytmusicscraper.extractor.LazyWebViewPoTokenProvider
 import com.maxrave.kotlinytmusicscraper.extractor.PoTokenProvider
 import com.maxrave.kotlinytmusicscraper.extractor.PrefsPlayerConfigCacheStore
 import com.maxrave.media3.di.loadMediaService
@@ -46,7 +47,12 @@ actual fun loadMediaService() {
                         initialVisitorData = { youTube.visitorData },
                         fetcher = { youTube.visitorData() },
                     )
-                val poTokenProvider = getOrNull<PoTokenProvider>()
+                val poTokenProvider: PoTokenProvider =
+                    getOrNull<PoTokenProvider>()
+                        ?: LazyWebViewPoTokenProvider(
+                            context = appContext,
+                            httpClient = sharedHttp,
+                        )
                 val extractor =
                     InnerTubeXVideoExtractor(
                         playerCacheDir = File(appContext.filesDir, "innertubex_players"),

@@ -3,6 +3,7 @@ package com.maxrave.kotlinytmusicscraper.extractor
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.SystemClock
+import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -16,6 +17,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
@@ -55,6 +61,23 @@ class LazyWebViewPoTokenProvider(
 
     @Volatile
     private var closed = false
+
+    constructor(
+        context: Context,
+        httpClient: OkHttpClient,
+        timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+        ttlMs: Long = DEFAULT_TTL_MS,
+        nowMs: () -> Long = { SystemClock.elapsedRealtime() },
+        mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
+    ) : this(
+        context = context,
+        challengeProvider = { BotGuardRpcClient(httpClient).createChallenge() },
+        integrityTokenProvider = { bgResponse -> BotGuardRpcClient(httpClient).fetchIntegrityToken(bgResponse) },
+        timeoutMs = timeoutMs,
+        ttlMs = ttlMs,
+        nowMs = nowMs,
+        mainDispatcher = mainDispatcher,
+    )
 
     constructor(
         context: Context,
@@ -186,7 +209,12 @@ private class WebViewBotGuardMinter private constructor(
             """
             (function() {
                 try {
-                    var bytes = obtainPoToken(window.__bgSignal, $safeToken, new TextEncoder().encode($safeId));
+                    var b64 = $safeToken.replace(/-/g, '+').replace(/_/g, '/');
+                    while (b64.length % 4) b64 += '=';
+                    var raw = atob(b64);
+                    var tokenBytes = new Uint8Array(raw.length);
+                    for (var j = 0; j < raw.length; j++) tokenBytes[j] = raw.charCodeAt(j);
+                    var bytes = obtainPoToken(window.__bgSignal, tokenBytes, new TextEncoder().encode($safeId));
                     var binary = '';
                     for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
                     $JS_BRIDGE.onMintResult('$key', btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''));
@@ -284,6 +312,99 @@ private class WebViewBotGuardMinter private constructor(
             val integrity = integrityTokenProvider(bgResponse) ?: throw IllegalStateException("Integrity token unavailable")
             created.integrityToken = integrity
             return created
+        }
+    }
+}
+
+/**
+ * Minimal BotGuard Waa RPC client sharing the app's DI [OkHttpClient].
+ * Always executes network I/O on [Dispatchers.IO].
+ */
+class BotGuardRpcClient(
+    private val httpClient: OkHttpClient,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    suspend fun createChallenge(): BotGuardChallenge? =
+        withContext(ioDispatcher) {
+            val body = postWaa(CREATE_URL, "[\"$REQUEST_KEY\"]") ?: return@withContext null
+            parseBotGuardChallenge(body)
+        }
+
+    suspend fun fetchIntegrityToken(botguardResponse: String): String? =
+        withContext(ioDispatcher) {
+            val quoted = JSONObject.quote(botguardResponse)
+            val body = postWaa(GENERATE_IT_URL, "[\"$REQUEST_KEY\", $quoted]") ?: return@withContext null
+            parseIntegrityToken(body)?.first
+        }
+
+    private fun postWaa(
+        url: String,
+        jsonPayload: String,
+    ): String? {
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .header("Content-Type", "application/json+protobuf")
+                .header("Origin", "https://www.youtube.com")
+                .header("Referer", "https://www.youtube.com/")
+                .header("User-Agent", USER_AGENT)
+                .post(jsonPayload.toRequestBody(MEDIA_TYPE))
+                .build()
+        return httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            response.body.string().takeIf { it.isNotBlank() }
+        }
+    }
+
+    companion object {
+        private const val REQUEST_KEY = "O43z0dpjhgX20SCx4KAo"
+        private const val CREATE_URL = "https://www.youtube.com/api/jnn/v1/Create"
+        private const val GENERATE_IT_URL = "https://www.youtube.com/api/jnn/v1/GenerateIT"
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        private val MEDIA_TYPE = "application/json+protobuf".toMediaType()
+
+        fun parseBotGuardChallenge(rawJson: String): BotGuardChallenge? =
+            runCatching {
+                val scrambled = JSONArray(rawJson)
+                val challengeArray =
+                    if (scrambled.length() > 1 && scrambled.opt(1) is String) {
+                        JSONArray(descrambleChallenge(scrambled.getString(1)))
+                    } else {
+                        scrambled.getJSONArray(0)
+                    }
+                val interpreterArr = challengeArray.optJSONArray(1) ?: return@runCatching null
+                var interpreterJs: String? = null
+                for (i in 0 until interpreterArr.length()) {
+                    val value = interpreterArr.opt(i)
+                    if (value is String && value.isNotEmpty()) {
+                        interpreterJs = value
+                        break
+                    }
+                }
+                val js = interpreterJs ?: return@runCatching null
+                BotGuardChallenge(
+                    globalName = challengeArray.getString(5),
+                    program = challengeArray.getString(4),
+                    interpreterJs = js,
+                )
+            }.getOrNull()
+
+        fun parseIntegrityToken(rawJson: String): Pair<String, Long>? =
+            runCatching {
+                val arr = JSONArray(rawJson)
+                val token = arr.getString(0).takeIf { it.isNotBlank() } ?: return@runCatching null
+                val ttlSeconds = arr.optLong(1, 0L)
+                token to ttlSeconds
+            }.getOrNull()
+
+        private fun descrambleChallenge(scrambled: String): String {
+            val normalized = scrambled.replace('-', '+').replace('_', '/')
+            val decoded = Base64.decode(normalized, Base64.DEFAULT)
+            val descrambled = ByteArray(decoded.size) { i -> (decoded[i].toInt() + 97).toByte() }
+            return String(descrambled, Charsets.UTF_8)
         }
     }
 }
