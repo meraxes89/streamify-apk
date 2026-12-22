@@ -5,8 +5,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -153,29 +157,82 @@ internal class LyricsRepository(
         }
 
     /**
-     * The first word-synced result in [racing] order; failing that, the first
-     * line-synced one; failing that, the first plain one. Without
-     * [prioritizeSyllableSync], the first timed result wins outright.
+     * The first word-synced result to arrive; failing that, the
+     * highest-priority line-synced one; failing that, the first plain one.
+     *
+     * With [prioritizeSyllableSync] a word-timed answer preempts everything,
+     * whatever its ladder position, and the first line-synced answer starts
+     * one bounded [WORD_GRACE_MS] window in which a later word-timed answer
+     * can still win. Without it, answers are taken strictly in [racing]
+     * order, so a fast low-priority source never preempts a pending
+     * higher-priority one. GENIUS is skipped once any fallback exists.
      */
     internal suspend fun pick(
         racing: List<Pair<LyricsSource, suspend () -> Result?>>,
         prioritizeSyllableSync: Boolean,
     ): Result? {
-        var lineSynced: Result? = null
-        var plain: Result? = null
-        for ((source, await) in racing) {
-            if ((lineSynced ?: plain) != null && source == LyricsSource.GENIUS) continue
+        if (!prioritizeSyllableSync) return pickInOrder(racing)
 
-            val found = runCatching { await() }.getOrNull() ?: continue
-            if (found.lines.any { it.isWordSynced }) return found
-            if (found.lines.any { it.timeMs > 0 }) {
-                if (!prioritizeSyllableSync) return found
-                if (lineSynced == null) lineSynced = found
-            } else if (plain == null) {
-                plain = found
+        return coroutineScope {
+            // `null` is the grace-window sentinel: a LINE answer is held but a
+            // word-timed one may still arrive inside the window.
+            val arrivals = Channel<Pair<Int, Result?>?>(Channel.UNLIMITED)
+            val jobs =
+                racing.mapIndexed { index, (_, await) ->
+                    launch {
+                        arrivals.send(index to runCatching { await() }.getOrNull())
+                    }
+                }
+            var graceTimer: Job? = null
+            var lineSynced: Result? = null
+            var lineIndex = Int.MAX_VALUE
+            var plain: Result? = null
+            try {
+                var remaining = racing.size
+                while (remaining > 0) {
+                    val (index, found) = arrivals.receive() ?: return@coroutineScope lineSynced ?: plain
+                    remaining--
+                    if (found == null) continue
+                    val source = racing[index].first
+                    if ((lineSynced ?: plain) != null && source == LyricsSource.GENIUS) continue
+
+                    if (found.lines.any { it.isWordSynced }) return@coroutineScope found
+                    if (found.lines.any { it.timeMs > 0 }) {
+                        if (lineSynced == null || index < lineIndex) {
+                            lineSynced = found
+                            lineIndex = index
+                        }
+                        if (graceTimer == null) {
+                            graceTimer =
+                                launch {
+                                    delay(WORD_GRACE_MS)
+                                    arrivals.send(null)
+                                }
+                        }
+                    } else if (plain == null) {
+                        plain = found
+                    }
+                }
+                lineSynced ?: plain
+            } finally {
+                graceTimer?.cancel()
+                jobs.forEach { it.cancel() }
+                arrivals.close()
             }
         }
-        return lineSynced ?: plain
+    }
+
+    /** Strict ladder order: the first timed answer wins, plain text only fills a total miss. */
+    private suspend fun pickInOrder(racing: List<Pair<LyricsSource, suspend () -> Result?>>): Result? {
+        var plain: Result? = null
+        for ((source, await) in racing) {
+            if ((plain) != null && source == LyricsSource.GENIUS) continue
+
+            val found = runCatching { await() }.getOrNull() ?: continue
+            if (found.lines.any { it.timeMs > 0 }) return found
+            if (plain == null) plain = found
+        }
+        return plain
     }
 
     private suspend fun fetch(
@@ -353,6 +410,9 @@ internal class LyricsRepository(
     companion object {
         private const val IDENTIFY_TIMEOUT_MS = 2_500L
         private const val REMEMBERED_ISRCS = 100
+
+        /** How long a held line-synced answer waits for a word-timed one. */
+        internal const val WORD_GRACE_MS = 1_500L
 
         private fun defaultIdentify(http: LyricsHttp): suspend (LyricsQuery) -> BiniLyricsProvider.Hit? =
             { query -> BiniLyricsProvider.identify(query.copy(isrc = null), http) }

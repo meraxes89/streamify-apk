@@ -2461,8 +2461,15 @@ class SharedViewModel(
                                 ),
                         )
                     }
-                    // Save lyrics to database
+                    // Save lyrics to database, but never downgrade a cached word-synced
+                    // sheet to a line-synced one: a later line-only provider answer must
+                    // not erase timings an earlier run already found.
                     viewModelScope.launch {
+                        val existing =
+                            runCatching { lyricsCanvasRepository.getSavedLyrics(videoId).first() }.getOrNull()
+                        if (existing?.syncType == "RICH_SYNCED" && lyrics.syncType != "RICH_SYNCED") {
+                            return@launch
+                        }
                         lyricsCanvasRepository.insertLyrics(
                             LyricsEntity(
                                 videoId = videoId,
