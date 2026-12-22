@@ -49,7 +49,7 @@ class LyricsProviderLadderTest {
     // ── LRCLIB ───────────────────────────────────────────────────────────────
 
     @Test
-    fun lrclibExactHitAvoidsTheFuzzySearchCall() =
+    fun lrclibExactLineSyncedHitStillSearchesForAWordSyncedSibling() =
         runTest {
             val factory = MockKtorClientFactory()
             factory.route(
@@ -71,23 +71,38 @@ class LyricsProviderLadderTest {
             assertNotNull(lines)
             assertEquals(2, lines.size)
             assertEquals(1_000L, lines.first().timeMs)
+            // A line-only exact record still costs one search call: a
+            // word-synced sibling is worth one extra request.
+            assertEquals(2, factory.requests.size)
+            assertEquals(
+                "/api/get",
+                factory.requests
+                    .first()
+                    .url.encodedPath,
+            )
+            assertEquals(
+                "/api/search",
+                factory.requests
+                    .last()
+                    .url.encodedPath,
+            )
             // The cleaned title is what the catalogue is keyed on.
             assertEquals(
                 "Blinding Lights",
                 factory.requests
-                    .single()
+                    .first()
                     .url.parameters["track_name"],
             )
             assertEquals(
                 "The Weeknd",
                 factory.requests
-                    .single()
+                    .first()
                     .url.parameters["artist_name"],
             )
             assertEquals(
                 "200",
                 factory.requests
-                    .single()
+                    .first()
                     .url.parameters["duration"],
             )
         }
@@ -101,6 +116,7 @@ class LyricsProviderLadderTest {
                 pathPrefix = "/api/get",
                 body = """{"syncedLyrics":"[00:01.00]Cleaned"}""",
             )
+            factory.route(host = "lrclib.net", pathPrefix = "/api/search", body = """[]""")
 
             val lines =
                 LrcLibLyrics
@@ -114,7 +130,7 @@ class LyricsProviderLadderTest {
                     )?.lines
 
             assertNotNull(lines)
-            val request = factory.requests.single()
+            val request = factory.requests.first()
             assertEquals("Blinding Lights", request.url.parameters["track_name"])
             assertEquals("The Weeknd - Topic", request.url.parameters["artist_name"])
         }
@@ -135,9 +151,9 @@ class LyricsProviderLadderTest {
                 pathPrefix = "/api/search",
                 body =
                     """[
-                        {"syncedLyrics":"[00:01.00]Far duration","duration":420.0},
-                        {"syncedLyrics":"[00:02.00]Closest duration","duration":203.0},
-                        {"syncedLyrics":"","duration":200.0}
+                        {"trackName":"Blinding Lights","artistName":"The Weeknd","syncedLyrics":"[00:01.00]Far duration","duration":420.0},
+                        {"trackName":"Blinding Lights","artistName":"The Weeknd","syncedLyrics":"[00:02.00]Closest duration","duration":203.0},
+                        {"trackName":"Blinding Lights","artistName":"The Weeknd","syncedLyrics":"","duration":200.0}
                     ]""",
             )
 

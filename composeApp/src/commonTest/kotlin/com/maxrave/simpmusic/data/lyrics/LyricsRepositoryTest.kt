@@ -169,7 +169,7 @@ class LyricsRepositoryTest {
     // ── Race + dedup + identify ──────────────────────────────────────────────
 
     @Test
-    fun racingSourcesAreAwaitedInPriorityOrderNotFinishOrder() =
+    fun withoutSyllablePriorityTheLadderOrderDecidesTheRace() =
         runTest {
             val repo =
                 repository(
@@ -193,10 +193,13 @@ class LyricsRepositoryTest {
                     durationMs = 180_000L,
                     sources = setOf(LyricsSource.BINI_LYRICS, LyricsSource.LRCLIB),
                     order = listOf(LyricsSource.BINI_LYRICS, LyricsSource.LRCLIB),
-                    prioritizeSyllableSync = true,
+                    // Priority off: strict ladder order, so the first source's
+                    // line-synced answer wins even though a word-synced one is
+                    // racing right behind it.
+                    prioritizeSyllableSync = false,
                 )
             assertNotNull(picked)
-            assertEquals(LyricsSource.LRCLIB, picked.source)
+            assertEquals(LyricsSource.BINI_LYRICS, picked.source)
         }
 
     @Test

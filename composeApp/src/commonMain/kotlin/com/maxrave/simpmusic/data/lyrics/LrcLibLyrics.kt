@@ -19,9 +19,9 @@ import kotlin.math.abs
  * Selection, in order: a word-timed exact record; a word-timed search
  * record that passes [LyricsMatchGate]; the exact record itself (the
  * exact call is its own gate — the server matched on title + artist +
- * duration); a gate-passing line-synced search record closest in length;
- * finally the closest ungated search record, so the catalogue's most
- * reliable rung never goes silent over a metadata nit.
+ * duration); a gate-passing line-synced search record closest in length.
+ * An ungated search record is never returned: the wrong edit's words sung
+ * in time are worse than an honest miss.
  */
 internal object LrcLibLyrics {
     private const val BASE = "https://lrclib.net/api"
@@ -58,15 +58,9 @@ internal object LrcLibLyrics {
 
         if (exactHit != null) return exactHit
 
-        gated
+        return gated
             .filter { LyricsMatchGate.tierOf(it.lines) == SyncTier.LINE }
             .minByOrNull { durationDistance(it, seconds) }
-            ?.let { return it }
-
-        return searchHits
-            .filter { LyricsMatchGate.tierOf(it.lines) == SyncTier.LINE }
-            .minByOrNull { durationDistance(it, seconds) }
-            ?.let { it.copy(candidate = null) }
     }
 
     private fun durationDistance(
