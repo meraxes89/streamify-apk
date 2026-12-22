@@ -53,6 +53,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       run_android: ${{ steps.filter.outputs.core == 'true' || steps.filter.outputs.android == 'true' || steps.filter.outputs.root_ci == 'true' || github.event_name != 'pull_request' }}
+      run_vivo: ${{ steps.filter.outputs.vivo == 'true' || steps.filter.outputs.root_ci == 'true' || github.event_name != 'pull_request' }}
       run_desktop: ${{ steps.filter.outputs.core == 'true' || steps.filter.outputs.desktop == 'true' || steps.filter.outputs.root_ci == 'true' || github.event_name != 'pull_request' }}
       run_wasm: ${{ steps.filter.outputs.wasm == 'true' || steps.filter.outputs.root_ci == 'true' || github.event_name != 'pull_request' }}
       run_supabase: ${{ steps.filter.outputs.supabase == 'true' || steps.filter.outputs.root_ci == 'true' || github.event_name != 'pull_request' }}
@@ -98,6 +99,9 @@ jobs:
               - 'streamify-modules/**'
               - 'cast/**'
               - 'lastfm/**'
+              - '.github/workflows/_ci-android.yml'
+            vivo:
+              - 'vivoAndroidApp/**'
               - '.github/workflows/_ci-android.yml'
             desktop:
               - 'desktopApp/**'
@@ -278,6 +282,9 @@ jobs:
       needs.preflight.result == 'success' &&
       needs.preflight.outputs.run_android == 'true'
     uses: ./.github/workflows/_ci-android.yml
+    with:
+      build_standard: true
+      build_vivo: ${{ needs.preflight.outputs.run_vivo == 'true' }}
 
   # NOTE: the minified-emulator test tiers (Trap 4) intentionally do NOT run
   # in this hub anymore — not on PRs, merge_group, or push to main. Both
