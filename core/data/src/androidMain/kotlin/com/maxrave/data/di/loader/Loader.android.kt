@@ -9,6 +9,7 @@ import com.maxrave.kotlinytmusicscraper.extractor.InnerTubeXVideoExtractor
 import com.maxrave.kotlinytmusicscraper.extractor.LazyWebViewPoTokenProvider
 import com.maxrave.kotlinytmusicscraper.extractor.PoTokenProvider
 import com.maxrave.kotlinytmusicscraper.extractor.PrefsPlayerConfigCacheStore
+import com.maxrave.media3.di.VIDEO_EXTRACTOR_OKHTTP_NAME
 import com.maxrave.media3.di.loadMediaService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +42,7 @@ actual fun loadMediaService() {
                 val youTube = get<YouTube>()
                 val processScope = getOrNull<CoroutineScope>(named(PROCESS_SCOPE))
                 val ioScope = CoroutineScope(SupervisorJob(processScope?.coroutineContext?.get(Job)) + Dispatchers.IO)
-                val sharedHttp = getOrNull<OkHttpClient>(named("root_okhttp")) ?: OkHttpClient()
+                val extractorHttp = getOrNull<OkHttpClient>(named(VIDEO_EXTRACTOR_OKHTTP_NAME)) ?: OkHttpClient()
                 val visitorSession =
                     DefaultVisitorDataSession(
                         initialVisitorData = { youTube.visitorData },
@@ -51,7 +52,7 @@ actual fun loadMediaService() {
                     getOrNull<PoTokenProvider>()
                         ?: LazyWebViewPoTokenProvider(
                             context = appContext,
-                            httpClient = sharedHttp,
+                            httpClient = extractorHttp,
                         )
                 val extractor =
                     InnerTubeXVideoExtractor(
@@ -61,7 +62,7 @@ actual fun loadMediaService() {
                         cookieProvider = { youTube.cookie },
                         visitorDataProvider = { visitorSession.ensureVisitorData().takeIf { it.isNotBlank() } },
                         localeProvider = { youTube.locale.gl to youTube.locale.hl },
-                        okHttpClient = sharedHttp,
+                        okHttpClient = extractorHttp,
                     )
                 AndroidVideoExtractionRuntime(
                     extractor = extractor,
