@@ -239,3 +239,11 @@
 }
 -dontwarn com.sun.jna.**
 -keep class com.ionspin.kotlin.crypto.** { *; }
+
+# InnerTubeX v0.7.0, QuickJS, Ktor, and WebView BotGuard JS bridges (BitChord parity)
+-keep class com.metrolist.** { *; }
+-keep class com.dokar.quickjs.** { *; }
+-keep class io.ktor.** { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

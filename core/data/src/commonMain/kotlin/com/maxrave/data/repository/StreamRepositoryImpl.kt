@@ -1018,9 +1018,16 @@ internal class StreamRepositoryImpl(
         val client = result.client
         val isLive = response.videoDetails?.isLive == true
         LiveStreamRegistry.recordLiveStatus(videoId, isLive)
-        if (isLive) return@withContext null
+        if (isLive) {
+            Logger.w(TAG, "getVideoManifest($videoId): skipping live stream")
+            return@withContext null
+        }
 
-        val streamingData = response.streamingData ?: return@withContext null
+        val streamingData =
+            response.streamingData ?: run {
+                Logger.w(TAG, "getVideoManifest($videoId): streamingData is null (client=${client.clientName})")
+                return@withContext null
+            }
         val transport = result.transportSpec ?: VideoTransportSpec.forClient(client)
         val clientProfile = transport.clientName.takeIf { it.isNotBlank() } ?: "DEFAULT"
         val requestHeaders =
@@ -1033,18 +1040,26 @@ internal class StreamRepositoryImpl(
             streamingData.adaptiveFormats?.let(::addAll)
             streamingData.formats?.let(::addAll)
         }
+        val rejectedAspects = mutableListOf<String>()
+        val videoCandidates =
+            allFormats.filter { !it.isAudio && !it.url.isNullOrEmpty() && (it.height ?: 0) > 0 }
         val variants =
-            allFormats
-                .filter { !it.isAudio && !it.url.isNullOrEmpty() && (it.height ?: 0) > 0 }
+            videoCandidates
                 .mapNotNull { format ->
                     val url = format.url ?: return@mapNotNull null
                     val width = format.width ?: 0
                     val height = format.height ?: 0
-                    if (width <= 0 || height <= 0) return@mapNotNull null
+                    if (width <= 0 || height <= 0) {
+                        rejectedAspects += "${width}x$height(invalid)"
+                        return@mapNotNull null
+                    }
                     // Reject static 1:1 album-cover streams (BitChord MIN_VIDEO_ASPECT guard) while
                     // still permitting intentional vertical 9:16 portrait videos (Shorts/Canvas).
                     val aspect = width.toFloat() / height.toFloat()
-                    if (aspect in 0.85f..1.19f) return@mapNotNull null
+                    if (aspect in 0.85f..1.19f) {
+                        rejectedAspects += "${width}x$height(aspect=${((aspect * 100).toInt() / 100f)})"
+                        return@mapNotNull null
+                    }
                     VideoVariant(
                         itag = format.itag,
                         url = url,
@@ -1056,7 +1071,15 @@ internal class StreamRepositoryImpl(
                         bitrateBps = format.bitrate,
                     )
                 }.sortedWith(compareByDescending<VideoVariant> { it.height }.thenByDescending { it.fps }.thenByDescending { it.bitrateBps })
-        if (variants.isEmpty()) return@withContext null
+        if (variants.isEmpty()) {
+            Logger.w(
+                TAG,
+                "getVideoManifest($videoId): 0 usable variants client=$clientProfile " +
+                    "rawFormats=${allFormats.size} videoCandidates=${videoCandidates.size} " +
+                    "rejected=${rejectedAspects.take(6)}",
+            )
+            return@withContext null
+        }
 
         val durationMs =
             response.videoDetails
