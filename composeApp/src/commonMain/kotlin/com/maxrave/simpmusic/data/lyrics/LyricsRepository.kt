@@ -9,7 +9,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -175,28 +177,55 @@ internal class LyricsRepository(
 
         return coroutineScope {
             // `null` is the grace-window sentinel: a LINE answer is held but a
-            // word-timed one may still arrive inside the window.
+            // word-timed one may still arrive inside the window. The channel is
+            // UNLIMITED so a loser's arrival never blocks, and it is never
+            // closed: closing it while cancelled sources are still unwinding
+            // makes their send throw out of its launch and crashes the lookup
+            // instead of losing it.
             val arrivals = Channel<Pair<Int, Result?>?>(Channel.UNLIMITED)
             val jobs =
                 racing.mapIndexed { index, (_, await) ->
                     launch {
-                        arrivals.send(index to runCatching { await() }.getOrNull())
+                        val result =
+                            try {
+                                await()
+                            } catch (cancelled: CancellationException) {
+                                // The lookup itself was cancelled: propagate
+                                // instead of scoring this source as a miss.
+                                currentCoroutineContext().ensureActive()
+                                null
+                            } catch (_: Throwable) {
+                                null
+                            }
+                        // trySend never suspends and never throws on a channel
+                        // nobody closed — exactly why it, not send, belongs here.
+                        arrivals.trySend(index to result)
                     }
                 }
             var graceTimer: Job? = null
             var lineSynced: Result? = null
             var lineIndex = Int.MAX_VALUE
             var plain: Result? = null
+            var winner: Result? = null
             try {
                 var remaining = racing.size
                 while (remaining > 0) {
-                    val (index, found) = arrivals.receive() ?: return@coroutineScope lineSynced ?: plain
+                    val arrival = arrivals.receive()
+                    // The grace window closed on a held line-synced answer.
+                    if (arrival == null) {
+                        winner = lineSynced ?: plain
+                        break
+                    }
+                    val (index, found) = arrival
                     remaining--
                     if (found == null) continue
                     val source = racing[index].first
                     if ((lineSynced ?: plain) != null && source == LyricsSource.GENIUS) continue
 
-                    if (found.lines.any { it.isWordSynced }) return@coroutineScope found
+                    if (found.lines.any { it.isWordSynced }) {
+                        winner = found
+                        break
+                    }
                     if (found.lines.any { it.timeMs > 0 }) {
                         if (lineSynced == null || index < lineIndex) {
                             lineSynced = found
@@ -206,18 +235,23 @@ internal class LyricsRepository(
                             graceTimer =
                                 launch {
                                     delay(WORD_GRACE_MS)
-                                    arrivals.send(null)
+                                    arrivals.trySend(null)
                                 }
                         }
                     } else if (plain == null) {
                         plain = found
                     }
                 }
-                lineSynced ?: plain
+                if (winner == null) winner = lineSynced ?: plain
+                // A cancelled lookup never returns a winner, not even the
+                // stale one in hand — the caller must see the cancellation.
+                currentCoroutineContext().ensureActive()
+                winner
             } finally {
+                // Cancelling the timer before the jobs is the whole point: the
+                // grace send raced this cancel from the moment it fired.
                 graceTimer?.cancel()
                 jobs.forEach { it.cancel() }
-                arrivals.close()
             }
         }
     }
@@ -226,12 +260,25 @@ internal class LyricsRepository(
     private suspend fun pickInOrder(racing: List<Pair<LyricsSource, suspend () -> Result?>>): Result? {
         var plain: Result? = null
         for ((source, await) in racing) {
-            if ((plain) != null && source == LyricsSource.GENIUS) continue
+            if (plain != null && source == LyricsSource.GENIUS) continue
 
-            val found = runCatching { await() }.getOrNull() ?: continue
-            if (found.lines.any { it.timeMs > 0 }) return found
+            val found =
+                try {
+                    await()
+                } catch (cancelled: CancellationException) {
+                    // The lookup itself was cancelled: propagate, never a miss.
+                    currentCoroutineContext().ensureActive()
+                    null
+                } catch (_: Throwable) {
+                    null
+                } ?: continue
+            if (found.lines.any { it.timeMs > 0 }) {
+                currentCoroutineContext().ensureActive()
+                return found
+            }
             if (plain == null) plain = found
         }
+        currentCoroutineContext().ensureActive()
         return plain
     }
 
@@ -350,7 +397,13 @@ internal class LyricsRepository(
         if (LyricsSource.BINI_LYRICS !in sequence) return null
         val hit =
             withTimeoutOrNull(IDENTIFY_TIMEOUT_MS) {
-                runCatching { identifyHit(query) }.getOrNull()
+                try {
+                    identifyHit(query)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    null
+                }
             } ?: return null
         rememberIsrc(query.videoId, hit.isrc)
         return hit

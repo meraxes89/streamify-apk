@@ -113,10 +113,13 @@ import com.maxrave.simpmusic.ui.screen.player.content.stripRichSyncTimestamps
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import com.streamify.amazon.catalog.AmazonCatalogApi
 import com.streamify.brain.adapter.createPlatformBrainSegmentWriter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -414,9 +417,14 @@ class SharedViewModel(
                         _remoteEnrichedSong.value = null
                         _remoteLyricsData.value = null
                     } else {
-                        val enriched = runCatching {
-                            songRepository.getSongById(trackId).firstOrNull()
-                        }.getOrNull()
+                        val enriched =
+                            try {
+                                songRepository.getSongById(trackId).firstOrNull()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Throwable) {
+                                null
+                            }
                         _remoteEnrichedSong.value = enriched
                         val remoteTrack = playbackSurface.value.remoteTrack
                         val title = remoteTrack?.title?.ifBlank { enriched?.title.orEmpty() } ?: enriched?.title.orEmpty()
@@ -427,17 +435,24 @@ class SharedViewModel(
                             ?: ((enriched?.durationSeconds ?: 0) * 1000L)
                         if (title.isNotBlank()) {
                             val settings = lyricsLadderSettings.value
-                            val res = runCatching {
-                                lyricsLadderRepository.lyrics(
-                                    videoId = trackId,
-                                    title = title,
-                                    artist = artist,
-                                    durationMs = durationMs,
-                                    sources = settings.enabledSources,
-                                    order = settings.order,
-                                    prioritizeSyllableSync = settings.prioritizeSyllableSync,
-                                )
-                            }.getOrNull()
+                            // Cancellation stays cancellation: a lookup that
+                            // died with its caller is not an honest miss.
+                            val res =
+                                try {
+                                    lyricsLadderRepository.lyrics(
+                                        videoId = trackId,
+                                        title = title,
+                                        artist = artist,
+                                        durationMs = durationMs,
+                                        sources = settings.enabledSources,
+                                        order = settings.order,
+                                        prioritizeSyllableSync = settings.prioritizeSyllableSync,
+                                    )
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Throwable) {
+                                    null
+                                }
                             _remoteLyricsData.value = res?.let { hit ->
                                 NowPlayingScreenData.LyricsData(
                                     lyrics = LyricsMapper.toDomain(hit),
@@ -2463,13 +2478,24 @@ class SharedViewModel(
                     }
                     // Save lyrics to database, but never downgrade a cached word-synced
                     // sheet to a line-synced one: a later line-only provider answer must
-                    // not erase timings an earlier run already found.
+                    // not erase timings an earlier run already found. A second word-synced
+                    // emission and a byte-identical rewrite are skipped too — every skip
+                    // is one less needless Room write.
                     viewModelScope.launch {
-                        val existing =
-                            runCatching { lyricsCanvasRepository.getSavedLyrics(videoId).first() }.getOrNull()
-                        if (existing?.syncType == "RICH_SYNCED" && lyrics.syncType != "RICH_SYNCED") {
-                            return@launch
+                        val existing = savedLyricsOrNull(videoId)
+                        if (existing != null) {
+                            val existingTier = existing.syncType.syncTierRank()
+                            val incomingTier = lyrics.syncType.syncTierRank()
+                            val downgrade = existingTier > incomingTier
+                            val clobbersWordSync =
+                                existingTier == WORD_SYNC_RANK && incomingTier == WORD_SYNC_RANK
+                            val identical =
+                                existing.syncType == lyrics.syncType && existing.lines == lyrics.lines
+                            if (downgrade || clobbersWordSync || identical) return@launch
                         }
+                        // A lookup cancelled between the read and the write
+                        // leaves the cache alone.
+                        currentCoroutineContext().ensureActive()
                         lyricsCanvasRepository.insertLyrics(
                             LyricsEntity(
                                 videoId = videoId,
@@ -2717,8 +2743,7 @@ class SharedViewModel(
         videoId: String,
         durationSeconds: Int,
     ) {
-        val entity =
-            runCatching { lyricsCanvasRepository.getSavedLyrics(videoId).first() }.getOrNull()
+        val entity = savedLyricsOrNull(videoId)
         if (entity != null) {
             val domain = entity.toLyrics()
             updateLyrics(videoId, durationSeconds, domain, false, LyricsProvider.OFFLINE)
@@ -2727,6 +2752,28 @@ class SharedViewModel(
             _nowPlayingScreenData.update { it.copy(lyricsNotFound = true) }
         }
     }
+
+    /**
+     * The saved sheet for [videoId], or null. Room read errors are a miss, but
+     * a cancelled caller stays cancelled: CancellationException is never
+     * swallowed into "no saved lyrics", which used to reach `lyricsNotFound`.
+     */
+    private suspend fun savedLyricsOrNull(videoId: String): LyricsEntity? =
+        try {
+            lyricsCanvasRepository.getSavedLyrics(videoId).first()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+
+    /** How much timing a `syncType` string carries: word > line > none. */
+    private fun String?.syncTierRank(): Int =
+        when (this) {
+            "RICH_SYNCED" -> WORD_SYNC_RANK
+            "LINE_SYNCED" -> 1
+            else -> 0
+        }
 
     /** The ladder's YouTube Music entry, backed by the existing caption fetch. */
     private suspend fun fetchCaptionHit(videoId: String): ProviderHit? {
@@ -3373,6 +3420,9 @@ data class NowPlayingScreenData(
             )
     }
 }
+
+/** The rank `syncTierRank` gives a word-synced (`RICH_SYNCED`) sheet. */
+private const val WORD_SYNC_RANK = 2
 
 data class VoteData(
     val id: String,
