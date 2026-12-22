@@ -1,6 +1,22 @@
 package com.maxrave.data.di.loader
 
+import com.maxrave.common.Config.PROCESS_SCOPE
+import com.maxrave.kotlinytmusicscraper.YouTube
+import com.maxrave.kotlinytmusicscraper.extractor.AndroidVideoExtractionRuntime
+import com.maxrave.kotlinytmusicscraper.extractor.DefaultVisitorDataSession
+import com.maxrave.kotlinytmusicscraper.extractor.DirectInnerTubeVideoExtractor
+import com.maxrave.kotlinytmusicscraper.extractor.InnerTubeXVideoExtractor
+import com.maxrave.kotlinytmusicscraper.extractor.PoTokenProvider
+import com.maxrave.kotlinytmusicscraper.extractor.PrefsPlayerConfigCacheStore
 import com.maxrave.media3.di.loadMediaService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import okhttp3.OkHttpClient
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.qualifier.named
+import java.io.File
 import com.maxrave.data.librarysync.LibrarySyncPhoneRepositoryImpl
 import com.maxrave.data.librarysync.SyncApplier
 import com.maxrave.data.librarysync.SyncEngine
@@ -17,6 +33,43 @@ import org.koin.dsl.module
 
 actual fun loadMediaService() {
     loadMediaService()
+    loadKoinModules(
+        module {
+            single<AndroidVideoExtractionRuntime>(createdAtStart = true) {
+                val appContext = androidContext()
+                val youTube = get<YouTube>()
+                val processScope = getOrNull<CoroutineScope>(named(PROCESS_SCOPE))
+                val ioScope = CoroutineScope(SupervisorJob(processScope?.coroutineContext?.get(Job)) + Dispatchers.IO)
+                val sharedHttp = getOrNull<OkHttpClient>(named("root_okhttp")) ?: OkHttpClient()
+                val visitorSession =
+                    DefaultVisitorDataSession(
+                        initialVisitorData = { youTube.visitorData },
+                        fetcher = { youTube.visitorData() },
+                    )
+                val poTokenProvider = getOrNull<PoTokenProvider>()
+                val extractor =
+                    InnerTubeXVideoExtractor(
+                        playerCacheDir = File(appContext.filesDir, "innertubex_players"),
+                        configStore = PrefsPlayerConfigCacheStore(appContext),
+                        poTokenProvider = poTokenProvider,
+                        cookieProvider = { youTube.cookie },
+                        visitorDataProvider = { visitorSession.ensureVisitorData().takeIf { it.isNotBlank() } },
+                        localeProvider = { youTube.locale.gl to youTube.locale.hl },
+                        okHttpClient = sharedHttp,
+                    )
+                AndroidVideoExtractionRuntime(
+                    extractor = extractor,
+                    visitorData = visitorSession,
+                    poTokenProvider = poTokenProvider,
+                    ioScope = ioScope,
+                ).also { runtime ->
+                    youTube.videoStreamExtractor =
+                        runtime.createTieredExtractor(DirectInnerTubeVideoExtractor(youTube))
+                    runtime.schedulePrewarm()
+                }
+            }
+        },
+    )
 }
 
 actual fun loadLoginSyncModule() {

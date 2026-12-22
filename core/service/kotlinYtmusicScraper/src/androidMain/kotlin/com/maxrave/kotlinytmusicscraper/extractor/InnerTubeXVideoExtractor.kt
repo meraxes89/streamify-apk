@@ -187,6 +187,24 @@ class InnerTubeXVideoExtractor(
             logger = logger,
         )
 
+    private fun ensurePlayerCache() {
+        if (!cacheInitialized && playerCacheDir != null) {
+            playerCacheDir.mkdirs()
+            cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
+            cacheInitialized = true
+        }
+    }
+
+    /** Warms remote player config, EJS cipher solver, and visitor identity off the hot path. */
+    suspend fun prewarm() {
+        ensurePlayerCache()
+        val (gl, hl) = localeProvider()
+        innerTube.cookie = cookieProvider()
+        innerTube.visitorData = visitorDataProvider()
+        innerTube.locale = YouTubeLocale(gl = gl, hl = hl)
+        extractor.prewarm()
+    }
+
     override suspend fun resolveVideoStreams(
         videoId: String,
         skipClients: Set<String>,
@@ -194,11 +212,7 @@ class InnerTubeXVideoExtractor(
         preferredAudioLanguage: String?,
     ): Result<YouTube.PlayerClientResult> =
         runCatching {
-            if (!cacheInitialized && playerCacheDir != null) {
-                playerCacheDir.mkdirs()
-                cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
-                cacheInitialized = true
-            }
+            ensurePlayerCache()
             val (gl, hl) = localeProvider()
             innerTube.cookie = if (noLogIn) null else cookieProvider()
             innerTube.visitorData = visitorDataProvider()
