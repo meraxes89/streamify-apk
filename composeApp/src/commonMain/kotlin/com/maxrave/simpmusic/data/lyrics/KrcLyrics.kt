@@ -8,13 +8,15 @@ import kotlin.io.encoding.Base64
  * `<wordOffsetMs,wordDurMs,0>word` runs. Adapted from vivizzz007/vivi-music's
  * `KuGou.kt` (GPL-3.0; see THIRD_PARTY_NOTICES.md), retargeted at [LyricLine].
  *
- * Every bound is enforced here: the inflate ceiling ([MAX_INFLATED_BYTES]),
- * two-digit minute stamps, monotonic word offsets, and non-negative durations.
+ * Every bound is enforced here, once: the inflate ceiling
+ * ([MAX_INFLATED_BYTES]), the two-digit-minute ceiling
+ * ([MAX_WORD_TIME_MS]), and the shared [validateWordRuns] invariant —
+ * monotonic offsets, positive-length words. A row whose timings fail it
+ * keeps its text as a line-synced row rather than sweeping backwards.
  */
 internal object KrcLyrics {
     private const val MAX_INFLATED_BYTES = 512 * 1024
     private const val MIN_WORD_MS = 50L
-    private const val MAX_TIME_MS = 100 * 60_000L
 
     private val KEY =
         intArrayOf(
@@ -38,7 +40,6 @@ internal object KrcLyrics {
 
     private val LINE = Regex("""^\[(\d+),(\d+)](.*)$""")
     private val WORD = Regex("""<(\d+),(\d+),\d+>([^<]*)""")
-    private val CREDIT = Regex(""".+[:：].+""")
 
     /**
      * Decoded KRC text, or null if the payload is not KRC, fails to inflate,
@@ -70,13 +71,13 @@ internal object KrcLyrics {
             if (trimmed.isEmpty()) continue
             val match = LINE.matchEntire(trimmed) ?: continue
             val lineStartMs = match.groupValues[1].toLongOrNull() ?: continue
-            if (lineStartMs !in 0..MAX_TIME_MS) continue
+            if (lineStartMs !in 0..MAX_WORD_TIME_MS) continue
 
             val wordMatches = WORD.findAll(match.groupValues[3]).toList()
             if (wordMatches.isEmpty()) continue
 
             val text = buildString { wordMatches.forEach { append(it.groupValues[3]) } }.trim()
-            if (text.isEmpty() || CREDIT.matches(text)) continue
+            if (text.isEmpty() || CREDIT_LABEL.containsMatchIn(text)) continue
 
             val runs =
                 wordMatches.mapIndexed { index, word ->
@@ -95,19 +96,45 @@ internal object KrcLyrics {
                             rawDurationMs
                         }
                     val startMs = lineStartMs + offsetMs
-                    if (startMs > MAX_TIME_MS) return@mapIndexed null
+                    if (startMs > MAX_WORD_TIME_MS) return@mapIndexed null
                     TimedRun(startMs, startMs + maxOf(MIN_WORD_MS, durationMs), word.groupValues[3])
                 }
             if (runs.any { it == null }) continue
-            val words = wordsFromRuns(runs.filterNotNull(), spacingIsExplicit = true)
-            if (words.isEmpty()) continue
+            // One shared word-timing invariant — no end bound here: the stated
+            // line duration is not a container words respect, so only starts,
+            // lengths, ordering and the ceiling are enforced. A row that
+            // fails it keeps its text, line-synced, instead of sweeping
+            // backwards or past the two-digit-minute world.
+            val words =
+                validateWordRuns(lineStartMs, null, runs.filterNotNull())
+                    ?.let { wordsFromRuns(it, spacingIsExplicit = true) }
+                    .orEmpty()
             lines +=
-                LyricLine(
-                    timeMs = lineStartMs,
-                    text = text,
-                    words = words,
-                )
+                if (words.isNotEmpty()) {
+                    LyricLine(
+                        timeMs = lineStartMs,
+                        text = text,
+                        words = words,
+                    )
+                } else {
+                    LyricLine(
+                        timeMs = lineStartMs,
+                        text = text,
+                    )
+                }
         }
         return lines.sortedBy { it.timeMs }
     }
 }
+
+/**
+ * Credit rows start with a label and a colon — `作词：`, `Lyrics:`,
+ * `Produced by:`… — which is what separates them from lyric lines that
+ * merely contain a colon (`It's 5:00 now`). Start-anchored, shared by the KRC
+ * word filter and KuGou's LRC credit stripper.
+ */
+internal val CREDIT_LABEL =
+    Regex(
+        """^(?:作?[词曲]|编曲|制作人?|演唱|混音|母带|和声|录音|监制|出品|发行|OP|SP|Lyrics?|Music|Composed|Arranged|Produced|Mixed|Mastered)\s*[:：]""",
+        RegexOption.IGNORE_CASE,
+    )

@@ -174,17 +174,28 @@ internal object KuGouProvider {
      * KuGou lyric files open and close with uncredited "label: value" lines
      * carrying real timestamps. Cut from either end, within the first/last 30
      * stamped lines only, so a legit colon deep in the song is left alone.
+     * A credit is a line that *starts* with a label and a colon
+     * ([CREDIT_LABEL]) — not any line containing a colon.
      */
     fun String.stripCredits(): String {
         val lines = lineSequence().filter { STAMPED.matches(it) }.toList()
         if (lines.isEmpty()) return ""
         val headLimit = min(30, lines.lastIndex)
-        val headCut = (headLimit downTo 0).firstOrNull { CREDIT.matches(lines[it]) }?.let { it + 1 } ?: 0
+        val headCut =
+            (headLimit downTo 0)
+                .firstOrNull { isCreditLine(lines[it]) }
+                ?.let { it + 1 } ?: 0
         val body = lines.drop(headCut)
         val tailLimit = min(30, body.lastIndex)
-        val tailCut = (0..tailLimit).firstOrNull { CREDIT.matches(body[body.lastIndex - it]) }?.let { it + 1 } ?: 0
+        val tailCut =
+            (0..tailLimit)
+                .firstOrNull { isCreditLine(body[body.lastIndex - it]) }
+                ?.let { it + 1 } ?: 0
         return body.dropLast(tailCut).joinToString("\n")
     }
+
+    private fun isCreditLine(stampedLine: String): Boolean =
+        CREDIT_LABEL.containsMatchIn(stampedLine.replace(STAMP, "").trim())
 
     /** A file made of nothing but KuGou's "pure music, please enjoy" notice is no lyrics at all. */
     fun String.isInstrumentalNoticeText(): Boolean {
@@ -204,7 +215,6 @@ internal object KuGouProvider {
     private val STAMP = Regex("""\[\d{2}:\d{2}\.\d{2,3}]""")
     private val INSTRUMENTAL = Regex("""纯音乐.*欣赏""")
     private val STAMPED = Regex("""\[\d{2}:\d{2}\.\d{2,3}].*""")
-    private val CREDIT = Regex(""".+][^\[]+[:：].+""")
 
     private data class Keyword(
         val query: String,

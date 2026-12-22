@@ -91,12 +91,27 @@ internal object PaxsenixLyricsProvider {
                 }
             val text = line.text.joinToString("") { it.text }.trim()
             if (text.isEmpty()) continue
+            // The shared word-timing invariant (no line end here — the
+            // response carries none): words that start before their line,
+            // run backwards, or have no length leave the line line-synced
+            // rather than emitting a broken sweep.
+            val words =
+                validateWordRuns(line.timestamp, null, runs)
+                    ?.let(::wordsFromRuns)
+                    .orEmpty()
             lines +=
-                LyricLine(
-                    timeMs = line.timestamp,
-                    text = text,
-                    words = wordsFromRuns(runs),
-                )
+                if (words.isNotEmpty()) {
+                    LyricLine(
+                        timeMs = line.timestamp,
+                        text = text,
+                        words = words,
+                    )
+                } else {
+                    LyricLine(
+                        timeMs = line.timestamp,
+                        text = text,
+                    )
+                }
         }
         return lines.sortedBy { it.timeMs }
     }
