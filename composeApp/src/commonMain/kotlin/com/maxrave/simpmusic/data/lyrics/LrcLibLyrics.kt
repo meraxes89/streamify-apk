@@ -140,7 +140,7 @@ internal object LrcLibLyrics {
         title: String,
         artist: String,
         http: LyricsHttp,
-    ): List<JsonObject> {
+    ): List<JsonObject>? {
         val body =
             http.get(
                 LyricsHttp.url(

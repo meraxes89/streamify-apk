@@ -91,7 +91,11 @@ internal class LyricsHttp(
         if (location.startsWith("https://", ignoreCase = true)) return location
         if (location.startsWith("http://", ignoreCase = true)) return location
         val base = runCatching { Url(current) }.getOrNull() ?: return null
-        val origin = "${base.protocol.name}://${base.authority}"
+        val origin =
+            buildString {
+                append(base.protocol.name).append("://").append(base.host)
+                if (base.port != base.protocol.defaultPort) append(':').append(base.port)
+            }
         return when {
             location.startsWith("//") -> {
                 "${base.protocol.name}:$location"
