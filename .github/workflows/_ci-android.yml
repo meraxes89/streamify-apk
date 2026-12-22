@@ -178,6 +178,31 @@ jobs:
             --parallel --build-cache --configuration-cache \
             --stacktrace 2>&1 | tee build.log
 
+      - name: Guard against dual Debug+Release library compilation
+        if: ${{ !inputs.release_mode }}
+        run: |
+          awk '
+            /^> Task :.*:(compile|bundleLib)[^ ]*(Debug|Release)/ {
+              sub(/^> Task /, "", $0)
+              task = $1
+              sub(/:[^:]+$/, "", task)
+              mod = task
+              if ($1 ~ /Debug/) has_dbg[mod] = 1
+              if ($1 ~ /Release/) has_rel[mod] = 1
+            }
+            END {
+              err = 0
+              for (m in has_dbg) {
+                if (has_rel[m]) {
+                  print "DUAL_VARIANT_VIOLATION: " m > "/dev/stderr"
+                  err = 1
+                }
+              }
+              if (err == 0) print "Dual-variant guard passed: no module compiled both Debug and Release."
+              exit err
+            }
+          ' build.log
+
       - name: Assemble release APK
         if: inputs.release_mode
         env:
