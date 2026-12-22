@@ -11,35 +11,119 @@ import kotlin.math.abs
  * LRCLIB — a free, key-less community lyrics database.
  *
  * Two calls: an exact `get` keyed on artist + title + duration, and a fuzzy
- * `search` when that misses. Results are line-stamped `[mm:ss.xx]` LRC;
- * LRCLIB has no word-level timing of its own.
+ * `search` when that misses (or when the exact record has no word timings
+ * and a search sibling might). Most records are line-stamped `[mm:ss.xx]`
+ * LRC; records with `hasWordSync` carry per-word timings in the YAML
+ * `lyricsfile` field, parsed by [LyricsfileLyrics].
+ *
+ * Selection, in order: a word-timed exact record; a word-timed search
+ * record that passes [LyricsMatchGate]; the exact record itself (the
+ * exact call is its own gate — the server matched on title + artist +
+ * duration); a gate-passing line-synced search record closest in length;
+ * finally the closest ungated search record, so the catalogue's most
+ * reliable rung never goes silent over a metadata nit.
  */
 internal object LrcLibLyrics {
     private const val BASE = "https://lrclib.net/api"
 
     suspend fun lyrics(
-        title: String,
-        artist: String,
-        durationMs: Long,
+        query: LyricsQuery,
         http: LyricsHttp,
-    ): List<LyricLine>? {
-        val cleanTitle = title.clean()
-        val cleanArtist = artist.clean()
-        val seconds = (durationMs / 1000).toInt()
+    ): ProviderHit? {
+        val cleanTitle = query.title.clean()
+        val cleanArtist = query.artist.clean()
+        val seconds = (query.durationMs / 1000).toInt()
 
-        val exact = runCatching { exactMatch(cleanTitle, cleanArtist, seconds, http) }.getOrNull()
-        val synced =
-            exact
-                ?: runCatching { bestSearchHit(cleanTitle, cleanArtist, seconds, http) }.getOrNull()
-        return synced?.let(LrcLibLyrics::parseLrc)?.takeIf { it.isNotEmpty() }
+        val exactHit =
+            runCatching { exactRecord(cleanTitle, cleanArtist, seconds, http) }
+                .getOrNull()
+                ?.let { hitFromRecord(it, trustedExact = true) }
+        if (exactHit?.lines?.any { it.isWordSynced } == true) return exactHit
+
+        val searchHits =
+            runCatching { searchRecords(cleanTitle, cleanArtist, http) }
+                .getOrNull()
+                .orEmpty()
+                .mapNotNull { hitFromRecord(it, trustedExact = false) }
+
+        val gated =
+            searchHits.filter { hit ->
+                hit.candidate != null &&
+                    LyricsMatchGate.accept(query, hit.candidate, strictDuration = false)
+            }
+        gated
+            .filter { LyricsMatchGate.tierOf(it.lines) == SyncTier.WORD }
+            .minByOrNull { durationDistance(it, seconds) }
+            ?.let { return it }
+
+        if (exactHit != null) return exactHit
+
+        gated
+            .filter { LyricsMatchGate.tierOf(it.lines) == SyncTier.LINE }
+            .minByOrNull { durationDistance(it, seconds) }
+            ?.let { return it }
+
+        return searchHits
+            .filter { LyricsMatchGate.tierOf(it.lines) == SyncTier.LINE }
+            .minByOrNull { durationDistance(it, seconds) }
+            ?.let { it.copy(candidate = null) }
     }
 
-    private suspend fun exactMatch(
+    private fun durationDistance(
+        hit: ProviderHit,
+        seconds: Int,
+    ): Double {
+        val duration = hit.candidate?.durationMs ?: return Double.MAX_VALUE
+        return abs(duration / 1000.0 - seconds)
+    }
+
+    /** One LRCLIB record to lines: lyricsfile word timings first, then synced LRC. */
+    private fun hitFromRecord(
+        record: JsonObject,
+        trustedExact: Boolean,
+    ): ProviderHit? {
+        val lyricsfile =
+            record["lyricsfile"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val wordLines =
+            lyricsfile
+                ?.let(LyricsfileLyrics::parse)
+                ?.takeIf { lines -> lines.any { it.isWordSynced } }
+        val lines =
+            wordLines
+                ?: record["syncedLyrics"]
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let(::parseLrc)
+                    ?.takeIf { it.isNotEmpty() }
+                ?: return null
+        val candidate =
+            if (trustedExact) {
+                null
+            } else {
+                LyricsCandidate(
+                    providerId = "LRCLIB",
+                    title = record["trackName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    artist = record["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    durationMs =
+                        record["duration"]
+                            ?.jsonPrimitive
+                            ?.doubleOrNull
+                            ?.let { (it * 1000).toLong() },
+                    isrc = record["isrc"]?.jsonPrimitive?.contentOrNull,
+                    syncTier = LyricsMatchGate.tierOf(lines),
+                    lines = lines,
+                )
+            }
+        return ProviderHit(lines, candidate = candidate)
+    }
+
+    private suspend fun exactRecord(
         title: String,
         artist: String,
         seconds: Int,
         http: LyricsHttp,
-    ): String? {
+    ): JsonObject? {
         val body =
             http.get(
                 LyricsHttp.url(
@@ -49,19 +133,14 @@ internal object LrcLibLyrics {
                     "duration" to seconds.toString(),
                 ),
             ) ?: return null
-        return (LyricsHttp.json.parseToJsonElement(body) as? JsonObject)
-            ?.get("syncedLyrics")
-            ?.jsonPrimitive
-            ?.contentOrNull
+        return LyricsHttp.json.parseToJsonElement(body) as? JsonObject
     }
 
-    /** Fuzzy fallback, preferring whichever hit is closest in length to what is playing. */
-    private suspend fun bestSearchHit(
+    private suspend fun searchRecords(
         title: String,
         artist: String,
-        seconds: Int,
         http: LyricsHttp,
-    ): String? {
+    ): List<JsonObject> {
         val body =
             http.get(
                 LyricsHttp.url(
@@ -71,15 +150,7 @@ internal object LrcLibLyrics {
                 ),
             ) ?: return null
         val hits = LyricsHttp.json.parseToJsonElement(body) as? JsonArray ?: return null
-        return hits
-            .mapNotNull { it as? JsonObject }
-            .filter { it["syncedLyrics"]?.jsonPrimitive?.contentOrNull?.isNotBlank() == true }
-            .minByOrNull {
-                val duration = it["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-                abs(duration - seconds)
-            }?.get("syncedLyrics")
-            ?.jsonPrimitive
-            ?.contentOrNull
+        return hits.mapNotNull { it as? JsonObject }
     }
 
     /**

@@ -2574,6 +2574,11 @@ class SharedViewModel(
                 title = song.title,
                 artist = artist,
                 durationMs = durationSeconds.coerceAtLeast(0) * 1000L,
+                // All credited artists and the album: providers keyed on them
+                // (LRCLIB search, TTML catalogues) get the full recording name,
+                // while `artist` stays the primary for single-name endpoints.
+                artists = song.artistName,
+                album = song.albumName,
                 sources = settings.enabledSources,
                 order = settings.order,
                 prioritizeSyllableSync = settings.prioritizeSyllableSync,

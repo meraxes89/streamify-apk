@@ -199,6 +199,9 @@ kotlin {
 
             // Kotlin Serialization
             implementation(libs.kotlinx.serialization.json)
+            // Lyricsfile (LRCLIB word-sync) YAML, as in :lyricsService — the ladder
+            // adapts that parser in-tree instead of depending on the whole service.
+            implementation(libs.kotaml)
 
             // Coil
             api(libs.coil.compose)

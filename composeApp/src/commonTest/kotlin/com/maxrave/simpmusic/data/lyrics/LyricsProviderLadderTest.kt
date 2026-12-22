@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.data.lyrics
 
 import com.streamify.testing.MockKtorClientFactory
+import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -8,7 +9,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.test.runTest
 
 /**
  * MockEngine fixture-driven contracts for the HTTP rungs of the lyrics
@@ -20,6 +20,12 @@ import kotlinx.coroutines.test.runTest
  */
 class LyricsProviderLadderTest {
     private fun http(factory: MockKtorClientFactory): LyricsHttp = LyricsHttp(factory.buildClient())
+
+    private fun query(
+        title: String,
+        artist: String,
+        durationMs: Long,
+    ) = LyricsQuery(videoId = "v1", title = title, artist = artist, durationMs = durationMs)
 
     /** Proven TTML shape (see [LyricsParsersTest]): two word-synced + plain lines. */
     private val ttml =
@@ -53,15 +59,33 @@ class LyricsProviderLadderTest {
                 body = """[]""",
             )
 
-            val lines = LrcLibLyrics.lyrics("Blinding Lights", "The Weeknd", 200_000L, http(factory))
+            val lines =
+                LrcLibLyrics
+                    .lyrics(query("Blinding Lights", "The Weeknd", 200_000L), http(factory))
+                    ?.lines
 
             assertNotNull(lines)
             assertEquals(2, lines.size)
             assertEquals(1_000L, lines.first().timeMs)
             // The cleaned title is what the catalogue is keyed on.
-            assertEquals("Blinding Lights", factory.requests.single().url.parameters["track_name"])
-            assertEquals("The Weeknd", factory.requests.single().url.parameters["artist_name"])
-            assertEquals("200", factory.requests.single().url.parameters["duration"])
+            assertEquals(
+                "Blinding Lights",
+                factory.requests
+                    .single()
+                    .url.parameters["track_name"],
+            )
+            assertEquals(
+                "The Weeknd",
+                factory.requests
+                    .single()
+                    .url.parameters["artist_name"],
+            )
+            assertEquals(
+                "200",
+                factory.requests
+                    .single()
+                    .url.parameters["duration"],
+            )
         }
 
     @Test
@@ -75,12 +99,15 @@ class LyricsProviderLadderTest {
             )
 
             val lines =
-                LrcLibLyrics.lyrics(
-                    "Blinding Lights (Official Music Video)",
-                    "The Weeknd - Topic",
-                    180_000L,
-                    http(factory),
-                )
+                LrcLibLyrics
+                    .lyrics(
+                        query(
+                            "Blinding Lights (Official Music Video)",
+                            "The Weeknd - Topic",
+                            180_000L,
+                        ),
+                        http(factory),
+                    )?.lines
 
             assertNotNull(lines)
             val request = factory.requests.single()
@@ -93,7 +120,12 @@ class LyricsProviderLadderTest {
         runTest {
             val factory = MockKtorClientFactory()
             // The exact `get` misses with a 404.
-            factory.route(host = "lrclib.net", pathPrefix = "/api/get", status = io.ktor.http.HttpStatusCode.NotFound, body = """{"message":"not found"}""")
+            factory.route(
+                host = "lrclib.net",
+                pathPrefix = "/api/get",
+                status = io.ktor.http.HttpStatusCode.NotFound,
+                body = """{"message":"not found"}""",
+            )
             factory.route(
                 host = "lrclib.net",
                 pathPrefix = "/api/search",
@@ -105,15 +137,84 @@ class LyricsProviderLadderTest {
                     ]""",
             )
 
-            val lines = LrcLibLyrics.lyrics("Blinding Lights", "The Weeknd", 200_000L, http(factory))
+            val lines =
+                LrcLibLyrics
+                    .lyrics(query("Blinding Lights", "The Weeknd", 200_000L), http(factory))
+                    ?.lines
 
             assertNotNull(lines)
             assertEquals(1, lines.size)
             assertEquals("Closest duration", lines.first().text)
             // Two ladder calls only: the failed get, then the search.
             assertEquals(2, factory.requests.size)
-            assertEquals("/api/get", factory.requests.first().url.encodedPath)
-            assertEquals("/api/search", factory.requests.last().url.encodedPath)
+            assertEquals(
+                "/api/get",
+                factory.requests
+                    .first()
+                    .url.encodedPath,
+            )
+            assertEquals(
+                "/api/search",
+                factory.requests
+                    .last()
+                    .url.encodedPath,
+            )
+        }
+
+    @Test
+    fun lrclibLyricsfileWordSyncBeatsALineSyncedExactHit() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "lrclib.net",
+                pathPrefix = "/api/get",
+                body = """{"trackName":"Song X","artistName":"Artist Y","duration":200.0,"syncedLyrics":"[00:01.00]Hello world"}""",
+            )
+            factory.route(
+                host = "lrclib.net",
+                pathPrefix = "/api/search",
+                body =
+                    """[{
+                        "trackName":"Song X","artistName":"Artist Y","duration":200.0,
+                        "hasWordSync":true,
+                        "lyricsfile":"version: 1.0\nmetadata:\n  title: Song X\n  artist: Artist Y\nlines:\n  - text: Hello world\n    start_ms: 1000\n    words:\n      - text: Hello\n        start_ms: 1000\n        end_ms: 1400\n      - text: ' world'\n        start_ms: 1500\n        end_ms: 1900\n"
+                    }]""",
+            )
+
+            val hit = LrcLibLyrics.lyrics(query("Song X", "Artist Y", 200_000L), http(factory))
+
+            assertNotNull(hit)
+            assertTrue(hit.lines.any { it.isWordSynced })
+            assertEquals(
+                listOf("Hello", "world"),
+                hit.lines
+                    .first()
+                    .words
+                    .map { it.text },
+            )
+        }
+
+    @Test
+    fun lrclibRejectsASearchHitForADifferentRecording() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "lrclib.net",
+                pathPrefix = "/api/get",
+                status = io.ktor.http.HttpStatusCode.NotFound,
+                body = """{"message":"not found"}""",
+            )
+            factory.route(
+                host = "lrclib.net",
+                pathPrefix = "/api/search",
+                body =
+                    """[{
+                        "trackName":"Song X (Live)","artistName":"Artist Y","duration":200.0,
+                        "syncedLyrics":"[00:01.00]Wrong edit"
+                    }]""",
+            )
+
+            assertNull(LrcLibLyrics.lyrics(query("Song X", "Artist Y", 200_000L), http(factory)))
         }
 
     // ── KuGou ───────────────────────────────────────────────────────────────
@@ -163,7 +264,11 @@ class LyricsProviderLadderTest {
     fun kugouInstrumentalNoticeIsNoLyricsAtAll() =
         runTest {
             val factory = MockKtorClientFactory()
-            factory.route(host = "mobileservice.kugou.com", pathPrefix = "/api/v3/search/song", body = """{"data":{"info":[{"hash":"H1","duration":200}]}}""")
+            factory.route(
+                host = "mobileservice.kugou.com",
+                pathPrefix = "/api/v3/search/song",
+                body = """{"data":{"info":[{"hash":"H1","duration":200}]}}""",
+            )
             factory.route(host = "lyrics.kugou.com", pathPrefix = "/search", body = """{"candidates":[{"id":"7","accesskey":"ak7"}]}""")
             val notice = "[00:00.00]纯音乐，请欣赏"
             factory.route(
@@ -214,7 +319,14 @@ class LyricsProviderLadderTest {
             val hit = BiniLyricsProvider.identify(query, lyricsHttp)
             assertNotNull(hit)
             assertEquals("USRC17600001", hit.isrc)
-            assertEquals("isrc", factory.requests.first().url.parameters.names().single())
+            assertEquals(
+                "isrc",
+                factory.requests
+                    .first()
+                    .url.parameters
+                    .names()
+                    .single(),
+            )
 
             // The hit's document is fetched through the caller's shared `get`.
             val match =
@@ -224,14 +336,24 @@ class LyricsProviderLadderTest {
             assertTrue(match.lines.any { it.isWordSynced })
             // Exactly two requests: the identify search and the TTML document.
             assertEquals(2, factory.requests.size)
-            assertEquals("docs.test", factory.requests.last().url.host)
+            assertEquals(
+                "docs.test",
+                factory.requests
+                    .last()
+                    .url.host,
+            )
         }
 
     @Test
     fun biniSearchMissesGracefullyAndBestFiltersWrongVersions() =
         runTest {
             val factory = MockKtorClientFactory()
-            factory.route(host = "lyrics-api.binimum.org", pathPrefix = "/", status = io.ktor.http.HttpStatusCode.NotFound, body = """{"results":[]}""")
+            factory.route(
+                host = "lyrics-api.binimum.org",
+                pathPrefix = "/",
+                status = io.ktor.http.HttpStatusCode.NotFound,
+                body = """{"results":[]}""",
+            )
 
             val query = LyricsQuery(videoId = "vid", title = "Unknown", artist = "Nobody", durationMs = 200_000L)
             assertNull(BiniLyricsProvider.identify(query, http(factory)))
@@ -283,7 +405,12 @@ class LyricsProviderLadderTest {
     fun simpMusicGeoblockAndUnsuccessfulResponsesAreMisses() =
         runTest {
             val factory = MockKtorClientFactory()
-            factory.route(host = "api-lyrics.simpmusic.org", pathPrefix = "/v1/blocked", status = io.ktor.http.HttpStatusCode.Forbidden, body = """{"message":"denied"}""")
+            factory.route(
+                host = "api-lyrics.simpmusic.org",
+                pathPrefix = "/v1/blocked",
+                status = io.ktor.http.HttpStatusCode.Forbidden,
+                body = """{"message":"denied"}""",
+            )
 
             assertNull(SimpMusicLyricsProvider.lyrics("blocked", 200_000L, http(factory)))
 

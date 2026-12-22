@@ -85,7 +85,7 @@ internal object LyricsMatchGate {
         candidateArtist: String,
     ): Boolean {
         if (candidateArtist.isBlank()) return true
-        val wanted = artistsOf(query.artist)
+        val wanted = (query.artists + query.artist).flatMap(::artistsOf).toSet()
         if (wanted.isEmpty()) return true
         return artistsOf(candidateArtist).any { it in wanted }
     }

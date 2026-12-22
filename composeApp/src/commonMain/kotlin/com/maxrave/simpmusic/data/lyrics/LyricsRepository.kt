@@ -16,6 +16,8 @@ internal data class ProviderHit(
     val lines: List<LyricLine>,
     val externalId: String? = null,
     val externalVote: Int? = null,
+    /** Recording facts to run past [LyricsMatchGate]; null for self-gated or exact-server hits. */
+    val candidate: LyricsCandidate? = null,
 )
 
 /** Fetches one source's lyrics for a query; [get] shares document downloads across sources. */
@@ -69,6 +71,7 @@ internal class LyricsRepository(
         order: List<LyricsSource> = LyricsSource.entries,
         prioritizeSyllableSync: Boolean = false,
         isrc: String? = null,
+        artists: List<String>? = null,
         /** Called from the provider job itself, including for lazily-started providers. */
         onSourceStarted: ((LyricsSource) -> Unit)? = null,
         /**
@@ -88,14 +91,22 @@ internal class LyricsRepository(
             // Cleaned once for every source, rather than by whichever source
             // thought to do it for itself: YouTube's title is not the name a
             // catalogue filed.
+            val cleanedArtists =
+                artists
+                    .orEmpty()
+                    .map { it.artistForLyricsSearch() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+            val primaryArtist = cleanedArtists.firstOrNull() ?: artist.artistForLyricsSearch()
             val query =
                 LyricsQuery(
                     videoId = videoId,
                     title = title.forLyricsSearch(),
-                    artist = artist.artistForLyricsSearch(),
+                    artist = primaryArtist,
                     durationMs = durationMs,
                     album = album,
                     isrc = isrc,
+                    artists = cleanedArtists.ifEmpty { listOf(primaryArtist) },
                 )
 
             val known = isrc?.takeIf { it.isNotBlank() } ?: rememberedIsrc(videoId)
@@ -214,9 +225,7 @@ internal class LyricsRepository(
                 }
 
                 LyricsSource.LRCLIB -> {
-                    LrcLibLyrics
-                        .lyrics(query.title, query.artist, query.durationMs, http)
-                        ?.let { ProviderHit(it) }
+                    LrcLibLyrics.lyrics(query, http)
                 }
 
                 LyricsSource.KUGOU -> {
@@ -236,8 +245,20 @@ internal class LyricsRepository(
                     null
                 }
             }
+        // Answers carrying recording metadata must pass the match gate before
+        // they can win — or reach the Room cache downstream.
+        val gated =
+            found?.takeUnless { hit ->
+                val candidate = hit.candidate
+                candidate != null &&
+                    !LyricsMatchGate.accept(
+                        query.copy(isrc = recording ?: query.isrc),
+                        candidate,
+                        strictDuration = false,
+                    )
+            }
         // An instrumental's "pure music, please enjoy" is no lyrics, whoever relays it.
-        return found?.takeUnless { KuGouProvider.isInstrumentalNotice(it.lines) }
+        return gated?.takeUnless { KuGouProvider.isInstrumentalNotice(it.lines) }
     }
 
     /** Whichever source won gets the same last pass: backing vocals split under the lead. */
