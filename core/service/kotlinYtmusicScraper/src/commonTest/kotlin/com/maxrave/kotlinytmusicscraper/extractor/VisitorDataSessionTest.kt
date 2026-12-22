@@ -75,4 +75,20 @@ class VisitorDataSessionTest {
             assertEquals("recovered_visitor_data", session.ensureVisitorData())
             assertEquals(2, attempts)
         }
+
+    @Test
+    fun invokesOnVisitorDataUpdatedWithTrimmedFetchedValue() =
+        runTest {
+            val updates = mutableListOf<String>()
+            val session =
+                DefaultVisitorDataSession(
+                    initialVisitorData = { null },
+                    fetcher = { "  Cgt_synced_visitor  " },
+                    onVisitorDataUpdated = { updates += it },
+                )
+
+            assertEquals("Cgt_synced_visitor", session.ensureVisitorData())
+            assertEquals("Cgt_synced_visitor", session.ensureVisitorData())
+            assertEquals(listOf("Cgt_synced_visitor"), updates)
+        }
 }
