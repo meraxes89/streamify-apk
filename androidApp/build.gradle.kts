@@ -100,12 +100,12 @@ android {
             keyPassword = "android"
         }
         create("release") {
-            val keystoreFile = System.getenv("KEYSTORE_FILE")
+            val keystoreFile = providers.environmentVariable("KEYSTORE_FILE").orNull
             if (keystoreFile != null && file(keystoreFile).exists()) {
                 storeFile = file(keystoreFile)
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-                keyAlias = System.getenv("KEY_ALIAS") ?: ""
-                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+                storePassword = providers.environmentVariable("KEYSTORE_PASSWORD").orElse("").get()
+                keyAlias = providers.environmentVariable("KEY_ALIAS").orElse("").get()
+                keyPassword = providers.environmentVariable("KEY_PASSWORD").orElse("").get()
             } else {
                 // Fall back to debug keystore for local / untrusted builds
                 storeFile = file("debug.keystore")
@@ -297,7 +297,7 @@ sentry {
     autoInstallation.enabled = false
     if (isFullBuild) {
         val token =
-            System.getenv("SENTRY_AUTH_TOKEN")?.takeIf { it.isNotBlank() }
+            providers.environmentVariable("SENTRY_AUTH_TOKEN").orNull?.takeIf { it.isNotBlank() }
                 ?: try {
                     println("Full build detected, enabling Sentry Auth Token")
                     val properties = Properties()
