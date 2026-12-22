@@ -155,6 +155,36 @@ class LyricsLadderSettingsTest {
             assertEquals(LyricsLadderSettings.Default, store.settings.value)
             assertEquals(LyricsSource.offered, store.settings.value.sequence)
         }
+
+    @Test
+    fun v1SettingsMigrateToV2EnablingNewSourcesOnce() =
+        runTest {
+            val writer =
+                FakeSegmentWriter().apply {
+                    snapshots[LyricsLadderSettingsStore.SEGMENT_SETTINGS] =
+                        """{"version":1,"enabled":["LRC_RED","GENIUS"],"order":["GENIUS","LRC_RED","LRCLIB"],"prioritizeSyllableSync":false}"""
+                }
+            val store = LyricsLadderSettingsStore(writer)
+            store.ensureLoaded()
+            val migrated = store.settings.value
+            // LRCLIB was explicitly disabled in v1 and stays disabled.
+            assertFalse(LyricsSource.LRCLIB in migrated.enabledSources)
+            // Newly added offered sources are enabled on upgrade and appended.
+            assertTrue(LyricsSource.LRC_CX in migrated.enabledSources)
+            assertTrue(LyricsSource.PAXSENIX in migrated.enabledSources)
+            assertTrue(LyricsSource.LRC_RED in migrated.enabledSources)
+            assertTrue(LyricsSource.GENIUS in migrated.enabledSources)
+            assertFalse(migrated.prioritizeSyllableSync)
+            assertEquals(LyricsSource.GENIUS, migrated.order.first())
+            // Migration persists immediately as v2 so subsequent user disables stick.
+            val persisted = writer.snapshots[LyricsLadderSettingsStore.SEGMENT_SETTINGS] ?: ""
+            assertTrue(persisted.contains("\"version\":2"))
+
+            store.save(migrated.copy(enabledSources = migrated.enabledSources - LyricsSource.LRC_CX))
+            val relaunched = LyricsLadderSettingsStore(writer)
+            relaunched.ensureLoaded()
+            assertFalse(LyricsSource.LRC_CX in relaunched.settings.value.enabledSources)
+        }
 }
 
 /** In-memory [BrainSegmentWriter]: snapshots and logs kept in plain maps. */

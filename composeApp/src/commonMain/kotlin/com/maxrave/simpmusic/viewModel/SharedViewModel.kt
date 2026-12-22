@@ -40,6 +40,7 @@ import com.maxrave.domain.extension.isVideo
 import com.maxrave.domain.extension.toGenericMediaItem
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.data.model.lyrics.RomanizationLanguage
+import com.maxrave.domain.data.model.metadata.Line
 import com.maxrave.domain.manager.DataStoreManager.Values.FALSE
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
 import com.maxrave.common.MERGING_DATA_TYPE
@@ -113,10 +114,13 @@ import com.maxrave.simpmusic.ui.screen.player.content.stripRichSyncTimestamps
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import com.streamify.amazon.catalog.AmazonCatalogApi
 import com.streamify.brain.adapter.createPlatformBrainSegmentWriter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -414,9 +418,14 @@ class SharedViewModel(
                         _remoteEnrichedSong.value = null
                         _remoteLyricsData.value = null
                     } else {
-                        val enriched = runCatching {
-                            songRepository.getSongById(trackId).firstOrNull()
-                        }.getOrNull()
+                        val enriched =
+                            try {
+                                songRepository.getSongById(trackId).firstOrNull()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Throwable) {
+                                null
+                            }
                         _remoteEnrichedSong.value = enriched
                         val remoteTrack = playbackSurface.value.remoteTrack
                         val title = remoteTrack?.title?.ifBlank { enriched?.title.orEmpty() } ?: enriched?.title.orEmpty()
@@ -427,17 +436,26 @@ class SharedViewModel(
                             ?: ((enriched?.durationSeconds ?: 0) * 1000L)
                         if (title.isNotBlank()) {
                             val settings = lyricsLadderSettings.value
-                            val res = runCatching {
-                                lyricsLadderRepository.lyrics(
-                                    videoId = trackId,
-                                    title = title,
-                                    artist = artist,
-                                    durationMs = durationMs,
-                                    sources = settings.enabledSources,
-                                    order = settings.order,
-                                    prioritizeSyllableSync = settings.prioritizeSyllableSync,
-                                )
-                            }.getOrNull()
+                            // Cancellation stays cancellation: a lookup that
+                            // died with its caller is not an honest miss.
+                            val res =
+                                try {
+                                    lyricsLadderRepository.lyrics(
+                                        videoId = trackId,
+                                        title = title,
+                                        artist = artist,
+                                        durationMs = durationMs,
+                                        album = enriched?.albumName,
+                                        artists = enriched?.artistName,
+                                        sources = settings.enabledSources,
+                                        order = settings.order,
+                                        prioritizeSyllableSync = settings.prioritizeSyllableSync,
+                                    )
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Throwable) {
+                                    null
+                                }
                             _remoteLyricsData.value = res?.let { hit ->
                                 NowPlayingScreenData.LyricsData(
                                     lyrics = LyricsMapper.toDomain(hit),
@@ -2270,6 +2288,8 @@ class SharedViewModel(
         // Ladder path only: the raw full-fidelity lines, bypassing the
         // lossy domain conversion every other path goes through.
         lyricLinesOverride: List<LyricLine>? = null,
+        // True for explicit user provider switches so Room reflects their choice.
+        forcePersist: Boolean = false,
     ) {
         if (inputLyrics == null) {
             _nowPlayingScreenData.update {
@@ -2461,8 +2481,19 @@ class SharedViewModel(
                                 ),
                         )
                     }
-                    // Save lyrics to database
+                    // Save lyrics to database, but never downgrade a cached word-synced
+                    // sheet to a line-synced one: a later line-only provider answer must
+                    // not erase timings an earlier run already found. A second word-synced
+                    // emission and a byte-identical rewrite are skipped too — every skip
+                    // is one less needless Room write.
                     viewModelScope.launch {
+                        val existing = savedLyricsOrNull(videoId)
+                        if (!shouldPersistLyrics(existing, lyrics.syncType, lyrics.lines, forcePersist)) {
+                            return@launch
+                        }
+                        // A lookup cancelled between the read and the write
+                        // leaves the cache alone.
+                        currentCoroutineContext().ensureActive()
                         lyricsCanvasRepository.insertLyrics(
                             LyricsEntity(
                                 videoId = videoId,
@@ -2561,6 +2592,8 @@ class SharedViewModel(
                 title = song.title,
                 artist = artist,
                 durationMs = durationSeconds.coerceAtLeast(0) * 1000L,
+                album = song.albumName,
+                artists = song.artistName.orEmpty().ifEmpty { listOf(artist) },
             )
         selectedLadderSource.value = null
         ladderManualFetchJob?.cancel()
@@ -2574,6 +2607,11 @@ class SharedViewModel(
                 title = song.title,
                 artist = artist,
                 durationMs = durationSeconds.coerceAtLeast(0) * 1000L,
+                // All credited artists and the album: providers keyed on them
+                // (LRCLIB search, TTML catalogues) get the full recording name,
+                // while `artist` stays the primary for single-name endpoints.
+                artists = song.artistName,
+                album = song.albumName,
                 sources = settings.enabledSources,
                 order = settings.order,
                 prioritizeSyllableSync = settings.prioritizeSyllableSync,
@@ -2614,7 +2652,7 @@ class SharedViewModel(
         // A targeted fetch the user picked applies itself; the initial race applies on return.
         if (selectedLadderSource.value == source) {
             val seconds = (ladderQuery.value?.durationMs ?: 0L) / 1000L
-            applyLadderResult(result, seconds.toInt())
+            applyLadderResult(result, seconds.toInt(), forcePersist = true)
         }
     }
 
@@ -2645,7 +2683,7 @@ class SharedViewModel(
         val cached = _ladderResults.value[source]
         val seconds = ((ladderQuery.value?.durationMs ?: 0L) / 1000L).toInt()
         when {
-            cached != null -> applyLadderResult(cached, seconds)
+            cached != null -> applyLadderResult(cached, seconds, forcePersist = true)
             _lyricsProviderStates.value[source] == LyricsProviderState.FETCHING -> Unit
             else -> fetchLyricsProvider(source, ladderGeneration.value)
         }
@@ -2666,6 +2704,7 @@ class SharedViewModel(
                     artist = query.artist,
                     durationMs = query.durationMs,
                     album = query.album,
+                    artists = query.artists,
                     sources = setOf(source),
                     order = listOf(source),
                     prioritizeSyllableSync = false,
@@ -2680,6 +2719,7 @@ class SharedViewModel(
     private fun applyLadderResult(
         result: LyricsRepository.Result,
         durationSeconds: Int,
+        forcePersist: Boolean = false,
     ) {
         val query = ladderQuery.value ?: return
         val currentId =
@@ -2696,6 +2736,7 @@ class SharedViewModel(
             false,
             ladderLyricsProvider(result.source),
             lyricLinesOverride = result.lines,
+            forcePersist = forcePersist,
         )
         viewModelScope.launch { getAITranslationLyrics(query.videoId, domain) }
     }
@@ -2705,8 +2746,7 @@ class SharedViewModel(
         videoId: String,
         durationSeconds: Int,
     ) {
-        val entity =
-            runCatching { lyricsCanvasRepository.getSavedLyrics(videoId).first() }.getOrNull()
+        val entity = savedLyricsOrNull(videoId)
         if (entity != null) {
             val domain = entity.toLyrics()
             updateLyrics(videoId, durationSeconds, domain, false, LyricsProvider.OFFLINE)
@@ -2715,6 +2755,20 @@ class SharedViewModel(
             _nowPlayingScreenData.update { it.copy(lyricsNotFound = true) }
         }
     }
+
+    /**
+     * The saved sheet for [videoId], or null. Room read errors are a miss, but
+     * a cancelled caller stays cancelled: CancellationException is never
+     * swallowed into "no saved lyrics", which used to reach `lyricsNotFound`.
+     */
+    private suspend fun savedLyricsOrNull(videoId: String): LyricsEntity? =
+        try {
+            lyricsCanvasRepository.getSavedLyrics(videoId).first()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
 
     /** The ladder's YouTube Music entry, backed by the existing caption fetch. */
     private suspend fun fetchCaptionHit(videoId: String): ProviderHit? {
@@ -3360,6 +3414,39 @@ data class NowPlayingScreenData(
                 playlistName = "",
             )
     }
+}
+
+/** The rank `syncTierRank` gives a word-synced (`RICH_SYNCED`) sheet. */
+private const val WORD_SYNC_RANK = 2
+
+/** How much timing a `syncType` string carries: word > line > none. */
+private fun String?.syncTierRank(): Int =
+    when (this) {
+        "RICH_SYNCED" -> WORD_SYNC_RANK
+        "LINE_SYNCED" -> 1
+        else -> 0
+    }
+
+/**
+ * Decides whether a lyrics sheet should overwrite the Room entry:
+ * byte-identical rewrites are always skipped; automatic writes refuse to
+ * downgrade or clobber an existing `RICH_SYNCED` sheet; explicit manual
+ * selections ([forcePersist] = true) bypass the tier guard.
+ */
+internal fun shouldPersistLyrics(
+    existing: LyricsEntity?,
+    incomingSyncType: String?,
+    incomingLines: List<Line>?,
+    forcePersist: Boolean,
+): Boolean {
+    if (existing == null) return true
+    if (existing.syncType == incomingSyncType && existing.lines == incomingLines) return false
+    if (forcePersist) return true
+    val existingTier = existing.syncType.syncTierRank()
+    val incomingTier = incomingSyncType.syncTierRank()
+    val downgrade = existingTier > incomingTier
+    val clobbersWordSync = existingTier == WORD_SYNC_RANK && incomingTier == WORD_SYNC_RANK
+    return !downgrade && !clobbersWordSync
 }
 
 data class VoteData(

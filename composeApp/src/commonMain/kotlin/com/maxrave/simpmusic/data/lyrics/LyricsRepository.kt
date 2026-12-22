@@ -5,8 +5,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -16,6 +22,8 @@ internal data class ProviderHit(
     val lines: List<LyricLine>,
     val externalId: String? = null,
     val externalVote: Int? = null,
+    /** Recording facts to run past [LyricsMatchGate]; null for self-gated or exact-server hits. */
+    val candidate: LyricsCandidate? = null,
 )
 
 /** Fetches one source's lyrics for a query; [get] shares document downloads across sources. */
@@ -69,6 +77,7 @@ internal class LyricsRepository(
         order: List<LyricsSource> = LyricsSource.entries,
         prioritizeSyllableSync: Boolean = false,
         isrc: String? = null,
+        artists: List<String>? = null,
         /** Called from the provider job itself, including for lazily-started providers. */
         onSourceStarted: ((LyricsSource) -> Unit)? = null,
         /**
@@ -88,14 +97,22 @@ internal class LyricsRepository(
             // Cleaned once for every source, rather than by whichever source
             // thought to do it for itself: YouTube's title is not the name a
             // catalogue filed.
+            val cleanedArtists =
+                artists
+                    .orEmpty()
+                    .map { it.artistForLyricsSearch() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+            val primaryArtist = cleanedArtists.firstOrNull() ?: artist.artistForLyricsSearch()
             val query =
                 LyricsQuery(
                     videoId = videoId,
                     title = title.forLyricsSearch(),
-                    artist = artist.artistForLyricsSearch(),
+                    artist = primaryArtist,
                     durationMs = durationMs,
                     album = album,
                     isrc = isrc,
+                    artists = cleanedArtists.ifEmpty { listOf(primaryArtist) },
                 )
 
             val known = isrc?.takeIf { it.isNotBlank() } ?: rememberedIsrc(videoId)
@@ -142,30 +159,131 @@ internal class LyricsRepository(
         }
 
     /**
-     * The first word-synced result in [racing] order; failing that, the first
-     * line-synced one; failing that, the first plain one. Without
-     * [prioritizeSyllableSync], the first timed result wins outright.
+     * The first word-synced result to arrive; failing that, the
+     * highest-priority line-synced one; failing that, the first plain one.
+     *
+     * With [prioritizeSyllableSync] a word-timed answer preempts everything,
+     * whatever its ladder position, and the first line-synced answer starts
+     * one bounded [WORD_GRACE_MS] window in which a later word-timed answer
+     * can still win. Without it, answers are taken strictly in [racing]
+     * order, so a fast low-priority source never preempts a pending
+     * higher-priority one. GENIUS is skipped once any fallback exists.
      */
     internal suspend fun pick(
         racing: List<Pair<LyricsSource, suspend () -> Result?>>,
         prioritizeSyllableSync: Boolean,
     ): Result? {
-        var lineSynced: Result? = null
-        var plain: Result? = null
-        for ((source, await) in racing) {
-            if ((lineSynced ?: plain) != null && source == LyricsSource.GENIUS) continue
+        if (!prioritizeSyllableSync) return pickInOrder(racing)
 
-            val found = runCatching { await() }.getOrNull() ?: continue
-            if (found.lines.any { it.isWordSynced }) return found
-            if (found.lines.any { it.timeMs > 0 }) {
-                if (!prioritizeSyllableSync) return found
-                if (lineSynced == null) lineSynced = found
-            } else if (plain == null) {
-                plain = found
+        val eager = racing.filter { it.first != LyricsSource.GENIUS }
+        val lazyGenius = racing.filter { it.first == LyricsSource.GENIUS }
+
+        return coroutineScope {
+            // `null` is the grace-window sentinel: a LINE answer is held but a
+            // word-timed one may still arrive inside the window. The channel is
+            // UNLIMITED so a loser's arrival never blocks, and it is never
+            // closed: closing it while cancelled sources are still unwinding
+            // makes their send throw out of its launch and crashes the lookup
+            // instead of losing it.
+            val arrivals = Channel<Pair<Int, Result?>?>(Channel.UNLIMITED)
+            val jobs =
+                eager.mapIndexed { index, (_, await) ->
+                    launch {
+                        // trySend never suspends and never throws on a channel
+                        // nobody closed — exactly why it, not send, belongs here.
+                        arrivals.trySend(index to safeAwait(await))
+                    }
+                }
+            var graceTimer: Job? = null
+            var lineSynced: Result? = null
+            var lineIndex = Int.MAX_VALUE
+            var plain: Result? = null
+            var winner: Result? = null
+            try {
+                var remaining = eager.size
+                while (remaining > 0) {
+                    val arrival = arrivals.receive()
+                    // The grace window closed on a held line-synced answer.
+                    if (arrival == null) {
+                        winner = lineSynced ?: plain
+                        break
+                    }
+                    val (index, found) = arrival
+                    remaining--
+                    if (found == null) continue
+
+                    if (found.lines.any { it.isWordSynced }) {
+                        winner = found
+                        break
+                    }
+                    if (found.lines.any { it.timeMs > 0 }) {
+                        if (lineSynced == null || index < lineIndex) {
+                            lineSynced = found
+                            lineIndex = index
+                        }
+                        if (graceTimer == null) {
+                            graceTimer =
+                                launch {
+                                    delay(WORD_GRACE_MS)
+                                    arrivals.trySend(null)
+                                }
+                        }
+                    } else if (plain == null) {
+                        plain = found
+                    }
+                }
+                if (winner == null) winner = lineSynced ?: plain
+                // GENIUS stays strictly lazy: only start it when every other
+                // enabled source came back empty.
+                if (winner == null) {
+                    for ((_, await) in lazyGenius) {
+                        val found = safeAwait(await)
+                        if (found != null) {
+                            winner = found
+                            break
+                        }
+                    }
+                }
+                // A cancelled lookup never returns a winner, not even the
+                // stale one in hand — the caller must see the cancellation.
+                currentCoroutineContext().ensureActive()
+                winner
+            } finally {
+                // Cancelling the timer before the jobs is the whole point: the
+                // grace send raced this cancel from the moment it fired.
+                graceTimer?.cancel()
+                jobs.forEach { it.cancel() }
             }
         }
-        return lineSynced ?: plain
     }
+
+    /** Strict ladder order: the first timed answer wins, plain text only fills a total miss. */
+    private suspend fun pickInOrder(racing: List<Pair<LyricsSource, suspend () -> Result?>>): Result? {
+        var plain: Result? = null
+        for ((source, await) in racing) {
+            if (plain != null && source == LyricsSource.GENIUS) continue
+
+            val found = safeAwait(await) ?: continue
+            if (found.lines.any { it.timeMs > 0 }) {
+                currentCoroutineContext().ensureActive()
+                return found
+            }
+            if (plain == null) plain = found
+        }
+        currentCoroutineContext().ensureActive()
+        return plain
+    }
+
+    /** Awaits one source; a cancelled parent propagates, a failed/cancelled source scores as a miss. */
+    private suspend fun safeAwait(await: suspend () -> Result?): Result? =
+        try {
+            await()
+        } catch (cancelled: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (_: Throwable) {
+            null
+        }
 
     private suspend fun fetch(
         source: LyricsSource,
@@ -214,13 +332,11 @@ internal class LyricsRepository(
                 }
 
                 LyricsSource.LRCLIB -> {
-                    LrcLibLyrics
-                        .lyrics(query.title, query.artist, query.durationMs, http)
-                        ?.let { ProviderHit(it) }
+                    LrcLibLyrics.lyrics(query, http)
                 }
 
                 LyricsSource.KUGOU -> {
-                    KuGouProvider.lyrics(query, http)?.let { ProviderHit(it) }
+                    KuGouProvider.lyrics(query, http)
                 }
 
                 LyricsSource.MEGALOBIZ -> {
@@ -231,13 +347,34 @@ internal class LyricsRepository(
                     GeniusProvider.lyrics(query, http)?.let { ProviderHit(it) }
                 }
 
+                LyricsSource.LRC_CX -> {
+                    LrcCxLyricsProvider.lyrics(query, http)
+                }
+
+                LyricsSource.PAXSENIX -> {
+                    PaxsenixLyricsProvider.lyrics(query, http)
+                }
+
                 // Only ever answered by an injected fetcher (see extraFetchers).
                 LyricsSource.YOUTUBE_TRANSCRIPT, LyricsSource.YOUTUBE_MUSIC -> {
                     null
                 }
             }
+        // Answers carrying recording metadata must pass the match gate before
+        // they can win — or reach the Room cache downstream. The gate reads
+        // strictness off the candidate itself: a provider, not a call site,
+        // knows whether its duration is exact (TTML/KRC) or community-seconds.
+        val gated =
+            found?.takeUnless { hit ->
+                val candidate = hit.candidate
+                candidate != null &&
+                    !LyricsMatchGate.accept(
+                        query.copy(isrc = recording ?: query.isrc),
+                        candidate,
+                    )
+            }
         // An instrumental's "pure music, please enjoy" is no lyrics, whoever relays it.
-        return found?.takeUnless { KuGouProvider.isInstrumentalNotice(it.lines) }
+        return gated?.takeUnless { KuGouProvider.isInstrumentalNotice(it.lines) }
     }
 
     /** Whichever source won gets the same last pass: backing vocals split under the lead. */
@@ -264,7 +401,13 @@ internal class LyricsRepository(
         if (LyricsSource.BINI_LYRICS !in sequence) return null
         val hit =
             withTimeoutOrNull(IDENTIFY_TIMEOUT_MS) {
-                runCatching { identifyHit(query) }.getOrNull()
+                try {
+                    identifyHit(query)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    null
+                }
             } ?: return null
         rememberIsrc(query.videoId, hit.isrc)
         return hit
@@ -324,6 +467,9 @@ internal class LyricsRepository(
     companion object {
         private const val IDENTIFY_TIMEOUT_MS = 2_500L
         private const val REMEMBERED_ISRCS = 100
+
+        /** How long a held line-synced answer waits for a word-timed one. */
+        internal const val WORD_GRACE_MS = 1_500L
 
         private fun defaultIdentify(http: LyricsHttp): suspend (LyricsQuery) -> BiniLyricsProvider.Hit? =
             { query -> BiniLyricsProvider.identify(query.copy(isrc = null), http) }

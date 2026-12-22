@@ -8,6 +8,8 @@ data class LyricsQuery(
     val durationMs: Long,
     val album: String? = null,
     val isrc: String? = null,
+    /** Every credited artist, primary first; [artist] is the primary for providers keyed on one name. */
+    val artists: List<String> = listOf(artist),
 )
 
 /**
