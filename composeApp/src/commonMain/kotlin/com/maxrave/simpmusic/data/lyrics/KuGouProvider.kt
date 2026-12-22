@@ -6,11 +6,16 @@ import kotlin.math.abs
 import kotlin.math.min
 
 /**
- * Line-synced lyrics from KuGou's public mobile/lyrics endpoints — a Chinese
- * catalogue that also carries much of the English/Hindi catalogue the others
- * miss. Three unauthenticated calls chained: search the song for its audio
+ * Lyrics from KuGou's public mobile/lyrics endpoints — a Chinese catalogue
+ * that also carries much of the English/Hindi catalogue the others miss.
+ * Three unauthenticated calls chained: search the song for its audio
  * fingerprint (`hash`), search lyric candidates against that hash, download
  * the winner. A keyword-only search is the fallback.
+ *
+ * Candidates that advertise `krctype > 0` have word-level KRC available and
+ * are preferred; the KRC is downloaded, decrypted and inflated under a hard
+ * ceiling ([KrcLyrics]). Anything else, and any KRC failure, falls back to
+ * the line-synced LRC.
  */
 internal object KuGouProvider {
     private const val DURATION_TOLERANCE_SECONDS = 8
@@ -24,13 +29,25 @@ internal object KuGouProvider {
 
         val candidate =
             searchSongs(keyword, seconds, http)?.firstNotNullOfOrNull { hash ->
-                searchLyrics(hash = hash, http = http)?.firstOrNull()
-            } ?: searchLyrics(keyword = keyword, seconds = seconds, http = http)?.firstOrNull()
+                searchLyrics(hash = hash, http = http)?.preferred()
+            } ?: searchLyrics(keyword = keyword, seconds = seconds, http = http)?.preferred()
                 ?: return null
 
-        val lrc = download(candidate.id, candidate.accesskey, http) ?: return null
+        if ((candidate.krctype ?: 0) > 0) {
+            val krc =
+                download(candidate.id, candidate.accesskey, "krc", http)
+                    ?.let(KrcLyrics::decode)
+                    ?.let(KrcLyrics::parse)
+                    .orEmpty()
+            if (krc.isNotEmpty()) return krc
+        }
+
+        val lrc = download(candidate.id, candidate.accesskey, "lrc", http) ?: return null
         return LrcLibLyrics.parseLrc(lrc).takeIf { it.isNotEmpty() }
     }
+
+    /** Word-timed KRC first, otherwise the first candidate. */
+    private fun List<Candidate>.preferred(): Candidate? = firstOrNull { (it.krctype ?: 0) > 0 } ?: firstOrNull()
 
     /**
      * Song hashes worth trying, restricted to cuts within
@@ -95,13 +112,14 @@ internal object KuGouProvider {
     private suspend fun download(
         id: String,
         accessKey: String,
+        fmt: String,
         http: LyricsHttp,
     ): String? {
         val body =
             http.get(
                 LyricsHttp.url(
                     "https://lyrics.kugou.com/download",
-                    "fmt" to "lrc",
+                    "fmt" to fmt,
                     "charset" to "utf8",
                     "client" to "pc",
                     "ver" to "1",
@@ -198,6 +216,7 @@ internal object KuGouProvider {
     private data class Candidate(
         val id: String,
         val accesskey: String,
+        val krctype: Int? = 0,
     )
 
     @Serializable

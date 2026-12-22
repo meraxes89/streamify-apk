@@ -240,6 +240,14 @@ internal class LyricsRepository(
                     GeniusProvider.lyrics(query, http)?.let { ProviderHit(it) }
                 }
 
+                LyricsSource.LRC_CX -> {
+                    LrcCxLyricsProvider.lyrics(query, http)
+                }
+
+                LyricsSource.PAXSENIX -> {
+                    PaxsenixLyricsProvider.lyrics(query, http)
+                }
+
                 // Only ever answered by an injected fetcher (see extraFetchers).
                 LyricsSource.YOUTUBE_TRANSCRIPT, LyricsSource.YOUTUBE_MUSIC -> {
                     null

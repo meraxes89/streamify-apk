@@ -84,6 +84,16 @@ enum class LyricsSource(
         detail = "Plain text fallback, massive web catalogue",
         wordSynced = false,
     ),
+    LRC_CX(
+        label = "LrcCx",
+        detail = "Apple timings from the lrc.cx aggregator",
+        wordSynced = true,
+    ),
+    PAXSENIX(
+        label = "Paxsenix",
+        detail = "Apple Music timings, fetched by Apple track id",
+        wordSynced = true,
+    ),
     ;
 
     companion object {
