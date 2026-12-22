@@ -4,7 +4,10 @@ import com.maxrave.domain.mediaservice.version.ResolvedVideoManifest
 import com.maxrave.domain.mediaservice.version.VideoResolveException
 import com.maxrave.domain.mediaservice.version.VideoResolveFailureKind
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -86,8 +89,10 @@ class SingleFlightVideoResolver(
     private val fetcher: suspend (ManifestFetchRequest) -> ResolvedVideoManifest?,
     private val expiryMarginSec: Long = DEFAULT_EXPIRY_MARGIN_SEC,
     private val escalationChain: ClientEscalationChain = ClientEscalationChain(),
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    private val resolverScope = CoroutineScope(parentScope.coroutineContext + SupervisorJob())
+    private val resolverScope =
+        CoroutineScope(SupervisorJob() + ioDispatcher)
     private val mutex = Mutex()
     private val entries = HashMap<String, Entry>()
 

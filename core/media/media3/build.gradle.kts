@@ -28,6 +28,10 @@ android {
         consumerProguardFiles("consumer-rules.pro")
     }
 
+    // AGP 9 creates unit tests only for testBuildType (default: debug).
+    // Since debug is disabled below for single-variant KMP consumption, target release.
+    testBuildType = "release"
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -40,6 +44,12 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("debug")) { variantBuilder ->
+        variantBuilder.enable = false
     }
 }
 

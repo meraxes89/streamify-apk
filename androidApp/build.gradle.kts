@@ -79,10 +79,36 @@ android {
         buildConfigField("Boolean", "CI_OFFLINE_SEED", "false")
         buildConfigField("Boolean", "CI_STRICT_MODE_DEATH", "false")
 
+        // Scope debug builds to a single ABI (arm64-v8a) to avoid stripping native .so
+        // symbols for 3 ABIs on every PR debug APK; release, ciMinified, bundle, and
+        // instrumented test tasks keep all configured ABIs. Override with -PdebugAbi=all.
+        val needsAllAbis =
+            gradle.startParameter.taskNames.any {
+                it.contains("Release", ignoreCase = true) ||
+                    it.contains("ciMinified", ignoreCase = true) ||
+                    it.contains("bundle", ignoreCase = true) ||
+                    it.contains("AndroidTest", ignoreCase = true)
+            }
+        val requestedDebugAbi =
+            providers
+                .gradleProperty("android.injected.build.abi")
+                .orElse(providers.gradleProperty("debugAbi"))
+                .orElse("arm64-v8a")
+                .get()
+
         ndk {
-            abiFilters.add("x86_64")
-            abiFilters.add("armeabi-v7a")
-            abiFilters.add("arm64-v8a")
+            if (needsAllAbis || requestedDebugAbi == "all") {
+                abiFilters.add("x86_64")
+                abiFilters.add("armeabi-v7a")
+                abiFilters.add("arm64-v8a")
+            } else {
+                abiFilters.addAll(
+                    requestedDebugAbi
+                        .split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() },
+                )
+            }
         }
     }
 
@@ -100,12 +126,12 @@ android {
             keyPassword = "android"
         }
         create("release") {
-            val keystoreFile = System.getenv("KEYSTORE_FILE")
+            val keystoreFile = providers.environmentVariable("KEYSTORE_FILE").orNull
             if (keystoreFile != null && file(keystoreFile).exists()) {
                 storeFile = file(keystoreFile)
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-                keyAlias = System.getenv("KEY_ALIAS") ?: ""
-                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+                storePassword = providers.environmentVariable("KEYSTORE_PASSWORD").orElse("").get()
+                keyAlias = providers.environmentVariable("KEY_ALIAS").orElse("").get()
+                keyPassword = providers.environmentVariable("KEY_PASSWORD").orElse("").get()
             } else {
                 // Fall back to debug keystore for local / untrusted builds
                 storeFile = file("debug.keystore")
@@ -136,6 +162,9 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            // KMP-consumed Android libraries (:media3, :media3-ui, :cast, :cast-empty)
+            // publish a single unminified release variant to avoid dual Debug+Release builds.
+            matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.getByName("debug")
         }
         // Tier 1 gate (see S23): release-identical R8/shrink/splits,
@@ -297,7 +326,7 @@ sentry {
     autoInstallation.enabled = false
     if (isFullBuild) {
         val token =
-            System.getenv("SENTRY_AUTH_TOKEN")?.takeIf { it.isNotBlank() }
+            providers.environmentVariable("SENTRY_AUTH_TOKEN").orNull?.takeIf { it.isNotBlank() }
                 ?: try {
                     println("Full build detected, enabling Sentry Auth Token")
                     val properties = Properties()

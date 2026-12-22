@@ -318,6 +318,7 @@ private val mediaServiceModule =
                             ageRestricted = request.ageRestricted,
                         )
                     },
+                    ioDispatcher = Dispatchers.IO,
                 )
             }
 
