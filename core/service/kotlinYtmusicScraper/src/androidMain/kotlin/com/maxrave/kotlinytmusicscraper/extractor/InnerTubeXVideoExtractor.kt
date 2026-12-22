@@ -187,7 +187,7 @@ class InnerTubeXVideoExtractor(
             logger = logger,
         )
 
-    private fun ensurePlayerCache() {
+    private suspend fun ensurePlayerCache() {
         if (!cacheInitialized && playerCacheDir != null) {
             playerCacheDir.mkdirs()
             cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
