@@ -425,7 +425,7 @@ class LyricsRepositoryTest {
                             LyricsSource.GENIUS to
                                 LyricsFetcher { _, _, _ ->
                                     geniusCalls++
-                                    ProviderHit(listOf(plain("Fallback")))
+                                    ProviderHit(listOf(line(0L, "Fallback")))
                                 },
                         ),
                 )
@@ -450,7 +450,7 @@ class LyricsRepositoryTest {
                             LyricsSource.GENIUS to
                                 LyricsFetcher { _, _, _ ->
                                     geniusCalls++
-                                    ProviderHit(listOf(plain("Genius hit")))
+                                    ProviderHit(listOf(line(0L, "Genius hit")))
                                 },
                         ),
                 )
