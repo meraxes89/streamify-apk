@@ -22,6 +22,7 @@ interface VisitorDataSession {
 class DefaultVisitorDataSession(
     initialVisitorData: () -> String? = { null },
     private val fetcher: suspend () -> String?,
+    private val onVisitorDataUpdated: (String) -> Unit = {},
 ) : VisitorDataSession {
     private val mutex = Mutex()
 
@@ -42,6 +43,7 @@ class DefaultVisitorDataSession(
                 }
             if (fetched != null) {
                 cached = fetched
+                onVisitorDataUpdated(fetched)
                 fetched
             } else {
                 cached.orEmpty()

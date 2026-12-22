@@ -13,6 +13,7 @@ internal actual fun createDefaultVideoStreamExtractor(youTube: YouTube): VideoSt
         DefaultVisitorDataSession(
             initialVisitorData = { youTube.visitorData },
             fetcher = { youTube.visitorData() },
+            onVisitorDataUpdated = { updated -> youTube.visitorData = updated },
         )
     val primary =
         InnerTubeXVideoExtractor(

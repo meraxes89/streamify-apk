@@ -47,6 +47,7 @@ actual fun loadMediaService() {
                     DefaultVisitorDataSession(
                         initialVisitorData = { youTube.visitorData },
                         fetcher = { youTube.visitorData() },
+                        onVisitorDataUpdated = { updated -> youTube.visitorData = updated },
                     )
                 val poTokenProvider: PoTokenProvider =
                     getOrNull<PoTokenProvider>()
