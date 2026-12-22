@@ -994,7 +994,7 @@ internal class StreamRepositoryImpl(
         videoId: String,
         skipClients: Set<String>,
         ageRestricted: Boolean,
-    ): ResolvedVideoManifest? {
+    ): ResolvedVideoManifest? = withContext(Dispatchers.IO) {
         val preferredAudioLanguage = dataStoreManager.preferredAudioLanguage.first()
         val playerResult =
             youTube.videoStreamExtractor.resolveVideoStreams(
@@ -1018,9 +1018,9 @@ internal class StreamRepositoryImpl(
         val client = result.client
         val isLive = response.videoDetails?.isLive == true
         LiveStreamRegistry.recordLiveStatus(videoId, isLive)
-        if (isLive) return null
+        if (isLive) return@withContext null
 
-        val streamingData = response.streamingData ?: return null
+        val streamingData = response.streamingData ?: return@withContext null
         val transport = result.transportSpec ?: VideoTransportSpec.forClient(client)
         val clientProfile = transport.clientName.takeIf { it.isNotBlank() } ?: "DEFAULT"
         val requestHeaders =
@@ -1056,7 +1056,7 @@ internal class StreamRepositoryImpl(
                         bitrateBps = format.bitrate,
                     )
                 }.sortedWith(compareByDescending<VideoVariant> { it.height }.thenByDescending { it.fps }.thenByDescending { it.bitrateBps })
-        if (variants.isEmpty()) return null
+        if (variants.isEmpty()) return@withContext null
 
         val durationMs =
             response.videoDetails
@@ -1071,7 +1071,7 @@ internal class StreamRepositoryImpl(
         val expiresAtEpochSec =
             parseExpiresAtEpochSec(variants.first().url, fallbackEpochSec = fallbackExpiryEpochSec)
 
-        return ResolvedVideoManifest(
+        ResolvedVideoManifest(
             assetId = videoId,
             variants = variants,
             durationMs = durationMs,
