@@ -7,9 +7,14 @@ import com.maxrave.domain.mediaservice.version.VideoResolveFailureKind
 import com.maxrave.domain.mediaservice.version.VideoVariant
 import com.maxrave.domain.mediaservice.version.parseExpiresAtEpochSec
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -179,5 +184,38 @@ class SingleFlightVideoResolverTest {
         val url = "https://rr1---sn.googlevideo.com/videoplayback?itag=137&expire=1700009999&clen=1234"
         assertEquals(1_700_009_999L, parseExpiresAtEpochSec(url, fallbackEpochSec = 1_000L))
         assertEquals(1_000L, parseExpiresAtEpochSec("https://example.com/no-expire.mp4", fallbackEpochSec = 1_000L))
+    }
+
+    @Test
+    fun executesFetcherOnIoDispatcherOffCallerMainThread() {
+        val fakeMain = Executors.newSingleThreadExecutor { r -> Thread(r, "fake-main") }
+        val fakeIo = Executors.newSingleThreadExecutor { r -> Thread(r, "fake-io") }
+        try {
+            val mainDispatcher = fakeMain.asCoroutineDispatcher()
+            val ioDispatcher = fakeIo.asCoroutineDispatcher()
+            val callerScope = CoroutineScope(SupervisorJob() + mainDispatcher)
+            val fetchThread = AtomicReference<String?>(null)
+            val resolver =
+                SingleFlightVideoResolver(
+                    parentScope = callerScope,
+                    nowEpochSec = { 1_700_000_000L },
+                    ioDispatcher = ioDispatcher,
+                    fetcher = { req ->
+                        fetchThread.set(Thread.currentThread().name)
+                        manifest(req.assetId, clientProfile = "IO_OK", expiresAtEpochSec = 1_700_003_600L)
+                    },
+                )
+
+            val resolved =
+                runBlocking(mainDispatcher) {
+                    assertEquals("fake-main", Thread.currentThread().name)
+                    resolver.resolve("offMainTrack").getOrThrow()
+                }
+            assertEquals("IO_OK", resolved?.clientProfile)
+            assertEquals("fake-io", fetchThread.get())
+        } finally {
+            fakeMain.shutdownNow()
+            fakeIo.shutdownNow()
+        }
     }
 }
