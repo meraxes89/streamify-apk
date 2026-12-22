@@ -1,7 +1,7 @@
 package com.maxrave.simpmusic.viewModel
 
 import com.maxrave.domain.data.entities.LyricsEntity
-import com.maxrave.domain.data.model.lyrics.Line
+import com.maxrave.domain.data.model.metadata.Line
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
