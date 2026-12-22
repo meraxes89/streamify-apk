@@ -70,6 +70,8 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           cache-cleanup: always
+          # Fork-safe: empty secret skips configuration-cache encryption cleanly.
+          cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
 
       - name: Run :androidApp:testDebugUnitTest + :composeApp:testAndroidHostTest
         run: |
@@ -139,6 +141,8 @@ jobs:
           # Single-writer cache discipline: only the primary leg on main writes back.
           cache-read-only: ${{ github.ref != 'refs/heads/main' || matrix.target != (inputs.build_standard && 'standard' || 'vivo') }}
           cache-cleanup: always
+          # Fork-safe: empty secret skips configuration-cache encryption cleanly.
+          cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
 
       - name: "Decode release keystore"
         if: inputs.release_mode
