@@ -3,8 +3,17 @@ pluginManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
-        maven { setUrl("https://jitpack.io") }
-        maven("https://jogamp.org/deployment/maven")
+        maven {
+            setUrl("https://jitpack.io")
+            content {
+                includeGroupByRegex("com\\.github\\..*")
+            }
+        }
+        maven("https://jogamp.org/deployment/maven") {
+            content {
+                includeGroupByRegex("org\\.jogamp\\..*")
+            }
+        }
     }
     resolutionStrategy {
         eachPlugin {
@@ -22,9 +31,24 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
-        maven { url = uri("https://jitpack.io") }
-        maven("https://jogamp.org/deployment/maven")
-        maven(url = "https://raw.githubusercontent.com/bravepipeproject/maven-repo/master/repository")
+        maven {
+            url = uri("https://jitpack.io")
+            content {
+                includeGroupByRegex("com\\.github\\..*")
+            }
+        }
+        maven("https://jogamp.org/deployment/maven") {
+            content {
+                includeGroupByRegex("org\\.jogamp\\..*")
+            }
+        }
+        maven(url = "https://raw.githubusercontent.com/bravepipeproject/maven-repo/master/repository") {
+            content {
+                includeGroup("com.github.TeamNewPipe")
+                includeGroup("com.github.bravepipeproject")
+                includeGroup("com.github.evermind-zz")
+            }
+        }
     }
 }
 

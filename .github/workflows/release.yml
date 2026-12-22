@@ -234,8 +234,9 @@ jobs:
       - name: Download signed release APKs
         uses: actions/download-artifact@v8
         with:
-          name: android-release-apk
+          pattern: android-release-apk-*
           path: dist-rc
+          merge-multiple: true
 
       - name: Verify vivo APK parity + pick standard APK
         run: |
@@ -401,7 +402,7 @@ jobs:
       - name: Download Android release APK
         uses: actions/download-artifact@v8
         with:
-          name: android-release-apk
+          pattern: android-release-apk-*
           path: dist
           merge-multiple: true
 
