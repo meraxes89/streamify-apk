@@ -8,6 +8,7 @@ table). Run `python3 scripts/<name>.py --help` where applicable.
 | Script | Purpose |
 |---|---|
 | verify_docs.py | Documentation gate: markdown link integrity across the repo plus `doc-verified-against` staleness pins via `git merge-base --is-ancestor` |
+| update_download_count.py | Recounts installable release downloads into `.github/badges/downloads.json` for the README badge (`download_count.yml`); tested by `test_update_download_count.py` |
 | docs_ledger_check.py | Tier-1 CI lint: workflow refs, release tags, relative links in curated docs, stale-claim denylists, ledger checkbox paths |
 | check_agent_skills.py | Verifies the vendored agent skills under `.agents/skills/` |
 | jni_parity_check.py | JNI ABI parity tripwire. `--source`: every Kotlin `external fun` has a `Java_*` export and no ghost exports (handles name mangling incl. `com.streamify.core.native_.NativeAudioSink`). `--nm`: diffs exports against the built .so with llvm-nm |
@@ -54,5 +55,5 @@ error — and (b) reports documents whose pin is older than the tip of
 `origin/main` as stale. Exit code 0 only when there are no errors.
 
 ---
-Verified against commit 47918a81. Staleness protocol: docs/adr/README.md.
-<!-- doc-verified-against: 47918a81df209067c9ef76dd997e08da00135310 -->
+Verified against commit 7202433d. Staleness protocol: docs/adr/README.md.
+<!-- doc-verified-against: 7202433dc369e13e7af2360bf495e8ed8ad2b6ec -->

@@ -5,7 +5,7 @@ tier: engineering
 status: active
 owner: tooling
 sources: [.github/workflows/, scripts/, docs/]
-tests: []
+tests: [scripts/test_update_download_count.py]
 ---
 
 # S23 — CI, release & docs
@@ -14,7 +14,7 @@ tests: []
 
 ## Owns
 
-- Nineteen GitHub workflows (Tier-1 preflight, platform shards, Tier 1 minified-emulator/desktop-smoke gates, Tier 2 nightly chaos matrix, Tier 3 release-candidate gate, CodeQL, release, sync-governance-s23, triage/labeling/notifications), release scripts, doc-integrity gates and the version manifest.
+- Twenty-two GitHub workflows (Tier-1 preflight, platform shards, Tier 1 minified-emulator/desktop-smoke gates, Tier 2 nightly chaos matrix, Tier 3 release-candidate gate, CodeQL, release, sync-governance-s23, triage/labeling/notifications, download-count badge), release scripts, doc-integrity gates and the version manifest.
 
 ## Does not own
 
@@ -40,10 +40,12 @@ tests: []
 - **Tier 3 release-candidate gate (`release.yml`)**: `publish-release` now also `needs` `rc-android-boot` (release-environment Sentry-token assertion, vivo APK parity, exact signed universal APK boot + 5,000-event Monkey + logcat scan) and `rc-desktop-boot-{linux,windows,macos}` (packaged launcher `--ci-smoke-test` per OS). No RC gate pass, no release.
 - **Crash-only Lint (staged)**: both app modules configure `abortOnError=true`, an empty `lint-baseline.xml`, and `fatal` limited to `NewApi`/`InlinedApi`/`MissingPermission`/`ForegroundServiceType`/`WrongThread`/`CallSuper`/`MissingSuperCall`/`InvalidPackage`. The Tier 1 lint step is `continue-on-error` until the baseline is populated from its first report (`./gradlew :androidApp:updateLintCiMinifiedBaseline` on an SDK machine), then the step blocks. PR wall-clock budget is unchanged by design: Tier 0 additions fold into existing test tasks/parallel jobs (~+0–1 min), and the emulator tiers run only in the nightly workflow (schedule or dispatch).
 - **Deterministic PR analysis (zero-AI)**: `scripts/pr_digest.py` (tested by `scripts/test_pr_digest.py`) reads `docs/SYSTEMS.md` directly and emits an advisory PR digest (size bucket, touched `S01`–`S29` subsystems, and doc/test/changelog/nav/dependency reminders) to `$GITHUB_STEP_SUMMARY` in `preflight` plus one sticky comment via the non-blocking `pr-digest` sibling job on same-repo PRs (not in `ci-gate`'s `needs`). `preflight` also runs `actionlint` (staged, `continue-on-error: true` until pre-existing findings are cleared), and `.github/workflows/dependency-review.yml` runs `actions/dependency-review-action@v4` as a non-blocking path-filtered PR workflow on dependency manifests. `.github/labeler.yml` removes retired `rust/`/`native/` rules in favour of `core/`/`server-rs/`/`workers/`/`streamify-modules/`/`scripts/`, and both `labeler.yml` and `pr-triage.yml` add `reopened`, `concurrency`, and `timeout-minutes: 5` (note: both workflows must remain enabled in GitHub Actions settings after their Dec 4 `startup_failure` disablement).
+- **Installable-only download count badge (`download_count.yml`)**: daily (05:17 UTC), on release `published`/`edited`/`deleted`, and on `workflow_dispatch`, `scripts/update_download_count.py` sums `download_count` over installable assets only (`.apk`/`.msi`/`.dmg`/`.deb`/`.rpm`/`.AppImage`/`.exe` and `*-web-wasm.zip`, case-insensitive) across all releases and writes `.github/badges/downloads.json`; `github-actions[bot]` commits it to the orphan `badges` branch as `chore(badge): update installable download count [skip ci]` only when the count changes, serialized by the `download-count-badge` concurrency group and rebased onto `origin/badges` before push. The `badges` branch (a single generated `.github/badges/downloads.json`, initialized in `9f414b566`) carries the bot commits because `main`'s active ruleset (`main-branch-protection`: PR required, strict CI gate, admin-only bypass) rejects direct bot pushes, while the workflow itself still lives on `main` so its schedule/release triggers run. The README `Downloads` badge is a shields.io endpoint (`https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/meraxes89/streamify-apk/badges/.github/badges/downloads.json`) reading that JSON — the same URL can be embedded in docs, web, or store-listing pages. It replaces the former `github/downloads/total` badge, which also counted `version.json` in-app update-check fetches (2,988 of 3,741 total at setup, vs 705 installable downloads). Empty API payloads fail the run instead of writing `0`; the counter is pinned by `scripts/test_update_download_count.py`.
 
 ## Interfaces
 
 - PR → preflight → impact-filtered shards → release artifacts → update manifest.
+- Release assets → `download_count.yml` (on `main`) → `badges` branch `.github/badges/downloads.json` → README `Downloads` badge (shields.io endpoint). Embed elsewhere with: `[![Downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/meraxes89/streamify-apk/badges/.github/badges/downloads.json&style=flat)](https://github.com/meraxes89/streamify-apk/releases)`
 
 ## Decisions and specs
 
@@ -55,9 +57,10 @@ tests: []
 - Lint baseline is intentionally empty/staged (see Tier 0 bullet): flip the Tier 1 lint step to blocking only after populating it from a real report, never by hand-editing entries.
 - Room migration loop covers v13–v28 on JVM; v1–v12 need the Tier 1 instrumented lane (Android manual migrations 5→6, 10→11, 12→13) — do not claim full-chain coverage until that lands.
 - `aosp_atd` API 34 image availability on `reactivecircus/android-emulator-runner` and the `scripts/check_logcat.py` StrictMode patterns are first-run unverified; Tier 1's first merge-queue run is the check.
+- The `badges` branch is intentionally outside `main`'s ruleset so the bot token can push to it; it holds only the generated badge JSON, so deleting the branch or extending `main`'s PR/CI ruleset to it would break/stale the badge. The README badge renders as soon as this change merges (the `badges` branch already exists), and the first scheduled/dispatched run on `main` is the end-to-end check of the bot push.
 
 ## Refinement backlog
 
 - Move pins forward as each doc's area is re-verified; do not bulk-bump without review.
 
-<!-- doc-verified-against: 374b90a8da182101024e0eb5563186e292878471 -->
+<!-- doc-verified-against: 7202433dc369e13e7af2360bf495e8ed8ad2b6ec -->
