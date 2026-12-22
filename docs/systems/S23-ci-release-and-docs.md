@@ -64,4 +64,4 @@ tests: [scripts/test_update_download_count.py]
 
 - Move pins forward as each doc's area is re-verified; do not bulk-bump without review.
 
-<!-- doc-verified-against: 7202433dc369e13e7af2360bf495e8ed8ad2b6ec -->
+<!-- doc-verified-against: cf5ccaad5803a09d96d0b0290724dbc9746619a7 -->
