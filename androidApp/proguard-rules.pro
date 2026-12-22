@@ -244,6 +244,7 @@
 -keep class com.metrolist.** { *; }
 -keep class com.dokar.quickjs.** { *; }
 -keep class io.ktor.** { *; }
+-dontwarn java.lang.management.**
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
