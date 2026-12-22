@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.runTest
@@ -87,6 +88,46 @@ class LyricsRepositoryTest {
                             ),
                     ),
                     prioritizeSyllableSync = false,
+                )
+            assertEquals(LyricsSource.LRCLIB, picked?.source)
+        }
+
+    @Test
+    fun aSlowWordSyncedAnswerBeatsAFastLineSyncedOneInsideTheGraceWindow() =
+        runTest {
+            val repo = repository()
+            val picked =
+                repo.pick(
+                    listOf(
+                        LyricsSource.LRCLIB to
+                            suspend { result(LyricsSource.LRCLIB, listOf(line(1_000L))) },
+                        LyricsSource.BINI_LYRICS to
+                            suspend {
+                                delay(1_000L)
+                                result(LyricsSource.BINI_LYRICS, listOf(line(2_000L, wordSynced = true)))
+                            },
+                    ),
+                    prioritizeSyllableSync = true,
+                )
+            assertEquals(LyricsSource.BINI_LYRICS, picked?.source)
+        }
+
+    @Test
+    fun afterTheGraceWindowTheHeldLineSyncedAnswerWins() =
+        runTest {
+            val repo = repository()
+            val picked =
+                repo.pick(
+                    listOf(
+                        LyricsSource.LRCLIB to
+                            suspend { result(LyricsSource.LRCLIB, listOf(line(1_000L))) },
+                        LyricsSource.BINI_LYRICS to
+                            suspend {
+                                delay(LyricsRepository.WORD_GRACE_MS + 500L)
+                                result(LyricsSource.BINI_LYRICS, listOf(line(2_000L, wordSynced = true)))
+                            },
+                    ),
+                    prioritizeSyllableSync = true,
                 )
             assertEquals(LyricsSource.LRCLIB, picked?.source)
         }

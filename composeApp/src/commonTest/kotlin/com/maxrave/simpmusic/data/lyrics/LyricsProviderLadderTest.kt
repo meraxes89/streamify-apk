@@ -2,6 +2,10 @@ package com.maxrave.simpmusic.data.lyrics
 
 import com.streamify.testing.MockKtorClientFactory
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -215,6 +219,109 @@ class LyricsProviderLadderTest {
             )
 
             assertNull(LrcLibLyrics.lyrics(query("Song X", "Artist Y", 200_000L), http(factory)))
+        }
+
+    // ── LrcCx ───────────────────────────────────────────────────────────────
+
+    @Test
+    fun lrcCxPrefersTtmlInsideTheDurationWindow() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "api.lrc.cx",
+                pathPrefix = "/jsonapi",
+                body =
+                    buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("title", "Far")
+                                put("artist", "Artist Y")
+                                put("duration", JsonPrimitive(420.0))
+                                put("lrc", JsonPrimitive("[00:01.00]Far cut"))
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("title", "Song X")
+                                put("artist", "Artist Y")
+                                put("duration", JsonPrimitive(200.0))
+                                put("lrc", JsonPrimitive("[00:01.00]Plain cut"))
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("title", "Song X")
+                                put("artist", "Artist Y")
+                                put("duration", JsonPrimitive(200_000.0))
+                                put("lrc_ttml", JsonPrimitive(ttml))
+                            },
+                        )
+                    }.toString(),
+            )
+
+            val hit = LrcCxLyricsProvider.lyrics(query("Song X", "Artist Y", 200_000L), http(factory))
+
+            assertNotNull(hit)
+            assertTrue(hit.lines.any { it.isWordSynced })
+            // Album is absent from the query, so it is not sent.
+            assertEquals(
+                "Song X",
+                factory.requests
+                    .single()
+                    .url.parameters["title"],
+            )
+            assertNull(
+                factory.requests
+                    .single()
+                    .url.parameters["album"],
+            )
+        }
+
+    // ── Paxsenix ────────────────────────────────────────────────────────────
+
+    @Test
+    fun paxsenixSearchesItunesThenFetchesLyricsByTrackId() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "itunes.apple.com",
+                pathPrefix = "/search",
+                body =
+                    """{"results":[
+                        {"trackId":7,"trackName":"Song X","artistName":"Artist Y","trackTimeMillis":420000},
+                        {"trackId":42,"trackName":"Song X","artistName":"Artist Y","trackTimeMillis":200500}
+                    ]}""",
+            )
+            factory.route(
+                host = "lyrics.paxsenix.org",
+                pathPrefix = "/apple-music/lyrics",
+                body = buildJsonObject { put("ttmlContent", JsonPrimitive(ttml)) }.toString(),
+            )
+
+            val hit = PaxsenixLyricsProvider.lyrics(query("Song X", "Artist Y", 200_000L), http(factory))
+
+            assertNotNull(hit)
+            assertTrue(hit.lines.any { it.isWordSynced })
+            assertEquals(
+                "42",
+                factory.requests
+                    .last()
+                    .url.parameters["id"],
+            )
+        }
+
+    @Test
+    fun paxsenixSendsNothingWhenTheiTunesCutIsFarOff() =
+        runTest {
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "itunes.apple.com",
+                pathPrefix = "/search",
+                body = """{"results":[{"trackId":7,"trackName":"Song X","artistName":"Artist Y","trackTimeMillis":420000}]}""",
+            )
+
+            assertNull(PaxsenixLyricsProvider.lyrics(query("Song X", "Artist Y", 200_000L), http(factory)))
+            assertEquals(1, factory.requests.size)
         }
 
     // ── KuGou ───────────────────────────────────────────────────────────────
