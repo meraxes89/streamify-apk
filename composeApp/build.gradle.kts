@@ -122,7 +122,7 @@ kotlin {
             api(libs.startup.runtime)
 
             api(projects.media3)
-            api(projects.media3Ui)
+            implementation(projects.media3Ui)
 
             // Google Cast (gated: real SDK for full builds, no-op stub for FOSS builds)
             if (isFullBuild) {

@@ -70,6 +70,8 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           cache-cleanup: always
+          # Fork-safe: empty secret skips configuration-cache encryption cleanly.
+          cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
 
       - name: Run :androidApp:testDebugUnitTest + :composeApp:testAndroidHostTest
         run: |
@@ -80,7 +82,7 @@ jobs:
           # letting androidMain-only PRs bypass them. The KMP android-library plugin
           # calls its host unit-test task testAndroidHostTest (enabled via
           # withHostTest in composeApp/build.gradle.kts).
-          ./gradlew :androidApp:testDebugUnitTest :media3:testDebugUnitTest :composeApp:testAndroidHostTest \
+          ./gradlew :androidApp:testDebugUnitTest :media3:testReleaseUnitTest :composeApp:testAndroidHostTest \
             :streamify-media-hal:testAndroidHostTest \
             :streamify-supabase:testAndroidHostTest \
             :streamify-lyrics-slyr:testAndroidHostTest :streamify-search-core:testAndroidHostTest \
@@ -139,6 +141,8 @@ jobs:
           # Single-writer cache discipline: only the primary leg on main writes back.
           cache-read-only: ${{ github.ref != 'refs/heads/main' || matrix.target != (inputs.build_standard && 'standard' || 'vivo') }}
           cache-cleanup: always
+          # Fork-safe: empty secret skips configuration-cache encryption cleanly.
+          cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
 
       - name: "Decode release keystore"
         if: inputs.release_mode
@@ -173,6 +177,31 @@ jobs:
             -PskipExternalNativeBuild=true \
             --parallel --build-cache --configuration-cache \
             --stacktrace 2>&1 | tee build.log
+
+      - name: Guard against dual Debug+Release library compilation
+        if: ${{ !inputs.release_mode }}
+        run: |
+          awk '
+            /^> Task :.*:(compile|bundleLib)[^ ]*(Debug|Release)/ {
+              sub(/^> Task /, "", $0)
+              task = $1
+              sub(/:[^:]+$/, "", task)
+              mod = task
+              if ($1 ~ /Debug/) has_dbg[mod] = 1
+              if ($1 ~ /Release/) has_rel[mod] = 1
+            }
+            END {
+              err = 0
+              for (m in has_dbg) {
+                if (has_rel[m]) {
+                  print "DUAL_VARIANT_VIOLATION: " m > "/dev/stderr"
+                  err = 1
+                }
+              }
+              if (err == 0) print "Dual-variant guard passed: no module compiled both Debug and Release."
+              exit err
+            }
+          ' build.log
 
       - name: Assemble release APK
         if: inputs.release_mode
