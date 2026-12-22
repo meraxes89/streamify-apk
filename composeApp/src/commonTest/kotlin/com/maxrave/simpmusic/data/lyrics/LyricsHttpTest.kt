@@ -188,4 +188,31 @@ class LyricsHttpTest {
             assertEquals("ok", lyricsHttp.get("https://probe.test/ok"))
             assertEquals(3, factory.requests.size)
         }
+
+    @Test
+    fun redirectLoopDoesNotResetCircuitCooldown() =
+        runTest {
+            var now = 0L
+            val circuit = ProviderCircuit(nowMs = { now })
+            val factory = MockKtorClientFactory()
+            factory.route(host = "loop.test", pathPrefix = "/fail", status = HttpStatusCode.InternalServerError)
+            factory.route(
+                host = "loop.test",
+                pathPrefix = "/bounce",
+                status = HttpStatusCode.Found,
+                headers = headersOf(HttpHeaders.Location, "https://loop.test/bounce"),
+            )
+            val lyricsHttp = LyricsHttp(factory.buildClient { followRedirects = false }, circuit)
+
+            // Trip cooldown via 500.
+            assertNull(lyricsHttp.get("https://loop.test/fail"))
+            // Advance past cooldown so the probe is admitted.
+            now += ProviderCircuit.BASE_COOLDOWN_MS + 1L
+            // A redirect loop aborts without clearing the cooldown/probe.
+            assertNull(lyricsHttp.get("https://loop.test/bounce"))
+            // Immediately after, the host is still gated by its probe window.
+            val before = factory.requests.size
+            assertNull(lyricsHttp.get("https://loop.test/bounce"))
+            assertEquals(before, factory.requests.size)
+        }
 }

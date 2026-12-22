@@ -189,20 +189,9 @@ internal class LyricsRepository(
             val jobs =
                 eager.mapIndexed { index, (_, await) ->
                     launch {
-                        val result =
-                            try {
-                                await()
-                            } catch (cancelled: CancellationException) {
-                                // The lookup itself was cancelled: propagate
-                                // instead of scoring this source as a miss.
-                                currentCoroutineContext().ensureActive()
-                                null
-                            } catch (_: Throwable) {
-                                null
-                            }
                         // trySend never suspends and never throws on a channel
                         // nobody closed — exactly why it, not send, belongs here.
-                        arrivals.trySend(index to result)
+                        arrivals.trySend(index to safeAwait(await))
                     }
                 }
             var graceTimer: Job? = null
@@ -248,15 +237,7 @@ internal class LyricsRepository(
                 // enabled source came back empty.
                 if (winner == null) {
                     for ((_, await) in lazyGenius) {
-                        val found =
-                            try {
-                                await()
-                            } catch (cancelled: CancellationException) {
-                                currentCoroutineContext().ensureActive()
-                                null
-                            } catch (_: Throwable) {
-                                null
-                            }
+                        val found = safeAwait(await)
                         if (found != null) {
                             winner = found
                             break
@@ -282,16 +263,7 @@ internal class LyricsRepository(
         for ((source, await) in racing) {
             if (plain != null && source == LyricsSource.GENIUS) continue
 
-            val found =
-                try {
-                    await()
-                } catch (cancelled: CancellationException) {
-                    // The lookup itself was cancelled: propagate, never a miss.
-                    currentCoroutineContext().ensureActive()
-                    null
-                } catch (_: Throwable) {
-                    null
-                } ?: continue
+            val found = safeAwait(await) ?: continue
             if (found.lines.any { it.timeMs > 0 }) {
                 currentCoroutineContext().ensureActive()
                 return found
@@ -301,6 +273,17 @@ internal class LyricsRepository(
         currentCoroutineContext().ensureActive()
         return plain
     }
+
+    /** Awaits one source; a cancelled parent propagates, a failed/cancelled source scores as a miss. */
+    private suspend fun safeAwait(await: suspend () -> Result?): Result? =
+        try {
+            await()
+        } catch (cancelled: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (_: Throwable) {
+            null
+        }
 
     private suspend fun fetch(
         source: LyricsSource,

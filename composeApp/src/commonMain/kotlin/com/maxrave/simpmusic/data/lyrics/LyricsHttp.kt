@@ -45,6 +45,7 @@ internal class LyricsHttp(
         // a redirect leaves the host they were given to.
         var sendHeaders = headers
         var previousHost: String? = null
+        val redirectHosts = mutableSetOf<String>()
         while (true) {
             // Unparseable URLs and blank hosts are refused before the circuit
             // is even consulted — no request is ever made on a guess.
@@ -75,10 +76,12 @@ internal class LyricsHttp(
             when (hop) {
                 HopOutcome.Abort -> return null
                 is HopOutcome.Redirect -> {
+                    redirectHosts += host
                     if (++redirects > MAX_REDIRECTS) return null
                     current = hop.location
                 }
                 is HopOutcome.Body -> {
+                    redirectHosts.forEach { circuit.recordSuccess(it) }
                     circuit.recordSuccess(host)
                     return hop.bytes.decodeToString()
                 }
@@ -107,7 +110,6 @@ internal class LyricsHttp(
     ): HopOutcome {
         val status = response.status.value
         if (status in REDIRECT_STATUSES) {
-            circuit.recordSuccess(host)
             val location =
                 response.headers[HttpHeaders.Location]
                     ?.takeIf { it.isNotBlank() }

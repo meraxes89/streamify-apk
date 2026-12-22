@@ -164,4 +164,30 @@ class LyricsMatchGateTest {
             ),
         )
     }
+
+    @Test
+    fun benignVersionPhrasesMatchPlainTitle() {
+        assertTrue(
+            LyricsMatchGate.accept(
+                query("Song X (Radio Edit)", "Artist Y"),
+                candidate("Song X", "Artist Y"),
+            ),
+        )
+        assertTrue(
+            LyricsMatchGate.accept(
+                query("Song X (Album Version)", "Artist Y"),
+                candidate("Song X", "Artist Y"),
+            ),
+        )
+    }
+
+    @Test
+    fun devanagariCombiningMarksSurviveNormalization() {
+        assertTrue(
+            LyricsMatchGate.accept(
+                query("तुम ही हो", "अरिजीत सिंह"),
+                candidate("तुम ही हो", "अरिजीत सिंह"),
+            ),
+        )
+    }
 }

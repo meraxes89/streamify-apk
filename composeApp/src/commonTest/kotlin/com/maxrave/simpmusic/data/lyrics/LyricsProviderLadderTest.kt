@@ -817,4 +817,87 @@ class LyricsProviderLadderTest {
 
             assertNull(picked)
         }
+
+    @Test
+    fun paxsenixSkipsWrongArtistBeforePicking() =
+        runTest {
+            val ttml =
+                """<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.000" end="00:03.000"><span begin="00:01.000" end="00:02.000">Hello </span><span begin="00:02.000" end="00:03.000">world</span></p></div></body></tt>"""
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "itunes.apple.com",
+                pathPrefix = "/search",
+                body =
+                    """{"results":[""" +
+                        """{"trackId":1,"trackName":"Song X","artistName":"Wrong Artist","trackTimeMillis":200000},""" +
+                        """{"trackId":2,"trackName":"Song X","artistName":"Artist Y","trackTimeMillis":201000}""" +
+                        """]}""",
+            )
+            factory.route(
+                host = "lyrics.paxsenix.org",
+                pathPrefix = "/apple-music/lyrics",
+                body = buildJsonObject { put("ttmlContent", JsonPrimitive(ttml)) }.toString(),
+            )
+
+            val picked =
+                LyricsRepository(http = http(factory)).lyrics(
+                    videoId = "v2",
+                    title = "Song X",
+                    artist = "Artist Y",
+                    durationMs = 200_000L,
+                    sources = setOf(LyricsSource.PAXSENIX),
+                    order = listOf(LyricsSource.PAXSENIX),
+                )
+
+            assertEquals(LyricsSource.PAXSENIX, picked?.source)
+            assertEquals(
+                "2",
+                factory.requests
+                    .last()
+                    .url.parameters["id"],
+            )
+        }
+
+    @Test
+    fun lrcCxSkipsWrongArtistAndHandlesLongDurationInSeconds() =
+        runTest {
+            val ttml =
+                """<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.000" end="00:03.000"><span begin="00:01.000" end="00:02.000">Long </span><span begin="00:02.000" end="00:03.000">track</span></p></div></body></tt>"""
+            val factory = MockKtorClientFactory()
+            factory.route(
+                host = "api.lrc.cx",
+                pathPrefix = "/jsonapi",
+                body =
+                    buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("title", JsonPrimitive("Epic"))
+                                put("artist", JsonPrimitive("Wrong Artist"))
+                                put("duration", JsonPrimitive(1200.0))
+                                put("lrc_ttml", JsonPrimitive(ttml))
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("title", JsonPrimitive("Epic"))
+                                put("artist", JsonPrimitive("Artist Y"))
+                                put("duration", JsonPrimitive(1200.0))
+                                put("lrc_ttml", JsonPrimitive(ttml))
+                            },
+                        )
+                    }.toString(),
+            )
+
+            val picked =
+                LyricsRepository(http = http(factory)).lyrics(
+                    videoId = "v3",
+                    title = "Epic",
+                    artist = "Artist Y",
+                    durationMs = 1_200_000L,
+                    sources = setOf(LyricsSource.LRC_CX),
+                    order = listOf(LyricsSource.LRC_CX),
+                )
+
+            assertEquals(LyricsSource.LRC_CX, picked?.source)
+        }
 }

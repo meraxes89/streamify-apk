@@ -27,7 +27,23 @@ internal object LrcCxLyricsProvider {
             )
         val body = http.get(url) ?: return null
         val hits = runCatching { LyricsHttp.json.decodeFromString<List<Hit>>(body) }.getOrNull().orEmpty()
-        val usable = hits.filter { it.hasContent() && durationCompatible(it.durationMs(), query.durationMs) }
+        val usable =
+            hits.filter { hit ->
+                hit.hasContent() &&
+                    durationCompatible(hit.durationMs(), query.durationMs) &&
+                    LyricsMatchGate.accept(
+                        query,
+                        LyricsCandidate(
+                            providerId = "LrcCx",
+                            title = hit.title.orEmpty(),
+                            artist = hit.artist.orEmpty(),
+                            durationMs = hit.durationMs(),
+                            strictDuration = !hit.lrcTtml.isNullOrBlank(),
+                            syncTier = if (!hit.lrcTtml.isNullOrBlank()) SyncTier.WORD else SyncTier.LINE,
+                            lines = emptyList(),
+                        ),
+                    )
+            }
         val chosen = usable.firstOrNull { !it.lrcTtml.isNullOrBlank() } ?: usable.firstOrNull() ?: return null
 
         val lines =
@@ -58,7 +74,7 @@ internal object LrcCxLyricsProvider {
     }
 
     /** api.lrc.cx durations arrive in seconds or milliseconds depending on upstream. */
-    private fun Hit.durationMs(): Long? = duration?.takeIf { it > 0.0 }?.let { if (it > 1000.0) it.toLong() else (it * 1000).toLong() }
+    private fun Hit.durationMs(): Long? = duration?.takeIf { it > 0.0 }?.let { if (it > 10_000.0) it.toLong() else (it * 1000).toLong() }
 
     private fun durationCompatible(
         hitMs: Long?,

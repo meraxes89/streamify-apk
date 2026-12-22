@@ -14,7 +14,6 @@ import kotlin.math.abs
 internal object PaxsenixLyricsProvider {
     private const val ITUNES = "https://itunes.apple.com/search"
     private const val LYRICS = "https://lyrics.paxsenix.org/apple-music/lyrics"
-    private const val DURATION_TOLERANCE_MS = 5_000L
 
     suspend fun lyrics(
         query: LyricsQuery,
@@ -73,9 +72,18 @@ internal object PaxsenixLyricsProvider {
         val results = runCatching { LyricsHttp.json.decodeFromString<ItunesSearch>(body) }.getOrNull()?.results.orEmpty()
         return results
             .filter { track ->
-                query.durationMs <= 0L ||
-                    track.trackTimeMillis == null ||
-                    abs(track.trackTimeMillis - query.durationMs) <= DURATION_TOLERANCE_MS
+                LyricsMatchGate.accept(
+                    query,
+                    LyricsCandidate(
+                        providerId = "Paxsenix",
+                        title = track.trackName.orEmpty(),
+                        artist = track.artistName.orEmpty(),
+                        durationMs = track.trackTimeMillis,
+                        strictDuration = true,
+                        syncTier = SyncTier.NONE,
+                        lines = emptyList(),
+                    ),
+                )
             }.minByOrNull { track ->
                 track.trackTimeMillis?.let { abs(it - query.durationMs) } ?: Long.MAX_VALUE
             }

@@ -2487,15 +2487,8 @@ class SharedViewModel(
                     // is one less needless Room write.
                     viewModelScope.launch {
                         val existing = savedLyricsOrNull(videoId)
-                        if (existing != null) {
-                            val existingTier = existing.syncType.syncTierRank()
-                            val incomingTier = lyrics.syncType.syncTierRank()
-                            val downgrade = existingTier > incomingTier
-                            val clobbersWordSync =
-                                existingTier == WORD_SYNC_RANK && incomingTier == WORD_SYNC_RANK
-                            val identical =
-                                existing.syncType == lyrics.syncType && existing.lines == lyrics.lines
-                            if (identical || (!forcePersist && (downgrade || clobbersWordSync))) return@launch
+                        if (!shouldPersistLyrics(existing, lyrics.syncType, lyrics.lines, forcePersist)) {
+                            return@launch
                         }
                         // A lookup cancelled between the read and the write
                         // leaves the cache alone.
@@ -2774,14 +2767,6 @@ class SharedViewModel(
             throw cancelled
         } catch (_: Exception) {
             null
-        }
-
-    /** How much timing a `syncType` string carries: word > line > none. */
-    private fun String?.syncTierRank(): Int =
-        when (this) {
-            "RICH_SYNCED" -> WORD_SYNC_RANK
-            "LINE_SYNCED" -> 1
-            else -> 0
         }
 
     /** The ladder's YouTube Music entry, backed by the existing caption fetch. */
@@ -3432,6 +3417,36 @@ data class NowPlayingScreenData(
 
 /** The rank `syncTierRank` gives a word-synced (`RICH_SYNCED`) sheet. */
 private const val WORD_SYNC_RANK = 2
+
+/** How much timing a `syncType` string carries: word > line > none. */
+private fun String?.syncTierRank(): Int =
+    when (this) {
+        "RICH_SYNCED" -> WORD_SYNC_RANK
+        "LINE_SYNCED" -> 1
+        else -> 0
+    }
+
+/**
+ * Decides whether a lyrics sheet should overwrite the Room entry:
+ * byte-identical rewrites are always skipped; automatic writes refuse to
+ * downgrade or clobber an existing `RICH_SYNCED` sheet; explicit manual
+ * selections ([forcePersist] = true) bypass the tier guard.
+ */
+internal fun shouldPersistLyrics(
+    existing: LyricsEntity?,
+    incomingSyncType: String?,
+    incomingLines: List<Line>?,
+    forcePersist: Boolean,
+): Boolean {
+    if (existing == null) return true
+    if (existing.syncType == incomingSyncType && existing.lines == incomingLines) return false
+    if (forcePersist) return true
+    val existingTier = existing.syncType.syncTierRank()
+    val incomingTier = incomingSyncType.syncTierRank()
+    val downgrade = existingTier > incomingTier
+    val clobbersWordSync = existingTier == WORD_SYNC_RANK && incomingTier == WORD_SYNC_RANK
+    return !downgrade && !clobbersWordSync
+}
 
 data class VoteData(
     val id: String,

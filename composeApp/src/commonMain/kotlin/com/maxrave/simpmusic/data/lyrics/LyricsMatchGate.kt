@@ -107,7 +107,9 @@ internal object LyricsMatchGate {
 
     /** The version words in the parts [coreOf] throws away. */
     private fun versionTokens(title: String): Set<String> {
-        val extras = BRACKETED.findAll(title).joinToString(" ") { it.value } + " " + title.substringAfter(" - ", "")
+        val extras =
+            (BRACKETED.findAll(title).joinToString(" ") { it.value } + " " + title.substringAfter(" - ", ""))
+                .replace(BENIGN_VERSION_PHRASES, " ")
         return normalized(extras).split(' ').filter { it in VERSION_WORDS }.toSet()
     }
 
@@ -157,6 +159,7 @@ internal object LyricsMatchGate {
     /**
      * Lowercase, accents off, only letters and digits — the same small
      * Latin map `LrcRedLyrics` uses (no normalizer exists in common Kotlin).
+     * Combining marks are kept so Indic/Devanagari vowel signs stay intact.
      */
     private fun normalized(value: String): String =
         value
@@ -177,16 +180,22 @@ internal object LyricsMatchGate {
                     else -> char.toString()
                 }
             }.joinToString("")
-            .map { if (it.isLetterOrDigit()) it else ' ' }
+            .map { if (it.isLetterOrDigit() || it.isCombiningMark()) it else ' ' }
             .joinToString("")
             .replace(WHITESPACE, " ")
             .trim()
+
+    private fun Char.isCombiningMark(): Boolean =
+        category == CharCategory.NON_SPACING_MARK ||
+            category == CharCategory.COMBINING_SPACING_MARK ||
+            category == CharCategory.ENCLOSING_MARK
 
     private const val STRICT_TOLERANCE_MS = 3_000L
     private const val LOOSE_TOLERANCE_MS = 10_000L
     private const val TITLE_SIMILARITY_THRESHOLD = 0.88
 
     private val BRACKETED = Regex("""[(\[][^)\]]*[)\]]""")
+    private val BENIGN_VERSION_PHRASES = Regex("""\b(?:radio\s+edit|album\s+version)\b""", RegexOption.IGNORE_CASE)
     private val WHITESPACE = Regex("""\s+""")
     private val ARTIST_SEPARATORS =
         Regex(
@@ -209,7 +218,6 @@ internal object LyricsMatchGate {
             "acapella",
             "demo",
             "edit",
-            "version",
             "cover",
             "sped",
             "slowed",

@@ -36,15 +36,23 @@ internal object LrcLibLyrics {
         val seconds = (query.durationMs / 1000).toInt()
 
         val exactHit =
-            runCatching { exactRecord(cleanTitle, cleanArtist, seconds, http) }
-                .getOrNull()
-                ?.let { hitFromRecord(it, trustedExact = true) }
+            try {
+                exactRecord(cleanTitle, cleanArtist, seconds, http)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            }?.let { hitFromRecord(it, trustedExact = true) }
         if (exactHit?.lines?.any { it.isWordSynced } == true) return exactHit
 
         val searchHits =
-            runCatching { searchRecords(cleanTitle, cleanArtist, http) }
-                .getOrNull()
-                .orEmpty()
+            try {
+                searchRecords(cleanTitle, cleanArtist, http)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            }.orEmpty()
                 .mapNotNull { hitFromRecord(it, trustedExact = false) }
 
         val gated =
