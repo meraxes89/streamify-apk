@@ -11,6 +11,12 @@ internal enum class SyncTier { NONE, LINE, WORD }
  * repository can run every gated answer past [LyricsMatchGate] before it is
  * allowed to win — or reach the Room cache. [durationMs] is always
  * milliseconds (never seconds), wherever the provider got it from.
+ *
+ * [strictDuration] says how much to trust that duration: true for answers
+ * whose timing is exact (TTML / KRC word sync, catalogue-millisecond
+ * durations) — gated to ±[LyricsMatchGate.STRICT_TOLERANCE_MS]; false for
+ * search LRC from community mirrors, gated to the looser window. It rides on
+ * the candidate because providers, not call sites, know which they are.
  */
 internal data class LyricsCandidate(
     val providerId: String,
@@ -18,6 +24,7 @@ internal data class LyricsCandidate(
     val artist: String,
     val durationMs: Long?,
     val isrc: String? = null,
+    val strictDuration: Boolean,
     val syncTier: SyncTier,
     val lines: List<LyricLine>,
 )
@@ -27,9 +34,10 @@ internal data class LyricsCandidate(
  * metadata. Pure and provider-agnostic: ISRC equality short-circuits
  * everything; otherwise the version words must name the same recording
  * (live ≠ studio ≠ sped-up), the core title and a credited artist must
- * match, and the lengths must be close. A wrong recording's words sung in
- * time are worse than an honest miss, so every check is a requirement,
- * not a score.
+ * match, and the lengths must be close — strictly when the candidate's own
+ * timing is exact (TTML/KRC, [LyricsCandidate.strictDuration]), loosely for
+ * search LRC. A wrong recording's words sung in time are worse than an
+ * honest miss, so every check is a requirement, not a score.
  */
 internal object LyricsMatchGate {
     fun tierOf(lines: List<LyricLine>): SyncTier =
@@ -42,7 +50,6 @@ internal object LyricsMatchGate {
     fun accept(
         query: LyricsQuery,
         candidate: LyricsCandidate,
-        strictDuration: Boolean,
     ): Boolean {
         val wantedIsrc =
             query.isrc
@@ -64,7 +71,8 @@ internal object LyricsMatchGate {
         val wantedMs = query.durationMs
         val candidateMs = candidate.durationMs
         if (wantedMs > 0L && candidateMs != null && candidateMs > 0L) {
-            val tolerance = if (strictDuration) STRICT_TOLERANCE_MS else LOOSE_TOLERANCE_MS
+            val tolerance =
+                if (candidate.strictDuration) STRICT_TOLERANCE_MS else LOOSE_TOLERANCE_MS
             if (abs(candidateMs - wantedMs) > tolerance) return false
         }
         return true
@@ -84,9 +92,11 @@ internal object LyricsMatchGate {
         query: LyricsQuery,
         candidateArtist: String,
     ): Boolean {
-        if (candidateArtist.isBlank()) return true
         val wanted = (query.artists + query.artist).flatMap(::artistsOf).toSet()
         if (wanted.isEmpty()) return true
+        // A candidate that names no artist cannot prove it is the queried
+        // recording — the ISRC short-circuit above is the one exception.
+        if (candidateArtist.isBlank()) return false
         return artistsOf(candidateArtist).any { it in wanted }
     }
 

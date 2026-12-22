@@ -333,7 +333,7 @@ internal class LyricsRepository(
                 }
 
                 LyricsSource.KUGOU -> {
-                    KuGouProvider.lyrics(query, http)?.let { ProviderHit(it) }
+                    KuGouProvider.lyrics(query, http)
                 }
 
                 LyricsSource.MEGALOBIZ -> {
@@ -358,7 +358,9 @@ internal class LyricsRepository(
                 }
             }
         // Answers carrying recording metadata must pass the match gate before
-        // they can win — or reach the Room cache downstream.
+        // they can win — or reach the Room cache downstream. The gate reads
+        // strictness off the candidate itself: a provider, not a call site,
+        // knows whether its duration is exact (TTML/KRC) or community-seconds.
         val gated =
             found?.takeUnless { hit ->
                 val candidate = hit.candidate
@@ -366,7 +368,6 @@ internal class LyricsRepository(
                     !LyricsMatchGate.accept(
                         query.copy(isrc = recording ?: query.isrc),
                         candidate,
-                        strictDuration = false,
                     )
             }
         // An instrumental's "pure music, please enjoy" is no lyrics, whoever relays it.

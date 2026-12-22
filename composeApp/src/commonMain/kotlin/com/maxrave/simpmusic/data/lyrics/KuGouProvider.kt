@@ -15,7 +15,11 @@ import kotlin.math.min
  * Candidates that advertise `krctype > 0` have word-level KRC available and
  * are preferred; the KRC is downloaded, decrypted and inflated under a hard
  * ceiling ([KrcLyrics]). Anything else, and any KRC failure, falls back to
- * the line-synced LRC.
+ * the line-synced LRC. Every answer is returned as a [LyricsCandidate]
+ * carrying the search hit's own `song` / `singer` / `duration` (ms,
+ * catalogue-exact), so the repository runs it past [LyricsMatchGate] like
+ * every other metadata-backed provider — an endpoint that omits them simply
+ * produces a candidate the gate rejects, never a silent pass-through.
  */
 internal object KuGouProvider {
     private const val DURATION_TOLERANCE_SECONDS = 8
@@ -23,7 +27,7 @@ internal object KuGouProvider {
     suspend fun lyrics(
         query: LyricsQuery,
         http: LyricsHttp,
-    ): List<LyricLine>? {
+    ): ProviderHit? {
         val keyword = keyword(query)
         val seconds = (query.durationMs / 1000).toInt()
 
@@ -33,17 +37,32 @@ internal object KuGouProvider {
             } ?: searchLyrics(keyword = keyword, seconds = seconds, http = http)?.preferred()
                 ?: return null
 
+        var lines: List<LyricLine>? = null
         if ((candidate.krctype ?: 0) > 0) {
-            val krc =
+            lines =
                 download(candidate.id, candidate.accesskey, "krc", http)
                     ?.let(KrcLyrics::decode)
                     ?.let(KrcLyrics::parse)
-                    .orEmpty()
-            if (krc.isNotEmpty()) return krc
+                    ?.takeIf { it.isNotEmpty() }
+        }
+        if (lines == null) {
+            val lrc = download(candidate.id, candidate.accesskey, "lrc", http) ?: return null
+            lines = LrcLibLyrics.parseLrc(lrc).takeIf { it.isNotEmpty() } ?: return null
         }
 
-        val lrc = download(candidate.id, candidate.accesskey, "lrc", http) ?: return null
-        return LrcLibLyrics.parseLrc(lrc).takeIf { it.isNotEmpty() }
+        return ProviderHit(
+            lines = lines,
+            candidate =
+                LyricsCandidate(
+                    providerId = "KuGou",
+                    title = candidate.song,
+                    artist = candidate.singer,
+                    durationMs = candidate.durationMs,
+                    strictDuration = true,
+                    syncTier = LyricsMatchGate.tierOf(lines),
+                    lines = lines,
+                ),
+        )
     }
 
     /** Word-timed KRC first, otherwise the first candidate. */
@@ -217,7 +236,15 @@ internal object KuGouProvider {
         val id: String,
         val accesskey: String,
         val krctype: Int? = 0,
+        /** The catalogue's own recording facts for this lyric, duration in ms. */
+        val song: String = "",
+        val singer: String = "",
+        val duration: Long? = null,
     )
+
+    /** The recording facts the gate needs; a missing duration stays missing. */
+    private val Candidate.durationMs: Long?
+        get() = duration?.takeIf { it > 0L }
 
     @Serializable
     private data class DownloadResponse(

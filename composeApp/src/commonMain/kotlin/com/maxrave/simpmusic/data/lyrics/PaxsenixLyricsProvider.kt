@@ -47,6 +47,9 @@ internal object PaxsenixLyricsProvider {
                     title = track.trackName.orEmpty(),
                     artist = track.artistName.orEmpty(),
                     durationMs = track.trackTimeMillis,
+                    // Apple's own millisecond durations behind TTML/syllable
+                    // timings: exact enough for the strict window.
+                    strictDuration = true,
                     syncTier = LyricsMatchGate.tierOf(lines),
                     lines = lines,
                 ),

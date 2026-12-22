@@ -360,7 +360,11 @@ class LyricsProviderLadderTest {
             factory.route(
                 host = "lyrics.kugou.com",
                 pathPrefix = "/search",
-                body = """{"candidates":[{"id":"42","accesskey":"ak42"}]}""",
+                body =
+                    """{"candidates":[{
+                        "id":"42","accesskey":"ak42","krctype":0,
+                        "song":"Song X","singer":"Artist Y","duration":200000
+                    }]}""",
             )
             val lrc = "[00:01.00]Kugou line one\n[00:04.00]Kugou line two"
             factory.route(
@@ -370,11 +374,16 @@ class LyricsProviderLadderTest {
             )
 
             val query = LyricsQuery(videoId = "v1", title = "Song X", artist = "Artist Y", durationMs = 200_000L)
-            val lines = KuGouProvider.lyrics(query, http(factory))
+            val hit = KuGouProvider.lyrics(query, http(factory))
 
-            assertNotNull(lines)
-            assertEquals(2, lines.size)
-            assertEquals(1_000L, lines.first().timeMs)
+            assertNotNull(hit)
+            assertEquals(2, hit.lines.size)
+            assertEquals(1_000L, hit.lines.first().timeMs)
+            // The answer carries its recording facts for the repository's gate.
+            assertEquals("Song X", hit.candidate?.title)
+            assertEquals("Artist Y", hit.candidate?.artist)
+            assertEquals(200_000L, hit.candidate?.durationMs)
+            assertEquals(true, hit.candidate?.strictDuration)
 
             // The song search ranked the in-tolerance hash first…
             assertEquals("H_NEAR", factory.requests[1].url.parameters["hash"])
