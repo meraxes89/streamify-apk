@@ -69,6 +69,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache-cleanup: always
 
       - name: Run :androidApp:testDebugUnitTest + :composeApp:testAndroidHostTest
         run: |
@@ -101,9 +102,20 @@ jobs:
 
   # ── APK assembly over the prebuilt engine artifacts ─────────────────────────
   assemble-apk:
-    name: "APK"
+    name: "APK (${{ matrix.target }})"
+    if: ${{ inputs.build_standard || inputs.build_vivo }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: >-
+          ${{ fromJson(
+            (inputs.build_standard && inputs.build_vivo) && '["standard","vivo"]' ||
+            (inputs.build_standard && '["standard"]') ||
+            (inputs.build_vivo && '["vivo"]') ||
+            '[]'
+          ) }}
     # GOV-05: release signing secrets (RELEASE_KEYSTORE_B64, KEYSTORE_PASSWORD,
     # KEY_ALIAS, KEY_PASSWORD) live ONLY in the protected `release` GitHub
     # environment — tag-scoped to `v*` and reviewer-gated, so no PR lane, no
@@ -124,7 +136,9 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Single-writer cache discipline: only the primary leg on main writes back.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' || matrix.target != (inputs.build_standard && 'standard' || 'vivo') }}
+          cache-cleanup: always
 
       - name: "Decode release keystore"
         if: inputs.release_mode
@@ -150,11 +164,12 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          TASKS=""
-          if [ "${{ inputs.build_standard }}" = "true" ]; then TASKS="$TASKS :androidApp:assembleDebug"; fi
-          if [ "${{ inputs.build_vivo }}" = "true" ]; then TASKS="$TASKS :vivoAndroidApp:assembleDebug"; fi
-          if [ -z "$TASKS" ]; then echo "No Android targets selected."; exit 0; fi
-          ./gradlew $TASKS \
+          if [ "${{ matrix.target }}" = "standard" ]; then
+            TASK=":androidApp:assembleDebug"
+          else
+            TASK=":vivoAndroidApp:assembleDebug"
+          fi
+          ./gradlew "$TASK" \
             -PskipExternalNativeBuild=true \
             --parallel --build-cache --configuration-cache \
             --stacktrace 2>&1 | tee build.log
@@ -171,11 +186,12 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          TASKS=""
-          if [ "${{ inputs.build_standard }}" = "true" ]; then TASKS="$TASKS :androidApp:assembleRelease"; fi
-          if [ "${{ inputs.build_vivo }}" = "true" ]; then TASKS="$TASKS :vivoAndroidApp:assembleRelease"; fi
-          if [ -z "$TASKS" ]; then echo "No Android targets selected."; exit 0; fi
-          ./gradlew $TASKS \
+          if [ "${{ matrix.target }}" = "standard" ]; then
+            TASK=":androidApp:assembleRelease"
+          else
+            TASK=":vivoAndroidApp:assembleRelease"
+          fi
+          ./gradlew "$TASK" \
             -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8 -XX:+HeapDumpOnOutOfMemoryError" \
             -PisFullBuild=true \
             -PskipExternalNativeBuild=true \
@@ -185,9 +201,14 @@ jobs:
       # Verify the generated APK contains valid DEX bytecode and manifest
       - name: Verify APK integrity
         run: |
-          APK=$(find androidApp/build/outputs/apk vivoAndroidApp/build/outputs/apk -name "*universal*.apk" 2>/dev/null | head -n 1)
+          if [ "${{ matrix.target }}" = "standard" ]; then
+            APK_DIR="androidApp/build/outputs/apk"
+          else
+            APK_DIR="vivoAndroidApp/build/outputs/apk"
+          fi
+          APK=$(find "$APK_DIR" -name "*universal*.apk" 2>/dev/null | head -n 1)
           if [ -z "$APK" ]; then
-            APK=$(find androidApp/build/outputs/apk vivoAndroidApp/build/outputs/apk -name "*.apk" 2>/dev/null | head -n 1)
+            APK=$(find "$APK_DIR" -name "*.apk" 2>/dev/null | head -n 1)
           fi
           if [ -z "$APK" ]; then
             echo "FATAL: no APK produced!" >&2
@@ -202,7 +223,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: android-build-log
+          name: android-build-log-${{ matrix.target }}
           path: build.log
           if-no-files-found: ignore
 
@@ -210,7 +231,7 @@ jobs:
         if: ${{ !inputs.release_mode && !inputs.raw_apk_artifacts }}
         uses: actions/upload-artifact@v7
         with:
-          name: Streamify-Debug-APK
+          name: Streamify-Debug-APK-${{ matrix.target }}
           path: |
             androidApp/build/outputs/apk/debug/*.apk
             vivoAndroidApp/build/outputs/apk/debug/*.apk
@@ -220,15 +241,14 @@ jobs:
         id: debug_apks
         if: ${{ !inputs.release_mode && inputs.raw_apk_artifacts }}
         run: |
-          if [ "${{ inputs.build_standard }}" = "true" ]; then
+          if [ "${{ matrix.target }}" = "standard" ]; then
             STD_APK=$(find androidApp/build/outputs/apk/debug -name "*.apk" 2>/dev/null | head -n 1)
             if [ -z "$STD_APK" ]; then
               echo "FATAL: no standard debug APK produced!" >&2
               exit 1
             fi
             echo "standard_apk=$STD_APK" >> "$GITHUB_OUTPUT"
-          fi
-          if [ "${{ inputs.build_vivo }}" = "true" ]; then
+          else
             VIVO_APK=$(find vivoAndroidApp/build/outputs/apk/debug -name "*.apk" 2>/dev/null | head -n 1)
             if [ -z "$VIVO_APK" ]; then
               echo "FATAL: no Vivo debug APK produced!" >&2
@@ -238,7 +258,7 @@ jobs:
           fi
 
       - name: Upload raw standard debug APK
-        if: ${{ !inputs.release_mode && inputs.raw_apk_artifacts && inputs.build_standard }}
+        if: ${{ !inputs.release_mode && inputs.raw_apk_artifacts && matrix.target == 'standard' }}
         uses: actions/upload-artifact@v7
         with:
           path: ${{ steps.debug_apks.outputs.standard_apk }}
@@ -246,7 +266,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload raw Vivo debug APK
-        if: ${{ !inputs.release_mode && inputs.raw_apk_artifacts && inputs.build_vivo }}
+        if: ${{ !inputs.release_mode && inputs.raw_apk_artifacts && matrix.target == 'vivo' }}
         uses: actions/upload-artifact@v7
         with:
           path: ${{ steps.debug_apks.outputs.vivo_apk }}
@@ -266,8 +286,8 @@ jobs:
             TAG_CLEAN="${TAG_OR_REF//\//-}"
           fi
 
-          # Stage the selected universal APKs (standard Android and/or Vivo edition)
-          if [ "${{ inputs.build_standard }}" = "true" ]; then
+          # Stage the selected universal APK (standard Android or Vivo edition)
+          if [ "${{ matrix.target }}" = "standard" ]; then
             UNIV=$(find androidApp/build/outputs/apk/release -name "*universal*.apk" 2>/dev/null | head -n 1)
             if [ -z "$UNIV" ]; then
               UNIV=$(find androidApp/build/outputs/apk/release -name "*.apk" 2>/dev/null | head -n 1)
@@ -278,9 +298,7 @@ jobs:
             fi
             cp -v "$UNIV" "Streamify-${TAG_CLEAN}.apk"
             echo "standard_apk=Streamify-${TAG_CLEAN}.apk" >> "$GITHUB_OUTPUT"
-          fi
-
-          if [ "${{ inputs.build_vivo }}" = "true" ]; then
+          else
             VIVO_UNIV=$(find vivoAndroidApp/build/outputs/apk/release -name "*universal*.apk" 2>/dev/null | head -n 1)
             if [ -z "$VIVO_UNIV" ]; then
               VIVO_UNIV=$(find vivoAndroidApp/build/outputs/apk/release -name "*.apk" 2>/dev/null | head -n 1)
@@ -299,12 +317,12 @@ jobs:
         if: ${{ inputs.release_mode && !inputs.raw_apk_artifacts }}
         uses: actions/upload-artifact@v7
         with:
-          name: android-release-apk
+          name: android-release-apk-${{ matrix.target }}
           path: Streamify-*.apk
           if-no-files-found: error
 
       - name: Upload raw standard release APK
-        if: ${{ inputs.release_mode && inputs.raw_apk_artifacts && inputs.build_standard }}
+        if: ${{ inputs.release_mode && inputs.raw_apk_artifacts && matrix.target == 'standard' }}
         uses: actions/upload-artifact@v7
         with:
           path: ${{ steps.stage_release.outputs.standard_apk }}
@@ -312,7 +330,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload raw Vivo release APK
-        if: ${{ inputs.release_mode && inputs.raw_apk_artifacts && inputs.build_vivo }}
+        if: ${{ inputs.release_mode && inputs.raw_apk_artifacts && matrix.target == 'vivo' }}
         uses: actions/upload-artifact@v7
         with:
           path: ${{ steps.stage_release.outputs.vivo_apk }}
