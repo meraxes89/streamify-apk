@@ -1,0 +1,1776 @@
+========================================================================
+STREAMIFY NIGHTLY DEEP MATRIX RUN #58
+COMMIT: cf54003dc7a580daf9994b958c3d32549f6fe6a0
+========================================================================
+Starting a Gradle Daemon (subsequent builds will be faster)
+Calculating task graph as no cached configuration is available for tasks: connectedDebugAndroidTest
+Type-safe project accessors is an incubating feature.
+
+> Configure project :aiService
+WARNING: The option setting 'android.usesSdkInManifest.disallowed=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+Add android.sync.suppressAgpWarnings=UNSUPPORTED_PROJECT_OPTION_USE to the gradle.properties file to suppress this warning.
+WARNING: The option setting 'android.sdk.defaultTargetSdkToCompileSdkIfUnset=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+Add android.sync.suppressAgpWarnings=UNSUPPORTED_PROJECT_OPTION_USE to the gradle.properties file to suppress this warning.
+WARNING: The option setting 'android.r8.optimizedResourceShrinking=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+Add android.sync.suppressAgpWarnings=UNSUPPORTED_PROJECT_OPTION_USE to the gradle.properties file to suppress this warning.
+WARNING: The option setting 'android.defaults.buildfeatures.resvalues=true' is deprecated.
+The current default is 'false'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+Add android.sync.suppressAgpWarnings=UNSUPPORTED_PROJECT_OPTION_USE to the gradle.properties file to suppress this warning.
+WARNING: The option setting 'android.nonFinalResIds=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+Add android.sync.suppressAgpWarnings=UNSUPPORTED_PROJECT_OPTION_USE to the gradle.properties file to suppress this warning.
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+w: ⚠️ Native task 'iosSimulatorArm64Test' is disabled
+Task 'iosSimulatorArm64Test' for target 'ios_simulator_arm64' cannot run on the current host (linux-x86_64).
+Reason: simulator tests require macOS
+Solution: To suppress this warning, add 'kotlin.native.ignoreDisabledTargets=true' to gradle.properties.
+
+
+> Configure project :androidApp
+Full build detected, enabling Sentry Auth Token
+Failed to load SENTRY_AUTH_TOKEN from local.properties: /home/runner/work/streamify-apk/streamify-apk/local.properties (No such file or directory)
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: BuildType 'ciMinified' is both debuggable and has 'isMinifyEnabled' set to true.
+All code optimizations and obfuscation are disabled for debuggable builds.
+Add android.sync.suppressAgpWarnings=DEBUGGABLE_AND_MINIFIED_ENABLED to the gradle.properties file to suppress this warning.
+
+> Configure project :cast
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: androidTestImplementation dependencies are ignored because androidTest is disabled.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :cast-empty
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: androidTestImplementation dependencies are ignored because androidTest is disabled.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :common
+WARNING: The 'androidHostTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+WARNING: The 'androidDeviceTest' source directory exists, but android device tests are not enabled. To enable android device tests, add `withDeviceTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :crashlytics
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+
+> Configure project :crashlytics-empty
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+
+> Configure project :discord
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :domain
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :kotlinYtmusicScraper
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :listenTogether
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :lyricsService
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :media3
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+
+> Configure project :media3-ui
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+
+> Configure project :streamify-blend
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :streamify-ffmpeg-compat-shim
+w: ⚠️ Unused Kotlin Source Sets
+The Kotlin source set commonTest was configured but not added to any Kotlin compilation.
+Solution: You can add a source set to a target's compilation by connecting it with the compilation's default source set using 'dependsOn'.
+See https://kotl.in/connecting-source-sets
+
+
+> Configure project :streamify-home-brain
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :streamify-motion
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :streamify-navigation
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :streamify-notifications
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :streamify-sdui-compose
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :streamify-sdui-contract
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :streamify-sdui-core
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Configure project :vivoAndroidApp
+Failed to load SENTRY_AUTH_TOKEN from local.properties: /home/runner/work/streamify-apk/streamify-apk/local.properties (No such file or directory)
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Add android.sync.suppressAgpWarnings=LIBRARY_CONSTRAINTS_SHOULD_BE_DISABLED to the gradle.properties file to suppress this warning.
+WARNING: BuildType 'ciMinified' is both debuggable and has 'isMinifyEnabled' set to true.
+All code optimizations and obfuscation are disabled for debuggable builds.
+Add android.sync.suppressAgpWarnings=DEBUGGABLE_AND_MINIFIED_ENABLED to the gradle.properties file to suppress this warning.
+
+> Configure project :streamify-modules:streamify-graphics
+w: ⚠️ Default Kotlin Hierarchy Template Not Applied Correctly
+The Default Kotlin Hierarchy Template was not applied to 'project ':streamify-modules:streamify-graphics'':
+Explicit .dependsOn() edges were configured for the following source sets:
+[desktopMain, iosArm64Main, iosSimulatorArm64Main, skikoCommonMain, wasmJsMain]
+
+Consider removing dependsOn-calls or disabling the default template by adding
+    'kotlin.mpp.applyDefaultHierarchyTemplate=false'
+to your gradle.properties
+Solution: Please remove the dependsOn-calls or disable the default template.
+Learn more about hierarchy templates: https://kotl.in/hierarchy-template
+
+Configuration 'unified-test-platform-gradle-work-action' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidTestUtil' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidJdkImage' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAndroidTestAnnotationProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAndroidTestCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAndroidTestRuntimeClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugRuntimeClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAnnotationProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlin-extension' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathDebug' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidApis' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidApis' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidApis' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidApis' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidApis' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidApis' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidJdkImage' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'releaseAnnotationProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'releaseCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'releaseRuntimeClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlin-extension' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathRelease' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kspAndroidMainProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kspAndroidMainProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidJdkImage' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'releaseAnnotationProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'releaseCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'releaseRuntimeClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidJdkImage' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'releaseAnnotationProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'releaseCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'releaseRuntimeClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlin-extension' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathRelease' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'sqlDelightDatabaseVaultDatabaseDependencies' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'VaultDatabaseDialectClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'VaultDatabaseMigrationEnv' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'VaultDatabaseIntellijEnv' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathAndroidMain' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidJdkImage' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidJdkImage' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAnnotationProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugRuntimeClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugReverseMetadataValues' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathDebugAndroidTest' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'coreLibraryDesugaring' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'unified-test-platform-gradle-work-action' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidTestUtil' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAndroidTestAnnotationProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAndroidTestCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAndroidTestRuntimeClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'unified-test-platform-gradle-work-action' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidTestUtil' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidJdkImage' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAndroidTestAnnotationProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAndroidTestCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAndroidTestRuntimeClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAnnotationProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugRuntimeClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidApis' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'unified-test-platform-gradle-work-action' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidTestUtil' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidJdkImage' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAndroidTestAnnotationProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAndroidTestCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAndroidTestRuntimeClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugRuntimeClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugAnnotationProcessorClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlin-extension' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathDebug' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinBuildToolsApiClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'androidApis' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'debugReverseMetadataValues' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'kotlinCompilerPluginClasspathDebugAndroidTest' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'coreLibraryDesugaring' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+
+> Task :cast:preBuild UP-TO-DATE
+> Task :autoEqService:androidPreBuild UP-TO-DATE
+> Task :autoEqService:preAndroidMainBuild UP-TO-DATE
+> Task :aiService:androidPreBuild UP-TO-DATE
+> Task :aiService:preAndroidMainBuild UP-TO-DATE
+> Task :cast:preReleaseBuild UP-TO-DATE
+> Task :androidApp:preBuild UP-TO-DATE
+> Task :androidApp:preDebugBuild UP-TO-DATE
+> Task :autoEqService:generateAndroidMainEmptyResourceFiles
+> Task :aiService:generateAndroidMainEmptyResourceFiles
+> Task :common:androidPreBuild UP-TO-DATE
+> Task :common:preAndroidMainBuild UP-TO-DATE
+> Task :cast:generateReleaseResValues FROM-CACHE
+> Task :androidApp:generateDebugResValues FROM-CACHE
+> Task :common:generateAndroidMainEmptyResourceFiles
+> Task :cast:generateReleaseResources FROM-CACHE
+> Task :composeApp:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :composeApp:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :cast:packageReleaseResources FROM-CACHE
+> Task :composeApp:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :composeApp:androidPreBuild UP-TO-DATE
+> Task :composeApp:preAndroidMainBuild UP-TO-DATE
+> Task :composeApp:prepareLibraryDefinitionsAndroidMain FROM-CACHE
+> Task :crashlytics:preBuild UP-TO-DATE
+> Task :crashlytics:preDebugBuild UP-TO-DATE
+> Task :crashlytics:generateDebugResValues FROM-CACHE
+> Task :crashlytics:generateDebugResources FROM-CACHE
+> Task :androidApp:generateDebugResources
+> Task :data:androidPreBuild UP-TO-DATE
+> Task :data:preAndroidMainBuild UP-TO-DATE
+> Task :data:generateAndroidMainEmptyResourceFiles
+> Task :discord:androidPreBuild UP-TO-DATE
+> Task :discord:preAndroidMainBuild UP-TO-DATE
+> Task :discord:generateAndroidMainEmptyResourceFiles
+> Task :domain:androidPreBuild UP-TO-DATE
+> Task :domain:preAndroidMainBuild UP-TO-DATE
+> Task :domain:generateAndroidMainEmptyResourceFiles
+> Task :kizzy:androidPreBuild UP-TO-DATE
+> Task :kizzy:preAndroidMainBuild UP-TO-DATE
+> Task :kizzy:generateAndroidMainEmptyResourceFiles
+> Task :kotlinYtmusicScraper:androidPreBuild UP-TO-DATE
+> Task :kotlinYtmusicScraper:preAndroidMainBuild UP-TO-DATE
+> Task :kotlinYtmusicScraper:generateAndroidMainEmptyResourceFiles
+> Task :ktorExt:androidPreBuild UP-TO-DATE
+> Task :ktorExt:preAndroidMainBuild UP-TO-DATE
+> Task :ktorExt:generateAndroidMainEmptyResourceFiles
+> Task :lastfm:androidPreBuild UP-TO-DATE
+> Task :lastfm:preAndroidMainBuild UP-TO-DATE
+> Task :lastfm:generateAndroidMainEmptyResourceFiles
+> Task :listenTogether:androidPreBuild UP-TO-DATE
+> Task :listenTogether:preAndroidMainBuild UP-TO-DATE
+> Task :listenTogether:generateAndroidMainEmptyResourceFiles
+> Task :loginSync:androidPreBuild UP-TO-DATE
+> Task :loginSync:preAndroidMainBuild UP-TO-DATE
+> Task :crashlytics:packageDebugResources
+> Task :lyricsService:androidPreBuild UP-TO-DATE
+> Task :lyricsService:preAndroidMainBuild UP-TO-DATE
+> Task :loginSync:generateAndroidMainEmptyResourceFiles
+> Task :media3:preBuild UP-TO-DATE
+> Task :media3:preReleaseBuild UP-TO-DATE
+> Task :lyricsService:generateAndroidMainEmptyResourceFiles
+> Task :media3-ui:preBuild UP-TO-DATE
+> Task :media3-ui:preReleaseBuild UP-TO-DATE
+> Task :media3-ui:generateReleaseResValues FROM-CACHE
+> Task :media3-ui:generateReleaseResources FROM-CACHE
+> Task :media3:generateReleaseResValues FROM-CACHE
+> Task :media3:generateReleaseResources FROM-CACHE
+> Task :media3-ui:packageReleaseResources FROM-CACHE
+> Task :spotify:androidPreBuild UP-TO-DATE
+> Task :spotify:preAndroidMainBuild UP-TO-DATE
+> Task :spotify:generateAndroidMainEmptyResourceFiles
+> Task :streamify-amazon-catalog:androidPreBuild UP-TO-DATE
+> Task :streamify-amazon-catalog:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-amazon-catalog:generateAndroidMainEmptyResourceFiles
+> Task :streamify-blend:androidPreBuild UP-TO-DATE
+> Task :streamify-blend:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-blend:generateAndroidMainEmptyResourceFiles
+> Task :streamify-continuity:androidPreBuild UP-TO-DATE
+> Task :streamify-continuity:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-continuity:generateAndroidMainEmptyResourceFiles
+> Task :streamify-ffmpeg-compat-shim:androidPreBuild UP-TO-DATE
+> Task :streamify-ffmpeg-compat-shim:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-ffmpeg-compat-shim:generateAndroidMainEmptyResourceFiles
+> Task :streamify-home-brain:androidPreBuild UP-TO-DATE
+> Task :streamify-home-brain:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-home-brain:generateAndroidMainEmptyResourceFiles
+> Task :streamify-lyrics-slyr:androidPreBuild UP-TO-DATE
+> Task :streamify-lyrics-slyr:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-lyrics-slyr:generateAndroidMainEmptyResourceFiles
+> Task :streamify-media-hal:androidPreBuild UP-TO-DATE
+> Task :streamify-media-hal:preAndroidMainBuild UP-TO-DATE
+> Task :composeApp:convertXmlValueResourcesForCommonMain
+> Task :media3:packageReleaseResources FROM-CACHE
+> Task :streamify-motion:androidPreBuild UP-TO-DATE
+> Task :streamify-motion:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-media-hal:generateAndroidMainEmptyResourceFiles
+> Task :streamify-navigation:androidPreBuild UP-TO-DATE
+> Task :streamify-navigation:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-navigation:generateAndroidMainEmptyResourceFiles
+> Task :streamify-notifications:androidPreBuild UP-TO-DATE
+> Task :streamify-notifications:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-notifications:generateAndroidMainEmptyResourceFiles
+> Task :streamify-playback-contract:androidPreBuild UP-TO-DATE
+> Task :streamify-playback-contract:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-playback-contract:generateAndroidMainEmptyResourceFiles
+> Task :streamify-sdui-compose:androidPreBuild UP-TO-DATE
+> Task :streamify-sdui-compose:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-sdui-compose:generateAndroidMainEmptyResourceFiles
+> Task :streamify-sdui-contract:androidPreBuild UP-TO-DATE
+> Task :streamify-sdui-contract:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-sdui-contract:generateAndroidMainEmptyResourceFiles
+> Task :streamify-sdui-core:androidPreBuild UP-TO-DATE
+> Task :streamify-sdui-core:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-motion:generateAndroidMainEmptyResourceFiles
+> Task :streamify-search-core:androidPreBuild UP-TO-DATE
+> Task :streamify-search-core:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-sdui-core:generateAndroidMainEmptyResourceFiles
+> Task :streamify-supabase:androidPreBuild UP-TO-DATE
+> Task :streamify-supabase:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-search-core:generateAndroidMainEmptyResourceFiles
+> Task :streamify-vault-storage:androidPreBuild UP-TO-DATE
+> Task :streamify-vault-storage:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-supabase:generateAndroidMainEmptyResourceFiles
+> Task :streamify-vault-ui:androidPreBuild UP-TO-DATE
+> Task :streamify-vault-ui:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-vault-storage:generateAndroidMainEmptyResourceFiles
+> Task :streamify-modules:streamify-graphics:androidPreBuild UP-TO-DATE
+> Task :streamify-vault-ui:generateAndroidMainEmptyResourceFiles
+> Task :streamify-modules:streamify-graphics:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-modules:streamify-graphics:generateAndroidMainEmptyResourceFiles
+> Task :cast:processReleaseNavigationResources FROM-CACHE
+> Task :composeApp:generateAndroidMainEmptyResourceFiles
+> Task :crashlytics:processDebugNavigationResources FROM-CACHE
+> Task :media3:processReleaseNavigationResources FROM-CACHE
+> Task :media3-ui:processReleaseNavigationResources FROM-CACHE
+> Task :composeApp:copyNonXmlValueResourcesForCommonMain
+> Task :composeApp:prepareComposeResourcesTaskForCommonMain
+> Task :composeApp:copyAndroidMainComposeResourcesToAndroidAssets
+> Task :composeApp:packageAndroidMainResources FROM-CACHE
+> Task :androidApp:packageDebugResources
+> Task :cast:parseReleaseLocalResources FROM-CACHE
+> Task :cast:generateReleaseRFile FROM-CACHE
+> Task :composeApp:parseAndroidMainLocalResources FROM-CACHE
+> Task :composeApp:generateAndroidMainRFile FROM-CACHE
+> Task :crashlytics:parseDebugLocalResources FROM-CACHE
+> Task :crashlytics:generateDebugRFile FROM-CACHE
+> Task :media3:parseReleaseLocalResources FROM-CACHE
+> Task :media3:generateReleaseRFile FROM-CACHE
+> Task :media3-ui:parseReleaseLocalResources FROM-CACHE
+> Task :media3-ui:generateReleaseRFile FROM-CACHE
+> Task :androidApp:generateDebugBuildConfig
+> Task :common:kmpPartiallyResolvedDependenciesChecker
+> Task :common:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :common:compileAndroidMain FROM-CACHE
+> Task :androidApp:processDebugNavigationResources
+> Task :androidApp:dataBindingMergeDependencyArtifactsDebug
+> Task :cast:javaPreCompileRelease FROM-CACHE
+> Task :composeApp:kmpPartiallyResolvedDependenciesChecker
+> Task :composeApp:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :composeApp:generateResourceAccessorsForAndroidMain NO-SOURCE
+> Task :common:bundleAndroidMainClassesToCompileJar
+> Task :androidApp:parseDebugLocalResources
+> Task :androidApp:generateDebugRFile FROM-CACHE
+> Task :composeApp:generateBuildKonfig FROM-CACHE
+> Task :composeApp:generateComposeResClass
+> Task :composeApp:generateExpectResourceCollectorsForCommonMain
+> Task :aiService:kmpPartiallyResolvedDependenciesChecker
+> Task :aiService:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :domain:kmpPartiallyResolvedDependenciesChecker
+> Task :domain:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :domain:kspAndroidMain SKIPPED
+> Task :cast:compileReleaseKotlin FROM-CACHE
+> Task :cast:compileReleaseJavaWithJavac NO-SOURCE
+> Task :cast:bundleLibCompileToJarRelease
+> Task :autoEqService:kmpPartiallyResolvedDependenciesChecker
+> Task :autoEqService:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :ktorExt:kmpPartiallyResolvedDependenciesChecker
+> Task :ktorExt:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :ktorExt:compileAndroidMain FROM-CACHE
+> Task :ktorExt:bundleAndroidMainClassesToCompileJar
+> Task :autoEqService:compileAndroidMain FROM-CACHE
+> Task :autoEqService:bundleAndroidMainClassesToCompileJar
+> Task :data:kmpPartiallyResolvedDependenciesChecker
+> Task :data:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :discord:kmpPartiallyResolvedDependenciesChecker
+> Task :discord:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :kizzy:kmpPartiallyResolvedDependenciesChecker
+> Task :kizzy:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :kotlinYtmusicScraper:kmpPartiallyResolvedDependenciesChecker
+> Task :kotlinYtmusicScraper:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-ffmpeg-compat-shim:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-ffmpeg-compat-shim:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-ffmpeg-compat-shim:compileAndroidMain FROM-CACHE
+> Task :streamify-ffmpeg-compat-shim:bundleAndroidMainClassesToCompileJar
+> Task :lastfm:kmpPartiallyResolvedDependenciesChecker
+> Task :lastfm:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :domain:compileAndroidMain FROM-CACHE
+> Task :lastfm:compileAndroidMain FROM-CACHE
+> Task :lastfm:bundleAndroidMainClassesToCompileJar
+> Task :listenTogether:kmpPartiallyResolvedDependenciesChecker
+> Task :listenTogether:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :domain:bundleAndroidMainClassesToCompileJar
+> Task :aiService:compileAndroidMain FROM-CACHE
+> Task :aiService:bundleAndroidMainClassesToCompileJar
+> Task :listenTogether:compileAndroidMain FROM-CACHE
+> Task :discord:compileAndroidMain FROM-CACHE
+> Task :discord:bundleAndroidMainClassesToCompileJar
+> Task :kizzy:compileAndroidMain FROM-CACHE
+> Task :kizzy:bundleAndroidMainClassesToCompileJar
+> Task :listenTogether:bundleAndroidMainClassesToCompileJar
+> Task :loginSync:kmpPartiallyResolvedDependenciesChecker
+> Task :loginSync:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :loginSync:compileAndroidMain FROM-CACHE
+> Task :loginSync:bundleAndroidMainClassesToCompileJar
+> Task :lyricsService:kmpPartiallyResolvedDependenciesChecker
+> Task :lyricsService:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :lyricsService:compileAndroidMain FROM-CACHE
+> Task :lyricsService:bundleAndroidMainClassesToCompileJar
+> Task :composeApp:generateResourceAccessorsForCommonMain
+> Task :composeApp:generateActualResourceCollectorsForAndroidMain
+> Task :media3:javaPreCompileRelease FROM-CACHE
+> Task :spotify:kmpPartiallyResolvedDependenciesChecker
+> Task :spotify:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :kotlinYtmusicScraper:compileAndroidMain FROM-CACHE
+> Task :spotify:compileAndroidMain FROM-CACHE
+> Task :spotify:bundleAndroidMainClassesToCompileJar
+> Task :media3-ui:compileReleaseKotlin FROM-CACHE
+> Task :media3-ui:javaPreCompileRelease FROM-CACHE
+> Task :media3-ui:compileReleaseJavaWithJavac NO-SOURCE
+> Task :kotlinYtmusicScraper:bundleAndroidMainClassesToCompileJar
+> Task :streamify-amazon-catalog:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-amazon-catalog:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :media3-ui:bundleLibCompileToJarRelease
+> Task :streamify-blend:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-blend:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-home-brain:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-home-brain:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :media3:compileReleaseKotlin FROM-CACHE
+> Task :media3:compileReleaseJavaWithJavac NO-SOURCE
+> Task :media3:bundleLibCompileToJarRelease
+> Task :streamify-amazon-catalog:compileAndroidMain FROM-CACHE
+> Task :streamify-amazon-catalog:bundleAndroidMainClassesToCompileJar
+> Task :streamify-continuity:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-continuity:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-playback-contract:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-playback-contract:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-playback-contract:compileAndroidMain FROM-CACHE
+> Task :streamify-playback-contract:bundleAndroidMainClassesToCompileJar
+> Task :streamify-continuity:compileAndroidMain FROM-CACHE
+> Task :streamify-continuity:bundleAndroidMainClassesToCompileJar
+> Task :streamify-lyrics-slyr:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-lyrics-slyr:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-lyrics-slyr:compileAndroidMain FROM-CACHE
+> Task :streamify-lyrics-slyr:bundleAndroidMainClassesToCompileJar
+> Task :streamify-media-hal:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-media-hal:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-home-brain:compileAndroidMain FROM-CACHE
+> Task :streamify-media-hal:compileAndroidMain FROM-CACHE
+> Task :streamify-media-hal:bundleAndroidMainClassesToCompileJar
+> Task :streamify-motion:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-motion:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :data:kspAndroidMain FROM-CACHE
+> Task :data:copyRoomSchemas NO-SOURCE
+> Task :streamify-home-brain:bundleAndroidMainClassesToCompileJar
+> Task :streamify-motion:compileAndroidMain FROM-CACHE
+> Task :streamify-motion:bundleAndroidMainClassesToCompileJar
+> Task :streamify-navigation:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-navigation:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-blend:compileAndroidMain FROM-CACHE
+> Task :streamify-blend:bundleAndroidMainClassesToCompileJar
+> Task :streamify-notifications:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-notifications:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-navigation:compileAndroidMain FROM-CACHE
+> Task :streamify-navigation:bundleAndroidMainClassesToCompileJar
+> Task :streamify-sdui-compose:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-sdui-compose:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-sdui-compose:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-sdui-compose:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-sdui-compose:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :streamify-sdui-compose:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :streamify-notifications:compileAndroidMain FROM-CACHE
+> Task :streamify-sdui-compose:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-sdui-compose:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-sdui-compose:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :streamify-sdui-compose:generateResourceAccessorsForCommonMain SKIPPED
+> Task :streamify-sdui-compose:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :streamify-sdui-compose:generateComposeResClass SKIPPED
+> Task :streamify-sdui-compose:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :streamify-sdui-contract:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-sdui-contract:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-notifications:bundleAndroidMainClassesToCompileJar
+> Task :streamify-sdui-core:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-sdui-core:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-search-core:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-search-core:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-search-core:compileAndroidMain FROM-CACHE
+> Task :streamify-search-core:bundleAndroidMainClassesToCompileJar
+> Task :streamify-supabase:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-supabase:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-sdui-contract:compileAndroidMain FROM-CACHE
+> Task :data:compileAndroidMain FROM-CACHE
+> Task :streamify-supabase:compileAndroidMain FROM-CACHE
+> Task :streamify-sdui-contract:bundleAndroidMainClassesToCompileJar
+> Task :streamify-sdui-core:compileAndroidMain FROM-CACHE
+> Task :streamify-sdui-core:bundleAndroidMainClassesToCompileJar
+> Task :data:bundleAndroidMainClassesToCompileJar
+> Task :streamify-vault-storage:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-vault-storage:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-vault-storage:generateCommonMainVaultDatabaseInterface FROM-CACHE
+> Task :streamify-supabase:bundleAndroidMainClassesToCompileJar
+> Task :streamify-vault-ui:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-vault-ui:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-vault-ui:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-vault-ui:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-vault-ui:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :streamify-vault-ui:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :streamify-vault-ui:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-vault-ui:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-vault-ui:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :streamify-vault-ui:generateResourceAccessorsForCommonMain SKIPPED
+> Task :streamify-vault-ui:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :streamify-vault-ui:generateComposeResClass SKIPPED
+> Task :streamify-vault-ui:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :streamify-modules:streamify-graphics:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-modules:streamify-graphics:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-modules:streamify-graphics:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-modules:streamify-graphics:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-modules:streamify-graphics:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :streamify-modules:streamify-graphics:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :streamify-modules:streamify-graphics:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-modules:streamify-graphics:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-modules:streamify-graphics:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :streamify-modules:streamify-graphics:generateResourceAccessorsForCommonMain SKIPPED
+> Task :streamify-modules:streamify-graphics:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :streamify-modules:streamify-graphics:generateComposeResClass SKIPPED
+> Task :streamify-modules:streamify-graphics:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :streamify-sdui-compose:compileAndroidMain FROM-CACHE
+> Task :streamify-sdui-compose:bundleAndroidMainClassesToCompileJar
+> Task :composeApp:javaPreCompileAndroidMain FROM-CACHE
+> Task :streamify-vault-storage:compileAndroidMain FROM-CACHE
+> Task :streamify-modules:streamify-graphics:compileAndroidMain FROM-CACHE
+> Task :streamify-modules:streamify-graphics:bundleAndroidMainClassesToCompileJar
+> Task :crashlytics:javaPreCompileDebug FROM-CACHE
+> Task :streamify-vault-storage:bundleAndroidMainClassesToCompileJar
+> Task :androidApp:javaPreCompileDebug FROM-CACHE
+> Task :aiService:writeAndroidMainAarMetadata
+> Task :autoEqService:writeAndroidMainAarMetadata
+> Task :cast:writeReleaseAarMetadata
+> Task :common:writeAndroidMainAarMetadata
+> Task :composeApp:writeAndroidMainAarMetadata
+> Task :crashlytics:writeDebugAarMetadata
+> Task :data:writeAndroidMainAarMetadata
+> Task :discord:writeAndroidMainAarMetadata
+> Task :domain:writeAndroidMainAarMetadata
+> Task :kizzy:writeAndroidMainAarMetadata
+> Task :kotlinYtmusicScraper:writeAndroidMainAarMetadata
+> Task :ktorExt:writeAndroidMainAarMetadata
+> Task :lastfm:writeAndroidMainAarMetadata
+> Task :listenTogether:writeAndroidMainAarMetadata
+> Task :loginSync:writeAndroidMainAarMetadata
+> Task :lyricsService:writeAndroidMainAarMetadata
+> Task :media3:writeReleaseAarMetadata
+> Task :media3-ui:writeReleaseAarMetadata
+> Task :spotify:writeAndroidMainAarMetadata
+> Task :streamify-vault-ui:compileAndroidMain FROM-CACHE
+> Task :streamify-amazon-catalog:writeAndroidMainAarMetadata
+> Task :streamify-blend:writeAndroidMainAarMetadata
+> Task :streamify-continuity:writeAndroidMainAarMetadata
+> Task :streamify-vault-ui:bundleAndroidMainClassesToCompileJar
+> Task :streamify-ffmpeg-compat-shim:writeAndroidMainAarMetadata
+> Task :streamify-home-brain:writeAndroidMainAarMetadata
+> Task :streamify-lyrics-slyr:writeAndroidMainAarMetadata
+> Task :streamify-media-hal:writeAndroidMainAarMetadata
+> Task :streamify-motion:writeAndroidMainAarMetadata
+> Task :streamify-navigation:writeAndroidMainAarMetadata
+> Task :streamify-notifications:writeAndroidMainAarMetadata
+> Task :streamify-playback-contract:writeAndroidMainAarMetadata
+> Task :streamify-sdui-compose:writeAndroidMainAarMetadata
+> Task :streamify-sdui-contract:writeAndroidMainAarMetadata
+> Task :streamify-sdui-core:writeAndroidMainAarMetadata
+> Task :streamify-search-core:writeAndroidMainAarMetadata
+> Task :streamify-supabase:writeAndroidMainAarMetadata
+> Task :streamify-vault-storage:writeAndroidMainAarMetadata
+> Task :streamify-vault-ui:writeAndroidMainAarMetadata
+> Task :streamify-modules:streamify-graphics:writeAndroidMainAarMetadata
+> Task :androidApp:mergeDebugResources
+> Task :androidApp:checkDebugAarMetadata
+> Task :androidApp:mapDebugSourceSetPaths
+> Task :androidApp:compileDebugNavigationResources FROM-CACHE
+> Task :androidApp:createDebugCompatibleScreenManifests
+> Task :aiService:processAndroidMainManifest FROM-CACHE
+> Task :androidApp:extractDeepLinksDebug FROM-CACHE
+> Task :autoEqService:processAndroidMainManifest FROM-CACHE
+> Task :cast:extractDeepLinksRelease FROM-CACHE
+> Task :cast:processReleaseManifest FROM-CACHE
+> Task :common:processAndroidMainManifest FROM-CACHE
+> Task :composeApp:processAndroidMainManifest FROM-CACHE
+> Task :crashlytics:extractDeepLinksDebug FROM-CACHE
+> Task :crashlytics:processDebugManifest FROM-CACHE
+> Task :data:processAndroidMainManifest FROM-CACHE
+> Task :discord:processAndroidMainManifest FROM-CACHE
+> Task :domain:processAndroidMainManifest FROM-CACHE
+> Task :kizzy:processAndroidMainManifest FROM-CACHE
+> Task :kotlinYtmusicScraper:processAndroidMainManifest FROM-CACHE
+> Task :ktorExt:processAndroidMainManifest FROM-CACHE
+> Task :lastfm:processAndroidMainManifest FROM-CACHE
+> Task :listenTogether:processAndroidMainManifest FROM-CACHE
+> Task :loginSync:processAndroidMainManifest FROM-CACHE
+> Task :lyricsService:processAndroidMainManifest FROM-CACHE
+> Task :media3:extractDeepLinksRelease FROM-CACHE
+> Task :media3:processReleaseManifest FROM-CACHE
+> Task :media3-ui:extractDeepLinksRelease FROM-CACHE
+> Task :media3-ui:processReleaseManifest FROM-CACHE
+> Task :spotify:processAndroidMainManifest FROM-CACHE
+> Task :streamify-amazon-catalog:processAndroidMainManifest FROM-CACHE
+> Task :streamify-blend:processAndroidMainManifest FROM-CACHE
+> Task :streamify-continuity:processAndroidMainManifest FROM-CACHE
+> Task :streamify-ffmpeg-compat-shim:processAndroidMainManifest FROM-CACHE
+> Task :streamify-home-brain:processAndroidMainManifest FROM-CACHE
+> Task :streamify-lyrics-slyr:processAndroidMainManifest FROM-CACHE
+> Task :streamify-media-hal:processAndroidMainManifest FROM-CACHE
+> Task :streamify-motion:processAndroidMainManifest FROM-CACHE
+> Task :streamify-navigation:processAndroidMainManifest FROM-CACHE
+> Task :streamify-notifications:processAndroidMainManifest FROM-CACHE
+> Task :streamify-playback-contract:processAndroidMainManifest FROM-CACHE
+> Task :streamify-sdui-compose:processAndroidMainManifest FROM-CACHE
+> Task :streamify-sdui-contract:processAndroidMainManifest FROM-CACHE
+> Task :androidApp:dataBindingGenBaseClassesDebug
+> Task :composeApp:compileAndroidMain FROM-CACHE
+> Task :streamify-sdui-core:processAndroidMainManifest FROM-CACHE
+> Task :composeApp:compileAndroidMainJavaWithJavac NO-SOURCE
+> Task :streamify-search-core:processAndroidMainManifest FROM-CACHE
+> Task :streamify-supabase:processAndroidMainManifest FROM-CACHE
+> Task :streamify-vault-storage:processAndroidMainManifest FROM-CACHE
+> Task :streamify-vault-ui:processAndroidMainManifest FROM-CACHE
+> Task :streamify-modules:streamify-graphics:processAndroidMainManifest FROM-CACHE
+> Task :cast:mapReleaseSourceSetPaths
+> Task :cast:compileReleaseLibraryResources FROM-CACHE
+> Task :composeApp:mapAndroidMainSourceSetPaths
+> Task :composeApp:compileAndroidMainLibraryResources FROM-CACHE
+> Task :crashlytics:mapDebugSourceSetPaths
+> Task :crashlytics:compileDebugLibraryResources
+> Task :media3:mapReleaseSourceSetPaths
+> Task :media3:compileReleaseLibraryResources FROM-CACHE
+> Task :media3-ui:mapReleaseSourceSetPaths
+> Task :media3-ui:compileReleaseLibraryResources FROM-CACHE
+> Task :androidApp:preDebugAndroidTestBuild SKIPPED
+> Task :composeApp:bundleAndroidMainClassesToCompileJar
+> Task :androidApp:generateDebugAndroidTestResValues FROM-CACHE
+> Task :androidApp:generateDebugAndroidTestResources FROM-CACHE
+> Task :androidApp:dataBindingMergeDependencyArtifactsDebugAndroidTest
+> Task :androidApp:mergeDebugAndroidTestResources
+> Task :androidApp:dataBindingGenBaseClassesDebugAndroidTest FROM-CACHE
+> Task :androidApp:packageDebugAndroidTestResources
+> Task :androidApp:processDebugAndroidTestNavigationResources FROM-CACHE
+> Task :androidApp:parseDebugAndroidTestLocalResources FROM-CACHE
+> Task :androidApp:generateDebugAndroidTestRFile FROM-CACHE
+> Task :androidApp:javaPreCompileDebugAndroidTest FROM-CACHE
+> Task :androidApp:generateDebugAssets UP-TO-DATE
+> Task :cast:generateReleaseAssets UP-TO-DATE
+> Task :cast:mergeReleaseAssets
+> Task :composeApp:generateAndroidMainAssets UP-TO-DATE
+> Task :androidApp:mergeDebugAndroidTestManifest
+> Task :androidApp:processDebugAndroidTestManifest
+> Task :androidApp:generateDebugAndroidTestBuildConfig
+> Task :crashlytics:generateDebugAssets UP-TO-DATE
+> Task :crashlytics:mergeDebugAssets
+> Task :media3:generateReleaseAssets UP-TO-DATE
+> Task :composeApp:mergeAndroidMainAssets
+> Task :media3-ui:generateReleaseAssets UP-TO-DATE
+> Task :media3:mergeReleaseAssets
+> Task :media3-ui:mergeReleaseAssets
+> Task :androidApp:processDebugMainManifest
+> Task :androidApp:processDebugManifest
+> Task :androidApp:processDebugManifestForPackage
+> Task :androidApp:mergeDebugAssets
+> Task :androidApp:compressDebugAssets
+> Task :androidApp:generateDebugGlobalSynthetics
+> Task :aiService:compressAndroidMainJavaRes FROM-CACHE
+> Task :autoEqService:compressAndroidMainJavaRes FROM-CACHE
+> Task :cast:compressReleaseJavaRes FROM-CACHE
+> Task :common:compressAndroidMainJavaRes FROM-CACHE
+> Task :composeApp:compressAndroidMainJavaRes FROM-CACHE
+> Task :data:compressAndroidMainJavaRes FROM-CACHE
+> Task :discord:compressAndroidMainJavaRes FROM-CACHE
+> Task :domain:compressAndroidMainJavaRes FROM-CACHE
+> Task :kizzy:compressAndroidMainJavaRes FROM-CACHE
+> Task :kotlinYtmusicScraper:compressAndroidMainJavaRes FROM-CACHE
+> Task :ktorExt:compressAndroidMainJavaRes FROM-CACHE
+> Task :lastfm:compressAndroidMainJavaRes FROM-CACHE
+> Task :listenTogether:compressAndroidMainJavaRes FROM-CACHE
+> Task :loginSync:compressAndroidMainJavaRes FROM-CACHE
+> Task :lyricsService:compressAndroidMainJavaRes FROM-CACHE
+> Task :media3:compressReleaseJavaRes FROM-CACHE
+> Task :media3-ui:compressReleaseJavaRes FROM-CACHE
+> Task :spotify:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-amazon-catalog:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-blend:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-continuity:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-ffmpeg-compat-shim:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-home-brain:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-lyrics-slyr:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-media-hal:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-motion:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-navigation:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-notifications:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-playback-contract:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-sdui-compose:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-sdui-contract:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-sdui-core:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-search-core:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-supabase:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-vault-storage:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-vault-ui:compressAndroidMainJavaRes FROM-CACHE
+> Task :streamify-modules:streamify-graphics:compressAndroidMainJavaRes FROM-CACHE
+> Task :androidApp:l8DexDesugarLibDebug
+> Task :androidApp:desugarDebugFileDependencies
+
+> Task :crashlytics:compileDebugKotlin
+w: file:///home/runner/work/streamify-apk/streamify-apk/crashlytics/src/main/java/org/simpmusic/crashlytics/Crashlytics.kt:22:17 'var isSendDefaultPii: Boolean' is deprecated. Deprecated in Java.
+
+> Task :androidApp:processDebugResources
+> Task :composeApp:bundleLibRuntimeToDirAndroidMain
+> Task :crashlytics:compileDebugJavaWithJavac NO-SOURCE
+> Task :crashlytics:bundleLibCompileToJarDebug
+> Task :data:bundleLibRuntimeToDirAndroidMain
+> Task :crashlytics:compressDebugJavaRes FROM-CACHE
+> Task :crashlytics:bundleLibRuntimeToDirDebug
+> Task :androidApp:checkDebugDuplicateClasses
+> Task :androidApp:compileDebugKotlin
+> Task :androidApp:mergeExtDexDebug
+> Task :media3:bundleLibRuntimeToDirRelease
+> Task :media3-ui:bundleLibRuntimeToDirRelease
+> Task :cast:bundleLibRuntimeToDirRelease
+> Task :streamify-media-hal:bundleLibRuntimeToDirAndroidMain
+> Task :streamify-vault-ui:bundleLibRuntimeToDirAndroidMain
+> Task :kotlinYtmusicScraper:bundleLibRuntimeToDirAndroidMain
+> Task :streamify-supabase:bundleLibRuntimeToDirAndroidMain
+
+> Task :androidApp:compileDebugKotlin
+w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/SimpMusicApplication.kt:354:22 'static field TRIM_MEMORY_MODERATE: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/SimpMusicApplication.kt:357:22 'static field TRIM_MEMORY_RUNNING_CRITICAL: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/ui/widget/PlaylistsWidget.kt:123:46 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+
+> Task :androidApp:compressDebugJavaRes FROM-CACHE
+> Task :streamify-modules:streamify-graphics:bundleLibRuntimeToDirAndroidMain
+> Task :streamify-navigation:bundleLibRuntimeToDirAndroidMain
+> Task :streamify-motion:bundleLibRuntimeToDirAndroidMain
+> Task :androidApp:compileDebugJavaWithJavac
+> Task :streamify-sdui-compose:bundleLibRuntimeToDirAndroidMain
+> Task :androidApp:bundleDebugClassesToCompileJar
+> Task :discord:bundleLibRuntimeToDirAndroidMain
+> Task :aiService:bundleLibRuntimeToDirAndroidMain
+> Task :lyricsService:bundleLibRuntimeToDirAndroidMain
+> Task :kizzy:bundleLibRuntimeToDirAndroidMain
+> Task :androidApp:mergeDebugJavaResource
+> Task :domain:bundleLibRuntimeToDirAndroidMain
+> Task :streamify-vault-storage:bundleLibRuntimeToDirAndroidMain
+
+> Task :androidApp:compileDebugAndroidTestKotlin FAILED
+e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:5:28 Unresolved reference 'NavHostController'.
+e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:70:36 Unresolved reference 'NavHostController'.
+e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:71:25 Unresolved reference 'NavHostController'.
+e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:73:49 Cannot access class 'androidx.navigation.NavHostController'. Check your module classpath for missing or conflicting dependencies.
+e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:79:44 Unresolved reference 'NavHostController'.
+e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:82:34 Unresolved reference 'currentBackStackEntry'.
+e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:88:21 Unresolved reference 'NavHostController'.
+e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:92:24 Unresolved reference 'navigate'.
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__reactivecircus_android-emulator-runner-1798170848382.json
+
+[Incubating] Problems report is available at: file:///home/runner/work/streamify-apk/streamify-apk/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':androidApp:compileDebugAndroidTestKotlin' (registered by plugin 'com.android.internal.application').
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork
+   > Kotlin compiler: UNRESOLVED_IMPORT
+       Kotlin compiler error
+         Unresolved reference 'NavHostController'.
+         Location: /home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:5
+
+* Try:
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+* Exception is:
+org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':androidApp:compileDebugAndroidTestKotlin' (registered by plugin 'com.android.internal.application').
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.lambda$doExecute$1(DefaultTaskNodeExecutor.java:367)
+	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:288)
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.doExecute(DefaultTaskNodeExecutor.java:365)
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.executeTrackingTaskIdentity(DefaultTaskNodeExecutor.java:332)
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.executeFinalizingProperties(DefaultTaskNodeExecutor.java:318)
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.executeSkippingWithNoActions(DefaultTaskNodeExecutor.java:289)
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.executeSkippingOnlyIf(DefaultTaskNodeExecutor.java:272)
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.executeCatchingFailures(DefaultTaskNodeExecutor.java:228)
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.executeWithFallbackOperationId(DefaultTaskNodeExecutor.java:197)
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.executeWithLifecycle(DefaultTaskNodeExecutor.java:171)
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.access$000(DefaultTaskNodeExecutor.java:67)
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor$1.run(DefaultTaskNodeExecutor.java:136)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:30)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:27)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:48)
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.execute(DefaultTaskNodeExecutor.java:133)
+	at org.gradle.execution.plan.LocalTaskNode.execute(LocalTaskNode.java:229)
+	at org.gradle.execution.DefaultBuildWorkExecutor.lambda$executePlan$0(DefaultBuildWorkExecutor.java:153)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.lambda$execute$0(DefaultPlanExecutor.java:476)
+	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:85)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:475)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:392)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:65)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+Caused by: org.gradle.workers.internal.DefaultWorkerExecutor$WorkExecutionException: A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork
+	at org.gradle.workers.internal.DefaultWorkerExecutor$WorkItemExecution.waitForCompletion(DefaultWorkerExecutor.java:273)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.lambda$waitForItemsAndGatherFailures$2(DefaultAsyncWorkTracker.java:132)
+	at org.gradle.internal.Factories$1.create(Factories.java:30)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.lambda$withoutLocksBlocking$0(DefaultWorkerLeaseService.java:406)
+	at org.gradle.internal.work.ResourceLockStatistics$1.measure(ResourceLockStatistics.java:43)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withoutLocksBlocking(DefaultWorkerLeaseService.java:401)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.blocking(DefaultWorkerLeaseService.java:261)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.blocking(DefaultWorkerLeaseService.java:243)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.lambda$waitForItemsAndGatherFailures$1(DefaultAsyncWorkTracker.java:128)
+	at org.gradle.internal.Factories$1.create(Factories.java:30)
+	at org.gradle.internal.resources.AbstractResourceLockRegistry.whileDisallowingLockChanges(AbstractResourceLockRegistry.java:51)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.whileDisallowingProjectLockChanges(DefaultWorkerLeaseService.java:266)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.waitForItemsAndGatherFailures(DefaultAsyncWorkTracker.java:127)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.waitForItemsAndGatherFailures(DefaultAsyncWorkTracker.java:93)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.waitForAll(DefaultAsyncWorkTracker.java:79)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.waitForCompletion(DefaultAsyncWorkTracker.java:67)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$3.run(TaskExecution.java:276)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:30)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:27)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:48)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeAction(TaskExecution.java:253)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeActions(TaskExecution.java:236)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeWithPreviousOutputFiles(TaskExecution.java:219)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.execute(TaskExecution.java:185)
+	at org.gradle.internal.execution.steps.ExecuteStep.executeInternal(ExecuteStep.java:167)
+	at org.gradle.internal.execution.steps.ExecuteStep.access$000(ExecuteStep.java:47)
+	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:137)
+	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:134)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:134)
+	at org.gradle.internal.execution.steps.ExecuteStep$Mutable.execute(ExecuteStep.java:80)
+	at org.gradle.internal.execution.steps.CancelExecutionStep.execute(CancelExecutionStep.java:42)
+	at org.gradle.internal.execution.steps.TimeoutStep.executeWithoutTimeout(TimeoutStep.java:75)
+	at org.gradle.internal.execution.steps.TimeoutStep.execute(TimeoutStep.java:55)
+	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:51)
+	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:29)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.executeMutable(RemovePreviousOutputsStep.java:67)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.executeMutable(RemovePreviousOutputsStep.java:39)
+	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:42)
+	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:24)
+	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:69)
+	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:46)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.executeMutable(ResolveInputChangesStep.java:39)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.executeMutable(ResolveInputChangesStep.java:28)
+	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithoutCache(BuildCacheStep.java:189)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeAndStoreInCache(BuildCacheStep.java:145)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$executeWithCache$3(BuildCacheStep.java:104)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$executeWithCache$1(BuildCacheStep.java:104)
+	at org.gradle.internal.Try$Success.map(Try.java:170)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithCache(BuildCacheStep.java:88)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$execute$0(BuildCacheStep.java:75)
+	at org.gradle.internal.Either$Left.fold(Either.java:116)
+	at org.gradle.internal.execution.caching.CachingState.fold(CachingState.java:62)
+	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:74)
+	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:49)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.executeMutable(StoreExecutionStateStep.java:46)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.executeMutable(StoreExecutionStateStep.java:35)
+	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.executeBecause(SkipUpToDateStep.java:75)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.lambda$execute$2(SkipUpToDateStep.java:53)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:53)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:35)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:37)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:27)
+	at org.gradle.internal.execution.steps.ResolveMutableCachingStateStep.executeDelegate(ResolveMutableCachingStateStep.java:70)
+	at org.gradle.internal.execution.steps.ResolveMutableCachingStateStep.executeDelegate(ResolveMutableCachingStateStep.java:32)
+	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:69)
+	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:37)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.executeMutable(ResolveChangesStep.java:63)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.executeMutable(ResolveChangesStep.java:34)
+	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+	at org.gradle.internal.execution.steps.ValidateStep$Mutable.executeDelegate(ValidateStep.java:79)
+	at org.gradle.internal.execution.steps.ValidateStep$Mutable.executeDelegate(ValidateStep.java:65)
+	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:105)
+	at org.gradle.internal.execution.steps.ValidateStep$Mutable.execute(ValidateStep.java:65)
+	at org.gradle.internal.execution.steps.CaptureMutableStateBeforeExecutionStep.executeMutable(CaptureMutableStateBeforeExecutionStep.java:86)
+	at org.gradle.internal.execution.steps.CaptureMutableStateBeforeExecutionStep.execute(CaptureMutableStateBeforeExecutionStep.java:65)
+	at org.gradle.internal.execution.steps.CaptureMutableStateBeforeExecutionStep.execute(CaptureMutableStateBeforeExecutionStep.java:45)
+	at org.gradle.internal.execution.steps.SkipEmptyMutableWorkStep.executeWithNonEmptySources(SkipEmptyMutableWorkStep.java:210)
+	at org.gradle.internal.execution.steps.SkipEmptyMutableWorkStep.executeMutable(SkipEmptyMutableWorkStep.java:90)
+	at org.gradle.internal.execution.steps.SkipEmptyMutableWorkStep.executeMutable(SkipEmptyMutableWorkStep.java:53)
+	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsStartedStep.execute(MarkSnapshottingInputsStartedStep.java:38)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.executeMutable(LoadPreviousExecutionStateStep.java:36)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.executeMutable(LoadPreviousExecutionStateStep.java:23)
+	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.executeMutable(HandleStaleOutputsStep.java:77)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.executeMutable(HandleStaleOutputsStep.java:43)
+	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.lambda$executeMutable$0(AssignMutableWorkspaceStep.java:34)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$4.withWorkspace(TaskExecution.java:314)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.executeMutable(AssignMutableWorkspaceStep.java:30)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.executeMutable(AssignMutableWorkspaceStep.java:21)
+	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:40)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:23)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.lambda$execute$2(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:39)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:46)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:34)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:56)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:38)
+	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:68)
+	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.doExecute(DefaultTaskNodeExecutor.java:364)
+	... 25 more
+Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Unresolved reference 'NavHostController'.
+	at org.jetbrains.kotlin.gradle.plugin.diagnostics.DefaultCompilerDiagnosticsProblemsReporter.reportCompilerMessage(CompilerDiagnosticsProblemsReporter.kt:63)
+	at org.jetbrains.kotlin.compilerRunner.btapi.ProblemsApiCompilerMessageRenderer.replayTo(ProblemsApiCompilerMessageRenderer.kt:88)
+	at org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork.execute(BuildToolsApiCompilationWork.kt:251)
+	at org.gradle.workers.internal.DefaultWorkerServer.execute(DefaultWorkerServer.java:68)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:64)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:61)
+	at org.gradle.internal.classloader.ClassLoaderUtils.executeInClassloader(ClassLoaderUtils.java:103)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.lambda$execute$0(NoIsolationWorkerFactory.java:61)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:44)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:41)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+	at org.gradle.workers.internal.AbstractWorker.executeWrappedInBuildOperation(AbstractWorker.java:41)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.execute(NoIsolationWorkerFactory.java:58)
+	at org.gradle.workers.internal.DefaultWorkerExecutor.lambda$submitWork$1(DefaultWorkerExecutor.java:169)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runExecution(DefaultConditionalExecutionQueue.java:191)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.access$600(DefaultConditionalExecutionQueue.java:112)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner$1.run(DefaultConditionalExecutionQueue.java:168)
+	at org.gradle.internal.Factories$1.create(Factories.java:30)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.lambda$runAndReleaseLocks$0(DefaultWorkerLeaseService.java:296)
+	at org.gradle.internal.work.ResourceLockStatistics$1.measure(ResourceLockStatistics.java:43)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAndReleaseLocks(DefaultWorkerLeaseService.java:294)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocksAcquired(DefaultWorkerLeaseService.java:290)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:282)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:132)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:138)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runBatch(DefaultConditionalExecutionQueue.java:163)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.run(DefaultConditionalExecutionQueue.java:125)
+	... 2 more
+
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.8.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD FAILED in 4m 5s
+387 actionable tasks: 218 executed, 169 from cache
+Configuration cache entry stored.
