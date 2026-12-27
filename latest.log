@@ -1,5 +1,5 @@
 ========================================================================
-STREAMIFY NIGHTLY DEEP MATRIX RUN #59
+STREAMIFY NIGHTLY DEEP MATRIX RUN #60
 COMMIT: cf54003dc7a580daf9994b958c3d32549f6fe6a0
 ========================================================================
 Starting a Gradle Daemon (subsequent builds will be faster)
@@ -992,39 +992,39 @@ This is a build performance and scalability issue.
 See https://github.com/gradle/gradle/issues/2298
 Run with --info for a stacktrace.
 
-> Task :cast:preBuild UP-TO-DATE
 > Task :androidApp:preBuild UP-TO-DATE
-> Task :androidApp:preDebugBuild UP-TO-DATE
-> Task :aiService:androidPreBuild UP-TO-DATE
+> Task :cast:preBuild UP-TO-DATE
 > Task :autoEqService:androidPreBuild UP-TO-DATE
-> Task :autoEqService:preAndroidMainBuild UP-TO-DATE
-> Task :aiService:preAndroidMainBuild UP-TO-DATE
-> Task :aiService:generateAndroidMainEmptyResourceFiles
-> Task :autoEqService:generateAndroidMainEmptyResourceFiles
 > Task :cast:preReleaseBuild UP-TO-DATE
+> Task :aiService:androidPreBuild UP-TO-DATE
+> Task :aiService:preAndroidMainBuild UP-TO-DATE
+> Task :androidApp:preDebugBuild UP-TO-DATE
+> Task :autoEqService:preAndroidMainBuild UP-TO-DATE
+> Task :aiService:generateAndroidMainEmptyResourceFiles
 > Task :androidApp:generateDebugResValues FROM-CACHE
+> Task :autoEqService:generateAndroidMainEmptyResourceFiles
 > Task :common:androidPreBuild UP-TO-DATE
 > Task :common:preAndroidMainBuild UP-TO-DATE
 > Task :cast:generateReleaseResValues FROM-CACHE
 > Task :common:generateAndroidMainEmptyResourceFiles
+> Task :cast:generateReleaseResources FROM-CACHE
 > Task :composeApp:convertXmlValueResourcesForAndroidMain NO-SOURCE
 > Task :composeApp:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
-> Task :cast:generateReleaseResources FROM-CACHE
 > Task :composeApp:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
-> Task :cast:packageReleaseResources FROM-CACHE
-> Task :composeApp:androidPreBuild UP-TO-DATE
-> Task :composeApp:preAndroidMainBuild UP-TO-DATE
-> Task :composeApp:prepareLibraryDefinitionsAndroidMain FROM-CACHE
-> Task :crashlytics:preBuild UP-TO-DATE
 > Task :androidApp:generateDebugResources
-> Task :data:androidPreBuild UP-TO-DATE
-> Task :data:preAndroidMainBuild UP-TO-DATE
+> Task :composeApp:androidPreBuild UP-TO-DATE
+> Task :cast:packageReleaseResources FROM-CACHE
+> Task :composeApp:preAndroidMainBuild UP-TO-DATE
+> Task :crashlytics:preBuild UP-TO-DATE
 > Task :crashlytics:preDebugBuild UP-TO-DATE
 > Task :crashlytics:generateDebugResValues FROM-CACHE
+> Task :crashlytics:generateDebugResources FROM-CACHE
+> Task :composeApp:prepareLibraryDefinitionsAndroidMain FROM-CACHE
+> Task :data:androidPreBuild UP-TO-DATE
+> Task :data:preAndroidMainBuild UP-TO-DATE
 > Task :data:generateAndroidMainEmptyResourceFiles
 > Task :discord:androidPreBuild UP-TO-DATE
 > Task :discord:preAndroidMainBuild UP-TO-DATE
-> Task :crashlytics:generateDebugResources FROM-CACHE
 > Task :discord:generateAndroidMainEmptyResourceFiles
 > Task :domain:androidPreBuild UP-TO-DATE
 > Task :domain:preAndroidMainBuild UP-TO-DATE
@@ -1046,30 +1046,29 @@ Run with --info for a stacktrace.
 > Task :listenTogether:generateAndroidMainEmptyResourceFiles
 > Task :loginSync:androidPreBuild UP-TO-DATE
 > Task :loginSync:preAndroidMainBuild UP-TO-DATE
-> Task :crashlytics:packageDebugResources
+> Task :loginSync:generateAndroidMainEmptyResourceFiles
 > Task :lyricsService:androidPreBuild UP-TO-DATE
 > Task :lyricsService:preAndroidMainBuild UP-TO-DATE
-> Task :loginSync:generateAndroidMainEmptyResourceFiles
+> Task :lyricsService:generateAndroidMainEmptyResourceFiles
 > Task :media3:preBuild UP-TO-DATE
 > Task :media3:preReleaseBuild UP-TO-DATE
 > Task :media3:generateReleaseResValues FROM-CACHE
 > Task :media3:generateReleaseResources FROM-CACHE
-> Task :composeApp:convertXmlValueResourcesForCommonMain
-> Task :lyricsService:generateAndroidMainEmptyResourceFiles
+> Task :crashlytics:packageDebugResources
 > Task :media3-ui:preBuild UP-TO-DATE
 > Task :media3-ui:preReleaseBuild UP-TO-DATE
 > Task :media3-ui:generateReleaseResValues FROM-CACHE
-> Task :media3-ui:generateReleaseResources FROM-CACHE
 > Task :media3:packageReleaseResources FROM-CACHE
 > Task :spotify:androidPreBuild UP-TO-DATE
 > Task :spotify:preAndroidMainBuild UP-TO-DATE
-> Task :media3-ui:packageReleaseResources FROM-CACHE
+> Task :media3-ui:generateReleaseResources FROM-CACHE
+> Task :spotify:generateAndroidMainEmptyResourceFiles
 > Task :streamify-amazon-catalog:androidPreBuild UP-TO-DATE
 > Task :streamify-amazon-catalog:preAndroidMainBuild UP-TO-DATE
-> Task :spotify:generateAndroidMainEmptyResourceFiles
+> Task :streamify-amazon-catalog:generateAndroidMainEmptyResourceFiles
+> Task :media3-ui:packageReleaseResources FROM-CACHE
 > Task :streamify-blend:androidPreBuild UP-TO-DATE
 > Task :streamify-blend:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-amazon-catalog:generateAndroidMainEmptyResourceFiles
 > Task :streamify-continuity:androidPreBuild UP-TO-DATE
 > Task :streamify-continuity:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-blend:generateAndroidMainEmptyResourceFiles
@@ -1078,10 +1077,10 @@ Run with --info for a stacktrace.
 > Task :streamify-continuity:generateAndroidMainEmptyResourceFiles
 > Task :streamify-home-brain:androidPreBuild UP-TO-DATE
 > Task :streamify-home-brain:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-ffmpeg-compat-shim:generateAndroidMainEmptyResourceFiles
+> Task :streamify-home-brain:generateAndroidMainEmptyResourceFiles
 > Task :streamify-lyrics-slyr:androidPreBuild UP-TO-DATE
 > Task :streamify-lyrics-slyr:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-home-brain:generateAndroidMainEmptyResourceFiles
+> Task :streamify-ffmpeg-compat-shim:generateAndroidMainEmptyResourceFiles
 > Task :streamify-media-hal:androidPreBuild UP-TO-DATE
 > Task :streamify-media-hal:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-lyrics-slyr:generateAndroidMainEmptyResourceFiles
@@ -1090,48 +1089,49 @@ Run with --info for a stacktrace.
 > Task :streamify-media-hal:generateAndroidMainEmptyResourceFiles
 > Task :streamify-navigation:androidPreBuild UP-TO-DATE
 > Task :streamify-navigation:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-motion:generateAndroidMainEmptyResourceFiles
+> Task :streamify-navigation:generateAndroidMainEmptyResourceFiles
 > Task :streamify-notifications:androidPreBuild UP-TO-DATE
 > Task :streamify-notifications:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-navigation:generateAndroidMainEmptyResourceFiles
+> Task :streamify-notifications:generateAndroidMainEmptyResourceFiles
 > Task :streamify-playback-contract:androidPreBuild UP-TO-DATE
 > Task :streamify-playback-contract:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-notifications:generateAndroidMainEmptyResourceFiles
+> Task :streamify-playback-contract:generateAndroidMainEmptyResourceFiles
 > Task :streamify-sdui-compose:androidPreBuild UP-TO-DATE
 > Task :streamify-sdui-compose:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-playback-contract:generateAndroidMainEmptyResourceFiles
+> Task :streamify-sdui-compose:generateAndroidMainEmptyResourceFiles
 > Task :streamify-sdui-contract:androidPreBuild UP-TO-DATE
 > Task :streamify-sdui-contract:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-sdui-compose:generateAndroidMainEmptyResourceFiles
+> Task :streamify-sdui-contract:generateAndroidMainEmptyResourceFiles
 > Task :streamify-sdui-core:androidPreBuild UP-TO-DATE
 > Task :streamify-sdui-core:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-sdui-core:generateAndroidMainEmptyResourceFiles
 > Task :streamify-search-core:androidPreBuild UP-TO-DATE
 > Task :streamify-search-core:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-sdui-contract:generateAndroidMainEmptyResourceFiles
+> Task :streamify-motion:generateAndroidMainEmptyResourceFiles
 > Task :streamify-supabase:androidPreBuild UP-TO-DATE
 > Task :streamify-supabase:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-search-core:generateAndroidMainEmptyResourceFiles
+> Task :streamify-supabase:generateAndroidMainEmptyResourceFiles
 > Task :streamify-vault-storage:androidPreBuild UP-TO-DATE
 > Task :streamify-vault-storage:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-supabase:generateAndroidMainEmptyResourceFiles
+> Task :streamify-search-core:generateAndroidMainEmptyResourceFiles
 > Task :streamify-vault-ui:androidPreBuild UP-TO-DATE
 > Task :streamify-vault-ui:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-vault-ui:generateAndroidMainEmptyResourceFiles
+> Task :streamify-vault-storage:generateAndroidMainEmptyResourceFiles
 > Task :streamify-modules:streamify-graphics:androidPreBuild UP-TO-DATE
 > Task :streamify-modules:streamify-graphics:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-vault-ui:generateAndroidMainEmptyResourceFiles
 > Task :streamify-modules:streamify-graphics:generateAndroidMainEmptyResourceFiles
-> Task :composeApp:copyNonXmlValueResourcesForCommonMain
-> Task :streamify-vault-storage:generateAndroidMainEmptyResourceFiles
 > Task :cast:processReleaseNavigationResources FROM-CACHE
-> Task :composeApp:prepareComposeResourcesTaskForCommonMain
 > Task :composeApp:generateAndroidMainEmptyResourceFiles
 > Task :crashlytics:processDebugNavigationResources FROM-CACHE
 > Task :media3:processReleaseNavigationResources FROM-CACHE
 > Task :media3-ui:processReleaseNavigationResources FROM-CACHE
+> Task :composeApp:convertXmlValueResourcesForCommonMain
+> Task :composeApp:copyNonXmlValueResourcesForCommonMain
+> Task :composeApp:prepareComposeResourcesTaskForCommonMain
+> Task :androidApp:packageDebugResources
 > Task :composeApp:copyAndroidMainComposeResourcesToAndroidAssets
 > Task :composeApp:packageAndroidMainResources FROM-CACHE
-> Task :androidApp:packageDebugResources
 > Task :cast:parseReleaseLocalResources FROM-CACHE
 > Task :cast:generateReleaseRFile FROM-CACHE
 > Task :composeApp:parseAndroidMainLocalResources FROM-CACHE
@@ -1153,8 +1153,8 @@ Run with --info for a stacktrace.
 > Task :composeApp:generateResourceAccessorsForAndroidMain NO-SOURCE
 > Task :common:compileAndroidMain FROM-CACHE
 > Task :androidApp:parseDebugLocalResources
-> Task :common:bundleAndroidMainClassesToCompileJar
 > Task :androidApp:generateDebugRFile FROM-CACHE
+> Task :common:bundleAndroidMainClassesToCompileJar
 > Task :composeApp:generateBuildKonfig FROM-CACHE
 > Task :composeApp:generateComposeResClass
 > Task :composeApp:generateExpectResourceCollectorsForCommonMain
@@ -1165,42 +1165,42 @@ Run with --info for a stacktrace.
 > Task :domain:kspAndroidMain SKIPPED
 > Task :cast:compileReleaseKotlin FROM-CACHE
 > Task :cast:compileReleaseJavaWithJavac NO-SOURCE
+> Task :domain:compileAndroidMain FROM-CACHE
 > Task :cast:bundleLibCompileToJarRelease
 > Task :autoEqService:kmpPartiallyResolvedDependenciesChecker
 > Task :autoEqService:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :ktorExt:kmpPartiallyResolvedDependenciesChecker
 > Task :ktorExt:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :domain:bundleAndroidMainClassesToCompileJar
 > Task :ktorExt:compileAndroidMain FROM-CACHE
 > Task :ktorExt:bundleAndroidMainClassesToCompileJar
-> Task :autoEqService:compileAndroidMain FROM-CACHE
-> Task :autoEqService:bundleAndroidMainClassesToCompileJar
+> Task :aiService:compileAndroidMain FROM-CACHE
+> Task :aiService:bundleAndroidMainClassesToCompileJar
 > Task :data:kmpPartiallyResolvedDependenciesChecker
 > Task :data:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :discord:kmpPartiallyResolvedDependenciesChecker
 > Task :discord:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :autoEqService:compileAndroidMain FROM-CACHE
+> Task :autoEqService:bundleAndroidMainClassesToCompileJar
 > Task :kizzy:kmpPartiallyResolvedDependenciesChecker
 > Task :kizzy:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :discord:compileAndroidMain FROM-CACHE
+> Task :discord:bundleAndroidMainClassesToCompileJar
 > Task :kotlinYtmusicScraper:kmpPartiallyResolvedDependenciesChecker
 > Task :kotlinYtmusicScraper:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :streamify-ffmpeg-compat-shim:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-ffmpeg-compat-shim:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-ffmpeg-compat-shim:compileAndroidMain FROM-CACHE
-> Task :streamify-ffmpeg-compat-shim:bundleAndroidMainClassesToCompileJar
+> Task :kizzy:compileAndroidMain FROM-CACHE
+> Task :kizzy:bundleAndroidMainClassesToCompileJar
 > Task :lastfm:kmpPartiallyResolvedDependenciesChecker
 > Task :lastfm:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :domain:compileAndroidMain FROM-CACHE
+> Task :streamify-ffmpeg-compat-shim:compileAndroidMain FROM-CACHE
+> Task :streamify-ffmpeg-compat-shim:bundleAndroidMainClassesToCompileJar
 > Task :lastfm:compileAndroidMain FROM-CACHE
 > Task :lastfm:bundleAndroidMainClassesToCompileJar
 > Task :listenTogether:kmpPartiallyResolvedDependenciesChecker
 > Task :listenTogether:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :domain:bundleAndroidMainClassesToCompileJar
-> Task :aiService:compileAndroidMain FROM-CACHE
 > Task :listenTogether:compileAndroidMain FROM-CACHE
-> Task :aiService:bundleAndroidMainClassesToCompileJar
-> Task :discord:compileAndroidMain FROM-CACHE
-> Task :discord:bundleAndroidMainClassesToCompileJar
-> Task :kizzy:compileAndroidMain FROM-CACHE
-> Task :kizzy:bundleAndroidMainClassesToCompileJar
 > Task :listenTogether:bundleAndroidMainClassesToCompileJar
 > Task :loginSync:kmpPartiallyResolvedDependenciesChecker
 > Task :loginSync:checkKotlinGradlePluginConfigurationErrors SKIPPED
@@ -1218,21 +1218,21 @@ Run with --info for a stacktrace.
 > Task :spotify:kmpPartiallyResolvedDependenciesChecker
 > Task :spotify:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :media3:bundleLibCompileToJarRelease
-> Task :composeApp:generateResourceAccessorsForCommonMain
-> Task :composeApp:generateActualResourceCollectorsForAndroidMain
+> Task :spotify:compileAndroidMain FROM-CACHE
+> Task :spotify:bundleAndroidMainClassesToCompileJar
+> Task :media3-ui:compileReleaseKotlin FROM-CACHE
 > Task :media3-ui:javaPreCompileRelease FROM-CACHE
+> Task :media3-ui:compileReleaseJavaWithJavac NO-SOURCE
+> Task :media3-ui:bundleLibCompileToJarRelease
 > Task :streamify-amazon-catalog:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-amazon-catalog:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :spotify:compileAndroidMain FROM-CACHE
-> Task :media3-ui:compileReleaseKotlin FROM-CACHE
-> Task :media3-ui:compileReleaseJavaWithJavac NO-SOURCE
-> Task :spotify:bundleAndroidMainClassesToCompileJar
-> Task :media3-ui:bundleLibCompileToJarRelease
+> Task :streamify-amazon-catalog:compileAndroidMain FROM-CACHE
+> Task :composeApp:generateResourceAccessorsForCommonMain
+> Task :composeApp:generateActualResourceCollectorsForAndroidMain
 > Task :streamify-blend:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-blend:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :streamify-home-brain:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-home-brain:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-amazon-catalog:compileAndroidMain FROM-CACHE
 > Task :streamify-amazon-catalog:bundleAndroidMainClassesToCompileJar
 > Task :streamify-continuity:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-continuity:checkKotlinGradlePluginConfigurationErrors SKIPPED
@@ -1240,49 +1240,50 @@ Run with --info for a stacktrace.
 > Task :streamify-playback-contract:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :streamify-playback-contract:compileAndroidMain FROM-CACHE
 > Task :streamify-playback-contract:bundleAndroidMainClassesToCompileJar
-> Task :streamify-continuity:compileAndroidMain FROM-CACHE
 > Task :data:kspAndroidMain FROM-CACHE
 > Task :data:copyRoomSchemas NO-SOURCE
+> Task :streamify-continuity:compileAndroidMain FROM-CACHE
 > Task :streamify-continuity:bundleAndroidMainClassesToCompileJar
 > Task :streamify-lyrics-slyr:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-lyrics-slyr:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-home-brain:compileAndroidMain FROM-CACHE
 > Task :streamify-lyrics-slyr:compileAndroidMain FROM-CACHE
 > Task :streamify-lyrics-slyr:bundleAndroidMainClassesToCompileJar
 > Task :streamify-media-hal:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-media-hal:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-home-brain:bundleAndroidMainClassesToCompileJar
 > Task :streamify-media-hal:compileAndroidMain FROM-CACHE
 > Task :streamify-media-hal:bundleAndroidMainClassesToCompileJar
 > Task :streamify-motion:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-motion:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-home-brain:compileAndroidMain FROM-CACHE
-> Task :streamify-motion:compileAndroidMain FROM-CACHE
-> Task :streamify-motion:bundleAndroidMainClassesToCompileJar
-> Task :streamify-navigation:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-navigation:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-home-brain:bundleAndroidMainClassesToCompileJar
-> Task :streamify-navigation:compileAndroidMain FROM-CACHE
-> Task :streamify-navigation:bundleAndroidMainClassesToCompileJar
-> Task :streamify-notifications:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-notifications:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :streamify-blend:compileAndroidMain FROM-CACHE
 > Task :streamify-blend:bundleAndroidMainClassesToCompileJar
+> Task :streamify-navigation:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-navigation:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-motion:compileAndroidMain FROM-CACHE
+> Task :streamify-motion:bundleAndroidMainClassesToCompileJar
+> Task :streamify-notifications:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-notifications:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :data:compileAndroidMain FROM-CACHE
+> Task :streamify-navigation:compileAndroidMain FROM-CACHE
+> Task :streamify-notifications:compileAndroidMain FROM-CACHE
+> Task :streamify-notifications:bundleAndroidMainClassesToCompileJar
 > Task :streamify-sdui-compose:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-sdui-compose:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-notifications:compileAndroidMain FROM-CACHE
 > Task :streamify-sdui-compose:convertXmlValueResourcesForAndroidMain NO-SOURCE
 > Task :streamify-sdui-compose:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-navigation:bundleAndroidMainClassesToCompileJar
 > Task :streamify-sdui-compose:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
 > Task :streamify-sdui-compose:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :streamify-sdui-compose:generateComposeResClass SKIPPED
 > Task :streamify-sdui-compose:convertXmlValueResourcesForCommonMain NO-SOURCE
 > Task :streamify-sdui-compose:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-sdui-compose:generateExpectResourceCollectorsForCommonMain SKIPPED
 > Task :streamify-sdui-compose:prepareComposeResourcesTaskForCommonMain NO-SOURCE
 > Task :streamify-sdui-compose:generateResourceAccessorsForCommonMain SKIPPED
 > Task :streamify-sdui-compose:generateActualResourceCollectorsForAndroidMain SKIPPED
-> Task :streamify-sdui-compose:generateComposeResClass SKIPPED
-> Task :streamify-sdui-compose:generateExpectResourceCollectorsForCommonMain SKIPPED
 > Task :streamify-sdui-contract:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-sdui-contract:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-notifications:bundleAndroidMainClassesToCompileJar
 > Task :streamify-sdui-core:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-sdui-core:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :streamify-search-core:kmpPartiallyResolvedDependenciesChecker
@@ -1291,29 +1292,26 @@ Run with --info for a stacktrace.
 > Task :streamify-search-core:bundleAndroidMainClassesToCompileJar
 > Task :streamify-supabase:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-supabase:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-sdui-contract:compileAndroidMain FROM-CACHE
-> Task :streamify-sdui-contract:bundleAndroidMainClassesToCompileJar
-> Task :streamify-sdui-core:compileAndroidMain FROM-CACHE
-> Task :data:compileAndroidMain FROM-CACHE
-> Task :streamify-sdui-core:bundleAndroidMainClassesToCompileJar
-> Task :streamify-sdui-compose:compileAndroidMain FROM-CACHE
-> Task :streamify-sdui-compose:bundleAndroidMainClassesToCompileJar
+> Task :data:bundleAndroidMainClassesToCompileJar
 > Task :streamify-vault-storage:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-vault-storage:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-supabase:compileAndroidMain FROM-CACHE
+> Task :streamify-sdui-contract:compileAndroidMain FROM-CACHE
 > Task :streamify-vault-storage:generateCommonMainVaultDatabaseInterface FROM-CACHE
-> Task :data:bundleAndroidMainClassesToCompileJar
+> Task :streamify-sdui-contract:bundleAndroidMainClassesToCompileJar
+> Task :streamify-sdui-core:compileAndroidMain FROM-CACHE
+> Task :streamify-sdui-core:bundleAndroidMainClassesToCompileJar
+> Task :streamify-supabase:compileAndroidMain FROM-CACHE
+> Task :streamify-vault-storage:compileAndroidMain FROM-CACHE
+> Task :streamify-vault-storage:bundleAndroidMainClassesToCompileJar
 > Task :streamify-vault-ui:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-vault-ui:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :streamify-vault-ui:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-supabase:bundleAndroidMainClassesToCompileJar
 > Task :streamify-vault-ui:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
-> Task :streamify-vault-ui:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
-> Task :streamify-vault-ui:generateResourceAccessorsForAndroidMain SKIPPED
 > Task :streamify-vault-ui:convertXmlValueResourcesForCommonMain NO-SOURCE
 > Task :streamify-vault-ui:copyNonXmlValueResourcesForCommonMain NO-SOURCE
 > Task :streamify-vault-ui:prepareComposeResourcesTaskForCommonMain NO-SOURCE
 > Task :streamify-vault-ui:generateResourceAccessorsForCommonMain SKIPPED
-> Task :streamify-vault-ui:generateActualResourceCollectorsForAndroidMain SKIPPED
 > Task :streamify-vault-ui:generateComposeResClass SKIPPED
 > Task :streamify-vault-ui:generateExpectResourceCollectorsForCommonMain SKIPPED
 > Task :streamify-modules:streamify-graphics:kmpPartiallyResolvedDependenciesChecker
@@ -1329,17 +1327,21 @@ Run with --info for a stacktrace.
 > Task :streamify-modules:streamify-graphics:generateActualResourceCollectorsForAndroidMain SKIPPED
 > Task :streamify-modules:streamify-graphics:generateComposeResClass SKIPPED
 > Task :streamify-modules:streamify-graphics:generateExpectResourceCollectorsForCommonMain SKIPPED
-> Task :streamify-supabase:bundleAndroidMainClassesToCompileJar
-> Task :composeApp:javaPreCompileAndroidMain FROM-CACHE
+> Task :streamify-vault-ui:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :streamify-vault-ui:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :streamify-vault-ui:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :streamify-sdui-compose:compileAndroidMain FROM-CACHE
 > Task :streamify-modules:streamify-graphics:compileAndroidMain FROM-CACHE
+> Task :streamify-vault-ui:compileAndroidMain FROM-CACHE
+> Task :streamify-sdui-compose:bundleAndroidMainClassesToCompileJar
 > Task :streamify-modules:streamify-graphics:bundleAndroidMainClassesToCompileJar
+> Task :composeApp:javaPreCompileAndroidMain FROM-CACHE
+> Task :streamify-vault-ui:bundleAndroidMainClassesToCompileJar
 > Task :crashlytics:javaPreCompileDebug FROM-CACHE
 > Task :androidApp:javaPreCompileDebug FROM-CACHE
-> Task :streamify-vault-storage:compileAndroidMain FROM-CACHE
 > Task :aiService:writeAndroidMainAarMetadata
 > Task :autoEqService:writeAndroidMainAarMetadata
 > Task :cast:writeReleaseAarMetadata
-> Task :streamify-vault-storage:bundleAndroidMainClassesToCompileJar
 > Task :common:writeAndroidMainAarMetadata
 > Task :composeApp:writeAndroidMainAarMetadata
 > Task :crashlytics:writeDebugAarMetadata
@@ -1351,14 +1353,12 @@ Run with --info for a stacktrace.
 > Task :ktorExt:writeAndroidMainAarMetadata
 > Task :lastfm:writeAndroidMainAarMetadata
 > Task :listenTogether:writeAndroidMainAarMetadata
-> Task :streamify-vault-ui:compileAndroidMain FROM-CACHE
 > Task :loginSync:writeAndroidMainAarMetadata
 > Task :lyricsService:writeAndroidMainAarMetadata
 > Task :media3:writeReleaseAarMetadata
 > Task :media3-ui:writeReleaseAarMetadata
 > Task :spotify:writeAndroidMainAarMetadata
 > Task :streamify-amazon-catalog:writeAndroidMainAarMetadata
-> Task :streamify-vault-ui:bundleAndroidMainClassesToCompileJar
 > Task :streamify-blend:writeAndroidMainAarMetadata
 > Task :streamify-continuity:writeAndroidMainAarMetadata
 > Task :streamify-ffmpeg-compat-shim:writeAndroidMainAarMetadata
@@ -1419,53 +1419,53 @@ Run with --info for a stacktrace.
 > Task :streamify-sdui-compose:processAndroidMainManifest FROM-CACHE
 > Task :streamify-sdui-contract:processAndroidMainManifest FROM-CACHE
 > Task :streamify-sdui-core:processAndroidMainManifest FROM-CACHE
+> Task :androidApp:mergeDebugResources
+> Task :composeApp:compileAndroidMain FROM-CACHE
 > Task :streamify-search-core:processAndroidMainManifest FROM-CACHE
+> Task :composeApp:compileAndroidMainJavaWithJavac NO-SOURCE
 > Task :streamify-supabase:processAndroidMainManifest FROM-CACHE
 > Task :streamify-vault-storage:processAndroidMainManifest FROM-CACHE
 > Task :streamify-vault-ui:processAndroidMainManifest FROM-CACHE
 > Task :streamify-modules:streamify-graphics:processAndroidMainManifest FROM-CACHE
-> Task :androidApp:processDebugMainManifest
-> Task :composeApp:compileAndroidMain FROM-CACHE
-> Task :composeApp:compileAndroidMainJavaWithJavac NO-SOURCE
-> Task :androidApp:processDebugManifest
-> Task :androidApp:processDebugManifestForPackage
+> Task :androidApp:dataBindingGenBaseClassesDebug
 > Task :cast:mapReleaseSourceSetPaths
 > Task :cast:compileReleaseLibraryResources FROM-CACHE
 > Task :composeApp:mapAndroidMainSourceSetPaths
 > Task :composeApp:compileAndroidMainLibraryResources FROM-CACHE
 > Task :crashlytics:mapDebugSourceSetPaths
 > Task :crashlytics:compileDebugLibraryResources
-> Task :media3:mapReleaseSourceSetPaths
-> Task :media3:compileReleaseLibraryResources FROM-CACHE
-> Task :media3-ui:mapReleaseSourceSetPaths
-> Task :media3-ui:compileReleaseLibraryResources FROM-CACHE
-> Task :androidApp:preDebugAndroidTestBuild SKIPPED
-> Task :androidApp:mergeDebugResources
 > Task :composeApp:bundleAndroidMainClassesToCompileJar
-> Task :androidApp:dataBindingMergeDependencyArtifactsDebugAndroidTest
+> Task :media3:mapReleaseSourceSetPaths
+> Task :media3-ui:mapReleaseSourceSetPaths
+> Task :media3:compileReleaseLibraryResources FROM-CACHE
+> Task :androidApp:preDebugAndroidTestBuild SKIPPED
+> Task :media3-ui:compileReleaseLibraryResources FROM-CACHE
 > Task :androidApp:generateDebugAndroidTestResValues FROM-CACHE
 > Task :androidApp:generateDebugAndroidTestResources FROM-CACHE
+> Task :androidApp:processDebugMainManifest
+> Task :androidApp:dataBindingMergeDependencyArtifactsDebugAndroidTest
 > Task :androidApp:mergeDebugAndroidTestResources
-> Task :androidApp:dataBindingGenBaseClassesDebugAndroidTest FROM-CACHE
+> Task :androidApp:processDebugManifest
 > Task :androidApp:mergeDebugAndroidTestManifest
 > Task :androidApp:processDebugAndroidTestManifest
+> Task :androidApp:dataBindingGenBaseClassesDebugAndroidTest FROM-CACHE
 > Task :androidApp:generateDebugAndroidTestBuildConfig
-> Task :androidApp:packageDebugAndroidTestResources
 > Task :androidApp:processDebugAndroidTestNavigationResources FROM-CACHE
+> Task :androidApp:packageDebugAndroidTestResources
 > Task :androidApp:parseDebugAndroidTestLocalResources FROM-CACHE
-> Task :androidApp:dataBindingGenBaseClassesDebug
 > Task :androidApp:javaPreCompileDebugAndroidTest FROM-CACHE
 > Task :androidApp:generateDebugAssets UP-TO-DATE
 > Task :cast:generateReleaseAssets UP-TO-DATE
 > Task :androidApp:generateDebugAndroidTestRFile FROM-CACHE
 > Task :composeApp:generateAndroidMainAssets UP-TO-DATE
+> Task :androidApp:processDebugManifestForPackage
 > Task :cast:mergeReleaseAssets
 > Task :crashlytics:generateDebugAssets UP-TO-DATE
 > Task :crashlytics:mergeDebugAssets
 > Task :media3:generateReleaseAssets UP-TO-DATE
-> Task :composeApp:mergeAndroidMainAssets
-> Task :media3-ui:generateReleaseAssets UP-TO-DATE
 > Task :media3:mergeReleaseAssets
+> Task :media3-ui:generateReleaseAssets UP-TO-DATE
+> Task :composeApp:mergeAndroidMainAssets
 > Task :media3-ui:mergeReleaseAssets
 > Task :androidApp:mergeDebugAssets
 > Task :androidApp:compressDebugAssets
@@ -1474,7 +1474,6 @@ Run with --info for a stacktrace.
 w: file:///home/runner/work/streamify-apk/streamify-apk/crashlytics/src/main/java/org/simpmusic/crashlytics/Crashlytics.kt:22:17 'var isSendDefaultPii: Boolean' is deprecated. Deprecated in Java.
 
 > Task :crashlytics:compileDebugJavaWithJavac NO-SOURCE
-> Task :crashlytics:bundleLibCompileToJarDebug
 > Task :androidApp:generateDebugGlobalSynthetics
 > Task :aiService:compressAndroidMainJavaRes FROM-CACHE
 > Task :autoEqService:compressAndroidMainJavaRes FROM-CACHE
@@ -1514,24 +1513,28 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/crashlytics/src/main/jav
 > Task :streamify-vault-storage:compressAndroidMainJavaRes FROM-CACHE
 > Task :streamify-vault-ui:compressAndroidMainJavaRes FROM-CACHE
 > Task :streamify-modules:streamify-graphics:compressAndroidMainJavaRes FROM-CACHE
+> Task :crashlytics:bundleLibCompileToJarDebug
 > Task :androidApp:checkDebugDuplicateClasses
 > Task :androidApp:processDebugResources
 > Task :crashlytics:bundleLibRuntimeToDirDebug
-> Task :androidApp:desugarDebugFileDependencies
 > Task :androidApp:l8DexDesugarLibDebug
-
+> Task :androidApp:desugarDebugFileDependencies
+> Task :data:bundleLibRuntimeToDirAndroidMain
+> Task :composeApp:bundleLibRuntimeToDirAndroidMain
 > Task :androidApp:compileDebugKotlin
 w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/SimpMusicApplication.kt:354:22 'static field TRIM_MEMORY_MODERATE: Int' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/SimpMusicApplication.kt:357:22 'static field TRIM_MEMORY_RUNNING_CRITICAL: Int' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/ui/widget/PlaylistsWidget.kt:123:46 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 
-> Task :composeApp:bundleLibRuntimeToDirAndroidMain
-> Task :androidApp:compressDebugJavaRes FROM-CACHE
-> Task :androidApp:compileDebugJavaWithJavac
-> Task :androidApp:bundleDebugClassesToCompileJar
 > Task :androidApp:mergeExtDexDebug
-> Task :data:bundleLibRuntimeToDirAndroidMain
+> Task :androidApp:compileDebugJavaWithJavac
+> Task :androidApp:compressDebugJavaRes FROM-CACHE
+> Task :androidApp:bundleDebugClassesToCompileJar
 > Task :androidApp:mergeDebugJavaResource
+> Task :androidApp:compileDebugAndroidTestKotlin
+> Task :media3:bundleLibRuntimeToDirRelease
+> Task :cast:bundleLibRuntimeToDirRelease
+
 > Task :androidApp:compileDebugAndroidTestKotlin
 e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:5:28 Unresolved reference 'NavHostController'.
 e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:70:36 Unresolved reference 'NavHostController'.
@@ -1543,7 +1546,8 @@ e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTe
 e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:92:24 Unresolved reference 'navigate'.
 
 > Task :androidApp:compileDebugAndroidTestKotlin FAILED
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__reactivecircus_android-emulator-runner-1798257086169.json
+> Task :media3-ui:bundleLibRuntimeToDirRelease
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__reactivecircus_android-emulator-runner-1798342086720.json
 
 [Incubating] Problems report is available at: file:///home/runner/work/streamify-apk/streamify-apk/build/reports/problems/problems-report.html
 
@@ -1590,6 +1594,36 @@ org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':android
 	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:85)
 	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:475)
 	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:392)
+	at org.gradle.execution.plan.DefaultPlanExecutor.process(DefaultPlanExecutor.java:118)
+	at org.gradle.execution.DefaultBuildWorkExecutor.executePlan(DefaultBuildWorkExecutor.java:143)
+	at org.gradle.execution.DefaultBuildWorkExecutor.displayOrExecutePlan(DefaultBuildWorkExecutor.java:128)
+	at org.gradle.execution.DefaultBuildWorkExecutor$1.call(DefaultBuildWorkExecutor.java:79)
+	at org.gradle.execution.DefaultBuildWorkExecutor$1.call(DefaultBuildWorkExecutor.java:75)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+	at org.gradle.execution.DefaultBuildWorkExecutor.execute(DefaultBuildWorkExecutor.java:75)
+	at org.gradle.internal.build.DefaultBuildLifecycleController.lambda$executeTasks$0(DefaultBuildLifecycleController.java:323)
+	at org.gradle.internal.model.StateTransitionController.doTransition(StateTransitionController.java:324)
+	at org.gradle.internal.model.StateTransitionController.lambda$tryTransition$0(StateTransitionController.java:235)
+	at org.gradle.internal.work.DefaultSynchronizer.withLock(DefaultSynchronizer.java:45)
+	at org.gradle.internal.model.StateTransitionController.tryTransition(StateTransitionController.java:235)
+	at org.gradle.internal.build.DefaultBuildLifecycleController.executeTasks(DefaultBuildLifecycleController.java:314)
+	at org.gradle.internal.build.DefaultBuildWorkGraphController$DefaultBuildWorkGraph.runWork(DefaultBuildWorkGraphController.java:207)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.lambda$runAndReleaseLocks$0(DefaultWorkerLeaseService.java:296)
+	at org.gradle.internal.work.ResourceLockStatistics$1.measure(ResourceLockStatistics.java:43)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAndReleaseLocks(DefaultWorkerLeaseService.java:294)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocksAcquired(DefaultWorkerLeaseService.java:290)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:282)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:132)
+	at org.gradle.composite.internal.DefaultBuildController.doRun(DefaultBuildController.java:182)
+	at org.gradle.composite.internal.DefaultBuildController$BuildOpRunnable.lambda$run$0(DefaultBuildController.java:199)
+	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:85)
+	at org.gradle.composite.internal.DefaultBuildController$BuildOpRunnable.run(DefaultBuildController.java:199)
 	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:65)
 	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
 Caused by: org.gradle.workers.internal.DefaultWorkerExecutor$WorkExecutionException: A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork
@@ -1710,7 +1744,7 @@ Caused by: org.gradle.workers.internal.DefaultWorkerExecutor$WorkExecutionExcept
 	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:38)
 	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:68)
 	at org.gradle.api.internal.tasks.execution.DefaultTaskNodeExecutor.doExecute(DefaultTaskNodeExecutor.java:364)
-	... 25 more
+	... 55 more
 Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Unresolved reference 'NavHostController'.
 	at org.jetbrains.kotlin.gradle.plugin.diagnostics.DefaultCompilerDiagnosticsProblemsReporter.reportCompilerMessage(CompilerDiagnosticsProblemsReporter.kt:63)
 	at org.jetbrains.kotlin.compilerRunner.btapi.ProblemsApiCompilerMessageRenderer.replayTo(ProblemsApiCompilerMessageRenderer.kt:88)
@@ -1754,49 +1788,6 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/9.8.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 3m 24s
-370 actionable tasks: 201 executed, 169 from cache
-Configuration cache entry stored.
-ains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork.execute(BuildToolsApiCompilationWork.kt:251)
-	at org.gradle.workers.internal.DefaultWorkerServer.execute(DefaultWorkerServer.java:68)
-	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:64)
-	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:61)
-	at org.gradle.internal.classloader.ClassLoaderUtils.executeInClassloader(ClassLoaderUtils.java:103)
-	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.lambda$execute$0(NoIsolationWorkerFactory.java:61)
-	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:44)
-	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:41)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
-	at org.gradle.workers.internal.AbstractWorker.executeWrappedInBuildOperation(AbstractWorker.java:41)
-	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.execute(NoIsolationWorkerFactory.java:58)
-	at org.gradle.workers.internal.DefaultWorkerExecutor.lambda$submitWork$1(DefaultWorkerExecutor.java:169)
-	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runExecution(DefaultConditionalExecutionQueue.java:191)
-	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.access$600(DefaultConditionalExecutionQueue.java:112)
-	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner$1.run(DefaultConditionalExecutionQueue.java:168)
-	at org.gradle.internal.Factories$1.create(Factories.java:30)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.lambda$runAndReleaseLocks$0(DefaultWorkerLeaseService.java:296)
-	at org.gradle.internal.work.ResourceLockStatistics$1.measure(ResourceLockStatistics.java:43)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.runAndReleaseLocks(DefaultWorkerLeaseService.java:294)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocksAcquired(DefaultWorkerLeaseService.java:290)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:282)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:132)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:138)
-	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runBatch(DefaultConditionalExecutionQueue.java:163)
-	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.run(DefaultConditionalExecutionQueue.java:125)
-	... 2 more
-
-
-Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
-
-You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
-
-For more on this, please refer to https://docs.gradle.org/9.8.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
-
-BUILD FAILED in 3m 49s
-381 actionable tasks: 212 executed, 169 from cache
+BUILD FAILED in 3m 18s
+373 actionable tasks: 204 executed, 169 from cache
 Configuration cache entry stored.
