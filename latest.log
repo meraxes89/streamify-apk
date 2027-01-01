@@ -1,5 +1,5 @@
 ========================================================================
-STREAMIFY NIGHTLY DEEP MATRIX RUN #64
+STREAMIFY NIGHTLY DEEP MATRIX RUN #65
 COMMIT: cf54003dc7a580daf9994b958c3d32549f6fe6a0
 ========================================================================
 Starting a Gradle Daemon (subsequent builds will be faster)
@@ -993,20 +993,20 @@ See https://github.com/gradle/gradle/issues/2298
 Run with --info for a stacktrace.
 
 > Task :autoEqService:androidPreBuild UP-TO-DATE
-> Task :androidApp:preBuild UP-TO-DATE
 > Task :aiService:androidPreBuild UP-TO-DATE
 > Task :aiService:preAndroidMainBuild UP-TO-DATE
-> Task :cast:preBuild UP-TO-DATE
-> Task :androidApp:preDebugBuild UP-TO-DATE
 > Task :autoEqService:preAndroidMainBuild UP-TO-DATE
-> Task :autoEqService:generateAndroidMainEmptyResourceFiles
-> Task :aiService:generateAndroidMainEmptyResourceFiles
+> Task :cast:preBuild UP-TO-DATE
+> Task :androidApp:preBuild UP-TO-DATE
 > Task :cast:preReleaseBuild UP-TO-DATE
+> Task :androidApp:preDebugBuild UP-TO-DATE
+> Task :aiService:generateAndroidMainEmptyResourceFiles
+> Task :autoEqService:generateAndroidMainEmptyResourceFiles
 > Task :common:androidPreBuild UP-TO-DATE
 > Task :common:preAndroidMainBuild UP-TO-DATE
 > Task :common:generateAndroidMainEmptyResourceFiles
-> Task :cast:generateReleaseResValues
 > Task :androidApp:generateDebugResValues
+> Task :cast:generateReleaseResValues
 > Task :composeApp:convertXmlValueResourcesForAndroidMain NO-SOURCE
 > Task :composeApp:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
 > Task :cast:generateReleaseResources
@@ -1037,10 +1037,7 @@ Run with --info for a stacktrace.
 > Task :kotlinYtmusicScraper:generateAndroidMainEmptyResourceFiles
 > Task :ktorExt:androidPreBuild UP-TO-DATE
 > Task :ktorExt:preAndroidMainBuild UP-TO-DATE
-
-> Task :composeApp:prepareLibraryDefinitionsAndroidMain
-No dependencies found for variant: androidMain
-
+> Task :ktorExt:generateAndroidMainEmptyResourceFiles
 > Task :lastfm:androidPreBuild UP-TO-DATE
 > Task :lastfm:preAndroidMainBuild UP-TO-DATE
 > Task :lastfm:generateAndroidMainEmptyResourceFiles
@@ -1052,45 +1049,45 @@ No dependencies found for variant: androidMain
 > Task :loginSync:generateAndroidMainEmptyResourceFiles
 > Task :lyricsService:androidPreBuild UP-TO-DATE
 > Task :lyricsService:preAndroidMainBuild UP-TO-DATE
-> Task :composeApp:convertXmlValueResourcesForCommonMain
 > Task :lyricsService:generateAndroidMainEmptyResourceFiles
 > Task :media3:preBuild UP-TO-DATE
 > Task :media3:preReleaseBuild UP-TO-DATE
-> Task :ktorExt:generateAndroidMainEmptyResourceFiles
+> Task :media3:generateReleaseResValues FROM-CACHE
+> Task :media3:generateReleaseResources
+> Task :media3:packageReleaseResources
 > Task :media3-ui:preBuild UP-TO-DATE
 > Task :media3-ui:preReleaseBuild UP-TO-DATE
-> Task :media3:generateReleaseResValues FROM-CACHE
 > Task :media3-ui:generateReleaseResValues FROM-CACHE
 > Task :media3-ui:generateReleaseResources FROM-CACHE
-> Task :media3:generateReleaseResources
-> Task :media3-ui:packageReleaseResources
+
+> Task :composeApp:prepareLibraryDefinitionsAndroidMain
+No dependencies found for variant: androidMain
+
 > Task :spotify:androidPreBuild UP-TO-DATE
 > Task :spotify:preAndroidMainBuild UP-TO-DATE
 > Task :spotify:generateAndroidMainEmptyResourceFiles
 > Task :streamify-amazon-catalog:androidPreBuild UP-TO-DATE
 > Task :streamify-amazon-catalog:preAndroidMainBuild UP-TO-DATE
-> Task :composeApp:copyNonXmlValueResourcesForCommonMain
 > Task :streamify-amazon-catalog:generateAndroidMainEmptyResourceFiles
 > Task :streamify-blend:androidPreBuild UP-TO-DATE
 > Task :streamify-blend:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-blend:generateAndroidMainEmptyResourceFiles
+> Task :media3-ui:packageReleaseResources
 > Task :streamify-continuity:androidPreBuild UP-TO-DATE
-> Task :media3:packageReleaseResources
 > Task :streamify-continuity:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-blend:generateAndroidMainEmptyResourceFiles
 > Task :streamify-ffmpeg-compat-shim:androidPreBuild UP-TO-DATE
 > Task :streamify-ffmpeg-compat-shim:preAndroidMainBuild UP-TO-DATE
-> Task :composeApp:prepareComposeResourcesTaskForCommonMain
-> Task :streamify-ffmpeg-compat-shim:generateAndroidMainEmptyResourceFiles
+> Task :streamify-continuity:generateAndroidMainEmptyResourceFiles
 > Task :streamify-home-brain:androidPreBuild UP-TO-DATE
 > Task :streamify-home-brain:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-continuity:generateAndroidMainEmptyResourceFiles
+> Task :streamify-ffmpeg-compat-shim:generateAndroidMainEmptyResourceFiles
 > Task :streamify-lyrics-slyr:androidPreBuild UP-TO-DATE
 > Task :streamify-lyrics-slyr:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-home-brain:generateAndroidMainEmptyResourceFiles
-> Task :streamify-lyrics-slyr:generateAndroidMainEmptyResourceFiles
-> Task :streamify-motion:androidPreBuild UP-TO-DATE
 > Task :streamify-media-hal:androidPreBuild UP-TO-DATE
 > Task :streamify-media-hal:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-lyrics-slyr:generateAndroidMainEmptyResourceFiles
+> Task :streamify-motion:androidPreBuild UP-TO-DATE
 > Task :streamify-motion:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-media-hal:generateAndroidMainEmptyResourceFiles
 > Task :streamify-navigation:androidPreBuild UP-TO-DATE
@@ -1101,40 +1098,43 @@ No dependencies found for variant: androidMain
 > Task :streamify-navigation:generateAndroidMainEmptyResourceFiles
 > Task :streamify-playback-contract:androidPreBuild UP-TO-DATE
 > Task :streamify-playback-contract:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-notifications:generateAndroidMainEmptyResourceFiles
+> Task :streamify-playback-contract:generateAndroidMainEmptyResourceFiles
 > Task :streamify-sdui-compose:androidPreBuild UP-TO-DATE
 > Task :streamify-sdui-compose:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-playback-contract:generateAndroidMainEmptyResourceFiles
+> Task :streamify-notifications:generateAndroidMainEmptyResourceFiles
 > Task :streamify-sdui-contract:androidPreBuild UP-TO-DATE
 > Task :streamify-sdui-contract:preAndroidMainBuild UP-TO-DATE
-> Task :composeApp:copyAndroidMainComposeResourcesToAndroidAssets
 > Task :streamify-sdui-compose:generateAndroidMainEmptyResourceFiles
+> Task :streamify-sdui-core:androidPreBuild UP-TO-DATE
+> Task :streamify-sdui-core:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-sdui-contract:generateAndroidMainEmptyResourceFiles
 > Task :streamify-search-core:androidPreBuild UP-TO-DATE
 > Task :streamify-search-core:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-sdui-core:androidPreBuild UP-TO-DATE
-> Task :streamify-sdui-core:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-sdui-core:generateAndroidMainEmptyResourceFiles
 > Task :streamify-supabase:androidPreBuild UP-TO-DATE
 > Task :streamify-supabase:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-search-core:generateAndroidMainEmptyResourceFiles
+> Task :streamify-supabase:generateAndroidMainEmptyResourceFiles
 > Task :streamify-vault-storage:androidPreBuild UP-TO-DATE
 > Task :streamify-vault-storage:preAndroidMainBuild UP-TO-DATE
+> Task :streamify-search-core:generateAndroidMainEmptyResourceFiles
 > Task :streamify-vault-storage:generateAndroidMainEmptyResourceFiles
 > Task :streamify-vault-ui:androidPreBuild UP-TO-DATE
 > Task :streamify-vault-ui:preAndroidMainBuild UP-TO-DATE
-> Task :streamify-supabase:generateAndroidMainEmptyResourceFiles
 > Task :streamify-modules:streamify-graphics:androidPreBuild UP-TO-DATE
 > Task :streamify-modules:streamify-graphics:preAndroidMainBuild UP-TO-DATE
 > Task :streamify-vault-ui:generateAndroidMainEmptyResourceFiles
 > Task :streamify-modules:streamify-graphics:generateAndroidMainEmptyResourceFiles
-> Task :composeApp:packageAndroidMainResources
 > Task :cast:processReleaseNavigationResources
 > Task :composeApp:generateAndroidMainEmptyResourceFiles
 > Task :crashlytics:processDebugNavigationResources
 > Task :media3:processReleaseNavigationResources
 > Task :media3-ui:processReleaseNavigationResources FROM-CACHE
+> Task :composeApp:convertXmlValueResourcesForCommonMain
 > Task :androidApp:packageDebugResources
+> Task :composeApp:copyNonXmlValueResourcesForCommonMain
+> Task :composeApp:prepareComposeResourcesTaskForCommonMain
+> Task :composeApp:copyAndroidMainComposeResourcesToAndroidAssets
+> Task :composeApp:packageAndroidMainResources
 > Task :androidApp:dataBindingMergeDependencyArtifactsDebug
 > Task :androidApp:processDebugNavigationResources
 > Task :cast:parseReleaseLocalResources
@@ -1149,13 +1149,13 @@ No dependencies found for variant: androidMain
 > Task :common:kmpPartiallyResolvedDependenciesChecker
 > Task :common:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :composeApp:parseAndroidMainLocalResources
-> Task :androidApp:parseDebugLocalResources
 > Task :composeApp:generateAndroidMainRFile
-> Task :androidApp:generateDebugRFile
+> Task :cast:javaPreCompileRelease
 > Task :composeApp:kmpPartiallyResolvedDependenciesChecker
 > Task :composeApp:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :composeApp:generateResourceAccessorsForAndroidMain NO-SOURCE
-> Task :cast:javaPreCompileRelease
+> Task :androidApp:parseDebugLocalResources
+> Task :androidApp:generateDebugRFile
 > Task :composeApp:generateBuildKonfig
 > Task :composeApp:generateComposeResClass
 > Task :composeApp:generateExpectResourceCollectorsForCommonMain
@@ -1204,10 +1204,15 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/ktorExt/src
 > Task :streamify-blend:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-blend:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :streamify-home-brain:kmpPartiallyResolvedDependenciesChecker
+> Task :ktorExt:bundleAndroidMainClassesToCompileJar
+> Task :streamify-continuity:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-continuity:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :streamify-home-brain:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-playback-contract:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-playback-contract:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :common:compileAndroidMain
 > Task :common:bundleAndroidMainClassesToCompileJar
-> Task :ktorExt:bundleAndroidMainClassesToCompileJar
+> Task :streamify-playback-contract:compileAndroidMain
 > Task :domain:kspAndroidMain SKIPPED
 > Task :cast:compileReleaseKotlin
 > Task :cast:compileReleaseJavaWithJavac NO-SOURCE
@@ -1216,9 +1221,6 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/ktorExt/src
 > Task :autoEqService:bundleAndroidMainClassesToCompileJar
 > Task :lastfm:compileAndroidMain
 > Task :lastfm:bundleAndroidMainClassesToCompileJar
-> Task :streamify-amazon-catalog:compileAndroidMain
-> Task :streamify-home-brain:compileAndroidMain
-> Task :domain:compileAndroidMain
 
 > Task :listenTogether:compileAndroidMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/listenTogether/src/commonMain/kotlin/org/simpmusic/listentogether/Protocol.kt:97:6 This declaration needs opt-in. Its usage should be marked with '@kotlinx.serialization.ExperimentalSerializationApi' or '@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)'
@@ -1340,11 +1342,6 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/loginSync/s
 
 > Task :loginSync:bundleAndroidMainClassesToCompileJar
 > Task :streamify-amazon-catalog:bundleAndroidMainClassesToCompileJar
-> Task :streamify-continuity:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-continuity:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-playback-contract:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-playback-contract:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-playback-contract:compileAndroidMain
 > Task :streamify-playback-contract:bundleAndroidMainClassesToCompileJar
 > Task :spotify:compileAndroidMain
 > Task :spotify:bundleAndroidMainClassesToCompileJar
@@ -1406,6 +1403,7 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/contin
 > Task :discord:bundleAndroidMainClassesToCompileJar
 > Task :kizzy:compileAndroidMain
 > Task :kizzy:bundleAndroidMainClassesToCompileJar
+> Task :streamify-home-brain:compileAndroidMain
 
 > Task :lyricsService:compileAndroidMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/lyricsService/src/androidMain/kotlin/org/simpmusic/lyrics/romanization/PlatformRomanizer.android.kt:19:10 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
@@ -1436,37 +1434,10 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/media-
 > Task :streamify-media-hal:bundleAndroidMainClassesToCompileJar
 > Task :streamify-motion:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-motion:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :kotlinYtmusicScraper:compileAndroidMain
 > Task :streamify-motion:compileAndroidMain
 > Task :streamify-motion:bundleAndroidMainClassesToCompileJar
 > Task :streamify-navigation:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-navigation:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :media3:compileReleaseKotlin
-> Task :streamify-navigation:compileAndroidMain
-> Task :streamify-navigation:bundleAndroidMainClassesToCompileJar
-> Task :streamify-notifications:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-notifications:checkKotlinGradlePluginConfigurationErrors SKIPPED
-
-> Task :streamify-notifications:compileAndroidMain
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/notifications/src/androidMain/kotlin/com/streamify/notifications/Ed25519Verifier.android.kt:7:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/notifications/src/commonMain/kotlin/com/streamify/notifications/Ed25519Verifier.kt:10:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-
-> Task :streamify-notifications:bundleAndroidMainClassesToCompileJar
-> Task :streamify-sdui-compose:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-sdui-compose:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-sdui-compose:convertXmlValueResourcesForAndroidMain NO-SOURCE
-> Task :streamify-sdui-compose:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
-> Task :streamify-sdui-compose:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
-> Task :streamify-sdui-compose:generateResourceAccessorsForAndroidMain SKIPPED
-> Task :streamify-sdui-compose:convertXmlValueResourcesForCommonMain NO-SOURCE
-> Task :streamify-sdui-compose:copyNonXmlValueResourcesForCommonMain NO-SOURCE
-> Task :streamify-sdui-compose:prepareComposeResourcesTaskForCommonMain NO-SOURCE
-> Task :streamify-sdui-compose:generateResourceAccessorsForCommonMain SKIPPED
-> Task :streamify-sdui-compose:generateActualResourceCollectorsForAndroidMain SKIPPED
-> Task :streamify-sdui-compose:generateComposeResClass SKIPPED
-> Task :streamify-sdui-compose:generateExpectResourceCollectorsForCommonMain SKIPPED
-> Task :streamify-sdui-contract:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-sdui-contract:checkKotlinGradlePluginConfigurationErrors SKIPPED
 
 > Task :streamify-home-brain:compileAndroidMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/home-brain/src/commonMain/kotlin/com/streamify/brain/affect/AffectEngine.kt:148:29 Condition is always 'true'.
@@ -1525,6 +1496,12 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/home-b
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/home-brain/src/commonMain/kotlin/com/streamify/brain/ranking/ScoringKernel.kt:223:49 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Pillar2DecisionContext'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/home-brain/src/commonMain/kotlin/com/streamify/brain/ranking/ScoringKernel.kt:246:33 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Pillar2DecisionContext'.
 
+> Task :streamify-navigation:compileAndroidMain
+> Task :streamify-navigation:bundleAndroidMainClassesToCompileJar
+> Task :streamify-notifications:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-notifications:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-home-brain:bundleAndroidMainClassesToCompileJar
+
 > Task :media3:compileReleaseKotlin
 w: The argument '-Xmulti-dollar-interpolation' is redundant for the current language version 2.4.
 w: The argument '-Xwhen-guards' is redundant for the current language version 2.4.
@@ -1571,53 +1548,42 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/ma
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/media/media3/src/main/java/com/maxrave/media3/video/VideoCompanionEngine.kt:625:29 Expression is unused.
 
 > Task :media3:compileReleaseJavaWithJavac NO-SOURCE
-> Task :media3:bundleLibCompileToJarRelease
-> Task :streamify-sdui-core:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-sdui-core:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-search-core:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-search-core:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-home-brain:bundleAndroidMainClassesToCompileJar
-> Task :streamify-search-core:compileAndroidMain
-> Task :streamify-search-core:bundleAndroidMainClassesToCompileJar
-> Task :streamify-supabase:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-supabase:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-sdui-contract:compileAndroidMain
-> Task :streamify-sdui-contract:bundleAndroidMainClassesToCompileJar
 > Task :streamify-blend:compileAndroidMain
 > Task :streamify-blend:bundleAndroidMainClassesToCompileJar
+> Task :streamify-sdui-compose:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-sdui-compose:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :media3:bundleLibCompileToJarRelease
+> Task :streamify-sdui-compose:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-sdui-compose:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-sdui-compose:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-sdui-compose:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-sdui-compose:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :streamify-sdui-compose:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :streamify-sdui-compose:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :streamify-sdui-compose:generateResourceAccessorsForCommonMain SKIPPED
+> Task :streamify-sdui-compose:generateComposeResClass SKIPPED
+> Task :streamify-sdui-compose:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :streamify-sdui-compose:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :streamify-sdui-contract:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-sdui-core:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-sdui-core:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-sdui-contract:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-search-core:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-search-core:checkKotlinGradlePluginConfigurationErrors SKIPPED
+
+> Task :streamify-notifications:compileAndroidMain
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/notifications/src/androidMain/kotlin/com/streamify/notifications/Ed25519Verifier.android.kt:7:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/notifications/src/commonMain/kotlin/com/streamify/notifications/Ed25519Verifier.kt:10:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+
+> Task :streamify-notifications:bundleAndroidMainClassesToCompileJar
+> Task :streamify-supabase:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-supabase:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-search-core:compileAndroidMain
+> Task :streamify-search-core:bundleAndroidMainClassesToCompileJar
 > Task :streamify-vault-storage:kmpPartiallyResolvedDependenciesChecker
 > Task :streamify-vault-storage:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-sdui-core:compileAndroidMain
-> Task :streamify-sdui-core:bundleAndroidMainClassesToCompileJar
-> Task :streamify-vault-storage:generateCommonMainVaultDatabaseInterface
-> Task :streamify-sdui-compose:compileAndroidMain
-> Task :streamify-sdui-compose:bundleAndroidMainClassesToCompileJar
-> Task :streamify-vault-ui:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-vault-ui:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-vault-ui:convertXmlValueResourcesForAndroidMain NO-SOURCE
-> Task :streamify-vault-ui:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
-> Task :streamify-vault-ui:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
-> Task :streamify-vault-ui:generateResourceAccessorsForAndroidMain SKIPPED
-> Task :streamify-vault-ui:convertXmlValueResourcesForCommonMain NO-SOURCE
-> Task :streamify-vault-ui:copyNonXmlValueResourcesForCommonMain NO-SOURCE
-> Task :streamify-vault-ui:prepareComposeResourcesTaskForCommonMain NO-SOURCE
-> Task :streamify-vault-ui:generateResourceAccessorsForCommonMain SKIPPED
-> Task :streamify-vault-ui:generateActualResourceCollectorsForAndroidMain SKIPPED
-> Task :streamify-vault-ui:generateComposeResClass SKIPPED
-> Task :streamify-vault-ui:generateExpectResourceCollectorsForCommonMain SKIPPED
-> Task :streamify-modules:streamify-graphics:kmpPartiallyResolvedDependenciesChecker
-> Task :streamify-modules:streamify-graphics:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :streamify-modules:streamify-graphics:convertXmlValueResourcesForAndroidMain NO-SOURCE
-> Task :streamify-modules:streamify-graphics:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
-> Task :streamify-modules:streamify-graphics:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
-> Task :streamify-modules:streamify-graphics:generateResourceAccessorsForAndroidMain SKIPPED
-> Task :streamify-modules:streamify-graphics:convertXmlValueResourcesForCommonMain NO-SOURCE
-> Task :streamify-modules:streamify-graphics:copyNonXmlValueResourcesForCommonMain NO-SOURCE
-> Task :streamify-modules:streamify-graphics:prepareComposeResourcesTaskForCommonMain NO-SOURCE
-> Task :streamify-modules:streamify-graphics:generateResourceAccessorsForCommonMain SKIPPED
-> Task :streamify-modules:streamify-graphics:generateActualResourceCollectorsForAndroidMain SKIPPED
-> Task :streamify-modules:streamify-graphics:generateComposeResClass SKIPPED
-> Task :streamify-modules:streamify-graphics:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :streamify-sdui-contract:compileAndroidMain
+> Task :streamify-sdui-contract:bundleAndroidMainClassesToCompileJar
 
 > Task :kotlinYtmusicScraper:compileAndroidMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/kotlinYtmusicScraper/src/androidMain/kotlin/com/maxrave/kotlinytmusicscraper/extractor/BraveNewPipeUtils.kt:114:49 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
@@ -1676,17 +1642,50 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/kotlinYtmus
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/parser/PlaylistParser.kt:418:62 Unnecessary safe call on a non-null receiver of type 'MusicResponsiveListItemRenderer'.
 w: file:///home/runner/work/streamify-apk/streamify-apk/core/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/parser/PlaylistParser.kt:419:54 Unnecessary safe call on a non-null receiver of type 'MusicResponsiveListItemRenderer'.
 
+> Task :streamify-vault-storage:generateCommonMainVaultDatabaseInterface
 > Task :kotlinYtmusicScraper:bundleAndroidMainClassesToCompileJar
+> Task :streamify-sdui-core:compileAndroidMain
+> Task :streamify-sdui-core:bundleAndroidMainClassesToCompileJar
 
-> Task :streamify-modules:streamify-graphics:compileAndroidMain
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/androidMain/kotlin/com/streamify/graphics/di/GraphicsEnvironmentBridge.android.kt:16:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/androidMain/kotlin/com/streamify/graphics/engine/ShaderProvider.android.kt:80:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/commonMain/kotlin/com/streamify/graphics/di/GraphicsEnvironmentBridge.kt:32:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/commonMain/kotlin/com/streamify/graphics/engine/ShaderProvider.kt:40:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/commonMain/kotlin/com/streamify/graphics/governor/TierGovernor.kt:467:76 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Double'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/commonMain/kotlin/com/streamify/graphics/governor/TierGovernor.kt:557:46 Condition is always 'true'.
+> Task :streamify-supabase:compileAndroidMain
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/androidMain/kotlin/com/streamify/supabase/PlatformTokenStore.android.kt:91:10 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/androidMain/kotlin/com/streamify/supabase/StreamifyAuthManager.android.kt:28:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/PlatformTokenStore.kt:27:10 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/StreamifyAuthManager.kt:11:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/SupabaseWrappedSync.kt:46:27 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/SupabaseWrappedSync.kt:159:56 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/realtime/SupabaseRealtimeClient.kt:340:54 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/realtime/SupabaseRealtimeClient.kt:532:65 Expression is unused.
 
-> Task :streamify-modules:streamify-graphics:bundleAndroidMainClassesToCompileJar
+> Task :streamify-sdui-compose:compileAndroidMain
+> Task :streamify-sdui-compose:bundleAndroidMainClassesToCompileJar
+> Task :streamify-vault-ui:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-vault-ui:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-vault-ui:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-vault-ui:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-vault-ui:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :streamify-vault-ui:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :streamify-vault-ui:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-vault-ui:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-vault-ui:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :streamify-vault-ui:generateResourceAccessorsForCommonMain SKIPPED
+> Task :streamify-vault-ui:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :streamify-vault-ui:generateComposeResClass SKIPPED
+> Task :streamify-vault-ui:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :streamify-modules:streamify-graphics:kmpPartiallyResolvedDependenciesChecker
+> Task :streamify-modules:streamify-graphics:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :streamify-modules:streamify-graphics:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-modules:streamify-graphics:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :streamify-modules:streamify-graphics:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :streamify-modules:streamify-graphics:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :streamify-modules:streamify-graphics:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-modules:streamify-graphics:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :streamify-modules:streamify-graphics:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :streamify-modules:streamify-graphics:generateResourceAccessorsForCommonMain SKIPPED
+> Task :streamify-modules:streamify-graphics:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :streamify-modules:streamify-graphics:generateComposeResClass SKIPPED
+> Task :streamify-modules:streamify-graphics:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :streamify-supabase:bundleAndroidMainClassesToCompileJar
 > Task :composeApp:javaPreCompileAndroidMain FROM-CACHE
 
 > Task :crashlytics:compileDebugKotlin
@@ -1734,7 +1733,6 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/crashlytics/src/main/jav
 > Task :streamify-vault-storage:writeAndroidMainAarMetadata
 > Task :streamify-vault-ui:writeAndroidMainAarMetadata
 > Task :streamify-modules:streamify-graphics:writeAndroidMainAarMetadata
-> Task :streamify-supabase:compileAndroidMain
 > Task :androidApp:checkDebugAarMetadata
 > Task :androidApp:mapDebugSourceSetPaths
 > Task :androidApp:compileDebugNavigationResources
@@ -1766,6 +1764,23 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/crashlytics/src/main/jav
 > Task :streamify-amazon-catalog:processAndroidMainManifest
 > Task :streamify-blend:processAndroidMainManifest
 > Task :streamify-continuity:processAndroidMainManifest
+
+> Task :streamify-vault-storage:compileAndroidMain
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:69:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:183:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:199:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:215:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:225:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:235:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:245:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:259:13 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/VaultRemoteDtos.kt:236:26 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/sync/VaultDeltaSyncEngine.kt:112:36 Expression is unused.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/sync/VaultDeltaSyncEngine.kt:189:77 Unnecessary safe call on a non-null receiver of type 'Local_files'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/transfer/ChainedTransferManager.kt:911:65 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Throwable'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/transfer/ChainedTransferManager.kt:912:46 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Throwable'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/spi/VaultPorts.kt:158:55 'suspend fun ByteReadChannel.readRemaining(): Source' is deprecated. Use readBuffer().
+
 > Task :streamify-ffmpeg-compat-shim:processAndroidMainManifest
 > Task :streamify-home-brain:processAndroidMainManifest
 > Task :streamify-lyrics-slyr:processAndroidMainManifest
@@ -1775,17 +1790,6 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/crashlytics/src/main/jav
 > Task :streamify-notifications:processAndroidMainManifest
 > Task :streamify-playback-contract:processAndroidMainManifest
 > Task :streamify-sdui-compose:processAndroidMainManifest
-
-> Task :streamify-supabase:compileAndroidMain
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/androidMain/kotlin/com/streamify/supabase/PlatformTokenStore.android.kt:91:10 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/androidMain/kotlin/com/streamify/supabase/StreamifyAuthManager.android.kt:28:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/PlatformTokenStore.kt:27:10 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/StreamifyAuthManager.kt:11:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/SupabaseWrappedSync.kt:46:27 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/SupabaseWrappedSync.kt:159:56 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/realtime/SupabaseRealtimeClient.kt:340:54 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/realtime/SupabaseRealtimeClient.kt:532:65 Expression is unused.
-
 > Task :streamify-sdui-contract:processAndroidMainManifest
 > Task :streamify-sdui-core:processAndroidMainManifest
 > Task :streamify-search-core:processAndroidMainManifest
@@ -1793,7 +1797,19 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supaba
 > Task :streamify-vault-storage:processAndroidMainManifest
 > Task :streamify-vault-ui:processAndroidMainManifest
 > Task :streamify-modules:streamify-graphics:processAndroidMainManifest
-> Task :streamify-supabase:bundleAndroidMainClassesToCompileJar
+> Task :streamify-vault-storage:bundleAndroidMainClassesToCompileJar
+
+> Task :streamify-modules:streamify-graphics:compileAndroidMain
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/androidMain/kotlin/com/streamify/graphics/di/GraphicsEnvironmentBridge.android.kt:16:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/androidMain/kotlin/com/streamify/graphics/engine/ShaderProvider.android.kt:80:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/commonMain/kotlin/com/streamify/graphics/di/GraphicsEnvironmentBridge.kt:32:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/commonMain/kotlin/com/streamify/graphics/engine/ShaderProvider.kt:40:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/commonMain/kotlin/com/streamify/graphics/governor/TierGovernor.kt:467:76 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Double'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/streamify-graphics/src/commonMain/kotlin/com/streamify/graphics/governor/TierGovernor.kt:557:46 Condition is always 'true'.
+
+> Task :androidApp:processDebugMainManifest
+> Task :androidApp:processDebugManifest
+> Task :androidApp:processDebugManifestForPackage
 > Task :cast:mapReleaseSourceSetPaths
 > Task :cast:compileReleaseLibraryResources
 > Task :composeApp:mapAndroidMainSourceSetPaths
@@ -1802,17 +1818,15 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supaba
 > Task :crashlytics:compileDebugLibraryResources
 > Task :media3:mapReleaseSourceSetPaths
 > Task :media3:compileReleaseLibraryResources
-> Task :media3-ui:mapReleaseSourceSetPaths
-> Task :media3-ui:compileReleaseLibraryResources
+> Task :streamify-modules:streamify-graphics:bundleAndroidMainClassesToCompileJar
 > Task :androidApp:preDebugAndroidTestBuild SKIPPED
-> Task :androidApp:processDebugMainManifest
+> Task :media3-ui:mapReleaseSourceSetPaths
 > Task :androidApp:dataBindingMergeDependencyArtifactsDebugAndroidTest
+> Task :media3-ui:compileReleaseLibraryResources
 > Task :androidApp:generateDebugAndroidTestResValues FROM-CACHE
 > Task :androidApp:generateDebugAndroidTestResources FROM-CACHE
 > Task :androidApp:mergeDebugAndroidTestResources
-> Task :androidApp:processDebugManifest
 > Task :androidApp:dataBindingGenBaseClassesDebugAndroidTest
-> Task :androidApp:processDebugManifestForPackage
 > Task :androidApp:mergeDebugAndroidTestManifest
 > Task :androidApp:processDebugAndroidTestManifest
 > Task :androidApp:generateDebugAndroidTestBuildConfig
@@ -1833,26 +1847,7 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/supaba
 > Task :media3-ui:generateReleaseAssets UP-TO-DATE
 > Task :media3-ui:mergeReleaseAssets
 > Task :androidApp:mergeDebugAssets
-
-> Task :streamify-vault-storage:compileAndroidMain
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:69:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:183:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:199:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:215:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:225:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:235:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:245:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/SupabaseVaultMetadataClient.kt:259:13 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/remote/VaultRemoteDtos.kt:236:26 'typealias Instant = Instant' is deprecated. This type is deprecated in favor of `kotlin.time.Instant`.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/sync/VaultDeltaSyncEngine.kt:112:36 Expression is unused.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/sync/VaultDeltaSyncEngine.kt:189:77 Unnecessary safe call on a non-null receiver of type 'Local_files'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/transfer/ChainedTransferManager.kt:911:65 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Throwable'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/transfer/ChainedTransferManager.kt:912:46 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Throwable'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/spi/VaultPorts.kt:158:55 'suspend fun ByteReadChannel.readRemaining(): Source' is deprecated. Use readBuffer().
-
 > Task :androidApp:compressDebugAssets
-> Task :streamify-vault-storage:bundleAndroidMainClassesToCompileJar
-> Task :androidApp:generateDebugGlobalSynthetics
 
 > Task :streamify-vault-ui:compileAndroidMain
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-ui/src/commonMain/kotlin/com/streamify/vault/ui/VaultUiViewModel.kt:137:25 Expression is unused.
@@ -1862,6 +1857,7 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-
 w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-ui/src/commonMain/kotlin/com/streamify/vault/ui/util/VaultUiFormatters.kt:57:21 'val dayOfMonth: Int' is deprecated. Use the 'day' property instead.
 
 > Task :streamify-vault-ui:bundleAndroidMainClassesToCompileJar
+> Task :androidApp:processDebugResources
 > Task :aiService:compressAndroidMainJavaRes
 > Task :autoEqService:compressAndroidMainJavaRes
 > Task :cast:compressReleaseJavaRes
@@ -1870,49 +1866,109 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/streamify-modules/vault-
 > Task :discord:compressAndroidMainJavaRes
 > Task :domain:compressAndroidMainJavaRes
 > Task :kizzy:compressAndroidMainJavaRes
-> Task :kotlinYtmusicScraper:compressAndroidMainJavaRes
+> Task :androidApp:generateDebugGlobalSynthetics
 > Task :ktorExt:compressAndroidMainJavaRes
+> Task :kotlinYtmusicScraper:compressAndroidMainJavaRes
 > Task :lastfm:compressAndroidMainJavaRes
-> Task :listenTogether:compressAndroidMainJavaRes
 > Task :loginSync:compressAndroidMainJavaRes
+> Task :listenTogether:compressAndroidMainJavaRes
 > Task :lyricsService:compressAndroidMainJavaRes
 > Task :media3:compressReleaseJavaRes
 > Task :media3-ui:compressReleaseJavaRes
 > Task :spotify:compressAndroidMainJavaRes
 > Task :streamify-amazon-catalog:compressAndroidMainJavaRes
 > Task :streamify-blend:compressAndroidMainJavaRes
-> Task :streamify-continuity:compressAndroidMainJavaRes
 > Task :streamify-ffmpeg-compat-shim:compressAndroidMainJavaRes
-> Task :streamify-home-brain:compressAndroidMainJavaRes
+> Task :streamify-continuity:compressAndroidMainJavaRes
 > Task :streamify-lyrics-slyr:compressAndroidMainJavaRes
+> Task :streamify-home-brain:compressAndroidMainJavaRes
 > Task :streamify-media-hal:compressAndroidMainJavaRes
 > Task :streamify-motion:compressAndroidMainJavaRes
 > Task :streamify-navigation:compressAndroidMainJavaRes
 > Task :streamify-notifications:compressAndroidMainJavaRes
 > Task :streamify-playback-contract:compressAndroidMainJavaRes
-> Task :streamify-sdui-compose:compressAndroidMainJavaRes
 > Task :streamify-sdui-contract:compressAndroidMainJavaRes
-> Task :streamify-sdui-core:compressAndroidMainJavaRes
+> Task :streamify-sdui-compose:compressAndroidMainJavaRes
 > Task :streamify-search-core:compressAndroidMainJavaRes
-> Task :streamify-supabase:compressAndroidMainJavaRes
+> Task :streamify-sdui-core:compressAndroidMainJavaRes
 > Task :streamify-vault-storage:compressAndroidMainJavaRes
+> Task :streamify-supabase:compressAndroidMainJavaRes
 > Task :streamify-vault-ui:compressAndroidMainJavaRes
 > Task :streamify-modules:streamify-graphics:compressAndroidMainJavaRes
-> Task :androidApp:processDebugResources
 > Task :androidApp:desugarDebugFileDependencies
-> Task :crashlytics:bundleLibRuntimeToDirDebug
-> Task :androidApp:checkDebugDuplicateClasses
-> Task :androidApp:l8DexDesugarLibDebug
+
 > Task :data:kspAndroidMain
 w: [ksp] /home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/DatabaseDao.kt:474: The DAO function return type (kotlin.collections.List<kotlin.String?>) with the nullable type argument is meaningless because for now Room will never put a null value in a result.
 w: [ksp] /home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/DatabaseDao.kt:480: The DAO function return type (kotlin.collections.List<kotlin.String?>) with the nullable type argument is meaningless because for now Room will never put a null value in a result.
 w: [ksp] /home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/DatabaseDao.kt:486: The DAO function return type (kotlin.collections.List<kotlin.String?>) with the nullable type argument is meaningless because for now Room will never put a null value in a result.
 
+> Task :crashlytics:bundleLibRuntimeToDirDebug
+> Task :androidApp:checkDebugDuplicateClasses
+> Task :androidApp:l8DexDesugarLibDebug
 > Task :data:copyRoomSchemas NO-SOURCE
-> Task :media3-ui:bundleLibRuntimeToDirRelease
 > Task :androidApp:mergeExtDexDebug
 > Task :media3:bundleLibRuntimeToDirRelease
+> Task :media3-ui:bundleLibRuntimeToDirRelease
 > Task :data:compileAndroidMain
+w: The argument '-Xmulti-dollar-interpolation' is redundant for the current language version 2.4.
+w: The argument '-Xwhen-guards' is redundant for the current language version 2.4.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/ExpectMediaHandler.android.kt:15:44 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt:154:5 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt:1604:47 Redundant call of conversion method.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt:3086:20 Condition is always 'true'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/di/MediaHandlerModule.kt:20:16 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/librarysync/SyncEngine.kt:150:79 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:74:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:223:41 Condition is always 'true'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:390:24 This cast can never succeed.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:400:44 This cast can never succeed.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:411:44 This cast can never succeed.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:441:52 This cast can never succeed.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/mediaservice/ArbiterPlaybackFacade.kt:36:27 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/mediaservice/ExpectMediaHandler.kt:20:4 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/ChartParser.kt:53:53 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/ChartParser.kt:56:33 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/ChartParser.kt:60:43 Unnecessary safe call on a non-null receiver of type 'Runs'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:230:53 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:287:53 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:316:53 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:334:95 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:358:94 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:361:49 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:368:49 Unnecessary safe call on a non-null receiver of type 'Runs'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:386:79 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:395:99 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:403:98 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:406:53 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:413:53 Unnecessary safe call on a non-null receiver of type 'Runs'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:443:57 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:467:94 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:470:49 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:477:49 Unnecessary safe call on a non-null receiver of type 'Runs'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:669:13 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:705:17 Unnecessary safe call on a non-null receiver of type 'Runs'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:714:17 Unnecessary safe call on a non-null receiver of type 'Runs'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:12:42 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:20:61 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:26:37 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:32:37 Unnecessary safe call on a non-null receiver of type 'Runs'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:52:45 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:58:21 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:64:21 Unnecessary safe call on a non-null receiver of type 'Runs'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:564:74 Unnecessary safe call on a non-null receiver of type 'NewFormatEntity'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:569:58 Unnecessary safe call on a non-null receiver of type 'NewFormatEntity'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1040:42 Unnecessary safe call on a non-null receiver of type 'List<PlayerResponse.StreamingData.Format>'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1352:65 Unnecessary safe call on a non-null receiver of type 'SongEntity'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1372:73 Unnecessary safe call on a non-null receiver of type 'PlayerResponse.VideoDetails'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1373:78 Unnecessary safe call on a non-null receiver of type 'PlayerResponse.VideoDetails'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1405:60 Unnecessary safe call on a non-null receiver of type 'PlayerResponse.VideoDetails'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1426:73 Unnecessary safe call on a non-null receiver of type 'PlayerResponse.VideoDetails'.
+w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1427:78 Unnecessary safe call on a non-null receiver of type 'PlayerResponse.VideoDetails'.
+
+> Task :data:bundleAndroidMainClassesToCompileJar
+> Task :composeApp:compileAndroidMain
+> Task :data:compressAndroidMainJavaRes
+> Task :data:bundleLibRuntimeToDirAndroidMain
 > Task :cast:bundleLibRuntimeToDirRelease
 > Task :kotlinYtmusicScraper:bundleLibRuntimeToDirAndroidMain
 > Task :streamify-media-hal:bundleLibRuntimeToDirAndroidMain
@@ -1924,8 +1980,8 @@ w: [ksp] /home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/
 > Task :streamify-sdui-compose:bundleLibRuntimeToDirAndroidMain
 > Task :discord:bundleLibRuntimeToDirAndroidMain
 > Task :aiService:bundleLibRuntimeToDirAndroidMain
-> Task :kizzy:bundleLibRuntimeToDirAndroidMain
 > Task :lyricsService:bundleLibRuntimeToDirAndroidMain
+> Task :kizzy:bundleLibRuntimeToDirAndroidMain
 > Task :domain:bundleLibRuntimeToDirAndroidMain
 > Task :streamify-vault-storage:bundleLibRuntimeToDirAndroidMain
 > Task :streamify-notifications:bundleLibRuntimeToDirAndroidMain
@@ -2061,63 +2117,6 @@ w: [ksp] /home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/
 > Task :streamify-modules:streamify-graphics:mergeAndroidMainJniLibFolders
 > Task :streamify-modules:streamify-graphics:mergeAndroidMainNativeLibs NO-SOURCE
 > Task :streamify-modules:streamify-graphics:copyAndroidMainJniLibsProjectOnly
-
-> Task :data:compileAndroidMain
-w: The argument '-Xmulti-dollar-interpolation' is redundant for the current language version 2.4.
-w: The argument '-Xwhen-guards' is redundant for the current language version 2.4.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/ExpectMediaHandler.android.kt:15:44 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt:154:5 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt:1604:47 Redundant call of conversion method.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt:3086:20 Condition is always 'true'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/di/MediaHandlerModule.kt:20:16 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/librarysync/SyncEngine.kt:150:79 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:74:26 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:223:41 Condition is always 'true'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:390:24 This cast can never succeed.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:400:44 This cast can never succeed.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:411:44 This cast can never succeed.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/listentogether/ListenTogetherPlaybackBridge.kt:441:52 This cast can never succeed.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/mediaservice/ArbiterPlaybackFacade.kt:36:27 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/mediaservice/ExpectMediaHandler.kt:20:4 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/ChartParser.kt:53:53 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/ChartParser.kt:56:33 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/ChartParser.kt:60:43 Unnecessary safe call on a non-null receiver of type 'Runs'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:230:53 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:287:53 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:316:53 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:334:95 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:358:94 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:361:49 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:368:49 Unnecessary safe call on a non-null receiver of type 'Runs'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:386:79 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:395:99 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:403:98 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:406:53 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:413:53 Unnecessary safe call on a non-null receiver of type 'Runs'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:443:57 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:467:94 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:470:49 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:477:49 Unnecessary safe call on a non-null receiver of type 'Runs'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:669:13 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:705:17 Unnecessary safe call on a non-null receiver of type 'Runs'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/HomeParser.kt:714:17 Unnecessary safe call on a non-null receiver of type 'Runs'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:12:42 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:20:61 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:26:37 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:32:37 Unnecessary safe call on a non-null receiver of type 'Runs'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:52:45 Unnecessary safe call on a non-null receiver of type 'NavigationEndpoint'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:58:21 Unnecessary safe call on a non-null receiver of type 'ThumbnailRenderer'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/parser/LibraryPlaylistParser.kt:64:21 Unnecessary safe call on a non-null receiver of type 'Runs'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:564:74 Unnecessary safe call on a non-null receiver of type 'NewFormatEntity'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:569:58 Unnecessary safe call on a non-null receiver of type 'NewFormatEntity'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1040:42 Unnecessary safe call on a non-null receiver of type 'List<PlayerResponse.StreamingData.Format>'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1352:65 Unnecessary safe call on a non-null receiver of type 'SongEntity'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1372:73 Unnecessary safe call on a non-null receiver of type 'PlayerResponse.VideoDetails'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1373:78 Unnecessary safe call on a non-null receiver of type 'PlayerResponse.VideoDetails'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1405:60 Unnecessary safe call on a non-null receiver of type 'PlayerResponse.VideoDetails'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1426:73 Unnecessary safe call on a non-null receiver of type 'PlayerResponse.VideoDetails'.
-w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt:1427:78 Unnecessary safe call on a non-null receiver of type 'PlayerResponse.VideoDetails'.
-
 > Task :androidApp:validateSigningDebug
 > Task :androidApp:writeDebugAppMetadata
 > Task :androidApp:writeDebugSigningConfigVersions
@@ -2128,14 +2127,10 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/core/data/src/commonMain
 > Task :androidApp:checkDebugAndroidTestDuplicateClasses
 > Task :androidApp:desugarDebugAndroidTestFileDependencies FROM-CACHE
 > Task :androidApp:mergeDebugNativeLibs
-> Task :data:bundleAndroidMainClassesToCompileJar
 
 > Task :androidApp:stripDebugDebugSymbols
 Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libdatastore_shared_counter.so, libimage_processing_util_jni.so, libjnidispatch.so, libquickjs.so, libsentry-android.so, libsentry.so, libsodium.so, libsqliteJni.so, libsurface_util_jni.so. Run with --info option to learn more.
 
-> Task :data:compressAndroidMainJavaRes
-> Task :androidApp:mergeExtDexDebugAndroidTest
-> Task :data:bundleLibRuntimeToDirAndroidMain
 > Task :androidApp:checkDebugAndroidTestAarMetadata
 > Task :androidApp:mapDebugAndroidTestSourceSetPaths
 > Task :androidApp:compileDebugAndroidTestNavigationResources FROM-CACHE
@@ -2150,35 +2145,36 @@ Unable to strip the following libraries, packaging them as they are: libandroidx
 > Task :crashlytics:generateDebugAndroidTestResources FROM-CACHE
 > Task :crashlytics:packageDebugAndroidTestResources
 > Task :crashlytics:processDebugAndroidTestNavigationResources FROM-CACHE
+> Task :androidApp:mergeExtDexDebugAndroidTest
 > Task :crashlytics:parseDebugAndroidTestLocalResources FROM-CACHE
-> Task :crashlytics:generateDebugAndroidTestRFile
-> Task :crashlytics:compileDebugAndroidTestKotlin
 > Task :crashlytics:javaPreCompileDebugAndroidTest FROM-CACHE
-> Task :crashlytics:compileDebugAndroidTestJavaWithJavac NO-SOURCE
 > Task :crashlytics:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :crashlytics:generateDebugAndroidTestRFile
 > Task :crashlytics:mergeDebugAndroidTestAssets
 > Task :crashlytics:compressDebugAndroidTestAssets FROM-CACHE
 > Task :crashlytics:generateDebugAndroidTestGlobalSynthetics
+> Task :crashlytics:compileDebugAndroidTestKotlin
+> Task :crashlytics:compileDebugAndroidTestJavaWithJavac NO-SOURCE
 > Task :crashlytics:compressDebugAndroidTestJavaRes
-> Task :crashlytics:mergeDebugAndroidTestJavaResource
 > Task :crashlytics:checkDebugAndroidTestDuplicateClasses
 > Task :crashlytics:desugarDebugAndroidTestFileDependencies
+> Task :crashlytics:mergeDebugAndroidTestJavaResource
 > Task :crashlytics:checkDebugAndroidTestAarMetadata
 > Task :crashlytics:mapDebugAndroidTestSourceSetPaths
 > Task :crashlytics:compileDebugAndroidTestNavigationResources FROM-CACHE
 > Task :crashlytics:mergeLibDexDebugAndroidTest
 > Task :crashlytics:mergeDebugAndroidTestManifest
 > Task :crashlytics:processDebugAndroidTestManifest
-> Task :composeApp:compileAndroidMain
 > Task :crashlytics:mergeDebugAndroidTestJniLibFolders
-> Task :crashlytics:mergeDebugAndroidTestNativeLibs
 > Task :crashlytics:mergeDebugAndroidTestResources
+> Task :crashlytics:mergeDebugAndroidTestNativeLibs
+> Task :crashlytics:processDebugAndroidTestResources
+> Task :crashlytics:dexBuilderDebugAndroidTest
 
 > Task :crashlytics:stripDebugAndroidTestDebugSymbols
 Unable to strip the following libraries, packaging them as they are: libsentry-android.so, libsentry.so. Run with --info option to learn more.
 
-> Task :crashlytics:mergeExtDexDebugAndroidTest
-> Task :crashlytics:validateSigningDebugAndroidTest
+> Task :crashlytics:mergeProjectDexDebugAndroidTest
 > Task :crashlytics:writeDebugAndroidTestSigningConfigVersions
 > Task :crashlytics-empty:preBuild UP-TO-DATE
 > Task :crashlytics-empty:preDebugBuild UP-TO-DATE
@@ -2188,34 +2184,32 @@ Unable to strip the following libraries, packaging them as they are: libsentry-a
 > Task :crashlytics-empty:processDebugNavigationResources FROM-CACHE
 > Task :crashlytics-empty:parseDebugLocalResources FROM-CACHE
 > Task :crashlytics-empty:generateDebugRFile FROM-CACHE
-> Task :crashlytics:processDebugAndroidTestResources
-> Task :crashlytics:dexBuilderDebugAndroidTest
 > Task :crashlytics-empty:compileDebugKotlin
 > Task :crashlytics-empty:javaPreCompileDebug FROM-CACHE
 > Task :crashlytics-empty:compileDebugJavaWithJavac NO-SOURCE
-> Task :crashlytics:mergeProjectDexDebugAndroidTest
+> Task :crashlytics-empty:bundleLibCompileToJarDebug
 > Task :crashlytics-empty:preDebugAndroidTestBuild UP-TO-DATE
 > Task :crashlytics-empty:generateDebugAndroidTestResValues FROM-CACHE
-> Task :crashlytics-empty:bundleLibCompileToJarDebug
-> Task :crashlytics-empty:processDebugAndroidTestNavigationResources FROM-CACHE
 > Task :crashlytics-empty:generateDebugAndroidTestResources FROM-CACHE
-> Task :crashlytics-empty:javaPreCompileDebugAndroidTest FROM-CACHE
-> Task :crashlytics-empty:generateDebugAndroidTestAssets UP-TO-DATE
-> Task :crashlytics-empty:generateDebugAssets UP-TO-DATE
 > Task :crashlytics-empty:packageDebugAndroidTestResources FROM-CACHE
-> Task :crashlytics-empty:mergeDebugAssets
+> Task :crashlytics-empty:processDebugAndroidTestNavigationResources FROM-CACHE
 > Task :crashlytics-empty:parseDebugAndroidTestLocalResources FROM-CACHE
 > Task :crashlytics-empty:generateDebugAndroidTestRFile FROM-CACHE
+> Task :crashlytics:validateSigningDebugAndroidTest
+> Task :crashlytics-empty:compileDebugAndroidTestKotlin
+> Task :crashlytics-empty:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :crashlytics-empty:generateDebugAssets UP-TO-DATE
+> Task :crashlytics-empty:javaPreCompileDebugAndroidTest FROM-CACHE
+> Task :crashlytics-empty:mergeDebugAssets
+> Task :crashlytics-empty:compileDebugAndroidTestJavaWithJavac NO-SOURCE
 > Task :crashlytics-empty:mergeDebugAndroidTestAssets
 > Task :crashlytics-empty:compressDebugAndroidTestAssets FROM-CACHE
 > Task :crashlytics-empty:generateDebugAndroidTestGlobalSynthetics FROM-CACHE
+> Task :crashlytics-empty:compressDebugAndroidTestJavaRes
 > Task :crashlytics-empty:compressDebugJavaRes
 > Task :crashlytics-empty:checkDebugAndroidTestDuplicateClasses
-> Task :crashlytics-empty:desugarDebugAndroidTestFileDependencies FROM-CACHE
-> Task :crashlytics-empty:compileDebugAndroidTestKotlin
-> Task :crashlytics-empty:compileDebugAndroidTestJavaWithJavac NO-SOURCE
-> Task :crashlytics-empty:compressDebugAndroidTestJavaRes
 > Task :crashlytics-empty:mergeDebugAndroidTestJavaResource
+> Task :crashlytics-empty:desugarDebugAndroidTestFileDependencies FROM-CACHE
 > Task :crashlytics-empty:bundleLibRuntimeToDirDebug
 > Task :crashlytics-empty:mergeLibDexDebugAndroidTest
 > Task :crashlytics-empty:writeDebugAarMetadata
@@ -2229,9 +2223,10 @@ Unable to strip the following libraries, packaging them as they are: libsentry-a
 > Task :crashlytics-empty:processDebugManifest FROM-CACHE
 > Task :crashlytics-empty:mergeDebugAndroidTestManifest
 > Task :crashlytics-empty:processDebugAndroidTestManifest
-> Task :crashlytics:packageDebugAndroidTest
-> Task :crashlytics:createDebugAndroidTestApkListingFileRedirect
-> Task :crashlytics-empty:mergeExtDexDebugAndroidTest
+> Task :crashlytics-empty:processDebugAndroidTestResources
+> Task :crashlytics-empty:dexBuilderDebugAndroidTest
+> Task :crashlytics:mergeExtDexDebugAndroidTest
+> Task :crashlytics-empty:mergeProjectDexDebugAndroidTest
 > Task :crashlytics-empty:mergeDebugJniLibFolders
 > Task :crashlytics-empty:mergeDebugNativeLibs NO-SOURCE
 > Task :crashlytics-empty:copyDebugJniLibsProjectOnly
@@ -2245,16 +2240,19 @@ Unable to strip the following libraries, packaging them as they are: libsentry-a
 > Task :vivoAndroidApp:dataBindingMergeDependencyArtifactsDebug
 > Task :vivoAndroidApp:generateDebugResValues FROM-CACHE
 > Task :vivoAndroidApp:generateDebugResources
+> TaspendencyArtifactsDebug
+> Task :vivoAndroidApp:generateDebugResValues FROM-CACHE
+> Task :vivoAndroidApp:generateDebugResources
+
+> Task :crashlytics:connectedDebugAndroidTest
+Running tests on devices: test(AVD) - 14
+
+> Task :crashlytics-empty:mergeDebugAndroidTestResources
 > Task :crashlytics-empty:processDebugAndroidTestResources
 > Task :crashlytics-empty:dexBuilderDebugAndroidTest
 > Task :crashlytics-empty:mergeProjectDexDebugAndroidTest
 > Task :crashlytics-empty:packageDebugAndroidTest
 > Task :crashlytics-empty:createDebugAndroidTestApkListingFileRedirect
-
-> Task :crashlyvices: test(AVD) - 16
-
-> Task :vivoAndroidApp:mergeDebugResourceD) - 14
-
 > Task :vivoAndroidApp:mergeDebugResources
 > Task :vivoAndroidApp:packageDebugResources
 > Task :vivoAndroidApp:processDebugNavigationResources
@@ -2271,7 +2269,12 @@ Unable to strip the following libraries, packaging them as they are: libsentry-a
 > Task :vivoAndroidApp:processDebugMainManifest
 > Task :vivoAndroidApp:processDebugManifest
 > Task :vivoAndroidApp:processDebugManifestForPackage
+> Task :composeApp:compileAndroidMain
 > Task :vivoAndroidApp:preDebugAndroidTestBuild SKIPPED
+
+> Task :crashlytics-empty:connectedDebugAndroidTest
+Running tests on devices: test(AVD) - 14
+
 > Task :vivoAndroidApp:dataBindingMergeDependencyArtifactsDebugAndroidTest
 > Task :vivoAndroidApp:generateDebugAndroidTestResValues FROM-CACHE
 > Task :vivoAndroidApp:generateDebugAndroidTestResources FROM-CACHE
@@ -2281,24 +2284,19 @@ Unable to strip the following libraries, packaging them as they are: libsentry-a
 > Task :vivoAndroidApp:processDebugAndroidTestManifest
 > Task :vivoAndroidApp:generateDebugAndroidTestBuildConfig
 > Task :vivoAndroidApp:packageDebugAndroidTestResources FROM-CACHE
-> Task :vivoAndroidApp:processDebugAndroidTestNavigationResources FROM-CACHE
-> Task :vivoAndroidApp:parseDebugAndroidTestLocalResources FROM-CACHE
-> Task :vivoAndroidApp:generateDebugAndroidTestRFile FROM-CACHE
-> Task :vivoAndroidApp:javaPreCompileDebugAndroidTest FROM-CACHE
-> Task :vivoAndroidApp:generateDebugAssets UP-TO-DATE
-> Task :vivoAndroidApp:mergeDebugAssets
+> Task :vivoAndroidApp:processDebugAndroidTestNavigationRevivoAndroidApp:mergeDebugAssets
 > Task :vivoAndroidApp:compressDebugAssets FROM-CACHE
 > Task :vivoAndroidApp:generateDebugGlobalSynthetics FROM-CACHE
 > Task :vivoAndroidApp:l8DexDesugarLibDebug FROM-CACHE
-
-> Task :crashlytics-empty:connectedDebugAndroidTest
-Running tests on devices: test(AVD) - 14
-
 > Task :vivoAndroidApp:checkDebugDuplicateClasses
 > Task :vivoAndroidApp:desugarDebugFileDependencies FROM-CACHE
 > Task :vivoAndroidApp:mergeExtDexDebug FROM-CACHE
-> Task :vivoAndroidApp:processDebugResources
 > Task :vivoAndroidApp:mergeDebugJniLibFolders
+> Task :vivoAndroidApp:mergeDebugNativeLibs
+
+> Task :vivoAndroidApp:stripDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libdatastore_shared_counter.so, libimage_processing_util_jni.so, libjnidispatch.so, libquickjs.so, libsentry-android.so, libsentry.so, libsodium.so, libsqliteJni.so, libsurface_util_jni.so. Run with --info option to learn more.
+
 > Task :vivoAndroidApp:validateSigningDebug
 > Task :vivoAndroidApp:writeDebugAppMetadata
 > Task :vivoAndroidApp:writeDebugSigningConfigVersions
@@ -2311,18 +2309,16 @@ Running tests on devices: test(AVD) - 14
 > Task :vivoAndroidApp:mergeExtDexDebugAndroidTest
 > Task :vivoAndroidApp:checkDebugAndroidTestAarMetadata
 > Task :vivoAndroidApp:mapDebugAndroidTestSourceSetPaths
-> Task :vivoAndroidApp:mergeDebugNativeLibs
 > Task :vivoAndroidApp:compileDebugAndroidTestNavigationResources FROM-CACHE
-
-> Task :vivoAndroidApp:stripDebugDebugSymbols
-Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libdatastore_shared_counter.so, libimage_processing_util_jni.so, libjnidispatch.so, libquickjs.so, libsentry-android.so, libsentry.so, libsodium.so, libsqliteJni.so, libsurface_util_jni.so. Run with --info option to learn more.
-
+> Task :vivoAndroidApp:processDebugAndroidTestResources
 > Task :vivoAndroidApp:mergeDebugAndroidTestJniLibFolders
 > Task :vivoAndroidApp:mergeDebugAndroidTestNativeLibs NO-SOURCE
 > Task :vivoAndroidApp:stripDebugAndroidTestDebugSymbols NO-SOURCE
 > Task :vivoAndroidApp:validateSigningDebugAndroidTest
 > Task :vivoAndroidApp:writeDebugAndroidTestSigningConfigVersions
-> Task :vivoAndroidApp:processDebugAndroidTestResources
+
+> Task :crashlytics-empty:connectedDebugAndroidTest
+Running tests on devices: test(AVD) - 8.0.0
 
 > Task :composeApp:compileAndroidMain
 w: The argument '-Xcontext-parameters' is redundant for the current language version 2.4.
@@ -2565,24 +2561,24 @@ w: file:///home/runner/work/streamify-apk/streamify-apk/composeApp/src/nonWasmMa
 > Task :composeApp:bundleAndroidMainClassesToCompileJar
 > Task :composeApp:bundleLibRuntimeToDirAndroidMain
 
-> Task :vivoAndroidApp:compileDebugKotlin
-w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/SimpMusicApplication.kt:354:22 'static field TRIM_MEMORY_MODERATE: Int' is deprecated. Deprecated in Java.
-w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/SimpMusicApplication.kt:357:22 'static field TRIM_MEMORY_RUNNING_CRITICAL: Int' is deprecated. Deprecated in Java.
-w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/ui/widget/PlaylistsWidget.kt:123:46 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
-
 > Task :androidApp:compileDebugKotlin
 w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/SimpMusicApplication.kt:354:22 'static field TRIM_MEMORY_MODERATE: Int' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/SimpMusicApplication.kt:357:22 'static field TRIM_MEMORY_RUNNING_CRITICAL: Int' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/ui/widget/PlaylistsWidget.kt:123:46 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
 
-> Task :androidApp:compressDebugJavaRes
-> Task :androidApp:mergeDebugJavaResource
-> Task :vivoAndroidApp:compileDebugJavaWithJavac
+> Task :vivoAndroidApp:compileDebugKotlin
+w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/SimpMusicApplication.kt:354:22 'static field TRIM_MEMORY_MODERATE: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/SimpMusicApplication.kt:357:22 'static field TRIM_MEMORY_RUNNING_CRITICAL: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/main/java/com/maxrave/simpmusic/ui/widget/PlaylistsWidget.kt:123:46 'interface MediaPlayerHandler : Any' is deprecated. Prefer role interfaces (PlaybackStateReader, TransportController, QueueController, AudioEffectsController, PlaybackEventBus) backed by PlaybackCommandArbiter.
+
 > Task :androidApp:compileDebugJavaWithJavac
+> Task :vivoAndroidApp:compileDebugJavaWithJavac
+> Task :androidApp:compressDebugJavaRes
 > Task :androidApp:bundleDebugClassesToCompileJar
-> Task :vivoAndroidApp:bundleDebugClassesToCompileJar
+> Task :androidApp:mergeDebugJavaResource
 > Task :androidApp:dexBuilderDebug
 > Task :androidApp:mergeProjectDexDebug
+> Task :vivoAndroidApp:bundleDebugClassesToCompileJar
 > Task :vivoAndroidApp:compileDebugAndroidTestKotlin NO-SOURCE
 
 > Task :androidApp:compileDebugAndroidTestKotlin FAILED
@@ -2596,7 +2592,7 @@ e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTe
 e: file:///home/runner/work/streamify-apk/streamify-apk/androidApp/src/androidTest/java/com/maxrave/simpmusic/tier1/Tier1TestBase.kt:92:24 Unresolved reference 'navigate'.
 
 > Task :vivoAndroidApp:compileDebugAndroidTestJavaWithJavac
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__reactivecircus_android-emulator-runner-1798690910130.json
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__reactivecircus_android-emulator-runner-1798778409774.json
 
 [Incubating] Problems report is available at: file:///home/runner/work/streamify-apk/streamify-apk/build/reports/problems/problems-report.html
 
@@ -2807,43 +2803,13 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/9.8.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 9m 39s
+BUILD FAILED in 5m 44s
 650 actionable tasks: 578 executed, 72 from cache
 Configuration cache entry stored.
-ernal.AbstractWorker$1.call(AbstractWorker.java:44)
-	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:41)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
-	at org.gradle.workers.internal.AbstractWorker.executeWrappedInBuildOperation(AbstractWorker.java:41)
-	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.execute(NoIsolationWorkerFactory.java:58)
-	at org.gradle.workers.internal.DefaultWorkerExecutor.lambda$submitWork$1(DefaultWorkerExecutor.java:169)
-	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runExecution(DefaultConditionalExecutionQueue.java:191)
-	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.access$600(DefaultConditionalExecutionQueue.java:112)
-	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner$1.run(DefaultConditionalExecutionQueue.java:168)
-	at org.gradle.internal.Factories$1.create(Factories.java:30)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.lambda$runAndReleaseLocks$0(DefaultWorkerLeaseService.java:296)
-	at org.gradle.internal.work.ResourceLockStatistics$1.measure(ResourceLockStatistics.java:43)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.runAndReleaseLocks(DefaultWorkerLeaseService.java:294)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocksAcquired(DefaultWorkerLeaseService.java:290)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:282)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:132)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:138)
-	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runBatch(DefaultConditionalExecutionQueue.java:163)
-	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.run(DefaultConditionalExecutionQueue.java:125)
-	... 2 more
-
-
-Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
-
-You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+r plugins.
 
 For more on this, please refer to https://docs.gradle.org/9.8.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 9m 22s
+BUILD FAILED in 9m 10s
 650 actionable tasks: 578 executed, 72 from cache
 Configuration cache entry stored.
